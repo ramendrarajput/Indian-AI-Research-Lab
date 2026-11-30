@@ -1,9 +1,14 @@
 """Unit tests for the initial BRAHMA Security & Authority Enforcement Layer."""
 import unittest
 
-from security_manager import (
-    AuthorizationError, AuthorizationRequest, PolicyRule, Principal, SecurityManager
-)
+try:
+    from .security_manager import (
+        AuthorizationError, AuthorizationRequest, PolicyRule, Principal, SecurityManager
+    )
+except ImportError:  # Direct execution from this directory.
+    from security_manager import (
+        AuthorizationError, AuthorizationRequest, PolicyRule, Principal, SecurityManager
+    )
 
 
 class SecurityManagerTests(unittest.TestCase):
@@ -62,6 +67,46 @@ class SecurityManagerTests(unittest.TestCase):
             self.manager.require(AuthorizationRequest(
                 self.principal, "memory.write", "memory:public"
             ))
+
+    def test_approval_provider_must_verify_exact_high_impact_action(self):
+        class Approver:
+            def verify(self, **kwargs):
+                return (
+                    kwargs["principal_id"] == "operator:1"
+                    and kwargs["action"] == "data.delete"
+                    and kwargs["resource"] == "record:42"
+                    and kwargs["approval_reference"] == "signed-ref"
+                )
+
+        principal = Principal("operator:1", frozenset({"data.delete"}), authenticated=True)
+        manager = SecurityManager(
+            rules=[PolicyRule("operator:1", "data.delete", "record:42")],
+            approval_provider=Approver(),
+        )
+        manager.initialize()
+        approved = manager.authorize(AuthorizationRequest(
+            principal, "data.delete", "record:42", "signed-ref"
+        ))
+        rejected = manager.authorize(AuthorizationRequest(
+            principal, "data.delete", "record:43", "signed-ref"
+        ))
+        self.assertTrue(approved.allowed)
+        self.assertFalse(rejected.allowed)
+
+    def test_audit_sink_failure_blocks_otherwise_allowed_action(self):
+        def broken_sink(record):
+            raise OSError("audit store unavailable")
+
+        manager = SecurityManager(
+            rules=[PolicyRule("agent:research", "memory.read", "memory:public")],
+            audit_sink=broken_sink,
+        )
+        manager.initialize()
+        decision = manager.authorize(AuthorizationRequest(
+            self.principal, "memory.read", "memory:public"
+        ))
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reason, "audit_sink_unavailable_fail_closed")
 
     def test_audit_records_are_created(self):
         self.manager.authorize(AuthorizationRequest(
