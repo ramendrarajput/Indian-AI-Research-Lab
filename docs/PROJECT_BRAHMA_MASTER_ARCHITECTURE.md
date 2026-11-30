@@ -2,7 +2,7 @@
 
 ## Master Architecture Document
 
-**Version:** 0.4
+**Version:** 0.5
 
 **Author:** Ramendra Singh Rajput
 
@@ -14,7 +14,12 @@ PROJECT BRAHMA is an attempt to build a completely independent Artificial Intell
 
 The final objective is **not** to build another chatbot.
 
-The objective is to create an Artificial Intelligence System capable of behaving like a human intelligence while remaining completely under the user's control.
+Project BRAHMA has two co-equal long-term missions:
+
+1. Build a **Universal Intelligence Architecture** capable of supporting general-purpose reasoning, memory, learning, planning, scientific research and an eventual AI Operating System.
+2. Build a powerful **AI-Native Defensive Cybersecurity Architecture** that helps protect BRAHMA and explicitly authorized systems against conventional, AI-assisted and agentic cyber threats.
+
+The objective is to create intelligent systems that remain under legitimate human governance while strengthening the security, resilience and recoverability of digital infrastructure.
 
 The entire system must eventually operate without dependence on proprietary online AI providers.
 
@@ -489,8 +494,57 @@ Security Architecture
 
 ---
 
-# 18. Mission Statement
+# 18. AI-Native Defensive Cybersecurity Mission
 
-Project BRAHMA is a long-term engineering effort to build an Artificial Intelligence Operating System whose intelligence emerges from architecture, memory, reasoning, learning, and modular scientific components rather than from a single language model.
+Cybersecurity is a first-class, permanent mission of Project BRAHMA alongside Universal Intelligence. It is not a side feature or a final-stage add-on.
 
-Its intelligence must always operate within explicit, auditable and revocable boundaries of authority.
+BRAHMA shall develop defensive capabilities to:
+
+* detect AI-assisted attacks, suspicious agent behavior, prompt injection and unauthorized tool use;
+* identify identity abuse, privilege escalation attempts, anomalous access, unexpected data egress and integrity violations;
+* correlate trusted security telemetry and produce explainable threat assessments;
+* enforce least privilege and prevent unauthorized actions through the Kernel Security & Authority Enforcement Layer;
+* support accountable incident response, evidence preservation, safe containment, recovery and post-incident learning;
+* evaluate and harden BRAHMA components through authorized security testing and controlled simulations.
+
+## 18.1 Defensive Security Engineering Roadmap
+
+* **D1 – Defensive Monitoring Foundation:** typed telemetry signals, deterministic risk scoring, explainable assessments and unit tests. Initial module added under `ENGINEERING/SECURITY/AI_DEFENSE/`.
+* **D2 – Trusted Telemetry:** authenticated signal producers and integrations with Runtime, Kernel, SAEL and Event Bus.
+* **D3 – AI/Agent Threat Detection:** prompt-injection indicators, tool-scope violations, model-behavior baselines and agent anomaly correlation.
+* **D4 – Identity and Infrastructure Defense:** authentication abuse detection, privilege-change monitoring, endpoint and configuration integrity, unexpected egress signals.
+* **D5 – Threat Intelligence and Correlation:** vetted indicators, provenance, time-window correlation, privacy-preserving enrichment and confidence calibration.
+* **D6 – Governed Incident Response:** human-reviewed response workflows, scoped approvals, reversible containment, credential revocation and evidence preservation.
+* **D7 – Resilience and Recovery:** backup validation, restore drills, recovery verification, secure updates and post-incident learning.
+* **D8 – Continuous Assurance:** authorized adversarial evaluations, false-positive/false-negative measurement, dependency and supply-chain checks, independent security review.
+
+These defensive capabilities are intended for BRAHMA-owned systems and environments where explicit authorization exists. The project must not attack, disrupt, surveil or bypass protections on third-party systems. Detection output is evidence for review, not proof of compromise. Disruptive response must remain governed by the Security & Authority Enforcement Layer and authorized human/operator policy.
+
+Detailed design: [AI Defensive Cybersecurity Architecture](AI_DEFENSIVE_CYBERSECURITY_ARCHITECTURE.md).
+
+## 18.2 Current Defensive Implementation Status
+
+Implemented as an initial foundation:
+* typed security signal model;
+* deterministic, explainable risk scoring grouped by source and resource;
+* confidence validation and duplicate-signal resistance;
+* severity and advisory response recommendations;
+* focused unit-test source.
+
+Not yet implemented:
+* live trusted telemetry adapters;
+* production AI-based detection or calibrated threat models;
+* persistent correlation and tamper-evident audit storage;
+* alert delivery and SOC workflow;
+* automated containment or recovery integrations;
+* external security effectiveness validation.
+
+The initial module does not scan networks, exploit vulnerabilities, execute commands on remote hosts, block traffic or automatically isolate systems. Its tests have been added but must be executed and reviewed before claiming verified behavior.
+
+---
+
+# 19. Mission Statement
+
+Project BRAHMA is a long-term engineering effort to build an Artificial Intelligence Operating System whose intelligence emerges from architecture, memory, reasoning, learning, and modular scientific components rather than from a single language model, while also building defensive cybersecurity capabilities against AI-assisted threats.
+
+Its intelligence and defensive actions must always operate within explicit, auditable and revocable boundaries of authority.
