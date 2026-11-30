@@ -458,6 +458,10 @@ Every significant capability must undergo threat modelling, permission design, i
 
 These principles establish mandatory architectural requirements. Their presence in this Constitution does not claim that every control has already been implemented. Each control must be delivered, tested, and verified through the relevant engineering roadmap.
 
+The Kernel shall provide an independent **Security & Authority Enforcement Layer** as the trusted policy enforcement point between intelligence and protected execution. No model, agent, prompt, memory record, or external content may grant execution authority. Every protected side effect must be checked at its enforcement boundary. Missing or unverifiable authorization must deny execution. This layer must remain independent of agent reasoning and must be integrated into each protected subsystem before that subsystem is considered security-complete.
+
+The initial implementation is a foundation, not a declaration of complete security. Production authentication, durable tamper-evident auditing, cryptographic human approvals, secret-vault integration, sandboxing, and complete subsystem enforcement remain explicit verification gates.
+
 ---
 
 # The Principle of Human-Centered Engineering
