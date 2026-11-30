@@ -242,6 +242,10 @@ README.md
 16_RUNTIME_LAUNCHER.md
 
 17_RUNTIME_TERMINATOR.md
+
+security_manager.py
+
+test_security_manager.py
 ```
 
 Each document corresponds to one implementation responsibility.
@@ -277,6 +281,8 @@ Integration
 ```
 
 Documentation and implementation evolve together.
+
+The initial Security & Authority Enforcement implementation is provided by `security_manager.py`. Its unit tests are in `test_security_manager.py`. The RuntimeBuilder constructs it and StartupSequence initializes it before the Event Bus and Memory. The implementation is deny-by-default and is not production-complete: trusted authentication, durable audit, approval verification integration, secret storage, and complete protected-subsystem enforcement remain future work. See [Kernel Security & Authority Enforcement](../KERNEL/18_SECURITY_AUTHORITY_ENFORCEMENT.md).
 
 ---
 
@@ -320,6 +326,7 @@ Initially, this Runtime should include:
 * Memory Manager
 * Service Manager
 * Lifecycle Manager
+* Security & Authority Enforcement Layer
 
 Later phases will introduce:
 
