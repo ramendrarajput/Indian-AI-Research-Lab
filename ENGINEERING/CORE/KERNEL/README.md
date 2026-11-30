@@ -145,7 +145,9 @@ kernel/
 
 ├── 16_FAILURE_RECOVERY.md
 
-└── 17_OBSERVABILITY.md
+├── 17_OBSERVABILITY.md
+
+└── 18_SECURITY_AUTHORITY_ENFORCEMENT.md
 ```
 
 Each document describes one Kernel subsystem.
@@ -181,7 +183,7 @@ Kernel
 
 ├── Lifecycle Manager
 
-├── Security Manager
+├── Security & Authority Enforcement Layer
 
 ├── Failure Recovery
 
@@ -425,7 +427,7 @@ Every execution passes through:
 * permission validation
 * policy enforcement
 
-Security remains centralized.
+Security remains centralized and independently enforced by the Kernel. Intelligence and execution authority are separate: an agent may propose an action, but only a successful policy decision can authorize its protected side effect. The initial implementation and its limitations are documented in [18_SECURITY_AUTHORITY_ENFORCEMENT.md](18_SECURITY_AUTHORITY_ENFORCEMENT.md).
 
 ---
 
