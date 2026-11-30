@@ -464,6 +464,26 @@ The initial implementation is a foundation, not a declaration of complete securi
 
 ---
 
+# The Constitutional Principle of Defensive Cybersecurity
+
+Project BRAHMA has a second permanent mission alongside Universal Intelligence: to engineer defensive systems that help protect BRAHMA and explicitly authorized digital environments against conventional, AI-assisted and agentic cyber threats.
+
+The defensive mission includes detection, telemetry integrity, threat assessment, identity and privilege monitoring, AI-agent behavior analysis, incident response, evidence preservation, containment, recovery and continuous assurance.
+
+The following constitutional boundaries apply:
+
+1. **Defensive authorization:** Security research, testing and response must be limited to systems owned by BRAHMA or environments with explicit authorization.
+2. **Evidence before action:** Alerts and model assessments are indicators, not proof. High-impact response must consider confidence, corroborating evidence and human review.
+3. **No autonomous retaliation:** BRAHMA must not retaliate, disrupt third-party systems, steal credentials, deploy malware or bypass protections. Its security mission is protective and restorative.
+4. **Bounded response:** Containment and remediation must use least privilege, narrow scope, reversibility and accountable approval.
+5. **Privacy and proportionality:** Telemetry collection must be purpose-limited, access-controlled, minimized and retained according to documented policy.
+6. **Continuous verification:** Detection and response capabilities must be evaluated against representative benign and malicious cases, including false positives, false negatives, failure modes and adversarial evasion.
+7. **Independent security governance:** The defensive monitoring module may recommend actions but cannot grant itself execution authority. All protected response actions remain subject to the Kernel Security & Authority Enforcement Layer.
+
+The initial defensive module is a research and engineering foundation, not a claim of production-grade cyber defense. Its scope, implementation status and remaining validation gates are documented in `docs/AI_DEFENSIVE_CYBERSECURITY_ARCHITECTURE.md`.
+
+---
+
 # The Principle of Human-Centered Engineering
 
 Technology exists to serve humans.
