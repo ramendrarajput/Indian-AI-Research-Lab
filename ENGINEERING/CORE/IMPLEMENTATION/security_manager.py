@@ -1,0 +1,229 @@
+"""
+Project BRAHMA — Security & Authority Enforcement Layer.
+
+This first implementation provides deterministic, deny-by-default authorization.
+It does not claim to provide production authentication, durable audit storage,
+cryptographic secret storage, or a human-approval UI. Those are injected
+integrations and remain explicit future work.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from threading import RLock
+from typing import Callable, Iterable, Optional, Protocol
+
+
+class SecurityError(RuntimeError):
+    """Base exception for security enforcement failures."""
+
+
+class AuthorizationError(SecurityError):
+    """Raised when a protected operation is not authorized."""
+
+
+@dataclass(frozen=True, slots=True)
+class Principal:
+    """Identity supplied by a trusted authentication boundary."""
+    principal_id: str
+    permissions: frozenset[str] = field(default_factory=frozenset)
+    authenticated: bool = False
+
+    def __post_init__(self) -> None:
+        if not self.principal_id.strip():
+            raise ValueError("principal_id must not be empty")
+
+
+@dataclass(frozen=True, slots=True)
+class AuthorizationRequest:
+    """A single requested capability against a named resource."""
+    principal: Principal
+    action: str
+    resource: str
+    approval_reference: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        if not self.action.strip() or not self.resource.strip():
+            raise ValueError("action and resource must not be empty")
+
+
+@dataclass(frozen=True, slots=True)
+class PolicyRule:
+    """Explicit allow rule. No rule means deny."""
+    principal_id: str
+    action: str
+    resource: str
+
+    def matches(self, request: AuthorizationRequest) -> bool:
+        return (
+            self.principal_id in (request.principal.principal_id, "*")
+            and self.action in (request.action, "*")
+            and self.resource in (request.resource, "*")
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class AuthorizationDecision:
+    allowed: bool
+    reason: str
+    principal_id: str
+    action: str
+    resource: str
+    decided_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+@dataclass(frozen=True, slots=True)
+class AuditRecord:
+    principal_id: str
+    action: str
+    resource: str
+    allowed: bool
+    reason: str
+    timestamp: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class ApprovalProvider(Protocol):
+    """Trusted approval verifier; implementations must validate approval out-of-band."""
+    def verify(
+        self, *, principal_id: str, action: str, resource: str, approval_reference: str
+    ) -> bool: ...
+
+
+AuditSink = Callable[[AuditRecord], None]
+
+
+class SecurityManager:
+    """
+    Kernel authorization enforcement point.
+
+    The manager is deliberately deny-by-default. Policy rules are supplied by
+    trusted bootstrap configuration; there is no agent-facing policy mutation
+    API. High-impact actions require an injected approval verifier.
+    """
+
+    HIGH_IMPACT_ACTIONS = frozenset({
+        "finance.transfer",
+        "data.export_sensitive",
+        "data.delete",
+        "security.permission_change",
+        "system.execute_physical_action",
+        "external.send_sensitive",
+    })
+
+    def __init__(
+        self,
+        *,
+        rules: Iterable[PolicyRule] = (),
+        approval_provider: Optional[ApprovalProvider] = None,
+        audit_sink: Optional[AuditSink] = None,
+    ) -> None:
+        self._rules = tuple(rules)
+        self._approval_provider = approval_provider
+        self._audit_sink = audit_sink
+        self._audit_records: list[AuditRecord] = []
+        self._lock = RLock()
+        self._initialized = False
+        self._emergency_stop = False
+
+    def initialize(self) -> None:
+        with self._lock:
+            self._initialized = True
+
+    def health(self) -> str:
+        with self._lock:
+            if not self._initialized:
+                return "unavailable"
+            return "emergency_stopped" if self._emergency_stop else "healthy"
+
+    @property
+    def emergency_stopped(self) -> bool:
+        with self._lock:
+            return self._emergency_stop
+
+    def activate_emergency_stop(self, reason: str = "operator_emergency_stop") -> None:
+        """Immediately deny subsequent protected operations; restart/re-bootstrap to clear."""
+        with self._lock:
+            self._emergency_stop = True
+        self._write_audit(AuditRecord(
+            principal_id="system", action="security.emergency_stop",
+            resource="runtime", allowed=True, reason=reason
+        ))
+
+    def authorize(self, request: AuthorizationRequest) -> AuthorizationDecision:
+        with self._lock:
+            if not self._initialized:
+                return self._deny(request, "security_manager_not_initialized")
+            if self._emergency_stop:
+                return self._deny(request, "emergency_stop_active")
+            if not request.principal.authenticated:
+                return self._deny(request, "principal_not_authenticated")
+
+            has_permission = request.action in request.principal.permissions
+            has_policy = any(rule.matches(request) for rule in self._rules)
+            if not (has_permission and has_policy):
+                return self._deny(request, "explicit_permission_or_policy_missing")
+
+            if request.action in self.HIGH_IMPACT_ACTIONS:
+                provider = self._approval_provider
+                reference = request.approval_reference
+                if provider is None or not reference:
+                    return self._deny(request, "human_approval_required")
+                try:
+                    approved = provider.verify(
+                        principal_id=request.principal.principal_id,
+                        action=request.action,
+                        resource=request.resource,
+                        approval_reference=reference,
+                    )
+                except Exception:
+                    return self._deny(request, "approval_verification_failed")
+                if not approved:
+                    return self._deny(request, "human_approval_not_valid")
+
+            decision = AuthorizationDecision(
+                True, "explicit_policy_and_permission_match",
+                request.principal.principal_id, request.action, request.resource
+            )
+            if not self._write_audit(AuditRecord(
+                request.principal.principal_id, request.action,
+                request.resource, True, decision.reason
+            )):
+                return AuthorizationDecision(
+                    False, "audit_sink_unavailable_fail_closed",
+                    request.principal.principal_id, request.action, request.resource
+                )
+            return decision
+
+    def require(self, request: AuthorizationRequest) -> AuthorizationDecision:
+        decision = self.authorize(request)
+        if not decision.allowed:
+            raise AuthorizationError(
+                f"Authorization denied: {decision.reason} "
+                f"({decision.action} on {decision.resource})"
+            )
+        return decision
+
+    def audit_records(self) -> tuple[AuditRecord, ...]:
+        with self._lock:
+            return tuple(self._audit_records)
+
+    def _deny(self, request: AuthorizationRequest, reason: str) -> AuthorizationDecision:
+        self._write_audit(AuditRecord(
+            request.principal.principal_id, request.action,
+            request.resource, False, reason
+        ))
+        return AuthorizationDecision(
+            False, reason, request.principal.principal_id,
+            request.action, request.resource
+        )
+
+    def _write_audit(self, record: AuditRecord) -> bool:
+        with self._lock:
+            self._audit_records.append(record)
+        if self._audit_sink is None:
+            return True
+        try:
+            self._audit_sink(record)
+            return True
+        except Exception:
+            return False
