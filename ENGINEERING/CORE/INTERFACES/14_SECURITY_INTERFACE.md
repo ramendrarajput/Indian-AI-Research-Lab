@@ -108,7 +108,7 @@ Nothing executes outside the Security boundary.
 
 # Definition
 
-The **ISecurity** interface defines the minimum architectural contract required from every Runtime security implementation.
+The **ISecurity** interface defines the minimum architectural contract required from every Runtime security implementation. The Kernel's initial implementation is the Security & Authority Enforcement Layer (SAEL), documented in `ENGINEERING/CORE/KERNEL/18_SECURITY_AUTHORITY_ENFORCEMENT.md`. The interface describes the contract; it does not imply that every authentication, secret-management, or audit provider is already implemented.
 
 It specifies:
 
@@ -548,6 +548,8 @@ Execution
 ```
 
 Authorization determines access.
+
+The Kernel enforcement point must check both the authenticated principal's explicit capability and an applicable trusted policy. High-impact operations additionally require a verifiable, action- and resource-bound human approval. If identity, policy, approval, or required audit validation cannot be completed, protected execution is denied.
 
 ---
 
