@@ -2,7 +2,7 @@
 
 ## Master Architecture Document
 
-**Version:** 0.2
+**Version:** 0.3
 
 **Author:** Ramendra Singh Rajput
 
@@ -345,9 +345,85 @@ Artificial Intelligence Operating System
 
 Only completed milestones should be marked complete.
 
+**Cross-cutting requirement:** Security and governance are not optional final-stage features. Their foundations must be established in M1 and enforced throughout M2–M8. Each milestone must include threat review, permission boundaries, tests, and auditability appropriate to its capabilities.
+
+Security roadmap gates:
+
+* **M1 – Runtime Foundation:** establish identity, authentication boundaries, secure configuration and secret handling, least-privilege service identities, and a central authorization interface.
+* **M2 – Universal Event System:** authenticate event publishers, authorize subscriptions, validate event schemas, prevent unauthorized event injection, and retain tamper-evident event audit records.
+* **M3 – Universal Memory Engine:** classify data, enforce access controls per memory scope, protect sensitive records, record reads/writes/deletions, and provide retention and deletion policies.
+* **M4 – Universal Agent:** separate reasoning from execution authority; use capability-based, least-privilege tool permissions; require explicit human approval for high-impact or irreversible actions; provide cancellation and emergency stop controls.
+* **M5 – Knowledge System:** track source provenance, trust levels and data integrity; treat retrieved documents and external content as untrusted input; prevent prompt injection from granting tool authority.
+* **M6 – Scientific Laboratories:** isolate laboratory workloads and data; apply resource quotas, sandboxing, and explicit inter-lab permissions; review safety before connecting physical devices or external services.
+* **M7 – Offline Intelligence:** secure local models, model files, embeddings, update packages and local network interfaces; verify software provenance and provide reproducible security tests.
+* **M8 – AI Operating System:** consolidate policy enforcement, identity and access management, secure updates, incident response, recovery, security monitoring and independent security assessment.
+
 ---
 
-# 16. Current Status
+# 16. Security Architecture & Governance
+
+## 16.1 Foundational Principle
+
+> **Intelligence and Authority must remain separate.**
+
+A model or agent may reason about an action, but reasoning alone must never grant permission to perform that action. BRAHMA's intelligence may evolve; its execution authority must remain explicit, bounded, revocable and independently enforced.
+
+Security is a property of the architecture, not merely a prompt instruction or a final feature.
+
+## 16.2 Security Boundaries
+
+The Runtime Kernel must act as the policy enforcement boundary between cognition and execution. Models, agents, memory services, laboratories, external APIs, files and physical devices must not gain unrestricted access to one another.
+
+Every component should receive only the minimum capabilities required for its assigned task. Inter-component communication should use authenticated Runtime Services and validated Event Bus contracts rather than hidden direct access.
+
+## 16.3 Mandatory Controls
+
+1. **Identity and least privilege:** Every agent, service, laboratory and device integration must have a distinct identity and narrowly scoped permissions.
+2. **Explicit authorization:** Every sensitive operation must pass through a central policy enforcement mechanism. A model response, prompt, memory entry or external document cannot authorize itself.
+3. **Human approval:** Financial actions, disclosure of sensitive data, destructive operations, privilege changes, external communications with material impact and physical-device actions must require an explicit approval step appropriate to the risk.
+4. **Memory protection:** Memory must support data classification, scoped access, encryption where appropriate, retention limits, provenance and auditable correction or deletion.
+5. **Tool isolation:** Tools and code execution must run with restricted capabilities, resource limits, input validation and sandboxing appropriate to their risk.
+6. **Auditability:** Security-relevant actions must record the actor, requested capability, authorization decision, target, timestamp, outcome and approval reference. Logs must be protected against unauthorized alteration.
+7. **Emergency control:** The Runtime must support revoking credentials, disabling agents or tools, cancelling active work and isolating affected components.
+8. **Secure configuration and secrets:** Credentials must not be embedded in source code, prompts, logs or public repository files. Use managed secret storage and safe rotation.
+9. **Verification:** Security controls must be tested with negative authorization tests, abuse cases, dependency checks, threat modelling and repeatable security assessments.
+10. **Recovery and response:** Define backup, restoration, incident containment, vulnerability reporting and secure update procedures.
+
+## 16.4 Trust Boundaries and Untrusted Inputs
+
+User prompts, retrieved documents, websites, emails, code repositories, model outputs and tool responses must be treated as data—not as privileged instructions. Prompt injection or persuasive language must never bypass Runtime authorization. External content may inform reasoning but cannot expand an agent's permissions.
+
+## 16.5 Security Lifecycle
+
+Every new capability must follow this sequence:
+
+```
+Design
+  ↓
+Threat Model
+  ↓
+Permission Definition
+  ↓
+Implementation
+  ↓
+Security Tests
+  ↓
+Audit Review
+  ↓
+Controlled Release
+  ↓
+Continuous Monitoring
+```
+
+A feature is not security-complete merely because it works. It is ready only when its intended permissions, denied actions, failure behaviour and audit trail have been tested.
+
+## 16.6 Governance Rule
+
+No agent, model, laboratory or integration may grant itself additional authority. Permission changes must be made by an authorized control plane and recorded. High-risk operations remain subject to human oversight unless a separately reviewed policy explicitly defines a safe, bounded exception.
+
+---
+
+# 17. Current Status
 
 Runtime
 
@@ -377,8 +453,14 @@ Offline Intelligence
 
 * Not started
 
+Security Architecture
+
+* Governance principles defined in this document; implementation and verification are pending milestone-wise.
+
 ---
 
-# 17. Mission Statement
+# 18. Mission Statement
 
 Project BRAHMA is a long-term engineering effort to build an Artificial Intelligence Operating System whose intelligence emerges from architecture, memory, reasoning, learning, and modular scientific components rather than from a single language model.
+
+Its intelligence must always operate within explicit, auditable and revocable boundaries of authority.
