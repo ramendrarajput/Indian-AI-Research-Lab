@@ -2,7 +2,7 @@
 
 ## Master Architecture Document
 
-**Version:** 0.3
+**Version:** 0.4
 
 **Author:** Ramendra Singh Rajput
 
@@ -420,6 +420,36 @@ A feature is not security-complete merely because it works. It is ready only whe
 ## 16.6 Governance Rule
 
 No agent, model, laboratory or integration may grant itself additional authority. Permission changes must be made by an authorized control plane and recorded. High-risk operations remain subject to human oversight unless a separately reviewed policy explicitly defines a safe, bounded exception.
+
+---
+
+## 16.7 Kernel Security & Authority Enforcement Layer
+
+The Kernel owns an independent Security & Authority Enforcement Layer (SAEL) between agent reasoning and protected execution.
+
+```
+Agent / Workflow (reasoning only)
+             |
+             v
+Security & Authority Enforcement
+  Identity context · Permission · Policy
+  Approval verification · Audit · Emergency stop
+             |
+             v
+Protected Kernel operation
+  Memory · Tools · Services · Events · Providers · Devices
+```
+
+Initial source implementation:
+
+* `ENGINEERING/CORE/IMPLEMENTATION/security_manager.py`
+* `ENGINEERING/CORE/IMPLEMENTATION/runtime_builder.py`
+* `ENGINEERING/CORE/IMPLEMENTATION/startup_sequence.py`
+* `ENGINEERING/CORE/IMPLEMENTATION/test_security_manager.py`
+
+Detailed specification: [Security & Authority Enforcement Layer](SECURITY_AUTHORITY_ENFORCEMENT.md).
+
+**Implementation status:** an initial deny-by-default authorization foundation, explicit policy/permission checks, high-impact approval-provider gate, emergency stop, in-memory audit records, Runtime construction/startup integration, and focused unit tests have been added. Full authentication, durable audit, cryptographically verified approvals, secret vault, sandboxing, and enforcement integration across every protected subsystem are not yet complete. The Runtime must not be represented as fully secured until those controls are implemented and verified.
 
 ---
 
