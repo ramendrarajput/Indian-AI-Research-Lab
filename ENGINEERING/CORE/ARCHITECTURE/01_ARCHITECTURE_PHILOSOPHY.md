@@ -137,7 +137,7 @@ Lower layers must never depend upon higher layers.
 
 Dependency direction must always move inward.
 
-```text id="arch1"
+```text
 Applications
 
 ↓
@@ -400,6 +400,66 @@ Small decisions determine long-term stability.
 
 ---
 
+# The Constitutional Principle of Security and Bounded Authority
+
+Security is a foundational architectural property, not an optional feature to be added after intelligence or autonomy has been developed.
+
+Project BRAHMA adopts the following constitutional law:
+
+> **Intelligence and Authority must remain separate.**
+
+An AI model or agent may reason about, recommend, or plan an action. Its ability to reason does not grant it permission to perform that action. Execution authority must be explicitly granted and independently enforced by the Runtime and Kernel security boundaries.
+
+This principle applies to every agent, service, laboratory, model, tool, application, memory subsystem, external integration, and physical-device interface.
+
+## 1. Least Privilege
+
+Every component shall receive only the minimum permissions and resources required for its declared responsibility. Permissions must be scoped, attributable, reviewable, and revocable.
+
+## 2. Central Authorization
+
+Sensitive operations must pass through an explicit policy-enforcement boundary. No model output, prompt, memory record, retrieved document, tool response, or external provider may grant or expand its own permissions.
+
+## 3. No Self-Elevation of Authority
+
+No agent, model, plugin, laboratory, or service may grant itself additional privileges, bypass the Kernel, or alter its own authorization policy. Permission changes must be performed by an authorized control plane and recorded.
+
+## 4. Human Oversight for High-Impact Actions
+
+Actions with significant financial, privacy, security, legal, destructive, or physical consequences must require explicit human approval unless a separately reviewed policy defines a narrow, safe, bounded exception. Approval must identify the action and its relevant scope; vague or reusable approval must not silently authorize unrelated actions.
+
+## 5. Isolation and Containment
+
+Tools, code execution, agents, laboratories, and external integrations must operate within defined security boundaries. Sandboxing, resource quotas, network restrictions, and fault isolation shall be applied according to risk. A component failure or compromise must not automatically grant access to the rest of the system.
+
+## 6. Memory and Data Protection
+
+Memory and knowledge systems must support data classification, provenance, scoped access, retention rules, and auditable read, write, export, and deletion operations. Sensitive data must receive protection appropriate to its classification.
+
+## 7. Untrusted Input
+
+User content, websites, documents, email, source code, retrieved knowledge, model outputs, and tool responses must be treated as untrusted data unless independently validated. Instructions embedded in external content must never override system policy or expand execution authority. Prompt injection is a security threat, not an authorization mechanism.
+
+## 8. Auditability and Accountability
+
+Security-relevant decisions and actions must be traceable. Audit records should capture the responsible identity, requested capability, target resource, policy decision, approval reference where applicable, time, and outcome. Audit storage must be protected against unauthorized alteration and access.
+
+## 9. Emergency Control and Revocation
+
+The Runtime must provide mechanisms to revoke credentials and capabilities, disable compromised components, cancel active work, and isolate affected subsystems. Emergency controls must be enforceable at execution time rather than relying solely on an agent's willingness to stop.
+
+## 10. Secure Failure
+
+When authorization, policy evaluation, identity verification, or a required security service cannot be trusted or completed, sensitive execution must be denied by default. Availability must not take precedence over preventing unauthorized high-impact actions.
+
+## 11. Security Across the Lifecycle
+
+Every significant capability must undergo threat modelling, permission design, implementation review, negative authorization testing, audit review, and controlled release. Security must evolve with each architectural milestone and remain subject to continuous verification.
+
+These principles establish mandatory architectural requirements. Their presence in this Constitution does not claim that every control has already been implemented. Each control must be delivered, tested, and verified through the relevant engineering roadmap.
+
+---
+
 # The Principle of Human-Centered Engineering
 
 Technology exists to serve humans.
@@ -463,7 +523,9 @@ Project BRAHMA succeeds when:
 * new laboratories inherit existing engineering foundations,
 * new contributors understand the system quickly,
 * old components continue functioning while new ones evolve,
-* engineering remains understandable despite decades of growth.
+* engineering remains understandable despite decades of growth,
+* intelligence can evolve without receiving uncontrolled authority,
+* security boundaries remain enforceable and auditable across the platform.
 
 Success is measured by sustainable evolution—not by rapid expansion.
 
@@ -479,6 +541,10 @@ Success is measured by sustainable evolution—not by rapid expansion.
 
 > **Knowledge before optimization.**
 
+> **Security before convenience.**
+
+> **Intelligence without uncontrolled authority.**
+
 > **Evolution without chaos.**
 
 ---
@@ -489,13 +555,17 @@ Project BRAHMA is not engineered for today's software industry.
 
 It is engineered for future generations of scientific computing, artificial intelligence, and interdisciplinary research.
 
-Every architectural decision shall be evaluated not only for its immediate usefulness but also for its ability to preserve clarity, stability, adaptability, and knowledge across decades of continuous evolution.
+Every architectural decision shall be evaluated not only for its immediate usefulness but also for its ability to preserve clarity, stability, adaptability, security, and knowledge across decades of continuous evolution.
+
+No increase in intelligence, autonomy, or capability shall be accepted as justification for bypassing the constitutional boundaries of authority, safety, privacy, and accountability.
 
 The architecture is therefore considered a living constitution.
 
 Code implements it.
 
 Engineering protects it.
+
+Governance enforces it.
 
 Time validates it.
 
