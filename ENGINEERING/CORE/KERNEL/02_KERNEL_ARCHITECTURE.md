@@ -308,17 +308,25 @@ Resources should always have one owner.
 
 ---
 
-# Security Manager
+# Security & Authority Enforcement Layer
 
-Responsible for:
+The Kernel contains an independent Security & Authority Enforcement Layer (SAEL), exposed through the Security Manager contract.
 
-* authentication,
-* authorization,
-* permissions,
-* runtime boundaries,
-* secret coordination.
+It is the policy enforcement point between agent reasoning and protected side effects. It owns:
 
-Security remains centralized.
+* authorization decisions,
+* permission and policy matching,
+* high-impact approval verification,
+* emergency execution stop,
+* security audit emission.
+
+Authentication and identity proof are supplied by a trusted authentication adapter; an agent must never construct or elevate its own trusted identity.
+
+Every protected service, tool, memory operation, event publication, provider call and device action must invoke the enforcement point immediately before the side effect. A RuntimeContext reference alone does not automatically enforce security.
+
+Default behavior is deny. Missing policy, missing permission, untrusted identity, failed approval verification, or unavailable required audit infrastructure must deny protected execution.
+
+The initial implementation is documented in `18_SECURITY_AUTHORITY_ENFORCEMENT.md`. Its current limitations and incomplete integrations must remain visible; do not claim full Runtime security until all protected paths are integrated and tested.
 
 ---
 
