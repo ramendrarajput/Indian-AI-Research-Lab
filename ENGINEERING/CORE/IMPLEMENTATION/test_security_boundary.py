@@ -6,7 +6,7 @@ from ENGINEERING.CORE.IMPLEMENTATION.security_boundary import (
     ExecutionGuard, SecuredEventPublisher, SecuredMemory, SecuredTool
 )
 from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
-    Principal, PolicyRule, SecurityManager
+    AuthorizationError, Principal, PolicyRule, SecurityManager
 )
 
 
@@ -47,7 +47,7 @@ class BoundaryTests(unittest.TestCase):
                 self.called = True
         tool = Tool()
         secured = SecuredTool(tool, self.guard, action="tool.run", resource="tool:danger")
-        with self.assertRaises(PermissionError):
+        with self.assertRaises(AuthorizationError):
             secured.execute(principal=self.principal)
         self.assertFalse(tool.called)
 
