@@ -72,6 +72,10 @@ def require_authenticated_user():
                 st.error("Sign-in failed. Check your credentials or try again later.")
         st.stop()
 
+    if "app.access" not in principal.permissions:
+        st.error("This account is authenticated but is not authorized to use the BRAHMA application.")
+        st.stop()
+
     st.session_state["brahma_principal"] = principal
     with st.sidebar:
         st.caption(f"Signed in: {principal.principal_id}")
