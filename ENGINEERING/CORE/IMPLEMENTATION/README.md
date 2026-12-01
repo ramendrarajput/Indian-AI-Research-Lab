@@ -282,7 +282,7 @@ Integration
 
 Documentation and implementation evolve together.
 
-The initial Security & Authority Enforcement implementation is provided by `security_manager.py`. Its unit tests are in `test_security_manager.py`. The RuntimeBuilder constructs it and StartupSequence initializes it before the Event Bus and Memory. The implementation is deny-by-default and is not production-complete: trusted authentication, durable audit, approval verification integration, secret storage, and complete protected-subsystem enforcement remain future work. See [Kernel Security & Authority Enforcement](../KERNEL/18_SECURITY_AUTHORITY_ENFORCEMENT.md).
+Security and identity modules: `security_manager.py` (deny-by-default policy enforcement and verified-principal gate), `identity_auth.py` (password login, HS256 access JWT, rotating refresh tokens), and `security_integrations.py` (SQLite audit sink and signed one-time approvals). Tests: `test_security_manager.py` and `test_identity_auth.py`. RuntimeBuilder wires the local identity provider when `BRAHMA_AUTH_SIGNING_KEY` is configured; without it, authorization fails closed. Set `BRAHMA_APPROVAL_SIGNING_KEY` to enable signed approval verification. Configure all keys through a secret manager or protected environment, never source code. This remains a security foundation, not a production security certification. See [Security & Authority Enforcement](../../../docs/SECURITY_AUTHORITY_ENFORCEMENT.md).
 
 ---
 
