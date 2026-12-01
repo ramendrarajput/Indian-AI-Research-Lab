@@ -65,7 +65,7 @@ class BoundaryTests(unittest.TestCase):
 
     def test_event_publisher_binds_principal_metadata(self):
         class Publisher:
-            def publish(self, *args, **kwargs): return kwargs
+            def publish(self, *args, **kwargs): return {"metadata": args[2]}
         publisher = SecuredEventPublisher(Publisher(), self.guard, namespace="agent")
         result = publisher.publish(
             "test", metadata={"principal_id": "forged"},
