@@ -76,7 +76,7 @@ These require an injected ApprovalProvider to verify a signed, short-lived, sing
 
 Principal.authenticated is not proof of identity. SecurityManager now requires a credential and a configured verifier, which validates the signed token and checks its subject and permission claims. Never construct a trusted Principal from an untrusted model response, user prompt, web page or tool output.
 
-The new `identity_auth.py` implements local username/password authentication (PBKDF2-HMAC-SHA256), HS256 signed short-lived access tokens, opaque refresh tokens stored as hashes, refresh rotation, token revocation and account disablement. `SecurityManager` now requires a configured principal verifier and checks the signed credential instead of trusting `authenticated=True`. `security_integrations.py` adds SQLite audit persistence and HMAC-signed, short-lived, single-use approvals. OAuth/OIDC federation, managed secret vault integration, tamper-evident external audit, approval user interface, distributed revocation and sandboxing remain future integrations.
+`identity_auth.py` implements local username/password authentication (PBKDF2-HMAC-SHA256), HS256 short-lived access tokens with issuer/audience/time validation, hashed rotating refresh tokens, immediate access-token revocation, account disablement, password change, permission-change invalidation and per-username login throttling. `security_integrations.py` separates the runtime approval verifier from an operator-side issuer and provides SQLite audit persistence. `security_boundary.py` supplies fail-closed adapters for tools, memory and event publishing. These adapters must wrap the actual objects before those objects are exposed to agents; unwrapped code paths are not protected.
 
 ## 6. Runtime lifecycle
 
@@ -118,7 +118,7 @@ Run the focused tests from the implementation directory/package context:
 python -m unittest discover -s ENGINEERING/CORE/IMPLEMENTATION -p test_*.py -v
 ```
 
-The test suite covers explicit allow, missing policy denial, unauthenticated denial, high-impact approval denial, emergency stop, exception on denied require, and audit record creation.
+The test suite covers authentication/token lifecycle, stale permissions, login throttling, approval verification, audit persistence, and fail-closed tool/memory/event adapters.
 
 These tests are source-level unit tests. They do not establish full Runtime integration or production security.
 
