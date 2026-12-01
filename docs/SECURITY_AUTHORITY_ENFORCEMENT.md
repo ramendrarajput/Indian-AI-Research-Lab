@@ -1,6 +1,6 @@
 # PROJECT BRAHMA — SECURITY & AUTHORITY ENFORCEMENT LAYER
 
-**Status:** Initial implementation (foundation; not production security certification)  
+**Status:** Authentication and authorization foundation implemented on `security/authentication-foundation` (not production security certification)  
 **Layer:** Core Kernel  
 **Implementation:** `ENGINEERING/CORE/IMPLEMENTATION/security_manager.py`
 
@@ -76,7 +76,7 @@ These require an injected `ApprovalProvider` to verify a reference against the e
 
 `Principal.authenticated` is a trusted assertion from the authentication boundary, not proof of identity by itself. Never accept a Principal constructed from an untrusted model response, user prompt, web page or tool output. Production integration must inject a verified identity produced by a real authenticator (for example, a signed token or mutually authenticated service identity).
 
-The initial module does not implement password authentication, OAuth/JWT verification, cryptographic identity, role/attribute policy language, secret vault, persistent tamper-evident audit storage, approval UI, distributed revocation or sandboxing.
+The new `identity_auth.py` implements local username/password authentication (PBKDF2-HMAC-SHA256), HS256 signed short-lived access tokens, opaque refresh tokens stored as hashes, refresh rotation, token revocation and account disablement. `SecurityManager` now requires a configured principal verifier and checks the signed credential instead of trusting `authenticated=True`. `security_integrations.py` adds SQLite audit persistence and HMAC-signed, short-lived, single-use approvals. OAuth/OIDC federation, managed secret vault integration, tamper-evident external audit, approval user interface, distributed revocation and sandboxing remain future integrations.
 
 ## 6. Runtime lifecycle
 
