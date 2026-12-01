@@ -1,10 +1,10 @@
 """
 Project BRAHMA — Security & Authority Enforcement Layer.
 
-This first implementation provides deterministic, deny-by-default authorization.
-It does not claim to provide production authentication, durable audit storage,
-cryptographic secret storage, or a human-approval UI. Those are injected
-integrations and remain explicit future work.
+Provides deterministic, deny-by-default authorization and requires a trusted
+credential verifier before evaluating permissions or policy. Durable audit and
+approval verification are injected integrations; see identity_auth.py and
+security_integrations.py for local implementations.
 """
 from __future__ import annotations
 
