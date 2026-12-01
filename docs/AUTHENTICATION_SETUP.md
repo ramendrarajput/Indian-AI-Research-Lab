@@ -19,6 +19,7 @@ Optional database path variables:
 - `BRAHMA_AUTH_DB` (default `data/identity.sqlite3`)
 - `BRAHMA_SECURITY_AUDIT_DB` (default `data/security_audit.sqlite3`)
 - `BRAHMA_APPROVAL_DB` (default `data/security_approvals.sqlite3`)
+- `BRAHMA_AUTH_POLICY_FILE` (optional JSON array of explicit allow rules; no grants exist by default)
 
 ## 2. Create the first account from a trusted operator-only bootstrap
 
@@ -43,7 +44,23 @@ auth.create_user(
 Grant only the permissions required. Do not expose this bootstrap operation
 through an agent, chat prompt, browser client, or public API.
 
-## 3. Authenticate and authorize
+## 3. Configure explicit authorization rules
+
+Create a protected policy file outside source control, for example:
+
+```json
+[
+  {
+    "principal_id": "user:REPLACE_WITH_REAL_USER_ID",
+    "action": "memory.read",
+    "resource": "memory:public"
+  }
+]
+```
+
+Set `BRAHMA_AUTH_POLICY_FILE` to this file. Rules are exact-match unless a trusted bootstrap policy deliberately uses a wildcard. Do not grant wildcard permissions to agents or ordinary users.
+
+## 4. Authenticate and authorize
 
 ```python
 from ENGINEERING.CORE.IMPLEMENTATION.security_manager import AuthorizationRequest
@@ -61,12 +78,11 @@ decision = runtime.security_manager.require(
 )
 ```
 
-Access tokens expire in 15 minutes by default. Refresh tokens are opaque,
-stored only as SHA-256 hashes, and rotated on every refresh. Treat both tokens
+Access tokens expire in 15 minutes by default and can be immediately revoked by JWT ID. Refresh tokens are opaque, stored only as SHA-256 hashes, and rotated on every refresh. Treat both tokens
 as secrets. Keep refresh tokens server-side or in a platform-protected secure
 storage mechanism; do not put them in URLs or browser localStorage.
 
-## 4. Current limitations
+## 5. Current limitations
 
 This branch supplies local password authentication, access-token verification,
 refresh rotation, account disablement, SQLite audit persistence and signed
