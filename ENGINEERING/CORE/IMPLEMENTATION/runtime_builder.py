@@ -17,6 +17,7 @@ from .runtime_context import RuntimeContext
 from .security_manager import SecurityManager, PolicyRule
 from .identity_auth import IdentityAuthService
 from .security_integrations import SQLiteAuditSink, SignedApprovalProvider
+from .security_boundary import ExecutionGuard
 
 
 class RuntimeBuilder:
@@ -97,6 +98,7 @@ class RuntimeBuilder:
             audit_sink=audit_sink,
             principal_verifier=verifier,
         )
+        context.execution_guard = ExecutionGuard(context.security_manager)
 
     def _build_observability(self, context: RuntimeContext) -> None:
         context.logger = None
