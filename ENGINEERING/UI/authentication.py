@@ -73,6 +73,14 @@ def require_authenticated_user():
         st.stop()
 
     if "app.access" not in principal.permissions:
+        try:
+            auth.revoke_session(
+                st.session_state.get("brahma_access_token", ""),
+                st.session_state.get("brahma_refresh_token", ""),
+            )
+        except AuthenticationError:
+            pass
+        _clear_session()
         st.error("This account is authenticated but is not authorized to use the BRAHMA application.")
         st.stop()
 
@@ -85,6 +93,8 @@ def require_authenticated_user():
                     st.session_state.get("brahma_access_token", ""),
                     st.session_state.get("brahma_refresh_token", ""),
                 )
+            except AuthenticationError:
+                pass
             finally:
                 _clear_session()
             st.rerun()
