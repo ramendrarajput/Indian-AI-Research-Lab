@@ -37,7 +37,7 @@ auth = IdentityAuthService(
 auth.create_user(
     "operator",
     "replace-with-a-unique-password-of-at-least-12-characters",
-    permissions=["security.permission_change"],
+    permissions=["app.access", "security.permission_change"],
 )
 ```
 
@@ -152,3 +152,14 @@ JWTs validate issuer, audience, type, signature, not-before, issue and expiry
 times. Permission changes invalidate old access tokens by comparing current
 database grants; password changes revoke refresh sessions. Expired token rows
 can be cleaned with `prune_expired_tokens()`.
+
+
+## Streamlit application login
+
+The main `app.py` entry point now calls
+`ENGINEERING.UI.authentication.require_authenticated_user()` before rendering
+application pages. It stores access and refresh tokens in server-side
+`st.session_state`, rotates refresh tokens, revokes both tokens on sign-out,
+and requires the explicit `app.access` permission. There is no public
+self-registration or default account. Create users from a trusted host-side
+administrator process and grant `app.access` only to approved users.
