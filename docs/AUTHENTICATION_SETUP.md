@@ -84,20 +84,18 @@ storage mechanism; do not put them in URLs or browser localStorage.
 
 ## 5. Current limitations
 
-This branch supplies local password authentication, access-token verification,
-refresh rotation, account disablement, SQLite audit persistence and signed
-single-use approval references. It is not a complete public web authentication
-server. An API/Streamlit login adapter, CSRF protections, login throttling,
-password reset/MFA, OAuth/OIDC, managed key vault and operator approval UI are
-not included. SQLite audit is durable but not tamper-evident. Access JWTs can
-remain usable until their short expiry unless the account is disabled; immediate
-per-token access-token denylisting is a follow-up requirement.
+The local authentication provider, Streamlit login gate, token rotation/revocation,
+per-username throttling, SQLite audit and signed approval verification are
+implemented in this branch. This is not a production identity platform.
+OAuth/OIDC, MFA, password reset, IP/device rate limiting, managed secret vault,
+signing-key rotation, remote tamper-evident audit, authenticated human approval
+UI, and full wrapping of every legacy execution path still require deployment
+integration. SQLite audit is durable local storage, not tamper-proof.
 
 Before production: restrict database filesystem permissions, use encrypted
-backups and TLS, deploy secret management and key rotation, add rate limiting
-and MFA, integrate enforcement at every protected execution boundary, and run
-independent security testing.
-
+backups and TLS, deploy secret management and key rotation, add gateway rate
+limiting and MFA, integrate enforcement at every protected execution boundary,
+and run independent security testing.
 
 ## Execution-boundary enforcement adapters
 
@@ -149,8 +147,7 @@ Login throttling is applied per normalized username in the local SQLite store.
 Deployments must additionally rate-limit by IP/device at the reverse proxy or
 API gateway, because username-only throttling cannot stop distributed attacks.
 JWTs validate issuer, audience, type, signature, not-before, issue and expiry
-times. Permission changes invalidate old access tokens by comparing current
-database grants; password changes revoke refresh sessions. Expired token rows
+times. Permission and password changes invalidate existing access tokens using the credential-version claim and revoke refresh sessions. Expired token rows
 can be cleaned with `prune_expired_tokens()`.
 
 
