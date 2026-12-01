@@ -32,6 +32,35 @@ class IdentityAuthTests(unittest.TestCase):
         self.assertEqual(uid, identity.subject)
         self.assertIn("memory.read", identity.permissions)
 
+    def test_password_change_revokes_refresh_and_stales_access_token(self):
+        uid = self.auth.create_user("researcher", "a-very-long-password", ["memory.read"])
+        pair = self.auth.authenticate("researcher", "a-very-long-password")
+        self.auth.change_password(uid, "a-new-long-password")
+        with self.assertRaises(AuthenticationError):
+            self.auth.verify_access_token(pair.access_token)
+        with self.assertRaises(AuthenticationError):
+            self.auth.refresh(pair.refresh_token)
+        replacement = self.auth.authenticate("researcher", "a-new-long-password")
+        self.assertEqual(self.auth.verify_access_token(replacement.access_token).subject, uid)
+
+    def test_permission_change_invalidates_old_access_token(self):
+        uid = self.auth.create_user("researcher", "a-very-long-password", ["memory.read"])
+        pair = self.auth.authenticate("researcher", "a-very-long-password")
+        self.auth.set_user_permissions(uid, ["memory.write"])
+        with self.assertRaises(AuthenticationError):
+            self.auth.verify_access_token(pair.access_token)
+        updated = self.auth.authenticate("researcher", "a-very-long-password")
+        identity = self.auth.verify_access_token(updated.access_token)
+        self.assertEqual(identity.permissions, frozenset({"memory.write"}))
+
+    def test_login_throttling_activates_after_repeated_failures(self):
+        self.auth.create_user("researcher", "a-very-long-password")
+        for _ in range(self.auth.max_failed_attempts):
+            with self.assertRaises(AuthenticationError):
+                self.auth.authenticate("researcher", "wrong-password")
+        with self.assertRaisesRegex(AuthenticationError, "locked"):
+            self.auth.authenticate("researcher", "a-very-long-password")
+
     def test_invalid_password_rejected(self):
         self.auth.create_user("researcher", "a-very-long-password")
         with self.assertRaises(AuthenticationError):
