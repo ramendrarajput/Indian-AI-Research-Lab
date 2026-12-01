@@ -60,7 +60,7 @@ class BoundaryTests(unittest.TestCase):
         memory = SecuredMemory(Memory(), self.guard, namespace="private")
         self.assertEqual(memory.remember("secret", principal=self.principal), "secret")
         self.assertEqual(memory.recall("secret", principal=self.principal), ["secret"])
-        with self.assertRaises(PermissionError):
+        with self.assertRaises(AuthorizationError):
             memory.recall("secret", principal=Principal("user:2", authenticated=False))
 
     def test_event_publisher_binds_principal_metadata(self):
