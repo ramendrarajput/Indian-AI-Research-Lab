@@ -45,6 +45,15 @@ class IdentityAuthTests(unittest.TestCase):
             self.auth.refresh(first.refresh_token)
         self.assertTrue(self.auth.verify_access_token(second.access_token).subject)
 
+    def test_access_token_revocation_is_immediate(self):
+        self.auth.create_user("researcher", "a-very-long-password")
+        pair = self.auth.authenticate("researcher", "a-very-long-password")
+        self.auth.revoke_session(pair.access_token, pair.refresh_token)
+        with self.assertRaises(AuthenticationError):
+            self.auth.verify_access_token(pair.access_token)
+        with self.assertRaises(AuthenticationError):
+            self.auth.refresh(pair.refresh_token)
+
     def test_disabled_user_access_token_rejected(self):
         uid = self.auth.create_user("researcher", "a-very-long-password")
         pair = self.auth.authenticate("researcher", "a-very-long-password")
