@@ -11,10 +11,10 @@ from __future__ import annotations
 
 import uuid
 import os
-from pathlib import Path
+import json
 
 from .runtime_context import RuntimeContext
-from .security_manager import SecurityManager
+from .security_manager import SecurityManager, PolicyRule
 from .identity_auth import IdentityAuthService
 from .security_integrations import SQLiteAuditSink, SignedApprovalProvider
 
@@ -80,7 +80,19 @@ class RuntimeBuilder:
                 signing_key=signing_key,
             )
             verifier = context.identity_auth.verify_access_token
+        policy_path = os.getenv("BRAHMA_AUTH_POLICY_FILE")
+        rules = ()
+        if policy_path:
+            with open(policy_path, "r", encoding="utf-8") as policy_file:
+                raw_rules = json.load(policy_file)
+            if not isinstance(raw_rules, list):
+                raise RuntimeError("BRAHMA_AUTH_POLICY_FILE must contain a JSON list")
+            try:
+                rules = tuple(PolicyRule(**item) for item in raw_rules)
+            except (TypeError, ValueError) as exc:
+                raise RuntimeError("Invalid BRAHMA authorization policy file") from exc
         context.security_manager = SecurityManager(
+            rules=rules,
             approval_provider=approval_provider,
             audit_sink=audit_sink,
             principal_verifier=verifier,
