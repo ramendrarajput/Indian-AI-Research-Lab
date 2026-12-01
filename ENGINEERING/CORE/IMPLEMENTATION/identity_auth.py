@@ -264,6 +264,12 @@ class IdentityAuthService:
         })
         return TokenPair(access, new_refresh, expires_in=self.access_ttl_seconds)
 
+    def principal_from_access_token(self, token: str):
+        """Build a Principal only after cryptographic access-token verification."""
+        identity = self.verify_access_token(token)
+        from .security_manager import Principal
+        return Principal(principal_id=identity.subject, permissions=identity.permissions, authenticated=True, credential=token)
+
     def revoke_refresh_token(self, refresh_token: str) -> None:
         with self._connect() as db:
             db.execute(
