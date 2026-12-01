@@ -1,6 +1,6 @@
 # PROJECT BRAHMA — SECURITY & AUTHORITY ENFORCEMENT LAYER
 
-**Status:** Initial implementation (foundation; not production security certification)  
+**Status:** Authentication and authorization foundation implemented on `security/authentication-foundation` (not production security certification)  
 **Layer:** Core Kernel  
 **Implementation:** `ENGINEERING/CORE/IMPLEMENTATION/security_manager.py`
 
@@ -45,15 +45,15 @@ The enforcement layer is a Kernel service, not an agent tool. Protected componen
 
 ## 3. Current implementation
 
-The initial Python implementation provides:
+The current implementation provides:
 
 - immutable `Principal`, `AuthorizationRequest`, `PolicyRule`, `AuthorizationDecision`, and `AuditRecord` data structures;
 - explicit permission **and** policy matching;
 - deny-by-default authorization;
-- rejection of unauthenticated principals;
+- cryptographic verification of signed access-token credentials; a boolean authenticated flag alone is insufficient;
 - mandatory approval-provider verification for the configured high-impact action set;
 - emergency stop that blocks subsequent authorization requests;
-- audit records for allow and deny decisions;
+- in-memory and SQLite-persisted audit records for allow and deny decisions;
 - fail-closed behavior when an injected audit sink fails;
 - RuntimeBuilder construction and StartupSequence initialization.
 
@@ -70,17 +70,17 @@ The first implementation treats these action identifiers as high-impact:
 - `system.execute_physical_action`
 - `external.send_sensitive`
 
-These require an injected `ApprovalProvider` to verify a reference against the exact principal, action and resource. A string reference by itself is not approval. No approval provider is configured by the default RuntimeBuilder, so these operations are denied.
+These require an injected ApprovalProvider to verify a signed, short-lived, single-use reference bound to the exact principal, action and resource. The approval primitive must only be exposed to an authenticated operator workflow; no human approval UI is included. If the approval signing key is not configured, these operations are denied.
 
 ## 5. Trust and identity boundary
 
-`Principal.authenticated` is a trusted assertion from the authentication boundary, not proof of identity by itself. Never accept a Principal constructed from an untrusted model response, user prompt, web page or tool output. Production integration must inject a verified identity produced by a real authenticator (for example, a signed token or mutually authenticated service identity).
+Principal.authenticated is not proof of identity. SecurityManager now requires a credential and a configured verifier, which validates the signed token and checks its subject and permission claims. Never construct a trusted Principal from an untrusted model response, user prompt, web page or tool output.
 
-The initial module does not implement password authentication, OAuth/JWT verification, cryptographic identity, role/attribute policy language, secret vault, persistent tamper-evident audit storage, approval UI, distributed revocation or sandboxing.
+The new `identity_auth.py` implements local username/password authentication (PBKDF2-HMAC-SHA256), HS256 signed short-lived access tokens, opaque refresh tokens stored as hashes, refresh rotation, token revocation and account disablement. `SecurityManager` now requires a configured principal verifier and checks the signed credential instead of trusting `authenticated=True`. `security_integrations.py` adds SQLite audit persistence and HMAC-signed, short-lived, single-use approvals. OAuth/OIDC federation, managed secret vault integration, tamper-evident external audit, approval user interface, distributed revocation and sandboxing remain future integrations.
 
 ## 6. Runtime lifecycle
 
-1. RuntimeBuilder constructs SecurityManager with no grants by default.
+1. RuntimeBuilder constructs SecurityManager with no grants by default, wires SQLite audit, and loads the identity verifier only when BRAHMA_AUTH_SIGNING_KEY is configured. An optional trusted JSON policy file is loaded through BRAHMA_AUTH_POLICY_FILE.
 2. StartupSequence initializes it before Event Bus, Memory and Kernel activation.
 3. A missing manager blocks startup.
 4. Protected operations request authorization immediately before side effects.
@@ -106,7 +106,7 @@ Never authorize once and reuse the decision for unrelated actions, resources or 
 
 ## 8. Audit
 
-The in-memory audit list is useful for tests and development only. Production must inject a durable audit sink with access controls, retention policy, integrity protection, clock strategy and monitoring. Audit records must not contain secrets or raw sensitive payloads.
+RuntimeBuilder configures a SQLite audit sink by default. SQLite provides durable local records, but it is not tamper-evident or a substitute for a remote append-only audit service. Audit records must not contain secrets or raw sensitive payloads.
 
 If a configured audit sink fails, an allow decision is converted to denial. Denial records are retained locally; production deployments must alert if durable audit delivery fails.
 
@@ -115,7 +115,7 @@ If a configured audit sink fails, an allow decision is converted to denial. Deni
 Run the focused tests from the implementation directory/package context:
 
 ```bash
-python -m unittest test_security_manager.py -v
+python -m unittest discover -s ENGINEERING/CORE/IMPLEMENTATION -p test_*.py -v
 ```
 
 The test suite covers explicit allow, missing policy denial, unauthenticated denial, high-impact approval denial, emergency stop, exception on denied require, and audit record creation.
@@ -136,8 +136,8 @@ These tests are source-level unit tests. They do not establish full Runtime inte
 
 ## 11. Security status
 
-**Implemented in this commit:** authorization foundation, explicit policy/permission checks, fail-closed high-impact approval gate, emergency stop, in-memory audit, startup construction and unit tests.
+**Implemented in this branch:** local password authentication, signed access JWTs, rotating refresh tokens, access/refresh revocation, account disablement, verified-principal enforcement, optional trusted policy loading, SQLite audit, signed one-time approvals, emergency stop, RuntimeBuilder wiring, tests and CI.
 
-**Not yet implemented:** production authentication, durable audit, cryptographic approvals, secrets vault, complete enforcement across every runtime subsystem, sandboxing and external security assessment.
+**Still not production-complete:** OAuth/OIDC, MFA, managed secret vault/key rotation, remote tamper-evident audit, authenticated approval UI, universal enforcement at all runtime execution boundaries, sandboxing and independent security assessment.
 
 Do not describe the Runtime as fully secured until these gaps are closed and verified.
