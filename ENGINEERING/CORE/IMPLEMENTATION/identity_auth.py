@@ -128,7 +128,8 @@ class IdentityAuthService:
                     permissions_json TEXT NOT NULL,
                     disabled INTEGER NOT NULL DEFAULT 0,
                     created_at INTEGER NOT NULL,
-                    updated_at INTEGER NOT NULL
+                    updated_at INTEGER NOT NULL,
+                    auth_version INTEGER NOT NULL DEFAULT 1
                 );
                 CREATE TABLE IF NOT EXISTS brahma_refresh_tokens (
                     token_hash TEXT PRIMARY KEY,
@@ -158,6 +159,8 @@ class IdentityAuthService:
             user_columns = {r["name"] for r in db.execute("PRAGMA table_info(brahma_users)")}
             if "updated_at" not in user_columns:
                 db.execute("ALTER TABLE brahma_users ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0")
+            if "auth_version" not in user_columns:
+                db.execute("ALTER TABLE brahma_users ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 1")
             revoked_columns = {r["name"] for r in db.execute("PRAGMA table_info(brahma_revoked_access_tokens)")}
             if "user_id" not in revoked_columns:
                 db.execute("ALTER TABLE brahma_revoked_access_tokens ADD COLUMN user_id TEXT NOT NULL DEFAULT ''")
@@ -249,7 +252,9 @@ class IdentityAuthService:
             raise AuthenticationError("Invalid username or password")
         with self._db() as db:
             db.execute("DELETE FROM brahma_login_attempts WHERE username_key = ?", (username_key,))
-        return self._issue_pair(user["user_id"], json.loads(user["permissions_json"]))
+        return self._issue_pair(
+            user["user_id"], json.loads(user["permissions_json"]), user["auth_version"]
+        )
 
     def _sign_jwt(self, claims: dict) -> str:
         header = _b64e(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
@@ -258,18 +263,21 @@ class IdentityAuthService:
         signature = _b64e(hmac.new(self._key, signing_input, hashlib.sha256).digest())
         return f"{header}.{payload}.{signature}"
 
-    def _issue_access(self, user_id: str, permissions: list[str], now: int) -> tuple[str, str]:
+    def _issue_access(
+        self, user_id: str, permissions: list[str], auth_version: int, now: int
+    ) -> tuple[str, str]:
         token_id = str(uuid.uuid4())
         token = self._sign_jwt({
             "iss": self.issuer, "aud": self.audience, "sub": user_id,
             "iat": now, "nbf": now, "exp": now + self.access_ttl_seconds,
             "jti": token_id, "typ": "access", "permissions": permissions,
+            "ver": auth_version,
         })
         return token, token_id
 
-    def _issue_pair(self, user_id: str, permissions: list[str]) -> TokenPair:
+    def _issue_pair(self, user_id: str, permissions: list[str], auth_version: int) -> TokenPair:
         now = int(time.time())
-        access, _ = self._issue_access(user_id, permissions, now)
+        access, _ = self._issue_access(user_id, permissions, auth_version, now)
         refresh = secrets.token_urlsafe(48)
         with self._db() as db:
             db.execute(
@@ -303,12 +311,14 @@ class IdentityAuthService:
             subject, token_id = claims.get("sub"), claims.get("jti")
             if not isinstance(subject, str) or not subject or not isinstance(token_id, str) or not token_id:
                 raise AuthenticationError("Required token claims are missing")
+            if type(claims.get("ver")) is not int or claims["ver"] < 1:
+                raise AuthenticationError("Invalid credential version")
             token_permissions = claims.get("permissions")
             if not isinstance(token_permissions, list) or any(not isinstance(p, str) for p in token_permissions):
                 raise AuthenticationError("Invalid permissions claim")
             with self._db() as db:
                 user = db.execute(
-                    "SELECT disabled, permissions_json FROM brahma_users WHERE user_id = ?",
+                    "SELECT disabled, permissions_json, auth_version FROM brahma_users WHERE user_id = ?",
                     (subject,),
                 ).fetchone()
                 revoked = db.execute(
@@ -318,8 +328,8 @@ class IdentityAuthService:
             if user is None or user["disabled"]:
                 raise AuthenticationError("Identity is disabled or unavailable")
             current_permissions = frozenset(json.loads(user["permissions_json"]))
-            if frozenset(token_permissions) != current_permissions:
-                raise AuthenticationError("Token permissions are stale")
+            if frozenset(token_permissions) != current_permissions or claims["ver"] != user["auth_version"]:
+                raise AuthenticationError("Token credentials or permissions are stale")
             if revoked is not None:
                 raise AuthenticationError("Access token has been revoked")
             return TokenIdentity(subject, current_permissions, token_id, claims["exp"])
@@ -336,7 +346,7 @@ class IdentityAuthService:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
                 """SELECT r.user_id, r.expires_at, r.revoked_at,
-                          u.permissions_json, u.disabled
+                          u.permissions_json, u.disabled, u.auth_version
                    FROM brahma_refresh_tokens r
                    JOIN brahma_users u ON u.user_id = r.user_id
                    WHERE r.token_hash = ?""",
@@ -354,7 +364,7 @@ class IdentityAuthService:
                 (_hash_token(new_refresh), row["user_id"], now + self.refresh_ttl_seconds, now),
             )
             db.commit()
-        access, _ = self._issue_access(row["user_id"], permissions, now)
+        access, _ = self._issue_access(row["user_id"], permissions, row["auth_version"], now)
         return TokenPair(access, new_refresh, expires_in=self.access_ttl_seconds)
 
     def principal_from_access_token(self, token: str):
@@ -413,7 +423,7 @@ class IdentityAuthService:
         grants = self._validate_permissions(permissions)
         with self._db() as db:
             cursor = db.execute(
-                "UPDATE brahma_users SET permissions_json = ?, updated_at = ? WHERE user_id = ?",
+                "UPDATE brahma_users SET permissions_json = ?, updated_at = ?, auth_version = auth_version + 1 WHERE user_id = ?",
                 (json.dumps(grants), int(time.time()), user_id),
             )
             if cursor.rowcount != 1:
@@ -432,7 +442,7 @@ class IdentityAuthService:
         with self._db() as db:
             cursor = db.execute(
                 """UPDATE brahma_users SET password_salt = ?, password_hash = ?,
-                   password_iterations = ?, updated_at = ? WHERE user_id = ?""",
+                   password_iterations = ?, updated_at = ?, auth_version = auth_version + 1 WHERE user_id = ?""",
                 (salt, digest, self.password_iterations, now, user_id),
             )
             if cursor.rowcount != 1:
@@ -445,7 +455,7 @@ class IdentityAuthService:
     def set_user_disabled(self, user_id: str, disabled: bool = True) -> None:
         with self._db() as db:
             cursor = db.execute(
-                "UPDATE brahma_users SET disabled = ?, updated_at = ? WHERE user_id = ?",
+                "UPDATE brahma_users SET disabled = ?, updated_at = ?, auth_version = auth_version + 1 WHERE user_id = ?",
                 (int(disabled), int(time.time()), user_id),
             )
             if cursor.rowcount != 1:
