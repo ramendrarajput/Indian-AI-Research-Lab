@@ -76,7 +76,7 @@ These require an injected ApprovalProvider to verify a signed, short-lived, sing
 
 Principal.authenticated is not proof of identity. SecurityManager now requires a credential and a configured verifier, which validates the signed token and checks its subject and permission claims. Never construct a trusted Principal from an untrusted model response, user prompt, web page or tool output.
 
-`identity_auth.py` implements local username/password authentication (PBKDF2-HMAC-SHA256), HS256 short-lived access tokens with issuer/audience/time validation, hashed rotating refresh tokens, immediate access-token revocation, account disablement, password change, permission-change invalidation and per-username login throttling. `security_integrations.py` separates the runtime approval verifier from an operator-side issuer and provides SQLite audit persistence. `security_boundary.py` supplies fail-closed adapters for tools, memory and event publishing. These adapters must wrap the actual objects before those objects are exposed to agents; unwrapped code paths are not protected.
+`identity_auth.py` implements local username/password authentication (PBKDF2-HMAC-SHA256), HS256 short-lived access tokens with issuer/audience/time validation, hashed rotating refresh tokens, immediate access-token revocation, account disablement, password change, permission-change invalidation and per-username login throttling. `security_integrations.py` separates the runtime approval verifier from an operator-side issuer and provides SQLite audit persistence. `security_boundary.py` supplies fail-closed adapters for tools, memory and event publishing. The main Streamlit `app.py` now requires a verified login and `app.access` permission, with server-side session token rotation and logout revocation. These adapters must wrap the actual objects before those objects are exposed to agents; unwrapped code paths are not protected.
 
 ## 6. Runtime lifecycle
 
@@ -122,22 +122,21 @@ The test suite covers authentication/token lifecycle, stale permissions, login t
 
 These tests are source-level unit tests. They do not establish full Runtime integration or production security.
 
-## 10. Required next phases
+## 10. Remaining production work
 
-1. Implement and inject a real authentication provider; make trusted principal creation inaccessible to agents.
-2. Define typed resource identifiers, policy versioning, policy administration and safe policy reload.
-3. Add a human approval service with signed, expiring, single-use, action/resource-bound approvals.
-4. Add durable tamper-evident audit storage and alerting.
-5. Add secret management backed by OS vault / managed secret store.
-6. Integrate enforcement into Tool, Service, Memory, Event Bus, Provider, Plugin and device execution boundaries.
-7. Add capability revocation, session expiry, rate limits, sandboxing and resource quotas.
-8. Add integration, abuse-case, concurrency, failure-injection and penetration tests.
-9. Conduct independent security review before enabling high-impact autonomous actions.
+1. Integrate OAuth2/OIDC federation, MFA and secure password-reset workflows if external identity is required.
+2. Deploy managed secret storage, signing-key rotation and secure multi-instance key distribution.
+3. Connect `TrustedApprovalIssuer` to an authenticated human approval UI with dual control and operator audit.
+4. Move SQLite audit to remote append-only/tamper-evident storage with monitoring and alerting.
+5. Wrap every actual Tool, Service, Memory, Event Bus, Provider, Plugin and device side-effect path; audit legacy entry points and bypasses. The adapters are available, but the repository's legacy runtime and global memory/event-bus paths are not yet universally wrapped.
+6. Add IP/device rate limiting at the API gateway, CSRF protection, sandboxing and resource quotas.
+7. Add full Runtime integration, concurrency, failure-injection, abuse-case and penetration tests.
+8. Conduct independent security review before enabling high-impact autonomous actions.
 
 ## 11. Security status
 
-**Implemented in this branch:** local password authentication, signed access JWTs, rotating refresh tokens, access/refresh revocation, account disablement, verified-principal enforcement, optional trusted policy loading, SQLite audit, signed one-time approvals, emergency stop, RuntimeBuilder wiring, tests and CI.
+**Implemented in this branch:** local password authentication, signed access JWTs, rotating refresh tokens, access/refresh revocation, password/permission-change invalidation, account disablement, per-username login throttling, verified-principal enforcement, optional trusted policy loading, SQLite audit, separated approval issuer/verifier, execution-boundary adapters, Streamlit login/logout gate, emergency stop, RuntimeBuilder wiring, tests and CI.
 
-**Still not production-complete:** OAuth/OIDC, MFA, managed secret vault/key rotation, remote tamper-evident audit, authenticated approval UI, universal enforcement at all runtime execution boundaries, sandboxing and independent security assessment.
+**Still not production-complete:** managed secret vault/key rotation, remote tamper-evident audit, authenticated approval UI, universal enforcement across legacy runtime paths, IP/device throttling, sandboxing and independent security assessment. OAuth/OIDC and MFA remain optional external identity integrations.
 
 Do not describe the Runtime as fully secured until these gaps are closed and verified.
