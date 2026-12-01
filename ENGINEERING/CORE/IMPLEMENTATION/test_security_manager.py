@@ -79,7 +79,7 @@ class SecurityManagerTests(unittest.TestCase):
                     and kwargs["approval_reference"] == "signed-ref"
                 )
 
-        principal = Principal("operator:1", frozenset({"data.delete"}), authenticated=True)
+        principal = Principal("operator:1", frozenset({"data.delete"}), authenticated=True, credential="valid")
         manager = SecurityManager(
             rules=[PolicyRule("operator:1", "data.delete", "record:42")],
             approval_provider=Approver(),
