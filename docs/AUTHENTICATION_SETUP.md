@@ -78,7 +78,7 @@ decision = runtime.security_manager.require(
 )
 ```
 
-Access tokens expire in 15 minutes by default and can be immediately revoked by JWT ID. Refresh tokens are opaque, stored only as SHA-256 hashes, and rotated on every refresh. Treat both tokens
+Access tokens expire in 15 minutes by default and validate issuer, audience, type, signature and time claims; they can be immediately revoked by JWT ID. Refresh tokens are opaque, stored only as SHA-256 hashes, and rotated on every refresh. Treat both tokens
 as secrets. Keep refresh tokens server-side or in a platform-protected secure
 storage mechanism; do not put them in URLs or browser localStorage.
 
@@ -97,3 +97,58 @@ Before production: restrict database filesystem permissions, use encrypted
 backups and TLS, deploy secret management and key rotation, add rate limiting
 and MFA, integrate enforcement at every protected execution boundary, and run
 independent security testing.
+
+
+## Execution-boundary enforcement adapters
+
+Authentication alone does not protect a side effect. Before exposing an existing
+tool, memory engine or event publisher to an agent, wrap it with the guards in
+`ENGINEERING.CORE.IMPLEMENTATION.security_boundary`:
+
+```python
+from ENGINEERING.CORE.IMPLEMENTATION.security_boundary import (
+    ExecutionGuard, SecuredTool, SecuredMemory, SecuredEventPublisher
+)
+
+guard = ExecutionGuard(runtime.security_manager)
+calculator = SecuredTool(
+    existing_calculator, guard,
+    action="tool.run", resource="tool:calculator",
+)
+private_memory = SecuredMemory(
+    existing_memory, guard, namespace="private",
+)
+events = SecuredEventPublisher(
+    existing_event_publisher, guard, namespace="agent",
+)
+
+# A verified principal must come from the configured identity provider.
+principal = runtime.identity_auth.principal_from_access_token(access_token)
+result = calculator.execute(2, 3, principal=principal)
+notes = private_memory.recall("project notes", principal=principal)
+```
+
+The adapter performs authorization immediately before delegating to the wrapped
+component. Do not pass the raw underlying tool/memory/publisher to an untrusted
+agent if you expect the wrapper to enforce access. Use a distinct resource
+namespace per tenant or security domain. Add explicit permission and policy
+entries for each action/resource pair.
+
+## Approval issuance boundary
+
+The runtime verifier is `SignedApprovalProvider`. The separate
+`TrustedApprovalIssuer` is an operator-side primitive and must remain inside
+a trusted administrative process. Do not inject it into agent context, tool
+registries, prompts, plugins or public endpoints. A human approval interface,
+operator authentication, dual control and approval notifications still need
+to be supplied by the deployment.
+
+## Password and token lifecycle
+
+Login throttling is applied per normalized username in the local SQLite store.
+Deployments must additionally rate-limit by IP/device at the reverse proxy or
+API gateway, because username-only throttling cannot stop distributed attacks.
+JWTs validate issuer, audience, type, signature, not-before, issue and expiry
+times. Permission changes invalidate old access tokens by comparing current
+database grants; password changes revoke refresh sessions. Expired token rows
+can be cleaned with `prune_expired_tokens()`.
