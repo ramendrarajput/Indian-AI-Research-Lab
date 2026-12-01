@@ -5,8 +5,14 @@ No default user or password is created automatically.
 
 ## 1. Configure secrets
 
-Generate independent random keys (at least 32 bytes each) and store them in your
-deployment secret manager or protected environment variables:
+Generate independent random keys (at least 32 random bytes each) and store them in your
+deployment secret manager or protected environment variables. Example generation command:
+
+```powershell
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Run it separately for each key; never reuse one key for authentication, approvals and audit.
 
 - `BRAHMA_AUTH_SIGNING_KEY`: signs access JWTs.
 - `BRAHMA_APPROVAL_SIGNING_KEY`: signs short-lived, one-time approval references.
