@@ -28,6 +28,7 @@ class Principal:
     principal_id: str
     permissions: frozenset[str] = field(default_factory=frozenset)
     authenticated: bool = False
+    credential: Optional[str] = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if not self.principal_id.strip():
@@ -116,10 +117,12 @@ class SecurityManager:
         rules: Iterable[PolicyRule] = (),
         approval_provider: Optional[ApprovalProvider] = None,
         audit_sink: Optional[AuditSink] = None,
+        principal_verifier: Optional[Callable[[str], object]] = None,
     ) -> None:
         self._rules = tuple(rules)
         self._approval_provider = approval_provider
         self._audit_sink = audit_sink
+        self._principal_verifier = principal_verifier
         self._audit_records: list[AuditRecord] = []
         self._lock = RLock()
         self._initialized = False
@@ -157,6 +160,14 @@ class SecurityManager:
                 return self._deny(request, "emergency_stop_active")
             if not request.principal.authenticated:
                 return self._deny(request, "principal_not_authenticated")
+            if self._principal_verifier is None or not request.principal.credential:
+                return self._deny(request, "trusted_authentication_provider_required")
+            try:
+                verified = self._principal_verifier(request.principal.credential)
+                if verified.subject != request.principal.principal_id or verified.permissions != request.principal.permissions:
+                    return self._deny(request, "principal_claims_do_not_match_verified_identity")
+            except Exception:
+                return self._deny(request, "principal_credential_verification_failed")
 
             has_permission = request.action in request.principal.permissions
             has_policy = any(rule.matches(request) for rule in self._rules)
