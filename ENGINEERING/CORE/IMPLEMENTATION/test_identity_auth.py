@@ -7,7 +7,7 @@ from ENGINEERING.CORE.IMPLEMENTATION.identity_auth import (
     AuthenticationError, IdentityAuthService
 )
 from ENGINEERING.CORE.IMPLEMENTATION.security_integrations import (
-    SignedApprovalProvider, SQLiteAuditSink
+    SignedApprovalProvider, SQLiteAuditSink, TrustedApprovalIssuer
 )
 from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
     AuthorizationRequest, PolicyRule, SecurityManager
@@ -117,11 +117,11 @@ class IdentityAuthTests(unittest.TestCase):
         self.assertFalse(decision.allowed)
 
     def test_signed_approval_is_bound_and_single_use(self):
-        provider = SignedApprovalProvider(
-            str(Path(self.tmp.name) / "approvals.db"),
-            "approval-signing-key-" + ("z" * 40),
-        )
-        ref = provider.issue(
+        database = str(Path(self.tmp.name) / "approvals.db")
+        signing_key = "approval-signing-key-" + ("z" * 40)
+        provider = SignedApprovalProvider(database, signing_key)
+        issuer = TrustedApprovalIssuer(database, signing_key)
+        ref = issuer.issue(
             principal_id="user:1", action="data.delete", resource="record:5"
         )
         args = dict(principal_id="user:1", action="data.delete",
