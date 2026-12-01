@@ -48,22 +48,6 @@ class SignedApprovalProvider:
                 consumed_at INTEGER
             )""")
 
-    def issue(self, *, principal_id: str, action: str, resource: str,
-              ttl_seconds: int = 300) -> str:
-        if ttl_seconds < 1 or ttl_seconds > 900:
-            raise ValueError("Approval lifetime must be 1..900 seconds")
-        payload = {
-            "sub": principal_id, "action": action, "resource": resource,
-            "exp": int(time.time()) + ttl_seconds, "nonce": secrets.token_urlsafe(24)
-        }
-        raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
-        encoded = raw.hex()
-        signature = hmac.new(self.key, raw, hashlib.sha256).hexdigest()
-        with sqlite3.connect(self.path) as db:
-            db.execute("INSERT INTO security_approvals VALUES (?, ?, NULL)",
-                       (hashlib.sha256(payload["nonce"].encode()).hexdigest(), payload["exp"]))
-        return encoded + "." + signature
-
     def verify(self, *, principal_id: str, action: str, resource: str,
                approval_reference: str) -> bool:
         try:
@@ -89,3 +73,35 @@ class SignedApprovalProvider:
                 return ok
         except Exception:
             return False
+
+
+class TrustedApprovalIssuer:
+    """Operator-side approval issuer. Never expose this object to agents or public APIs."""
+    def __init__(self, database_path: str, signing_key: str):
+        if len(signing_key.encode()) < 32:
+            raise ValueError("Approval signing key must be at least 32 bytes")
+        self.path = str(database_path)
+        self.key = signing_key.encode()
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self.path) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS security_approvals (
+                nonce_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL,
+                consumed_at INTEGER
+            )""")
+
+    def issue(self, *, principal_id: str, action: str, resource: str,
+              ttl_seconds: int = 300) -> str:
+        if ttl_seconds < 1 or ttl_seconds > 900:
+            raise ValueError("Approval lifetime must be 1..900 seconds")
+        payload = {
+            "sub": principal_id, "action": action, "resource": resource,
+            "exp": int(time.time()) + ttl_seconds, "nonce": secrets.token_urlsafe(24)
+        }
+        raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
+        encoded = raw.hex()
+        signature = hmac.new(self.key, raw, hashlib.sha256).hexdigest()
+        with sqlite3.connect(self.path) as db:
+            db.execute("INSERT INTO security_approvals VALUES (?, ?, NULL)",
+                       (hashlib.sha256(payload["nonce"].encode()).hexdigest(), payload["exp"]))
+        return encoded + "." + signature
+
