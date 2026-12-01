@@ -112,6 +112,10 @@ class IdentityAuthService:
                 );
                 CREATE INDEX IF NOT EXISTS idx_brahma_refresh_user
                     ON brahma_refresh_tokens(user_id);
+                CREATE TABLE IF NOT EXISTS brahma_revoked_access_tokens (
+                    token_id TEXT PRIMARY KEY, revoked_at INTEGER NOT NULL,
+                    expires_at INTEGER NOT NULL
+                );
             """)
 
     def create_user(
@@ -216,8 +220,14 @@ class IdentityAuthService:
                     "SELECT disabled FROM brahma_users WHERE user_id = ?",
                     (claims["sub"],),
                 ).fetchone()
+                revoked = db.execute(
+                    "SELECT 1 FROM brahma_revoked_access_tokens WHERE token_id = ?",
+                    (claims["jti"],),
+                ).fetchone()
             if user is None or user["disabled"]:
                 raise AuthenticationError("Identity is disabled or unavailable")
+            if revoked is not None:
+                raise AuthenticationError("Access token has been revoked")
             return TokenIdentity(
                 claims["sub"], frozenset(permissions), claims["jti"], claims["exp"]
             )
@@ -269,6 +279,35 @@ class IdentityAuthService:
         identity = self.verify_access_token(token)
         from .security_manager import Principal
         return Principal(principal_id=identity.subject, permissions=identity.permissions, authenticated=True, credential=token)
+
+    def revoke_access_token(self, access_token: str) -> None:
+        """Immediately revoke one signed access token by its JWT ID."""
+        try:
+            header, payload, signature = access_token.split(".")
+            raw = f"{header}.{payload}".encode("ascii")
+            expected = _b64e(hmac.new(self._key, raw, hashlib.sha256).digest())
+            if not hmac.compare_digest(expected, signature):
+                raise AuthenticationError("Invalid access token signature")
+            claims = json.loads(_b64d(payload))
+            if claims.get("iss") != self.issuer or claims.get("typ") != "access":
+                raise AuthenticationError("Invalid access token")
+            token_id, expiry = claims["jti"], int(claims["exp"])
+            if expiry <= int(time.time()):
+                return
+            with self._connect() as db:
+                db.execute(
+                    "INSERT OR IGNORE INTO brahma_revoked_access_tokens VALUES (?, ?, ?)",
+                    (token_id, int(time.time()), expiry),
+                )
+        except AuthenticationError:
+            raise
+        except Exception as exc:
+            raise AuthenticationError("Malformed access token") from exc
+
+    def revoke_session(self, access_token: str, refresh_token: str) -> None:
+        """Revoke both tokens associated with a client session."""
+        self.revoke_access_token(access_token)
+        self.revoke_refresh_token(refresh_token)
 
     def revoke_refresh_token(self, refresh_token: str) -> None:
         with self._connect() as db:
