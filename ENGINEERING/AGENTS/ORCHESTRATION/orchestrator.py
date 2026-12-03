@@ -7,39 +7,25 @@ File:
     orchestrator.py
 
 Purpose:
-    Central orchestration engine responsible for coordinating the
-    complete cognitive lifecycle of Project BRAHMA.
+    Coordinate the cognitive lifecycle while keeping execution authority
+    outside the reasoning and planning components.
 
-Description:
-    The Orchestrator never performs cognition.
-
-    It coordinates cognition.
-
-    It governs:
-
-        • State
-        • Context
-        • Strategy
-        • Pipeline
-        • Agent Coordination
-
-Author:
-    Project BRAHMA
+Security:
+    Execution is deny-by-default. A Runtime-provided authorization callback
+    must explicitly approve a plan before agent.execute() is called.
 ===============================================================================
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 from .orchestration_state import (
     OrchestrationState,
     OrchestrationStateMachine,
 )
 
-from .orchestration_context import (
-    OrchestrationContext,
-)
+from .orchestration_context import OrchestrationContext
 
 from .orchestration_strategy import (
     OrchestrationStrategy,
@@ -52,37 +38,26 @@ from .orchestration_pipeline import (
 )
 
 
-# =============================================================================
-# Universal Orchestrator
-# =============================================================================
+ExecutionAuthorizer = Callable[..., bool]
+
 
 class Orchestrator:
-    """
-    Universal Cognitive Orchestrator.
-
-    Responsible for coordinating the complete intelligence pipeline.
-    """
-
-    # -------------------------------------------------------------------------
+    """Coordinate cognition; never grant execution authority itself."""
 
     def __init__(
         self,
         *,
         strategy: OrchestrationStrategy = DEFAULT_STRATEGY,
         pipeline: OrchestrationPipeline = DEFAULT_PIPELINE,
+        execution_authorizer: ExecutionAuthorizer | None = None,
     ) -> None:
-
         self.state = OrchestrationStateMachine()
-
         self.context = OrchestrationContext()
-
         self.strategy = strategy
-
         self.pipeline = pipeline
-
-    # =========================================================================
-    # Lifecycle
-    # =========================================================================
+        # No authorizer means no permission to execute. The Runtime must
+        # connect this hook to its Security & Authority Enforcement Layer.
+        self.execution_authorizer = execution_authorizer
 
     def initialize(
         self,
@@ -90,200 +65,130 @@ class Orchestrator:
         observation: Any,
         objective: Any,
     ) -> None:
-        """
-        Initialize a new orchestration session.
-        """
-
+        """Initialize a new orchestration session."""
         self.context.clear()
-
         self.context.observation = observation
-
         self.context.objective = objective
-
         self.state.transition_to(
             OrchestrationState.INITIALIZED,
             "Orchestration initialized.",
         )
-
-    # =========================================================================
-    # State Helpers
-    # =========================================================================
 
     def transition(
         self,
         state: OrchestrationState,
         description: str = "",
     ) -> None:
+        self.state.transition_to(state, description)
 
-        self.state.transition_to(
-            state,
-            description,
-        )
+    def _authorize_execution(self, agent: Any) -> None:
+        """Fail closed unless an external policy boundary explicitly allows."""
+        authorizer = self.execution_authorizer
+        if authorizer is None:
+            raise PermissionError(
+                "Execution denied: no Security & Authority Enforcement "
+                "authorizer is configured."
+            )
 
-    # =========================================================================
-    # Cognitive Coordination
-    # =========================================================================
+        try:
+            allowed = authorizer(
+                agent=agent,
+                plan=self.context.planning,
+                objective=self.context.objective,
+                context=self.context,
+            )
+        except Exception as exc:
+            raise PermissionError(
+                "Execution denied: authorization check failed."
+            ) from exc
 
-    def execute_pipeline(
-        self,
-        agent,
-    ):
-        """
-        Execute the configured cognitive pipeline.
+        if allowed is not True:
+            raise PermissionError(
+                "Execution denied: the authorization policy did not "
+                "explicitly approve this plan."
+            )
 
-        The supplied agent is expected to expose:
-
-            reason()
-
-            plan()
-
-            execute()
-
-            reflect()
-
-            learn()
-        """
-
+    def execute_pipeline(self, agent: Any):
+        """Run enabled cognitive stages, gating execution through policy."""
         for step in self.pipeline:
-
             stage = step.stage
 
-            # -------------------------------------------------------------
-            # Observation
-            # -------------------------------------------------------------
-
             if stage.name == "OBSERVATION":
-
                 self.transition(
                     OrchestrationState.OBSERVING,
                     "Observation received.",
                 )
 
-            # -------------------------------------------------------------
-            # Reasoning
-            # -------------------------------------------------------------
-
             elif stage.name == "REASONING":
-
                 self.transition(
                     OrchestrationState.REASONING,
                     "Reasoning started.",
                 )
-
                 self.context.reasoning = agent.reason(
-
                     observation=self.context.observation,
-
                     objective=self.context.objective,
-
                     context=self.context,
-
                     memory=self.context.memory,
                 )
 
-            # -------------------------------------------------------------
-            # Planning
-            # -------------------------------------------------------------
-
             elif stage.name == "PLANNING":
-
                 self.transition(
                     OrchestrationState.PLANNING,
                     "Planning started.",
                 )
-
                 self.context.planning = agent.plan(
-
                     objective=self.context.objective,
-
                     understanding=self.context.reasoning,
-
                     context=self.context,
                 )
-
-            # -------------------------------------------------------------
-            # Execution
-            # -------------------------------------------------------------
 
             elif stage.name == "EXECUTION":
-
+                # Authorize before changing state or invoking any executor.
+                self._authorize_execution(agent)
                 self.transition(
                     OrchestrationState.EXECUTING,
-                    "Execution started.",
+                    "Execution authorized; execution started.",
                 )
-
                 self.context.execution = agent.execute(
-
                     plan=self.context.planning,
-
                     context=self.context,
                 )
 
-            # -------------------------------------------------------------
-            # Reflection
-            # -------------------------------------------------------------
-
             elif stage.name == "REFLECTION":
-
                 self.transition(
                     OrchestrationState.REFLECTING,
                     "Reflection started.",
                 )
-
                 self.context.reflection = agent.reflect(
-
                     objective=self.context.objective,
-
                     execution=self.context.execution,
                 )
 
-            # -------------------------------------------------------------
-            # Learning
-            # -------------------------------------------------------------
-
             elif stage.name == "LEARNING":
-
                 self.transition(
                     OrchestrationState.LEARNING,
                     "Learning started.",
                 )
-
                 self.context.learning = agent.learn(
-
                     reflection=self.context.reflection,
                 )
 
         self.transition(
-
             OrchestrationState.COMPLETED,
-
             "Pipeline completed.",
         )
-
         return self.context
 
-    # =========================================================================
-
     def reset(self) -> None:
-        """
-        Reset orchestrator.
-        """
-
+        """Reset orchestrator state and context."""
         self.state.reset()
-
         self.context.clear()
-
-    # =========================================================================
 
     @property
     def current_state(self):
-
         return self.state.current_state
 
-    # =========================================================================
-
     def __repr__(self):
-
         return (
             "Orchestrator("
             f"state={self.current_state.name}, "
