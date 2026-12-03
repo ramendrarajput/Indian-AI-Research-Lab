@@ -32,7 +32,7 @@ from .orchestration_strategy import (
     DEFAULT_STRATEGY,
 )
 
-from .orchestration_pipeline import (
+from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (\n    AuthorizationRequest,\n    Principal,\n)\n\nfrom .orchestration_pipeline import (
     OrchestrationPipeline,
     DEFAULT_PIPELINE,
 )
@@ -58,6 +58,38 @@ class Orchestrator:
         # No authorizer means no permission to execute. The Runtime must
         # connect this hook to its Security & Authority Enforcement Layer.
         self.execution_authorizer = execution_authorizer
+
+    @classmethod
+    def from_runtime_context(
+        cls,
+        runtime_context: Any,
+        *,
+        principal: Principal,
+        resource: str,
+        strategy: OrchestrationStrategy = DEFAULT_STRATEGY,
+        pipeline: OrchestrationPipeline = DEFAULT_PIPELINE,
+    ) -> "Orchestrator":
+        """Bind to the Runtime's SAEL; identity/resource are trusted bootstrap inputs."""
+        security_manager = getattr(runtime_context, "security_manager", None)
+        if security_manager is None:
+            raise RuntimeError(
+                "Cannot bind Orchestrator: Runtime has no SecurityManager."
+            )
+
+        def authorize_execution(**_kwargs: Any):
+            return security_manager.authorize(
+                AuthorizationRequest(
+                    principal=principal,
+                    action="agent.execute",
+                    resource=resource,
+                )
+            )
+
+        return cls(
+            strategy=strategy,
+            pipeline=pipeline,
+            execution_authorizer=authorize_execution,
+        )
 
     def initialize(
         self,
