@@ -58,15 +58,15 @@ class OrchestrationContext:
     # Cognitive Results
     # -------------------------------------------------------------------------
 
-    reasoning = None
+    reasoning: Any = None
 
-    planning = None
+    planning: Any = None
 
-    execution = None
+    execution: Any = None
 
-    reflection = None
+    reflection: Any = None
 
-    learning = None
+    learning: Any = None
 
     # -------------------------------------------------------------------------
     # Knowledge
