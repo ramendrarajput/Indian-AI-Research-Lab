@@ -135,6 +135,53 @@ footer{padding:34px 0;border-top:1px solid var(--line);color:var(--mute);font-si
 .cmtwrap h2{font-size:22px;margin-bottom:14px}
 #giscus-box{min-height:80px}
 .cmt-note{color:var(--mute);font-size:14px;margin-top:10px}
+/* ---- Audio documentary player ---- */
+.adoc{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:18px;align-items:stretch}
+.ap{position:relative;overflow:hidden;background:radial-gradient(120% 90% at 20% 0%,#27307a 0%,#141a45 45%,#0a0e2b 100%);color:#f0e8d8;border:1px solid var(--line);border-radius:18px;padding:26px;display:flex;flex-direction:column;gap:18px}
+.ap-art{position:relative;width:132px;height:132px;margin:2px auto 0;border-radius:50%;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle,#f5b21a22,#0000 70%);border:1.5px solid #f5b21a66}
+.ap-art::before,.ap-art::after{content:"";position:absolute;inset:-14px;border-radius:50%;border:1px solid #f5b21a55;opacity:0}
+.ap-art span{font:64px/1 "Tiro Devanagari Hindi",serif;color:#f5b21a}
+.ap.playing .ap-art::before{animation:apring 2.4s ease-out infinite}
+.ap.playing .ap-art::after{animation:apring 2.4s ease-out 1.2s infinite}
+@keyframes apring{from{transform:scale(.85);opacity:.7}to{transform:scale(1.35);opacity:0}}
+.ap-now{text-align:center}
+.ap-now code{font:500 12px "Spline Sans Mono",monospace;color:#39c5b4;letter-spacing:.12em}
+.ap-now h3{font-size:24px;color:#f5b21a;margin:6px 0 2px}
+.ap-now p{font-size:14px;color:#a9adcf}
+.ap input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:6px;border-radius:9px;background:linear-gradient(90deg,#f5b21a var(--p,0%),#ffffff26 var(--p,0%));cursor:pointer;display:block;margin:0}
+.ap input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#f5b21a;border:0;box-shadow:0 0 0 4px #f5b21a33}
+.ap input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:#f5b21a;border:0}
+.ap input[type=range]:focus-visible{outline:2px solid #f5b21a;outline-offset:6px}
+.ap-times{display:flex;justify-content:space-between;font:500 12px "Spline Sans Mono",monospace;color:#a9adcf;margin-top:8px}
+.ap-ctl{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}
+.ap-b{all:unset;box-sizing:border-box;cursor:pointer;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#f0e8d8;border:1px solid #f0e8d833;font:600 12px "Spline Sans Mono",monospace;transition:.2s}
+.ap-b:hover{border-color:#f5b21a;color:#f5b21a}
+.ap-b svg{width:20px;height:20px;fill:currentColor}
+.ap-b.main{width:64px;height:64px;background:#f5b21a;color:#141a45;border-color:#f5b21a}
+.ap-b.main:hover{transform:scale(1.07);color:#141a45}
+.ap-b.main svg{width:28px;height:28px}
+.ap-b.spd{width:auto;padding:0 12px;border-radius:99px}
+.ap-b:focus-visible{outline:2px solid #f5b21a;outline-offset:3px}
+.ap-foot{text-align:center;font-size:14px}.ap-foot a{color:#39c5b4;text-decoration:none}.ap-foot a:hover{text-decoration:underline}
+.ap-list{position:relative;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:8px;overflow-y:auto;max-height:520px;scroll-behavior:smooth;overscroll-behavior:contain}
+.ap-t{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:12px;padding:11px 12px;border-radius:12px;cursor:pointer;transition:background .2s}
+.ap-t:hover{background:var(--bg2)}
+.ap-t.on{background:color-mix(in srgb,var(--gold) 14%,var(--card));box-shadow:0 0 0 1px var(--gold) inset}
+.ap-t:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+.ap-t i{flex:none;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:500 12px "Spline Sans Mono",monospace;font-style:normal;background:var(--bg2);color:var(--mute)}
+.ap-t.on i{background:var(--gold);color:#141a45}
+.ap-t span{flex:1;min-width:0}
+.ap-t b{display:block;font-weight:500;font-size:16px;line-height:1.35;color:var(--ink)}
+.ap-t.on b{color:var(--gold)}
+.ap-t small{color:var(--mute);font-size:13px}
+.eq{display:none;flex:none;gap:2px;align-items:flex-end;height:16px}
+.eq u{width:3px;background:var(--gold);border-radius:2px;height:100%;transform-origin:bottom;animation:apeq .9s ease-in-out infinite}
+.eq u:nth-child(2){animation-delay:.2s}.eq u:nth-child(3){animation-delay:.4s}
+@keyframes apeq{0%,100%{transform:scaleY(.25)}50%{transform:scaleY(1)}}
+.ap.playing .ap-t.on .eq{display:flex}
+.ap-msg{padding:22px;color:var(--mute);font-size:15px;text-align:center}
+@media(max-width:760px){.adoc{grid-template-columns:1fr}.ap-list{max-height:380px}.ap{padding:20px}}
+@media(prefers-reduced-motion:reduce){.ap.playing .ap-art::before,.ap.playing .ap-art::after,.eq u{animation:none}.ap-b,.ap-t{transition:none}.ap-list{scroll-behavior:auto}}
 </style>
 </head>
 <body>
@@ -320,13 +367,14 @@ CONTENT.home=
 '<header class="hero"><div class="wrap inner">'+
 '<div><h1>BRAHMA<small>'+t("Bharat Research Architecture for Holistic Multidisciplinary Advancement","Bharat Research Architecture for Holistic Multidisciplinary Advancement")+'</small></h1>'+
 '<p>'+t('Ek chatbot nahi, ek Universal Intelligence Architecture — research, engineering aur alag-alag scientific fields ek hi cognitive runtime par. "How should intelligence itself be architected?" — yahi sawaal is repository ke har module, laboratory aur engineering decision ke peeche hai. Yahan intelligence koi product feature nahi, ek scientific discipline ki tarah engineer ki jaati hai.','Not a chatbot, but a Universal Intelligence Architecture — research, engineering, and distinct scientific fields running on a single cognitive runtime. "How should intelligence itself be architected?" — this is the question behind every module, laboratory, and engineering decision in this repository. Here, intelligence is not a product feature; it is engineered as a scientific discipline.')+'</p>'+
-'<button class="btn p" onclick="go(\'engineering\')">'+t("Architecture dekhein","Explore the architecture")+'</button><a class="btn" href="'+GH+'" target="_blank" rel="noopener">GitHub</a><button class="btn" onclick="document.getElementById(\'demo\').scrollIntoView({behavior:\'smooth\'})">▶ Demo</button>'+
+'<button class="btn p" onclick="go(\'engineering\')">'+t("Architecture dekhein","Explore the architecture")+'</button><a class="btn" href="'+GH+'" target="_blank" rel="noopener">GitHub</a><button class="btn" onclick="document.getElementById(\'demo\').scrollIntoView({behavior:\'smooth\'})">▶ Demo</button><button class="btn" onclick="document.getElementById(\'audiodoc\').scrollIntoView({behavior:\'smooth\'})">🎧 '+t("Documentary","Documentary")+'</button>'+
 engageBar("home")+
 '</div>'+
 '<svg class="mandala" viewBox="0 0 400 400" role="img" aria-label="BRAHMA cognitive cycle" id="m"><circle class="ring" cx="200" cy="200" r="150"/><circle class="ring" cx="200" cy="200" r="100" stroke-dasharray="3 6"/><text x="200" y="208" text-anchor="middle" style="font:34px \'Tiro Devanagari Hindi\',serif;fill:var(--gold)">ॐ</text></svg>'+
 '</div></header><div class="wrap"><div class="stage" id="stage" aria-live="polite"></div>'+
 '<div class="g" style="margin-top:22px">'+stats.map(function(s){return '<div class="c stat"><h3>'+s[0]+'</h3><p>'+s[1]+'</p></div>'}).join("")+'</div></div>'+
 demoBlk()+
+audioBlk()+
 blk(t("Kya hai Project BRAHMA","What is Project BRAHMA"),t("Ek naye tarah ka scientific-engineering initiative, jo India se ek software product ki tarah nahi, ek research architecture ki tarah shuru hua hai.","A new kind of scientific-engineering initiative, started from India not as a software product but as a research architecture."),
  '<p class="lead">'+t('BRAHMA ka maqsad ek aur AI chatbot ya AI product banana nahi hai. Ye ek <b style="color:var(--ink)">Universal Intelligence Runtime</b> banane ka prayas hai — ek aisa cognitive architecture jispar Artificial Intelligence, Quantum Computing, Physics, Biology, Mathematics, Robotics aur Finance jaisi alag-alag scientific disciplines ek hi shared runtime, memory aur reasoning engine par kaam kar sakein.','BRAHMA\'s purpose is not to build another AI chatbot or AI product. It is an effort to build a <b style="color:var(--ink)">Universal Intelligence Runtime</b> — a cognitive architecture on which distinct scientific disciplines like Artificial Intelligence, Quantum Computing, Physics, Biology, Mathematics, Robotics, and Finance can operate on one shared runtime, memory, and reasoning engine.')+'</p>'+
  '<p class="lead" style="margin-top:14px">'+t("Repository khud ek jeevit architecture ki tarah design hui hai — har idea Research se shuru hokar Engineering, Runtime, Laboratories, Applications, Public Systems aur Archive tak ek fixed lifecycle se guzarta hai. Kuch bhi jaldi mein nahi likha jaata; har architectural decision pehle document hota hai, phir implement.","The repository itself is designed as a living architecture — every idea passes through a fixed lifecycle, starting at Research and moving through Engineering, Runtime, Laboratories, Applications, Public Systems, and Archive. Nothing is written in haste; every architectural decision is documented before it is implemented.")+'</p>')+
@@ -581,6 +629,121 @@ function discoverPlaylist(){
  discoverViaPlayer();
 }
 
+// ---------- AUDIO DOCUMENTARY (archive.org se episodes apne aap aate hain) ----------
+// Naya episode jodna ho to bas archive.org ke item (AUDIO_ID) me MP3 upload karo — yahan kuch badalna nahi padega.
+// Episodes file ke naam ke number (00, 01, 02...) ke hisaab se sort hote hain.
+var AUDIO_ID="project-brahma-documentary";
+// Chaho to episode ke sundar naam yahan de sakte ho (file ke naam ke hisaab se). Nahi doge to file ke naam se apne aap bante hain.
+var AUDIO_TITLES={
+ // "00-introduction.mp3":{hi:"Parichay",en:"Introduction"}
+};
+var AUD=new Audio(), ATR=[], aIdx=0, aSrc=false, aState="loading", SPEEDS=[1,1.25,1.5,1.75,2,0.75];
+AUD.preload="none";
+var IC_PLAY='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
+var IC_PAUSE='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>';
+var IC_PREV='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>';
+var IC_NEXT='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h2v14h-2zM4 5l11 7L4 19z"/></svg>';
+function fmtT(s){if(!isFinite(s)||s<0)return "0:00";s=Math.floor(s);var h=Math.floor(s/3600),m=Math.floor(s%3600/60),r=s%60;return (h?h+":"+pad2(m):""+m)+":"+pad2(r)}
+function pLen(v){if(v==null)return 0;v=String(v);if(v.indexOf(":")>-1)return v.split(":").reduce(function(a,p){return a*60+(parseFloat(p)||0)},0);return parseFloat(v)||0}
+function aNice(n){var s=n.replace(/\.[^.]+$/,"").replace(/^\d+[-_ ]*/,"").replace(/[-_]+/g," ").replace(/^\s+|\s+$/g,"");return s?s.replace(/\b\w/g,function(c){return c.toUpperCase()}):n}
+function aTitle(tr){var o=AUDIO_TITLES[tr.name];return o?t(o.hi,o.en):aNice(tr.name)}
+function aNum(tr,i){var m=tr.name.match(/^(\d+)/);return m?m[1]:pad2(i+1)}
+function aEl(id){return document.getElementById(id)}
+function audioBlk(){
+return '<section class="blk" id="audiodoc"><div class="wrap"><h2>🎧 Project BRAHMA Documentary</h2><p class="lead">'+t("BRAHMA ki kahani ab sunein — audio documentary series, episode dar episode. Kisi bhi episode par click karein ya seedha play dabayein; ek khatam hone par agla apne aap shuru ho jata hai.","Listen to the story of BRAHMA — an audio documentary series, episode by episode. Click any episode or just press play; when one ends, the next starts automatically.")+'</p>'
++'<div class="adoc"><div class="ap" id="ap">'
++'<div class="ap-art"><span>ॐ</span></div>'
++'<div class="ap-now"><code>'+t("ABHI CHAL RAHA HAI","NOW PLAYING")+'</code><h3 id="aptitle">…</h3><p id="apsub" aria-live="polite"></p></div>'
++'<div><input type="range" id="apseek" min="0" max="1000" value="0" step="1" aria-label="'+t("Audio seek","Audio seek")+'"><div class="ap-times"><span id="apcur">0:00</span><span id="apdur">0:00</span></div></div>'
++'<div class="ap-ctl">'
++'<button class="ap-b" id="apprev" type="button" aria-label="'+t("Pichhla episode","Previous episode")+'" title="'+t("Pichhla episode","Previous episode")+'">'+IC_PREV+'</button>'
++'<button class="ap-b" id="apback" type="button" aria-label="'+t("10 second peeche","Back 10 seconds")+'" title="'+t("10 second peeche","Back 10 seconds")+'">−10</button>'
++'<button class="ap-b main" id="applay" type="button" aria-label="'+t("Chalayein","Play")+'">'+IC_PLAY+'</button>'
++'<button class="ap-b" id="apfwd" type="button" aria-label="'+t("10 second aage","Forward 10 seconds")+'" title="'+t("10 second aage","Forward 10 seconds")+'">+10</button>'
++'<button class="ap-b" id="apnext" type="button" aria-label="'+t("Agla episode","Next episode")+'" title="'+t("Agla episode","Next episode")+'">'+IC_NEXT+'</button>'
++'<button class="ap-b spd" id="apspd" type="button" aria-label="'+t("Speed badlein","Change speed")+'" title="'+t("Speed badlein","Change speed")+'">1×</button>'
++'</div>'
++'<p class="ap-foot"><a href="https://archive.org/details/'+AUDIO_ID+'" target="_blank" rel="noopener">'+t("archive.org par dekhein / download karein ↗","View / download on archive.org ↗")+'</a></p>'
++'</div><div class="ap-list" id="aplist" role="list" aria-label="'+t("Episodes ki list","Episode list")+'"></div></div></div></section>';
+}
+function paintList(){
+ var list=aEl("aplist");if(!list)return;
+ if(!ATR.length){list.innerHTML='<p class="ap-msg">'+(aState==="error"?t("Documentary abhi load nahi ho payi. Thodi der baad dobara try karein.","Could not load the documentary right now. Please try again shortly."):aState==="empty"?t("Abhi koi episode nahi mila — archive.org par processing poori hone do.","No episodes found yet — archive.org may still be processing the upload."):t("Episodes load ho rahe hain…","Loading episodes…"))+'</p>';return}
+ list.innerHTML=ATR.map(function(tr,i){return '<button class="ap-t'+(i===aIdx?" on":"")+'" type="button" role="listitem" data-i="'+i+'"'+(i===aIdx?' aria-current="true"':"")+'><i>'+esc(aNum(tr,i))+'</i><span><b>'+esc(aTitle(tr))+'</b><small>'+(tr.dur?fmtT(tr.dur):"")+'</small></span><em class="eq" aria-hidden="true"><u></u><u></u><u></u></em></button>'}).join("");
+ var on=list.querySelector(".ap-t.on");if(on)list.scrollTop=Math.max(0,on.offsetTop-8);
+}
+function paintNow(){
+ var tt=aEl("aptitle"),sub=aEl("apsub");if(!tt)return;
+ if(!ATR.length){tt.textContent=aState==="error"?t("Load nahi ho saka","Could not load"):t("Load ho raha hai…","Loading…");sub.textContent="";return}
+ tt.textContent=aTitle(ATR[aIdx]);
+ sub.textContent=t("Episode","Episode")+" "+(aIdx+1)+" / "+ATR.length;
+}
+function aPlayState(){
+ var ap=aEl("ap");if(!ap)return;
+ var playing=aSrc&&!AUD.paused;
+ ap.classList.toggle("playing",playing);
+ var b=aEl("applay");b.innerHTML=playing?IC_PAUSE:IC_PLAY;b.setAttribute("aria-label",playing?t("Rokein","Pause"):t("Chalayein","Play"));
+}
+function aTick(){
+ var s=aEl("apseek");if(!s)return;
+ var d=AUD.duration,c=AUD.currentTime||0,ok=isFinite(d)&&d>0,p=ok?c/d*1000:0;
+ s.value=p;s.style.setProperty("--p",(p/10)+"%");
+ aEl("apcur").textContent=fmtT(c);
+ aEl("apdur").textContent=ok?fmtT(d):(ATR[aIdx]&&ATR[aIdx].dur?fmtT(ATR[aIdx].dur):"0:00");
+}
+function paintAudio(){paintList();paintNow();aTick();aPlayState();var sp=aEl("apspd");if(sp)sp.textContent=AUD.playbackRate+"×"}
+function aMedia(){
+ try{
+  if(!("mediaSession" in navigator)||!ATR[aIdx])return;
+  navigator.mediaSession.metadata=new MediaMetadata({title:aTitle(ATR[aIdx]),artist:"Ramendra Singh Rajput",album:"Project BRAHMA Documentary"});
+  navigator.mediaSession.setActionHandler("play",function(){aToggle()});
+  navigator.mediaSession.setActionHandler("pause",function(){AUD.pause()});
+  navigator.mediaSession.setActionHandler("previoustrack",function(){aPrev()});
+  navigator.mediaSession.setActionHandler("nexttrack",function(){aNext()});
+ }catch(e){}
+}
+function aSelect(i,play){
+ if(i<0||i>=ATR.length)return;
+ aIdx=i;AUD.src=ATR[i].url;aSrc=true;
+ AUD.playbackRate=AUD.defaultPlaybackRate;
+ paintAudio();aMedia();
+ if(play){var p=AUD.play();if(p&&p.catch)p.catch(function(){})}
+}
+function aToggle(){
+ if(!ATR.length)return;
+ if(!aSrc){aSelect(aIdx,true);return}
+ if(AUD.paused){var p=AUD.play();if(p&&p.catch)p.catch(function(){})}else AUD.pause();
+}
+function aPrev(){if(aSrc&&AUD.currentTime>4){AUD.currentTime=0}else if(aIdx>0){aSelect(aIdx-1,true)}else if(aSrc){AUD.currentTime=0}}
+function aNext(){if(aIdx<ATR.length-1)aSelect(aIdx+1,true)}
+AUD.ontimeupdate=aTick;AUD.ondurationchange=aTick;AUD.onplay=aPlayState;AUD.onpause=aPlayState;
+AUD.onended=function(){if(aIdx<ATR.length-1)aSelect(aIdx+1,true);else aPlayState()};
+AUD.onerror=function(){var s=aEl("apsub");if(s)s.textContent=t("Ye episode abhi chal nahi pa raha. Agla try karein.","This episode could not be played. Try another.");aPlayState()};
+function initAudio(){
+ if(!aEl("ap"))return;
+ aEl("applay").onclick=aToggle;
+ aEl("apprev").onclick=aPrev;
+ aEl("apnext").onclick=aNext;
+ aEl("apback").onclick=function(){if(aSrc)AUD.currentTime=Math.max(0,AUD.currentTime-10)};
+ aEl("apfwd").onclick=function(){if(aSrc&&isFinite(AUD.duration))AUD.currentTime=Math.min(AUD.duration,AUD.currentTime+10)};
+ aEl("apspd").onclick=function(){var i=SPEEDS.indexOf(AUD.playbackRate);var r=SPEEDS[(i+1)%SPEEDS.length];AUD.defaultPlaybackRate=r;AUD.playbackRate=r;this.textContent=r+"×"};
+ aEl("apseek").oninput=function(){if(aSrc&&isFinite(AUD.duration)&&AUD.duration>0){AUD.currentTime=this.value/1000*AUD.duration}this.style.setProperty("--p",(this.value/10)+"%")};
+ aEl("aplist").onclick=function(e){var b=e.target.closest?e.target.closest(".ap-t"):null;if(b)aSelect(+b.getAttribute("data-i"),true)};
+ paintAudio();
+}
+function loadAudioList(){
+ if(!window.fetch){aState="error";paintAudio();return}
+ fetch("https://archive.org/metadata/"+encodeURIComponent(AUDIO_ID))
+  .then(function(r){return r.ok?r.json():Promise.reject()})
+  .then(function(d){
+   var seen={},f=(d.files||[]).filter(function(x){if(!x||!/\.mp3$/i.test(x.name||"")||seen[x.name])return false;seen[x.name]=1;return true});
+   f.sort(function(a,b){return a.name.localeCompare(b.name,undefined,{numeric:true})});
+   ATR=f.map(function(x){return {name:x.name,dur:pLen(x.length),url:"https://archive.org/download/"+encodeURIComponent(AUDIO_ID)+"/"+encodeURIComponent(x.name)}});
+   aState=ATR.length?"ok":"empty";aIdx=0;paintAudio();
+  })
+  .catch(function(){aState="error";paintAudio()});
+}
+
 // ---------- render + router
 var CONTENT={}, app=document.getElementById("app"), nav=document.getElementById("navlinks");
 var CURRENT="home";
@@ -599,6 +762,7 @@ function renderPages(){
  nav.querySelectorAll("button").forEach(function(b){b.onclick=function(){go(b.getAttribute("data-p"))}});
  initMandala();
  initDemoPlayer();
+ initAudio();
 }
 function go(id){if(!CONTENT[id])id="home";CURRENT=id;
  document.querySelectorAll(".page").forEach(function(p){p.classList.toggle("on",p.id=="pg-"+id)});
@@ -643,6 +807,7 @@ renderPages();
 go(location.hash.slice(1)||"home");
 fetchTitles();
 discoverPlaylist();
+loadAudioList();
 </script>
 </body>
 </html>
