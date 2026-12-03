@@ -32,7 +32,12 @@ from .orchestration_strategy import (
     DEFAULT_STRATEGY,
 )
 
-from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (\n    AuthorizationRequest,\n    Principal,\n)\n\nfrom .orchestration_pipeline import (
+from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
+    AuthorizationRequest,
+    Principal,
+)
+
+from .orchestration_pipeline import (
     OrchestrationPipeline,
     DEFAULT_PIPELINE,
 )
