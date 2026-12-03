@@ -38,7 +38,7 @@ from .orchestration_pipeline import (
 )
 
 
-ExecutionAuthorizer = Callable[..., bool]
+ExecutionAuthorizer = Callable[..., Any]
 
 
 class Orchestrator:
@@ -102,7 +102,10 @@ class Orchestrator:
                 "Execution denied: authorization check failed."
             ) from exc
 
-        if allowed is not True:
+        # SAEL authorize() returns an AuthorizationDecision; injected test or
+        # host callbacks may return a strict bool. Never use truthiness.
+        decision_allowed = getattr(allowed, "allowed", allowed)
+        if decision_allowed is not True:
             raise PermissionError(
                 "Execution denied: the authorization policy did not "
                 "explicitly approve this plan."
