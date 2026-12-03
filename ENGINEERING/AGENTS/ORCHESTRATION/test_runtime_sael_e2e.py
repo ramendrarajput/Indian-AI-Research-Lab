@@ -1,0 +1,147 @@
+"""End-to-end Runtime -> SAEL -> Orchestrator execution authorization tests."""
+
+import unittest
+
+from ENGINEERING.AGENTS.ORCHESTRATION.orchestrator import Orchestrator
+from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_pipeline import (
+    OrchestrationPipeline,
+    PipelineStage,
+    PipelineStep,
+)
+from ENGINEERING.CORE.IMPLEMENTATION.runtime_context import RuntimeContext
+from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
+    PolicyRule,
+    Principal,
+    SecurityManager,
+)
+
+
+EXECUTION_PIPELINE = OrchestrationPipeline(steps=[
+    PipelineStep(PipelineStage.OBSERVATION),
+    PipelineStep(PipelineStage.REASONING),
+    PipelineStep(PipelineStage.PLANNING),
+    PipelineStep(PipelineStage.EXECUTION),
+])
+
+
+class RecordingAgent:
+    def __init__(self):
+        self.execution_calls = 0
+
+    def reason(self, **kwargs):
+        return {"understanding": "test"}
+
+    def plan(self, **kwargs):
+        return {"steps": ["test-only-action"]}
+
+    def execute(self, **kwargs):
+        self.execution_calls += 1
+        return {"status": "executed"}
+
+    def reflect(self, **kwargs):
+        return {}
+
+    def learn(self, **kwargs):
+        return {}
+
+
+class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
+    PRINCIPAL_ID = "agent:test"
+    RESOURCE = "agent:test-task"
+
+    def build_runtime(self, *, allow=True):
+        principal = Principal(
+            self.PRINCIPAL_ID,
+            frozenset({"agent.execute"}) if allow else frozenset(),
+            authenticated=True,
+        )
+        rules = [
+            PolicyRule(self.PRINCIPAL_ID, "agent.execute", self.RESOURCE)
+        ] if allow else []
+        manager = SecurityManager(rules=rules)
+        manager.initialize()
+        runtime = RuntimeContext(security_manager=manager)
+        return runtime, manager, principal
+
+    def build_orchestrator(self, runtime, principal):
+        orchestrator = Orchestrator.from_runtime_context(
+            runtime,
+            principal=principal,
+            resource=self.RESOURCE,
+            pipeline=EXECUTION_PIPELINE,
+        )
+        orchestrator.initialize(observation="test observation", objective="test objective")
+        return orchestrator
+
+    def test_runtime_sael_allows_authorized_agent_execution_and_audits(self):
+        runtime, manager, principal = self.build_runtime()
+        agent = RecordingAgent()
+        orchestrator = self.build_orchestrator(runtime, principal)
+
+        result = orchestrator.execute_pipeline(agent)
+
+        self.assertEqual(agent.execution_calls, 1)
+        self.assertEqual(result.execution, {"status": "executed"})
+        records = manager.audit_records()
+        self.assertEqual(len(records), 1)
+        self.assertTrue(records[0].allowed)
+        self.assertEqual(records[0].action, "agent.execute")
+        self.assertEqual(records[0].resource, self.RESOURCE)
+
+    def test_runtime_sael_denial_blocks_agent_execution_and_is_audited(self):
+        runtime, manager, principal = self.build_runtime(allow=False)
+        agent = RecordingAgent()
+        orchestrator = self.build_orchestrator(runtime, principal)
+
+        with self.assertRaises(PermissionError):
+            orchestrator.execute_pipeline(agent)
+
+        self.assertEqual(agent.execution_calls, 0)
+        self.assertFalse(manager.audit_records()[-1].allowed)
+
+    def test_emergency_stop_blocks_execution(self):
+        runtime, manager, principal = self.build_runtime()
+        manager.activate_emergency_stop("e2e-test")
+        agent = RecordingAgent()
+        orchestrator = self.build_orchestrator(runtime, principal)
+
+        with self.assertRaises(PermissionError):
+            orchestrator.execute_pipeline(agent)
+
+        self.assertEqual(agent.execution_calls, 0)
+        self.assertEqual(manager.audit_records()[-1].reason, "emergency_stop_active")
+
+    def test_runtime_without_sael_fails_closed_at_binding(self):
+        runtime = RuntimeContext()
+        principal = Principal(self.PRINCIPAL_ID, frozenset({"agent.execute"}), authenticated=True)
+
+        with self.assertRaises(RuntimeError):
+            Orchestrator.from_runtime_context(
+                runtime, principal=principal, resource=self.RESOURCE,
+                pipeline=EXECUTION_PIPELINE,
+            )
+
+    def test_audit_sink_failure_blocks_execution(self):
+        def broken_sink(_record):
+            raise OSError("audit backend unavailable")
+
+        principal = Principal(
+            self.PRINCIPAL_ID, frozenset({"agent.execute"}), authenticated=True
+        )
+        manager = SecurityManager(
+            rules=[PolicyRule(self.PRINCIPAL_ID, "agent.execute", self.RESOURCE)],
+            audit_sink=broken_sink,
+        )
+        manager.initialize()
+        runtime = RuntimeContext(security_manager=manager)
+        agent = RecordingAgent()
+        orchestrator = self.build_orchestrator(runtime, principal)
+
+        with self.assertRaises(PermissionError):
+            orchestrator.execute_pipeline(agent)
+
+        self.assertEqual(agent.execution_calls, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
