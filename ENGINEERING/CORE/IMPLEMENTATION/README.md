@@ -382,4 +382,4 @@ The facade is registered as `context.memory_manager` and `context.resolve("memor
 
 **This binding is explicit and opt-in.** The default RuntimeBuilder still leaves `memory_manager` unset and configures SecurityManager with no grants. A real authentication provider and trusted bootstrap policy must be configured before agents receive the facade. No agent should be handed `MemoryEngine`, `LongTermMemory`, or `SQLiteMemoryStorage` directly.
 
-Tests: `ENGINEERING.CORE.IMPLEMENTATION.test_runtime_memory_access` and `ENGINEERING.MEMORY.test_memory_access_facade`.
+Tests: `ENGINEERING.CORE.IMPLEMENTATION.test_runtime_memory_access` and `ENGINEERING.MEMORY.test_memory_access_facade`. The full CI workflow #287 passed all 21 steps, including both suites: https://github.com/ramendrarajput/Indian-AI-Research-Lab/actions/runs/47532554321.
