@@ -120,6 +120,13 @@ class OrchestrationCoordinator(EventPublisher):
         else:
             for index, task in enumerate(schedule.tasks):
                 task_id = task.task_id or f"task-{index}"
+                if context.cancellation_requested:
+                    result.results.append(AgentExecutionResult(
+                        agent_name=task.agent_name, task_id=task_id,
+                        success=False, skipped=True, error='Orchestration cancellation requested.'
+                    ))
+                    result.success = False
+                    continue
                 execution = self._execute_agent(
                     task.agent_name, registry, context, task_id=task_id
                 )
@@ -184,6 +191,15 @@ class OrchestrationCoordinator(EventPublisher):
                 break
             for task_id in ready_ids:
                 task = pending.pop(task_id)
+                if context.cancellation_requested:
+                    execution = AgentExecutionResult(
+                        agent_name=task.agent_name, task_id=task_id,
+                        success=False, skipped=True, error='Orchestration cancellation requested.'
+                    )
+                    result.results.append(execution)
+                    outcomes[task_id] = False
+                    result.success = False
+                    continue
                 failed_dependencies = [
                     dependency for dependency in task.dependencies
                     if outcomes.get(dependency) is False
@@ -252,6 +268,8 @@ class OrchestrationCoordinator(EventPublisher):
         context.activate_agent(agent_name)
         task_context.activate_agent(agent_name)
         try:
+            if task_context.cancellation_requested:
+                raise InterruptedError('Orchestration cancellation requested before agent execution.')
             output = agent.run(task_context)
             task_context.complete_agent(agent_name)
             context.complete_agent(agent_name)
