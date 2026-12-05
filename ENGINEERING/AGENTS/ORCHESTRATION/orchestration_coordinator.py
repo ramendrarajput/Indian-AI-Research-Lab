@@ -125,6 +125,7 @@ class OrchestrationCoordinator(EventPublisher):
                         agent_name=task.agent_name, task_id=task_id,
                         success=False, skipped=True, error='Orchestration cancellation requested.'
                     ))
+                    self._publish_task_event(EventType.TASK_CANCELLED, agent_name=task.agent_name, task_id=task_id)
                     result.success = False
                     continue
                 execution = self._execute_agent(
@@ -197,6 +198,7 @@ class OrchestrationCoordinator(EventPublisher):
                         success=False, skipped=True, error='Orchestration cancellation requested.'
                     )
                     result.results.append(execution)
+                    self._publish_task_event(EventType.TASK_CANCELLED, agent_name=task.agent_name, task_id=task_id)
                     outcomes[task_id] = False
                     result.success = False
                     continue
@@ -279,6 +281,17 @@ class OrchestrationCoordinator(EventPublisher):
                 task_id=task_id,
                 success=True,
                 output=output,
+            )
+        except InterruptedError as exc:
+            task_context.fail_agent(agent_name)
+            context.fail_agent(agent_name)
+            self._publish_task_event(EventType.TASK_CANCELLED, agent_name=agent_name, task_id=task_id, detail=str(exc))
+            return AgentExecutionResult(
+                agent_name=agent_name,
+                task_id=task_id,
+                success=False,
+                skipped=True,
+                error=str(exc),
             )
         except Exception as exc:
             task_context.fail_agent(agent_name)
