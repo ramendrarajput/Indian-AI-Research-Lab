@@ -58,10 +58,11 @@ def _multiprocess_crash_after_intent(database, ready):
 
 
 
-def _provenance_digest(task_id, agent_name, classification, source_provenance, authorization_reference):
+def _provenance_digest(task_id, agent_name, classification, source_provenance, authorization_reference, principal_id="agent:test"):
     import hashlib
     import json
     payload = {
+        "principal_id": principal_id,
         "task_id": task_id,
         "agent_name": agent_name,
         "classification": classification,
@@ -85,6 +86,21 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
             principal_id="agent:test",
             provenance_keyring=self.keyring,
         )
+
+    def _signed_audit_fields(self, *, task_id, agent_name, classification, source_provenance, authorization_reference, principal_id="agent:test"):
+        from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import _canonical_provenance_payload
+        payload = _canonical_provenance_payload(
+            principal_id=principal_id, task_id=task_id, agent_name=agent_name,
+            classification=classification, source_provenance=source_provenance,
+            authorization_reference=authorization_reference,
+        )
+        key_id, signature = self.keyring.sign(payload)
+        import hashlib
+        return {
+            "provenance_digest": hashlib.sha256(payload).hexdigest(),
+            "provenance_key_id": key_id,
+            "provenance_signature": signature,
+        }
 
     def make_record(self, **overrides):
         values = dict(
@@ -163,6 +179,7 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
         gateway = VerifiedMemoryGateway(
             memory=self.memory, write_authorizer=lambda **_: True,
             write_audit_sink=self.audit.append, principal_id="agent:test",
+            provenance_keyring=self.keyring,
         )
         result = gateway.store_verified(self.make_record())
         self.assertFalse(result.stored)
@@ -234,6 +251,7 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
         gateway = VerifiedMemoryGateway(
             memory=self.memory, write_authorizer=lambda **_: True,
             principal_id="agent:test",
+            provenance_keyring=self.keyring,
         )
         result = gateway.store_verified(self.make_record())
         self.assertFalse(result.stored)
@@ -245,6 +263,7 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
         gateway = VerifiedMemoryGateway(
             memory=self.memory, write_authorizer=lambda **_: True,
             write_audit_sink=broken, principal_id="agent:test",
+            provenance_keyring=self.keyring,
         )
         result = gateway.store_verified(self.make_record())
         self.assertFalse(result.stored)
@@ -274,6 +293,7 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
             gateway = VerifiedMemoryGateway(
                 memory=self.memory, write_authorizer=lambda **_: True,
                 write_audit_sink=FailingTerminalAudit(), principal_id="agent:test",
+                provenance_keyring=self.keyring,
             )
             result = gateway.store_verified(self.make_record())
             self.assertFalse(result.stored)
@@ -296,6 +316,7 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
             result = VerifiedMemoryGateway(
                 memory=self.memory, write_authorizer=lambda **_: True,
                 write_audit_sink=store, principal_id="agent:test",
+                provenance_keyring=self.keyring,
             ).store_verified(self.make_record())
             self.assertTrue(result.stored)
             records = SQLiteMemoryWriteAuditStore(path).list_records(task_id="task-1")
@@ -442,7 +463,7 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
                 authorization_reference="sael-race", outcome="pending",
                 reason="authorized_write_intent", timestamp=datetime.now(timezone.utc),
                 idempotency_key="race-reconcile-key",
-                provenance_digest=_provenance_digest("task-race-reconcile", "research-agent", "INTERNAL", "source://race", "sael-race"),
+                **self._signed_audit_fields(task_id="task-race-reconcile", agent_name="research-agent", classification="INTERNAL", source_provenance="source://race", authorization_reference="sael-race"),
             ))
             entered, release = threading.Event(), threading.Event()
             reconciler = TrustedMemoryWriteReconciler(
@@ -504,7 +525,9 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
                 outcome="pending", reason="authorized_write_intent",
                 timestamp=__import__("datetime").datetime.now(__import__("datetime").timezone.utc),
                 idempotency_key=key,
-                provenance_digest=gateway._provenance_digest(record),
+                provenance_digest=gateway._provenance_binding(record)[0],
+                provenance_key_id=gateway._provenance_binding(record)[1],
+                provenance_signature=gateway._provenance_binding(record)[2],
             ))
             memory.remember_verified('{"answer": 42}', metadata={
                 "task_id": record.task_id, "agent_name": record.agent_name,
@@ -512,6 +535,8 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
                 "authorization_reference": record.authorization_reference,
                 "source_provenance": record.source_provenance,
                 "provenance_integrity_sha256": gateway._provenance_digest(record),
+                "provenance_hmac_key_id": gateway._provenance_binding(record)[1],
+                "provenance_hmac_signature": gateway._provenance_binding(record)[2],
             }, dedupe_key=key)
             reconciler = TrustedMemoryWriteReconciler(memory=memory, audit_store=store, provenance_keyring=self.keyring)
             self.assertEqual(reconciler.reconcile_task("task-1"), "stored_reconciled")
@@ -538,7 +563,7 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
                 authorization_reference="sael-decision-17",
                 outcome="pending", reason="authorized_write_intent",
                 timestamp=datetime.now(timezone.utc), idempotency_key="stable-key",
-                provenance_digest=_provenance_digest("task-absent", "research-agent", "INTERNAL", "source://report-1", "sael-decision-17"),
+                **self._signed_audit_fields(task_id="task-absent", agent_name="research-agent", classification="INTERNAL", source_provenance="source://report-1", authorization_reference="sael-decision-17"),
             ))
             reconciler = TrustedMemoryWriteReconciler(memory=NativeMemory(), audit_store=store, provenance_keyring=self.keyring)
             self.assertEqual(reconciler.reconcile_task("task-absent"), "absent_retry_may_be_authorized")
@@ -566,9 +591,9 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
                 authorization_reference="sael-decision-17",
                 outcome="pending", reason="authorized_write_intent",
                 timestamp=datetime.now(timezone.utc), idempotency_key="stable-key",
-                provenance_digest=_provenance_digest("task-review", "research-agent", "INTERNAL", "source://report-1", "sael-decision-17"),
+                **self._signed_audit_fields(task_id="task-review", agent_name="research-agent", classification="INTERNAL", source_provenance="source://report-1", authorization_reference="sael-decision-17"),
             ))
-            reconciler = TrustedMemoryWriteReconciler(memory=NativeMemory(), audit_store=store)
+            reconciler = TrustedMemoryWriteReconciler(memory=NativeMemory(), audit_store=store, provenance_keyring=self.keyring)
             self.assertEqual(reconciler.reconcile_task("task-review"), "manual_review_required")
             self.assertTrue(store.has_unresolved_pending("task-review"))
 
@@ -579,6 +604,7 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
         gateway = VerifiedMemoryGateway(
             memory=BrokenMemory(), write_authorizer=lambda **_: True,
             write_audit_sink=self.audit.append, principal_id="agent:test",
+            provenance_keyring=self.keyring,
         )
         result = gateway.store_verified(self.make_record())
         self.assertFalse(result.stored)
