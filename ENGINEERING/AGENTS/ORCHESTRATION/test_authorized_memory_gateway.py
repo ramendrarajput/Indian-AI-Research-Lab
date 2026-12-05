@@ -45,6 +45,7 @@ class AuthorizedMemoryGatewayTests(unittest.TestCase):
         gateway = AuthorizedMemoryGateway(
             memory=FakeMemory([public, restricted]),
             read_authorizer=authorize,
+            audit_sink=lambda _: None,
         )
         result = gateway.retrieve("project", principal_id="agent-1")
 
