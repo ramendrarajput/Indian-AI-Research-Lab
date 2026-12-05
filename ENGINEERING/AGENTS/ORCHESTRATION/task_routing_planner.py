@@ -61,7 +61,7 @@ class TaskRoutingPlanner:
         observation: object = None,
         preferred_agents: dict[str, str] | None = None,
     ) -> RoutedPlan:
-        agents = tuple(agent for _, agent in registry)
+        registered = tuple(registry)\n        agents = tuple(agent for _, agent in registered)
         if not agents and plan.tasks:
             raise TaskRoutingError("No agents are registered.")
 
@@ -101,10 +101,13 @@ class TaskRoutingPlanner:
                     f"Router returned no agent for task '{task.task_id}'."
                 )
 
+            registry_name = next(
+                name for name, agent in registered if agent is selected
+            )
             routed_tasks.append(
                 RoutedTask(
                     task_id=task.task_id,
-                    agent_name=selected.implementation_name,
+                    agent_name=registry_name,
                     required_capabilities=task.required_capabilities,
                 )
             )
