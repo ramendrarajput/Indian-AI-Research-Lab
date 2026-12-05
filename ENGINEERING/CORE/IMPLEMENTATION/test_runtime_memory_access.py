@@ -33,6 +33,21 @@ class FakeMemoryEngine:
         ])
         self.saved = []
 
+    def get_long_term_by_uid(self, uid):
+        return next((item for item in self.long_term.records if item.uid == uid), None)
+
+    def update_memory(self, record):
+        for index, item in enumerate(self.long_term.records):
+            if item.uid == record.uid:
+                self.long_term.records[index] = record
+                return record
+        return None
+
+    def delete_memory(self, uid):
+        before = len(self.long_term.records)
+        self.long_term.records = [item for item in self.long_term.records if item.uid != uid]
+        return len(self.long_term.records) < before
+
     def remember_verified(self, content, **kwargs):
         self.saved.append((content, kwargs))
         return "mem-written"
@@ -51,25 +66,57 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
     def test_runtime_binds_facade_to_authenticated_principal_and_sael(self):
         principal = Principal(
             "agent:runtime-test",
-            frozenset({"memory.read", "memory.write"}),
+            frozenset({"memory.read", "memory.write", "memory.update", "memory.delete"}),
             authenticated=True,
         )
         rules = [
             PolicyRule("agent:runtime-test", "memory.read", "memory/internal/mem-runtime-1"),
             PolicyRule("agent:runtime-test", "memory.write", "memory/confidential/task-9"),
+            PolicyRule("agent:runtime-test", "memory.update", "memory/internal/mem-runtime-1"),
+            PolicyRule("agent:runtime-test", "memory.delete", "memory/internal/mem-runtime-1"),
         ]
         context = self.build_context(rules=rules)
         with tempfile.TemporaryDirectory() as directory:
+            memory = FakeMemoryEngine()
             facade = context.bind_memory_access(
-                memory=FakeMemoryEngine(),
+                memory=memory,
                 principal=principal,
                 audit_database=Path(directory) / "audit.db",
+                mutation_audit_database=Path(directory) / "mutation-audit.db",
             )
             result = facade.retrieve("runtime")
             self.assertEqual([record.uid for record in result.records], ["mem-runtime-1"])
             self.assertIs(context.memory_manager, facade)
             self.assertIs(context.resolve("memory_access_facade"), facade)
             self.assertIsNotNone(context.resolve("memory_read_audit_store"))
+
+    def test_runtime_sael_authorizes_update_and_delete_with_durable_audit(self):
+        principal = Principal(
+            "agent:runtime-mutations",
+            frozenset({"memory.update", "memory.delete"}),
+            authenticated=True,
+        )
+        rules = [
+            PolicyRule("agent:runtime-mutations", "memory.update", "memory/internal/mem-runtime-1"),
+            PolicyRule("agent:runtime-mutations", "memory.delete", "memory/internal/mem-runtime-1"),
+        ]
+        context = self.build_context(rules=rules)
+        with tempfile.TemporaryDirectory() as directory:
+            memory = FakeMemoryEngine()
+            facade = context.bind_memory_access(
+                memory=memory,
+                principal=principal,
+                audit_database=Path(directory) / "read.db",
+                mutation_audit_database=Path(directory) / "mutations.db",
+            )
+            record = memory.get_long_term_by_uid("mem-runtime-1")
+            record.content = "updated by runtime"
+            self.assertEqual(facade.update(record).content, "updated by runtime")
+            self.assertTrue(facade.delete("mem-runtime-1"))
+            audit_store = context.resolve("memory_mutation_audit_store")
+            events = audit_store.list_records(principal_id=principal.principal_id)
+            self.assertEqual([event.action for event in events[:2]], ["memory.delete", "memory.update"])
+            self.assertEqual([event.outcome for event in events[:2]], ["success", "success"])
 
     def test_unconfigured_sael_denies_memory_read(self):
         principal = Principal(
