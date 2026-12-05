@@ -186,13 +186,14 @@ class SQLiteMemoryMutationAuditStore:
 
     def list_records(
         self, *, principal_id: str | None = None,
-        memory_uid: str | None = None, limit: int = 100,
+        memory_uid: str | None = None, outcome: str | None = None,
+        limit: int = 100,
     ) -> list[MemoryMutationAuditRecord]:
         if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 1000:
             raise ValueError("limit must be an integer between 1 and 1000")
         clauses: list[str] = []
         parameters: list[Any] = []
-        for column, value in (("principal_id", principal_id), ("memory_uid", memory_uid)):
+        for column, value in (("principal_id", principal_id), ("memory_uid", memory_uid), ("outcome", outcome)):
             if value is not None:
                 if not isinstance(value, str) or not value.strip():
                     raise ValueError(f"{column} must be a non-empty string")
