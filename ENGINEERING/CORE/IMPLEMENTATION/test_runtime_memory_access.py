@@ -11,6 +11,7 @@ from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
     SecurityManager,
 )
 from ENGINEERING.MEMORY.memory_classification import MemoryClassification
+from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import VerifiedExecutionRecord
 from ENGINEERING.MEMORY.memory_record import MemoryRecord
 
 
@@ -128,6 +129,42 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
             )
             self.assertEqual([event.action for event in events], ["memory.delete", "memory.update"])
             self.assertEqual([event.outcome for event in events], ["success", "success"])
+
+
+    def test_runtime_verified_write_has_durable_pending_and_stored_audit(self):
+        principal = Principal(
+            "agent:runtime-write-audit",
+            frozenset({"memory.write"}),
+            authenticated=True,
+        )
+        rules = [
+            PolicyRule("agent:runtime-write-audit", "memory.write", "memory/internal/task-audit"),
+        ]
+        context = self.build_context(rules=rules)
+        with tempfile.TemporaryDirectory() as directory:
+            memory = FakeMemoryEngine()
+            facade = context.bind_memory_access(
+                memory=memory,
+                principal=principal,
+                audit_database=Path(directory) / "read.db",
+                mutation_audit_database=Path(directory) / "mutations.db",
+                write_audit_database=Path(directory) / "writes.db",
+            )
+            record = VerifiedExecutionRecord(
+                task_id="task-audit",
+                agent_name="research-agent",
+                output="verified result",
+                verified=True,
+                authorization_reference="sael-write-9",
+                source_provenance="source:test",
+                classification=MemoryClassification.INTERNAL,
+            )
+            result = facade.store_verified(record)
+            self.assertTrue(result.stored)
+            audit = context.resolve("memory_write_audit_store")
+            events = audit.list_records(task_id="task-audit")
+            self.assertEqual([event.outcome for event in events], ["stored", "pending"])
+            self.assertEqual(events[0].principal_id, principal.principal_id)
 
     def test_unconfigured_sael_denies_memory_read(self):
         principal = Principal(
