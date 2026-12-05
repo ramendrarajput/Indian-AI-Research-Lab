@@ -173,10 +173,28 @@ Focused tests:
 
 The Runtime's `bind_memory_access()` accepts `write_audit_database` (default `memory_write_audit.db`) and registers `memory_write_audit_store`. Deployments should configure durable storage paths and backup/retention controls rather than rely on the process working directory.
 
-## 12. Next engineering work
+## 12. Trusted reconciliation for verified-write audit
 
-1. Add trusted reconciliation for unresolved verified-write audit intents; reconcile Memory by stable task/idempotency key before allowing retry.
-2. Add cross-process/concurrency tests for concurrent writes with the same task identity.
-3. Add provenance integrity binding and verification.
-4. Continue migrating public Memory access to the policy-aware facade and document remaining direct internal APIs.
-5. Run and record the authoritative full CI workflow for the commit containing these changes.
+The verified-write audit now carries the deterministic Memory idempotency key in every audit event. The key is calculated from the same canonical fields used by `MemoryEngine.remember_verified()`: task ID, agent name, source, normalized content, and classification. The gateway passes that exact key to MemoryEngine and the SQLite journal stores it alongside the pending intent.
+
+`MemoryEngine.get_long_term_by_dedupe_key()` exposes a read-only lookup through the existing LongTermMemory storage owner. `TrustedMemoryWriteReconciler` is bound by `RuntimeContext.bind_memory_access()` and registered as `memory_write_reconciler`. It only accepts the native MemoryEngine contract that supports both verified writes with dedupe keys and authoritative lookup; generic `store()` adapters are not automatically reconciled.
+
+Reconciliation behavior:
+
+- `stored_reconciled`: the authoritative dedupe lookup found a record and its task ID, agent, classification, authorization reference, and source provenance all match the durable pending intent. A terminal `stored` event is appended.
+- `absent_retry_may_be_authorized`: the authoritative lookup completed and found no record for the exact dedupe key. The reconciler appends `reconciled_absent`; this does not itself write Memory or bypass a fresh SAEL authorization decision.
+- `manual_review_required`: the intent lacks a usable idempotency key or a matching key resolves to metadata that does not match the pending intent. The pending state remains unresolved and the gateway continues blocking retries.
+- `no_pending_intent`: there is no unresolved pending intent for that task.
+
+If the reconciler cannot append its terminal audit event, the exception is not converted into success; the pending intent remains unresolved. Legacy audit rows are migrated with an empty idempotency key and therefore require manual review rather than unsafe automatic recovery.
+
+The reconciler is a recovery primitive, not a distributed transaction. The check-then-write sequence is not yet serialized across independent Runtime processes. Deployments must avoid concurrent same-task write attempts until cross-process task-level locking/transactional intent acquisition is implemented. Audit DB access controls, backups, retention and tamper-evidence remain deployment responsibilities.
+
+Focused tests now cover an authoritative match, authoritative absence, and metadata mismatch. They complement the existing terminal-audit-failure/no-blind-retry and SQLite reopen tests.
+
+## 13. Next engineering work
+
+1. Add cross-process atomic intent acquisition / concurrency tests for the same task identity.
+2. Add provenance integrity binding and verification.
+3. Continue migrating public Memory access to the policy-aware facade and document remaining direct internal APIs.
+4. Run and record the authoritative full CI workflow for the commit containing these changes.
