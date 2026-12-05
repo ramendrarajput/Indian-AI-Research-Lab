@@ -36,6 +36,27 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
         )
         # The journal reports state; it does not automatically replay RUNNING tasks.
 
+    def test_restart_marks_running_tasks_for_reconciliation_without_replay(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "tasks.sqlite3"
+            before_restart = SQLiteTaskStateStore(database)
+            before_restart.record(
+                task_id="possibly-side-effecting",
+                state="RUNNING",
+                attempts=2,
+                idempotency_key="stable-key",
+            )
+            after_restart = SQLiteTaskStateStore(database)
+            uncertain = after_restart.mark_interrupted_running()
+            self.assertEqual(len(uncertain), 1)
+            self.assertEqual(uncertain[0]["task_id"], "possibly-side-effecting")
+            self.assertEqual(uncertain[0]["state"], "RECONCILIATION_REQUIRED")
+            self.assertEqual(uncertain[0]["attempts"], 2)
+            self.assertEqual(uncertain[0]["idempotency_key"], "stable-key")
+            self.assertIn("outcome is unknown", uncertain[0]["error"])
+            # A second recovery pass does not replay or reclassify the task.
+            self.assertEqual(after_restart.mark_interrupted_running(), [])
+
     def test_invalid_state_record_is_rejected(self):
         store = SQLiteTaskStateStore(":memory:")
         with self.assertRaises(ValueError):
