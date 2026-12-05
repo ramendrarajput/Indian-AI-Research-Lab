@@ -21,7 +21,7 @@ from ENGINEERING.MEMORY.memory_engine import MemoryEngine
 class MemoryAccessFacade:
     """Narrow capability facade exposing only policy-gated Memory operations."""
 
-    __slots__ = ("__memory", "__reader", "__writer", "__principal_id")
+    __slots__ = ("__memory", "__reader", "__writer", "__principal_id", "__mutation_authorizer", "__mutation_audit")
 
     def __init__(
         self,
@@ -31,6 +31,8 @@ class MemoryAccessFacade:
         read_authorizer: Callable[..., Any],
         write_authorizer: Callable[..., Any],
         audit_sink: Callable[[MemoryReadAuditRecord], None],
+        mutation_authorizer: Callable[..., Any] | None = None,
+        mutation_audit: Callable[..., Any] | None = None,
     ) -> None:
         if memory is None:
             raise TypeError("A Runtime-owned MemoryEngine is required.")
@@ -38,8 +40,14 @@ class MemoryAccessFacade:
             raise ValueError("A trusted Runtime principal ID is required.")
         if not callable(audit_sink):
             raise TypeError("A durable Memory read audit sink is required.")
+        if not callable(mutation_authorizer):
+            raise TypeError("A Memory mutation authorizer is required.")
+        if not callable(mutation_audit):
+            raise TypeError("A durable Memory mutation audit sink is required.")
         self.__memory = memory
         self.__principal_id = principal_id
+        self.__mutation_authorizer = mutation_authorizer
+        self.__mutation_audit = mutation_audit
         self.__reader = AuthorizedMemoryGateway(
             memory=memory,
             read_authorizer=read_authorizer,
@@ -57,6 +65,110 @@ class MemoryAccessFacade:
     def store_verified(self, record: VerifiedExecutionRecord):
         """Persist only verified, provenance-bearing, SAEL-authorized outcomes."""
         return self.__writer.store_verified(record)
+
+    def update(self, record: Any) -> Any:
+        """Update an existing record after SAEL authorization and audit."""
+        from datetime import datetime, timezone
+        from ENGINEERING.AGENTS.ORCHESTRATION.authorized_memory_gateway import (
+            MemoryMutationAuditRecord,
+        )
+
+        uid = getattr(record, "uid", None)
+        classification = getattr(record, "classification", None)
+        if not isinstance(uid, str) or not uid.strip():
+            raise ValueError("A valid Memory UID is required.")
+        if classification is None:
+            raise ValueError("A classified Memory record is required.")
+        from ENGINEERING.MEMORY.memory_classification import MemoryClassification
+        classification = MemoryClassification(classification)
+        resource = f"memory/{classification.value.lower()}/{uid}"
+        action = "memory.update"
+
+        def audit(outcome: str, reason: str) -> None:
+            self.__mutation_audit(MemoryMutationAuditRecord(
+                principal_id=self.__principal_id,
+                memory_uid=uid,
+                action=action,
+                resource=resource,
+                outcome=outcome,
+                reason=reason,
+                timestamp=datetime.now(timezone.utc),
+            ))
+
+        try:
+            decision = self.__mutation_authorizer(
+                action=action, resource=resource,
+                principal_id=self.__principal_id, memory_uid=uid,
+                classification=classification.value,
+            )
+        except Exception:
+            audit("denied", "authorization_exception")
+            raise PermissionError("Memory update authorization failed closed.")
+        if getattr(decision, "allowed", decision) is not True:
+            audit("denied", getattr(decision, "reason", "authorization_denied"))
+            raise PermissionError("Memory update denied.")
+        # Persisted audit intent before mutation; failure prevents the operation.
+        audit("pending", "authorized_mutation")
+        try:
+            updated = self.__memory.update_memory(record)
+        except Exception:
+            audit("failed", "storage_update_failed")
+            raise
+        if updated is None:
+            audit("not_found", "memory_uid_not_found")
+            return None
+        audit("success", "memory_updated")
+        return updated
+
+    def delete(self, uid: str) -> bool:
+        """Delete a record after SAEL authorization and durable audit."""
+        from datetime import datetime, timezone
+        from ENGINEERING.AGENTS.ORCHESTRATION.authorized_memory_gateway import (
+            MemoryMutationAuditRecord,
+        )
+        from ENGINEERING.MEMORY.memory_classification import MemoryClassification
+
+        if not isinstance(uid, str) or not uid.strip():
+            raise ValueError("A valid Memory UID is required.")
+        record = self.__memory.get_long_term_by_uid(uid)
+        if record is None:
+            return False
+        classification = MemoryClassification(record.classification)
+        resource = f"memory/{classification.value.lower()}/{uid}"
+        action = "memory.delete"
+
+        def audit(outcome: str, reason: str) -> None:
+            self.__mutation_audit(MemoryMutationAuditRecord(
+                principal_id=self.__principal_id,
+                memory_uid=uid,
+                action=action,
+                resource=resource,
+                outcome=outcome,
+                reason=reason,
+                timestamp=datetime.now(timezone.utc),
+            ))
+
+        try:
+            decision = self.__mutation_authorizer(
+                action=action, resource=resource,
+                principal_id=self.__principal_id, memory_uid=uid,
+                classification=classification.value,
+            )
+        except Exception:
+            audit("denied", "authorization_exception")
+            raise PermissionError("Memory delete authorization failed closed.")
+        if getattr(decision, "allowed", decision) is not True:
+            audit("denied", getattr(decision, "reason", "authorization_denied"))
+            raise PermissionError("Memory delete denied.")
+        audit("pending", "authorized_mutation")
+        try:
+            deleted = self.__memory.delete_memory(uid)
+        except Exception:
+            audit("failed", "storage_delete_failed")
+            raise
+        audit("success" if deleted else "not_found",
+              "memory_deleted" if deleted else "memory_uid_not_found")
+        return deleted
 
     def summary(self) -> dict[str, int | str]:
         """Expose aggregate counts only; never return raw Memory records."""
