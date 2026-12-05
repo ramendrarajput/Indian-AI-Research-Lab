@@ -97,6 +97,12 @@ class OrchestrationCoordinator(EventPublisher):
                 task_id=task_id, state=state, attempts=attempts,
                 idempotency_key=idempotency_key, error=error,
             )
+            self.task_state_store.append_event(
+                event_type=f"STATE_{state}",
+                agent_name="orchestration-coordinator",
+                task_id=task_id,
+                detail=error,
+            )
 
     def _publish_task_event(self, event_type: EventType, *, agent_name: str, task_id: str | None, detail: str | None = None) -> None:
         if self._event_bus is None:
@@ -104,6 +110,18 @@ class OrchestrationCoordinator(EventPublisher):
         payload = {'agent_name': agent_name, 'task_id': task_id}
         if detail is not None:
             payload['detail'] = detail
+        if self.task_state_store is not None:
+            try:
+                self.task_state_store.append_event(
+                    event_type=event_type.value,
+                    agent_name=agent_name,
+                    task_id=task_id,
+                    detail=detail,
+                )
+            except Exception as exc:
+                self.event_delivery_errors.append(
+                    f"Task timeline persistence for {task_id or agent_name}: {exc}"
+                )
         try:
             self.publish(event_type, payload)
         except Exception as exc:
