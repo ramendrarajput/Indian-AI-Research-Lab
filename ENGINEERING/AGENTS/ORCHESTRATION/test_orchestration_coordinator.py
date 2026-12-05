@@ -121,7 +121,7 @@ class CoordinatorDependencyTests(unittest.TestCase):
 
     def test_runtime_sael_authorized_coordinator_execution_is_audited(self):
         principal = Principal('agent:coordinator', frozenset({'agent.execute'}), authenticated=True)
-        manager = SecurityManager(rules=[PolicyRule('agent:coordinator', 'agent.execute', 'task:allowed')])
+        manager = SecurityManager(rules=[PolicyRule('agent:coordinator', 'agent.execute', 'task:allowed/worker/allowed-task')])
         manager.initialize()
         coordinator = OrchestrationCoordinator.from_runtime_context(RuntimeContext(security_manager=manager), principal=principal, resource='task:allowed')
         schedule = ExecutionSchedule(ExecutionMode.DEPENDENCY, [ScheduledTask('worker', task_id='allowed-task')])
@@ -129,7 +129,41 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.assertTrue(result.success)
         self.assertEqual(self.calls, ['worker'])
         self.assertTrue(manager.audit_records()[-1].allowed)
+        self.assertEqual(manager.audit_records()[-1].resource, 'task:allowed/worker/allowed-task')
 
+
+
+    def test_runtime_sael_authorizes_each_task_resource_independently(self):
+        principal = Principal('agent:coordinator', frozenset({'agent.execute'}), authenticated=True)
+        manager = SecurityManager(rules=[
+            PolicyRule('agent:coordinator', 'agent.execute', 'scope/worker/approved-task')
+        ])
+        manager.initialize()
+        coordinator = OrchestrationCoordinator.from_runtime_context(
+            RuntimeContext(security_manager=manager),
+            principal=principal,
+            resource='scope',
+        )
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [
+                ScheduledTask('worker', task_id='approved-task'),
+                ScheduledTask('worker', task_id='unapproved-task'),
+            ],
+        )
+        result = coordinator.execute(
+            schedule=schedule, registry=self.registry, context=self.context
+        )
+        self.assertFalse(result.success)
+        self.assertEqual(self.calls, ['worker'])
+        records = manager.audit_records()
+        self.assertEqual(
+            [(record.resource, record.allowed) for record in records],
+            [
+                ('scope/worker/approved-task', True),
+                ('scope/worker/unapproved-task', False),
+            ],
+        )
 
     def test_task_lifecycle_events_are_published_in_order(self):
         bus = EventBus()
