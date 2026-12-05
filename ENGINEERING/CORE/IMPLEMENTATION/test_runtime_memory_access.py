@@ -196,6 +196,45 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
             self.assertEqual(result.records, ())
             self.assertEqual(result.denied_count, 1)
 
+    def test_runtime_bootstrap_accepts_secret_provider_and_registers_keyring(self):
+        import os
+        from unittest.mock import patch
+        from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import EnvironmentProvenanceSecretProvider
+        context = self.build_context()
+        principal = Principal("agent:secret-provider", frozenset({"memory.read", "memory.write"}), authenticated=True)
+        provider = EnvironmentProvenanceSecretProvider(
+            keys_env="BRAHMA_RUNTIME_TEST_KEYS", active_key_id_env="BRAHMA_RUNTIME_TEST_ACTIVE",
+        )
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+            "BRAHMA_RUNTIME_TEST_KEYS": '{"runtime-v1":"' + ("CD" * 32) + '"}',
+            "BRAHMA_RUNTIME_TEST_ACTIVE": "runtime-v1",
+        }, clear=False):
+            facade = context.bind_memory_access(
+                memory=FakeMemoryEngine(), principal=principal,
+                provenance_secret_provider=provider,
+                audit_database=Path(directory) / "read.db",
+                mutation_audit_database=Path(directory) / "mutation.db",
+                write_audit_database=Path(directory) / "write.db",
+            )
+        self.assertIs(facade, context.resolve("memory_access_facade"))
+        self.assertIsNotNone(context.resolve("memory_write_reconciler"))
+
+    def test_runtime_rejects_both_keyring_and_secret_provider(self):
+        from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import EnvironmentProvenanceSecretProvider
+        context = self.build_context()
+        principal = Principal("agent:ambiguous-key-source", frozenset({"memory.read"}), authenticated=True)
+        provider = EnvironmentProvenanceSecretProvider(
+            keys_env="BRAHMA_RUNTIME_UNUSED_KEYS", active_key_id_env="BRAHMA_RUNTIME_UNUSED_ACTIVE",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(ValueError):
+                context.bind_memory_access(
+                    memory=FakeMemoryEngine(), principal=principal,
+                    provenance_keyring=self.provenance_test_keyring,
+                    provenance_secret_provider=provider,
+                    audit_database=Path(directory) / "read.db",
+                )
+
     def test_runtime_requires_explicit_trusted_provenance_keyring(self):
         context = self.build_context()
         principal = Principal("agent:keyring-required", frozenset({"memory.read"}), authenticated=True)
