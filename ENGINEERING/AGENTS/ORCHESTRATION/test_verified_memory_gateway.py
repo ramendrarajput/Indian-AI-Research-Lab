@@ -158,6 +158,38 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
                 gateway._idempotency_key(record),
             )
 
+    def test_sqlite_schema_migrates_legacy_audit_table_with_unsigned_fields(self):
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "legacy.db"
+            with sqlite3.connect(database) as connection:
+                connection.execute("""CREATE TABLE memory_write_audit (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, principal_id TEXT NOT NULL,
+                    task_id TEXT NOT NULL, agent_name TEXT NOT NULL, classification TEXT NOT NULL,
+                    provenance_reference TEXT NOT NULL, authorization_reference TEXT NOT NULL,
+                    outcome TEXT NOT NULL, reason TEXT NOT NULL, timestamp TEXT NOT NULL
+                )""")
+                connection.execute("""INSERT INTO memory_write_audit (
+                    principal_id, task_id, agent_name, classification, provenance_reference,
+                    authorization_reference, outcome, reason, timestamp
+                ) VALUES ('agent:legacy','legacy-task','legacy-agent','INTERNAL','src','auth','pending','legacy','2026-01-01T00:00:00+00:00')""")
+            store = SQLiteMemoryWriteAuditStore(database)
+            legacy = store.list_records(task_id="legacy-task")[0]
+            self.assertEqual(legacy.provenance_key_id, "")
+            self.assertEqual(legacy.provenance_signature, "")
+            class NativeMemory:
+                def remember_verified(self, *args, **kwargs):
+                    raise AssertionError("legacy unsigned intent must never write")
+                def get_long_term_by_dedupe_key(self, key):
+                    raise AssertionError("legacy unsigned intent must fail before Memory lookup")
+            reconciler = TrustedMemoryWriteReconciler(
+                memory=NativeMemory(), audit_store=store, provenance_keyring=self.keyring,
+            )
+            self.assertEqual(reconciler.reconcile_task("legacy-task"), "manual_review_required")
+            self.assertTrue(store.has_unresolved_pending("legacy-task"))
+
     def test_hmac_signature_verifies_and_detects_tampering(self):
         payload = b"canonical provenance"
         key_id, signature = self.keyring.sign(payload)
@@ -468,6 +500,7 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
             entered, release = threading.Event(), threading.Event()
             reconciler = TrustedMemoryWriteReconciler(
                 memory=BlockingMemory(entered, release), audit_store=store,
+                provenance_keyring=self.keyring,
             )
             result = []
             worker = threading.Thread(target=lambda: result.append(reconciler.reconcile_task("task-race-reconcile")))
