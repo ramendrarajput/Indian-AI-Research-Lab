@@ -87,6 +87,10 @@ class MemoryAccessFacade:
         classification = MemoryClassification(requested_classification)
         if classification is not existing_classification:
             raise PermissionError("Memory classification cannot be changed through update.")
+        if not isinstance(record.metadata, dict):
+            raise TypeError("Memory metadata must be a dictionary.")
+        if record.metadata.get("classification") not in (None, classification.value):
+            raise PermissionError("Metadata cannot override the Memory classification.")
         resource = f"memory/{classification.value.lower()}/{uid}"
         action = "memory.update"
 
@@ -115,8 +119,13 @@ class MemoryAccessFacade:
             raise PermissionError("Memory update denied.")
         # Persisted audit intent before mutation; failure prevents the operation.
         audit("pending", "authorized_mutation")
+        # Keep first-class classification authoritative in both field and metadata.
+        from dataclasses import replace
+        safe_metadata = dict(record.metadata)
+        safe_metadata["classification"] = classification.value
+        safe_record = replace(record, metadata=safe_metadata, classification=classification)
         try:
-            updated = self.__memory.update_memory(record)
+            updated = self.__memory.update_memory(safe_record)
         except Exception:
             audit("failed", "storage_update_failed")
             raise
