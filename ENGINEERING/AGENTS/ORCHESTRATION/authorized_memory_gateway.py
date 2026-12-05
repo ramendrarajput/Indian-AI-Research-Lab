@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
+import sqlite3
 from typing import Any, Callable
 
 from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import MemoryClassification
@@ -30,6 +32,48 @@ class MemoryReadResult:
     denied_count: int = 0
 
 
+class SQLiteMemoryReadAuditStore:
+    """Durable SQLite sink for memory-read authorization decisions."""
+
+    def __init__(self, database: str | Path = "memory_read_audit.db") -> None:
+        self.database = str(database)
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS memory_read_audit (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    principal_id TEXT NOT NULL,
+                    memory_uid TEXT,
+                    action TEXT NOT NULL,
+                    resource TEXT NOT NULL,
+                    allowed INTEGER NOT NULL,
+                    reason TEXT NOT NULL,
+                    timestamp TEXT NOT NULL
+                )
+                """
+            )
+            connection.commit()
+
+    def __call__(self, record: MemoryReadAuditRecord) -> None:
+        if not isinstance(record, MemoryReadAuditRecord):
+            raise TypeError("record must be a MemoryReadAuditRecord")
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                """
+                INSERT INTO memory_read_audit (
+                    principal_id, memory_uid, action, resource,
+                    allowed, reason, timestamp
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record.principal_id, record.memory_uid, record.action,
+                    record.resource, int(record.allowed), record.reason,
+                    record.timestamp.isoformat(),
+                ),
+            )
+            connection.commit()
+
+
 class AuthorizedMemoryGateway:
     """Retrieve matching long-term memories and authorize each record before return."""
 
@@ -50,7 +94,7 @@ class AuthorizedMemoryGateway:
         resource: str, allowed: bool, reason: str,
     ) -> bool:
         if self._audit_sink is None:
-            return True
+            return False
         record = MemoryReadAuditRecord(
             principal_id=principal_id, memory_uid=memory_uid,
             action="memory.read", resource=resource, allowed=allowed,
