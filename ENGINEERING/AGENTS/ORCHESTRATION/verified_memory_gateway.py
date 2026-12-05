@@ -6,7 +6,10 @@ must adapt its concrete IMemory implementation; no database is imported here.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
 import json
+import sqlite3
 from typing import Any, Callable, Protocol
 
 from ENGINEERING.MEMORY.memory_classification import MemoryClassification
@@ -31,6 +34,99 @@ class MemoryWriteResult:
     reason: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class MemoryWriteAuditRecord:
+    principal_id: str
+    task_id: str
+    agent_name: str
+    classification: str
+    provenance_reference: str
+    authorization_reference: str
+    outcome: str
+    reason: str
+    timestamp: datetime
+
+
+class SQLiteMemoryWriteAuditStore:
+    """Append-only SQLite audit journal for verified Memory writes."""
+
+    _OUTCOMES = {"pending", "stored", "denied", "failed"}
+
+    def __init__(self, database: str | Path = "memory_write_audit.db") -> None:
+        self.database = str(database)
+        with sqlite3.connect(self.database, timeout=10.0) as connection:
+            connection.execute("PRAGMA busy_timeout = 10000")
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS memory_write_audit (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    principal_id TEXT NOT NULL,
+                    task_id TEXT NOT NULL,
+                    agent_name TEXT NOT NULL,
+                    classification TEXT NOT NULL,
+                    provenance_reference TEXT NOT NULL,
+                    authorization_reference TEXT NOT NULL,
+                    outcome TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    timestamp TEXT NOT NULL
+                )
+            """)
+            connection.commit()
+
+    def __call__(self, record: MemoryWriteAuditRecord) -> None:
+        if not isinstance(record, MemoryWriteAuditRecord):
+            raise TypeError("record must be a MemoryWriteAuditRecord")
+        if record.outcome not in self._OUTCOMES:
+            raise ValueError("Unsupported verified Memory write audit outcome")
+        with sqlite3.connect(self.database, timeout=10.0) as connection:
+            connection.execute("PRAGMA busy_timeout = 10000")
+            connection.execute("""
+                INSERT INTO memory_write_audit (
+                    principal_id, task_id, agent_name, classification,
+                    provenance_reference, authorization_reference,
+                    outcome, reason, timestamp
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                record.principal_id, record.task_id, record.agent_name,
+                record.classification, record.provenance_reference,
+                record.authorization_reference, record.outcome,
+                record.reason, record.timestamp.isoformat(),
+            ))
+            connection.commit()
+
+    def list_records(
+        self, *, task_id: str | None = None,
+        outcome: str | None = None, limit: int = 100,
+    ) -> list[MemoryWriteAuditRecord]:
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 1000:
+            raise ValueError("limit must be an integer between 1 and 1000")
+        clauses: list[str] = []
+        parameters: list[Any] = []
+        for column, value in (("task_id", task_id), ("outcome", outcome)):
+            if value is not None:
+                if not isinstance(value, str) or not value.strip():
+                    raise ValueError(f"{column} must be a non-empty string")
+                clauses.append(f"{column} = ?")
+                parameters.append(value)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with sqlite3.connect(self.database, timeout=10.0) as connection:
+            connection.row_factory = sqlite3.Row
+            rows = connection.execute(f"""
+                SELECT principal_id, task_id, agent_name, classification,
+                       provenance_reference, authorization_reference,
+                       outcome, reason, timestamp
+                FROM memory_write_audit {where}
+                ORDER BY id DESC LIMIT ?
+            """, (*parameters, limit)).fetchall()
+        return [MemoryWriteAuditRecord(
+            principal_id=row["principal_id"], task_id=row["task_id"],
+            agent_name=row["agent_name"], classification=row["classification"],
+            provenance_reference=row["provenance_reference"],
+            authorization_reference=row["authorization_reference"],
+            outcome=row["outcome"], reason=row["reason"],
+            timestamp=datetime.fromisoformat(row["timestamp"]),
+        ) for row in rows]
+
+
 class IMemoryWriter(Protocol):
     def store(self, content: Any, *, metadata: dict[str, Any]) -> Any:
         ...
@@ -40,7 +136,9 @@ class VerifiedMemoryGateway:
     """Only explicitly verified and authorized execution records may be stored."""
 
     def __init__(
-        self, *, memory: IMemoryWriter, write_authorizer: Callable[..., Any]
+        self, *, memory: IMemoryWriter, write_authorizer: Callable[..., Any],
+        write_audit_sink: Callable[[MemoryWriteAuditRecord], None] | None = None,
+        principal_id: str = "runtime:unbound",
     ) -> None:
         if memory is None or not (callable(getattr(memory, "remember_verified", None)) or callable(getattr(memory, "store", None))):
             raise TypeError("A BRAHMA MemoryEngine or IMemory-compatible store adapter is required.")
@@ -48,32 +146,64 @@ class VerifiedMemoryGateway:
             raise TypeError("A trusted memory write authorizer is required.")
         self._memory = memory
         self._write_authorizer = write_authorizer
+        self._write_audit_sink = write_audit_sink
+        self._principal_id = principal_id
+
+    def _audit(self, record: VerifiedExecutionRecord, outcome: str, reason: str) -> bool:
+        if self._write_audit_sink is None:
+            return False
+        try:
+            self._write_audit_sink(MemoryWriteAuditRecord(
+                principal_id=self._principal_id,
+                task_id=record.task_id,
+                agent_name=record.agent_name,
+                classification=record.classification.value,
+                provenance_reference=record.source_provenance,
+                authorization_reference=record.authorization_reference,
+                outcome=outcome,
+                reason=reason,
+                timestamp=datetime.now(timezone.utc),
+            ))
+            return True
+        except Exception:
+            return False
 
     def store_verified(self, record: VerifiedExecutionRecord) -> MemoryWriteResult:
+        if self._write_audit_sink is None:
+            return MemoryWriteResult(False, reason="Durable Memory write audit is unavailable.")
         if not isinstance(record.task_id, str) or not record.task_id.strip() or not isinstance(record.agent_name, str) or not record.agent_name.strip():
             return MemoryWriteResult(False, reason="Task and agent identity are required.")
         if record.verified is not True:
+            self._audit(record, "denied", "unverified_output")
             return MemoryWriteResult(False, reason="Unverified execution output cannot enter trusted memory.")
         if not isinstance(record.authorization_reference, str) or not record.authorization_reference.strip():
+            self._audit(record, "denied", "missing_authorization_reference")
             return MemoryWriteResult(False, reason="Authorization reference is required.")
         if not isinstance(record.source_provenance, str) or not record.source_provenance.strip():
+            self._audit(record, "denied", "missing_source_provenance")
             return MemoryWriteResult(False, reason="Source provenance is required.")
-
         if not isinstance(record.classification, MemoryClassification):
+            self._audit(record, "denied", "invalid_classification")
             return MemoryWriteResult(False, reason="A valid memory classification is required.")
 
         try:
             decision = self._write_authorizer(
-            action="memory.write",
-            resource=f"memory/{record.classification.value.lower()}/{record.task_id}",
-            task_id=record.task_id,
-            agent_name=record.agent_name,
+                action="memory.write",
+                resource=f"memory/{record.classification.value.lower()}/{record.task_id}",
+                task_id=record.task_id,
+                agent_name=record.agent_name,
                 classification=record.classification.value,
             )
         except Exception:
+            self._audit(record, "denied", "authorization_exception")
             return MemoryWriteResult(False, reason="SAEL authorization failed; memory write denied.")
         if getattr(decision, "allowed", decision) is not True:
+            self._audit(record, "denied", "authorization_denied")
             return MemoryWriteResult(False, reason="SAEL denied memory write.")
+
+        # The durable intent must exist before any Memory side effect.
+        if not self._audit(record, "pending", "authorized_write_intent"):
+            return MemoryWriteResult(False, reason="Could not persist write-audit intent; Memory write not started.")
 
         metadata = dict(record.metadata)
         metadata.update({
@@ -90,13 +220,20 @@ class VerifiedMemoryGateway:
                     record.output, ensure_ascii=False, sort_keys=True, default=str
                 )
                 reference = self._memory.remember_verified(
-                    content,
-                    metadata=metadata,
+                    content, metadata=metadata,
                     source="verified-agent-execution",
                     classification=record.classification,
                 )
             else:
                 reference = self._memory.store(record.output, metadata=metadata)
         except Exception:
+            self._audit(record, "failed", "memory_adapter_failed")
             return MemoryWriteResult(False, reason="Memory adapter failed to store the record.")
+
+        if not self._audit(record, "stored", "memory_persisted"):
+            # The pending record remains durable for reconciliation. Never retry blindly.
+            return MemoryWriteResult(
+                False, memory_reference=reference,
+                reason="Memory may be persisted, but terminal audit failed; reconciliation required.",
+            )
         return MemoryWriteResult(True, memory_reference=reference)
