@@ -229,3 +229,16 @@ During reconciliation, the digest is recomputed from the durable audit reference
 
 This is an integrity consistency check, not proof of source authenticity: SHA-256 is unkeyed, so an attacker able to modify both the audit database and Memory metadata can recompute it. Production authenticity requires a separately protected signing/HMAC key or trusted attestation service, key rotation and verification policy, plus access controls and tamper-evident audit retention. Do not describe the current digest as a digital signature.
 
+
+## 17. HMAC Provenance Authentication and key lifecycle
+
+The verified-write gateway now supports keyed provenance authenticity in addition to the canonical SHA-256 consistency digest.
+
+- `HMACProvenanceKeyring` accepts deployment-supplied key IDs and secrets. Every HMAC-SHA256 secret must contain at least 32 bytes. The keyring object contains key material only in process memory; keys and secrets are never written to SQLite audit rows or Memory metadata.
+- Runtime bootstrap must explicitly inject a trusted keyring into `RuntimeContext.bind_memory_access(..., provenance_keyring=...)`. Missing or invalid keyring configuration rejects the Runtime Memory facade binding. Direct `VerifiedMemoryGateway` writes also fail closed when no keyring is present.
+- The canonical signed payload binds principal ID, task ID, agent name, classification, source provenance, and authorization reference. Audit records persist only the SHA-256 digest, key ID, and HMAC signature. Memory metadata carries the same key ID/signature for reconciliation.
+- SQLite schema migration adds `provenance_key_id` and `provenance_signature` without changing existing rows. Historical rows with blank key ID/signature are deliberately not trusted: reconciliation returns `manual_review_required` before authoritative Memory lookup.
+- Rotation uses a new active key while retaining prior keys for verification. Operators must retain each retired key for at least as long as any audit/Memory record signed with it may need reconciliation. Removing an old key too early makes those records unverifiable and therefore manual-review only.
+- Production secrets must come from a trusted deployment secret manager or HSM-backed bootstrap. Do not commit secrets, paste them into chat, or store them in repository configuration or the audit database. Key distribution, access control, backup, and retirement remain deployment responsibilities.
+
+The implementation provides HMAC authentication only when a trusted keyring is supplied. A SHA-256 digest alone is not an authenticity guarantee. Tests cover valid signatures, tampering, unknown key IDs, rotation, missing-key fail-closed behavior, and legacy unsigned SQLite migration.
