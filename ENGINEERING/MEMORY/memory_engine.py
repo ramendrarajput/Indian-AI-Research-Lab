@@ -146,6 +146,33 @@ class MemoryEngine:
 
         return record
 
+    def remember_verified(
+        self,
+        content: str,
+        *,
+        metadata: dict | None = None,
+        source: str = "verified-agent-execution",
+    ) -> MemoryRecord:
+        """Persist an already verified record through the Memory Engine.
+
+        This explicit path avoids promoting unrelated Working/Session records.
+        The caller must enforce verification and authorization before calling.
+        """
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("Verified memory content must be a non-empty string.")
+        if metadata is not None and not isinstance(metadata, dict):
+            raise TypeError("metadata must be a dictionary.")
+        record = MemoryRecord(
+            category=MemoryType.EXPERIENCE,
+            source=source,
+            content=content,
+            importance=0.5,
+            tags=["verified", "agent-execution"],
+            metadata=dict(metadata or {}),
+        )
+        # LongTermMemory owns persistence; MemoryEngine exposes the governed path.
+        return self.long_term.add(record)
+
     # ==========================================================
     # Recent Working Memory
     # ==========================================================
