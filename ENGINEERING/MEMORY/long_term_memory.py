@@ -189,17 +189,28 @@ class LongTermMemory:
                 "record must be a MemoryRecord"
             )
 
-        index = self._find_index(record.uid)
+        with self._lock:
+            index = self._find_index(record.uid)
+            if index is None:
+                return None
 
-        if index is None:
+            # Persist first. A failed write must not mutate in-memory state.
+            self.storage.save(record)
+            self._records[index] = record
+            return record
 
-            return None
-
-        self._records[index] = record
-
-        self.storage.save(record)
-
-        return record
+    def delete(self, uid: str) -> bool:
+        """Delete one record durably before removing it from memory."""
+        if not isinstance(uid, str) or not uid.strip():
+            raise ValueError("uid must be a non-empty string")
+        with self._lock:
+            index = self._find_index(uid)
+            if index is None:
+                return False
+            if not self.storage.delete(uid):
+                return False
+            self._records.pop(index)
+            return True
 
     # ==========================================================
     # Clear In-Memory Long-Term Memory
