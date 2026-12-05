@@ -12,7 +12,7 @@ from pathlib import Path
 import sqlite3
 from typing import Any, Callable
 
-from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import MemoryClassification
+from ENGINEERING.MEMORY.memory_classification import MemoryClassification
 
 
 @dataclass(frozen=True, slots=True)
