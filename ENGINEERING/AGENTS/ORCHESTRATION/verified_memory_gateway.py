@@ -412,6 +412,7 @@ class VerifiedMemoryGateway:
                     reason="authorized_write_intent",
                     timestamp=datetime.now(timezone.utc),
                     idempotency_key=self._idempotency_key(record),
+                    provenance_digest=self._provenance_digest(record),
                 ))
             except Exception:
                 claimed = False
