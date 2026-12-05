@@ -98,8 +98,6 @@ class RuntimeContext:
             HMACProvenanceKeyring,
         )
 
-        if not isinstance(provenance_keyring, HMACProvenanceKeyring):
-            raise TypeError("Runtime Memory binding requires a deployment-injected HMACProvenanceKeyring.")
         if not isinstance(principal, Principal):
             raise TypeError("principal must be a trusted SecurityManager Principal")
         if not principal.authenticated:
@@ -108,6 +106,9 @@ class RuntimeContext:
             raise RuntimeError("Kernel SecurityManager is unavailable")
         if self.security_manager.health() != "healthy":
             raise RuntimeError("Kernel SecurityManager is not healthy")
+
+        if not isinstance(provenance_keyring, HMACProvenanceKeyring):
+            raise TypeError("Runtime Memory binding requires a deployment-injected HMACProvenanceKeyring.")
 
         def authorize(**request: Any) -> Any:
             if request.get("principal_id") not in (None, principal.principal_id):
