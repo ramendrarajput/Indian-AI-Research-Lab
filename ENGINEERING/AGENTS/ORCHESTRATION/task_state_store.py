@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 
-VALID_STATES = frozenset({"PENDING", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED", "SKIPPED"})
+VALID_STATES = frozenset({"PENDING", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED", "SKIPPED", "RECONCILIATION_REQUIRED"})
 
 
 class SQLiteTaskStateStore:
@@ -80,12 +80,32 @@ class SQLiteTaskStateStore:
             ).fetchone()
         return dict(row) if row is not None else None
 
+    def mark_interrupted_running(self) -> list[dict[str, Any]]:
+        """Mark RUNNING tasks as uncertain after restart; never auto-replay them."""
+        with self._connect() as connection:
+            connection.execute(
+                """
+                UPDATE task_state
+                SET state='RECONCILIATION_REQUIRED',
+                    error=CASE
+                        WHEN error IS NULL OR error='' THEN 'Runtime restarted while task was RUNNING; external outcome is unknown.'
+                        ELSE error || ' | Runtime restarted while task was RUNNING; external outcome is unknown.'
+                    END,
+                    updated_at=CURRENT_TIMESTAMP
+                WHERE state='RUNNING'
+                """
+            )
+        return [
+            item for item in self.list_incomplete()
+            if item["state"] == "RECONCILIATION_REQUIRED"
+        ]
+
     def list_incomplete(self) -> list[dict[str, Any]]:
         """Return tasks needing reconciliation; do not imply safe automatic replay."""
         with self._connect() as connection:
             rows = connection.execute(
                 "SELECT task_id, state, attempts, idempotency_key, error, updated_at "
-                "FROM task_state WHERE state IN ('PENDING', 'RUNNING', 'FAILED', 'CANCELLED', 'SKIPPED') "
+                "FROM task_state WHERE state IN ('PENDING', 'RUNNING', 'FAILED', 'CANCELLED', 'SKIPPED', 'RECONCILIATION_REQUIRED') "
                 "ORDER BY updated_at, task_id"
             ).fetchall()
         return [dict(row) for row in rows]
