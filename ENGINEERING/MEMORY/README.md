@@ -208,3 +208,12 @@ The verified-write test suite now includes two OS-process tests using Python's `
 - `test_crashed_process_leaves_pending_intent_and_retry_blocked` starts a child process that commits a pending intent and then exits abruptly without a terminal event. The parent verifies that the pending state survives process termination and a subsequent atomic claim is rejected.
 
 These tests exercise the SQLite journal's cross-process serialization and durable pending-intent behavior, rather than only thread-level contention. They do not simulate power loss, filesystem corruption, or a crash at every instruction boundary. They also do not yet prove that reconciliation and a new retry are serialized as one cross-resource operation; that remains the next concurrency hardening target.
+
+## 15. Atomic reconciliation and retry coordination
+
+`SQLiteMemoryWriteAuditStore.resolve_pending_atomically()` now owns the terminal transition for an unresolved verified-write intent. It opens a SQLite `BEGIN IMMEDIATE` transaction, reads the latest unresolved pending intent, performs the reconciler's read-only authoritative Memory lookup while the SQLite write lock is held, and appends the terminal `stored` or `reconciled_absent` event before committing.
+
+This serializes a concurrent `begin_intent()` call against reconciliation across independent SQLite connections/processes. A retry attempting to acquire the same task while reconciliation is in progress waits for the transaction; after commit, it observes the terminal event and may acquire a new pending intent. If reconciliation reports a metadata mismatch, missing idempotency key, or the authoritative lookup raises, no terminal event is written and the pending intent remains unresolved.
+
+`test_reconciliation_serializes_with_concurrent_retry_claim` exercises the critical ordering with a blocked authoritative lookup and a concurrent retry thread. It verifies that reconciliation commits its terminal event before the retry claim can succeed. This is still not a distributed transaction with Memory storage: the authoritative read is performed while holding the audit DB write lock, but the Memory DB does not participate in the SQLite transaction. Deployments should keep the lookup bounded and read-only.
+
