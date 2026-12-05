@@ -150,8 +150,9 @@ The 2026-12-05 workflow run #286 passed all 20 CI steps for the prior Memory fac
 2. Add multi-process SQLite mutation concurrency and audit reconciliation tests.
 3. Put all public Memory reads and writes behind a policy-aware facade.
 4. Extend durable audit coverage to every direct internal Memory operation and add reconciliation for pending mutation events.
-5. Add provenance integrity binding and verification.
-6. Document and test Runtime bootstrap wiring for trusted principal identity and SAEL authorizer construction.
+5. Persist the provenance SHA-256 digest in the same atomic pending intent as the idempotency key. Reconciliation now validates that audit digest before querying authoritative Memory, so a malformed or tampered audit binding cannot be resolved as an absent write.
+6. Add a trusted HMAC provenance keyring with key-ID/signature persistence, rotation-aware verification, fail-closed legacy handling, and explicit Runtime bootstrap injection. This is not yet implemented: the current SHA-256 digest is an integrity consistency check, not a keyed authenticity guarantee.
+7. Document and test Runtime bootstrap wiring for trusted principal identity and SAEL authorizer construction.
 
 ## 11. Durable verified-write audit
 
