@@ -86,6 +86,9 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
                 self.storage = self
             def load_all(self):
                 return []
+            def load(self, records):
+                self.records.extend(records)
+                return self.records
             def add(self, record):
                 self.records.append(record)
                 return record
