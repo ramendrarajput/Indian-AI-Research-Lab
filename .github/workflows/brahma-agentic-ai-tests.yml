@@ -7,6 +7,10 @@ on:
   pull_request:
     paths:
       - "ENGINEERING/AGENTS/ORCHESTRATION/**"
+      - "ENGINEERING/MEMORY/**"
+      - "ENGINEERING/SECURITY/**"
+      - "ENGINEERING/MASTER_ARCHITECTURE.md"
+      - "ENGINEERING/DOCS/**"
       - "ENGINEERING/CORE/IMPLEMENTATION/security_manager.py"
       - "ENGINEERING/CORE/IMPLEMENTATION/runtime_context.py"
       - ".github/workflows/brahma-agentic-ai-tests.yml"
@@ -90,4 +94,3 @@ jobs:
         run: |
           python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_lifecycle_e2e
 
-# Re-run after native MemoryEngine test fixture correction.
