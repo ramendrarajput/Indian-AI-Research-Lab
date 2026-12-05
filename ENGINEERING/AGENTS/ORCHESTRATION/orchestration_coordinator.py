@@ -171,6 +171,24 @@ class OrchestrationCoordinator(EventPublisher):
                 if not execution.success:
                     result.success = False
 
+        if self.task_state_store is not None:
+            try:
+                for item in result.results:
+                    state = (
+                        "SUCCEEDED" if item.success else
+                        "SKIPPED" if item.skipped else "FAILED"
+                    )
+                    self._record_task_state(
+                        task_id=item.task_id or item.agent_name,
+                        state=state,
+                        attempts=item.attempts,
+                        idempotency_key=(item.task_id or item.agent_name),
+                        error=item.error,
+                    )
+            except Exception as exc:
+                result.success = False
+                result.metadata["state_persistence_error"] = str(exc)
+
         result.metadata["execution_mode"] = schedule.mode.name
         result.metadata["tasks"] = len(result.results)
         result.metadata["completed"] = sum(
