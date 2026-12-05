@@ -103,7 +103,7 @@ class SQLiteMemoryWriteAuditStore:
                 WHERE task_id = ? AND outcome = 'pending'
                   AND id > COALESCE((
                       SELECT MAX(id) FROM memory_write_audit
-                      WHERE task_id = ? AND outcome IN ('stored', 'denied', 'failed')
+                      WHERE task_id = ? AND outcome IN ('stored', 'denied')
                   ), 0)
                 LIMIT 1
             """, (task_id, task_id)).fetchone()
