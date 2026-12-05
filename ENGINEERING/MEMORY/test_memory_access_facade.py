@@ -97,8 +97,13 @@ class MemoryAccessFacadeTests(unittest.TestCase):
 
     def test_update_requires_authorization_and_records_audit(self):
         facade, memory, audit = self.make_facade()
-        record = memory.long_term.records[0]
-        record.content = "updated"
+        existing = memory.long_term.records[0]
+        record = SimpleNamespace(
+            uid=existing.uid,
+            classification=existing.classification,
+            metadata=dict(existing.metadata),
+            content="updated",
+        )
         updated = facade.update(record)
         self.assertEqual(updated.content, "updated")
         self.assertEqual(audit[-1].action, "memory.update")
