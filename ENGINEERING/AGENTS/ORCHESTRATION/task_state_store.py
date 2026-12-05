@@ -38,6 +38,18 @@ class SQLiteTaskStateStore:
                 )
                 """
             )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS task_events (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    task_id TEXT,
+                    agent_name TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    detail TEXT,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
 
     def _connect(self) -> sqlite3.Connection:
         connection = self._memory_connection or sqlite3.connect(self.database, timeout=5.0)
@@ -79,6 +91,37 @@ class SQLiteTaskStateStore:
                 (task_id,),
             ).fetchone()
         return dict(row) if row is not None else None
+
+    def append_event(
+        self, *, event_type: str, agent_name: str,
+        task_id: str | None = None, detail: str | None = None,
+    ) -> dict[str, Any]:
+        """Append an immutable execution event to the task timeline."""
+        if not event_type or not agent_name:
+            raise ValueError("event_type and agent_name are required.")
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "INSERT INTO task_events(task_id, agent_name, event_type, detail) "
+                "VALUES (?, ?, ?, ?)",
+                (task_id, agent_name, event_type, detail),
+            )
+            event_id = cursor.lastrowid
+            row = connection.execute(
+                "SELECT event_id, task_id, agent_name, event_type, detail, created_at "
+                "FROM task_events WHERE event_id = ?",
+                (event_id,),
+            ).fetchone()
+        return dict(row)
+
+    def list_events(self, task_id: str) -> list[dict[str, Any]]:
+        """Return a task's append-only timeline in insertion order."""
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT event_id, task_id, agent_name, event_type, detail, created_at "
+                "FROM task_events WHERE task_id = ? ORDER BY event_id",
+                (task_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def list_reconciliation_required(self) -> list[dict[str, Any]]:
         """Return uncertain tasks awaiting an explicit reconciliation decision."""
