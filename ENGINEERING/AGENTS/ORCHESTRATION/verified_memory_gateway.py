@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 import json
+import os
 import sqlite3
 import hashlib
 import hmac
@@ -54,8 +55,54 @@ class MemoryWriteAuditRecord:
     provenance_signature: str = ""
 
 
+class ProvenanceSecretProvider(Protocol):
+    """Deployment boundary that supplies key bytes without exposing them to audit storage."""
+
+    def load_provenance_keys(self) -> tuple[Mapping[str, bytes], str]:
+        ...
+
+
+class EnvironmentProvenanceSecretProvider:
+    """Load deployment-injected key material from process environment variables.
+
+    This adapter is a portability fallback, not a substitute for a managed secret
+    store or HSM. Values are never logged or included in exception messages.
+    """
+
+    def __init__(
+        self, *, keys_env: str = "BRAHMA_PROVENANCE_KEYS_JSON",
+        active_key_id_env: str = "BRAHMA_PROVENANCE_ACTIVE_KEY_ID",
+    ) -> None:
+        if not keys_env or not active_key_id_env or keys_env == active_key_id_env:
+            raise ValueError("Distinct non-empty environment variable names are required.")
+        self._keys_env = keys_env
+        self._active_key_id_env = active_key_id_env
+
+    def load_provenance_keys(self) -> tuple[Mapping[str, bytes], str]:
+        encoded = os.environ.get(self._keys_env)
+        active_key_id = os.environ.get(self._active_key_id_env)
+        if not encoded or not active_key_id:
+            raise RuntimeError("Provenance signing secrets are not configured in the deployment environment.")
+        try:
+            raw_keys = json.loads(encoded)
+            if not isinstance(raw_keys, dict) or not raw_keys:
+                raise ValueError("invalid key map")
+            keys = {key_id: bytes.fromhex(secret_hex) for key_id, secret_hex in raw_keys.items()}
+        except (TypeError, ValueError, json.JSONDecodeError):
+            raise RuntimeError("Provenance signing secret configuration is malformed.") from None
+        return keys, active_key_id
+
+
 class HMACProvenanceKeyring:
     """In-memory view of deployment-managed HMAC keys; never persists key material."""
+
+    @classmethod
+    def from_secret_provider(cls, provider: ProvenanceSecretProvider) -> "HMACProvenanceKeyring":
+        loader = getattr(provider, "load_provenance_keys", None)
+        if not callable(loader):
+            raise TypeError("A provenance secret provider with load_provenance_keys() is required.")
+        keys, active_key_id = loader()
+        return cls(keys=keys, active_key_id=active_key_id)
 
     def __init__(self, *, keys: Mapping[str, bytes], active_key_id: str) -> None:
         if not isinstance(keys, Mapping) or not keys:
