@@ -62,6 +62,10 @@ jobs:
         run: |
           python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_verified_memory_gateway
 
+      - name: Run SAEL-authorized memory retrieval tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_authorized_memory_gateway
+
       - name: Run durable task state store tests
         run: |
           python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_state_store
