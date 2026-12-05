@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 
-VALID_STATES = frozenset({"PENDING", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED"})
+VALID_STATES = frozenset({"PENDING", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED", "SKIPPED"})
 
 
 class SQLiteTaskStateStore:
@@ -85,7 +85,7 @@ class SQLiteTaskStateStore:
         with self._connect() as connection:
             rows = connection.execute(
                 "SELECT task_id, state, attempts, idempotency_key, error, updated_at "
-                "FROM task_state WHERE state IN ('PENDING', 'RUNNING', 'FAILED') "
+                "FROM task_state WHERE state IN ('PENDING', 'RUNNING', 'FAILED', 'CANCELLED', 'SKIPPED') "
                 "ORDER BY updated_at, task_id"
             ).fetchall()
         return [dict(row) for row in rows]
