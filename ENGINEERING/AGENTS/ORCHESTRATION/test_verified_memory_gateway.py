@@ -328,6 +328,72 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
                 len(store.list_records(task_id="task-process-crash")), 1
             )
 
+    def test_reconciliation_serializes_with_concurrent_retry_claim(self):
+        import tempfile
+        import threading
+        from pathlib import Path
+        from datetime import datetime, timezone
+        from types import SimpleNamespace
+
+        class BlockingMemory:
+            def __init__(self, entered, release):
+                self.entered = entered
+                self.release = release
+            def remember_verified(self, *args, **kwargs):
+                raise AssertionError("reconciliation must not write Memory")
+            def get_long_term_by_dedupe_key(self, key):
+                self.entered.set()
+                if not self.release.wait(timeout=5):
+                    raise TimeoutError("test did not release authoritative lookup")
+                return SimpleNamespace(metadata={
+                    "task_id": "task-race-reconcile",
+                    "agent_name": "research-agent",
+                    "classification": "INTERNAL",
+                    "authorization_reference": "sael-race",
+                    "source_provenance": "source://race",
+                })
+
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "audit.db"
+            store = SQLiteMemoryWriteAuditStore(database)
+            store(MemoryWriteAuditRecord(
+                principal_id="agent:test", task_id="task-race-reconcile",
+                agent_name="research-agent", classification="INTERNAL",
+                provenance_reference="source://race",
+                authorization_reference="sael-race", outcome="pending",
+                reason="authorized_write_intent", timestamp=datetime.now(timezone.utc),
+                idempotency_key="race-reconcile-key",
+            ))
+            entered, release = threading.Event(), threading.Event()
+            reconciler = TrustedMemoryWriteReconciler(
+                memory=BlockingMemory(entered, release), audit_store=store,
+            )
+            result = []
+            worker = threading.Thread(target=lambda: result.append(reconciler.reconcile_task("task-race-reconcile")))
+            worker.start()
+            self.assertTrue(entered.wait(timeout=3))
+            retry_result = []
+            retry = MemoryWriteAuditRecord(
+                principal_id="agent:retry", task_id="task-race-reconcile",
+                agent_name="research-agent", classification="INTERNAL",
+                provenance_reference="source://race", authorization_reference="sael-race",
+                outcome="pending", reason="retry_attempt",
+                timestamp=datetime.now(timezone.utc), idempotency_key="race-reconcile-key",
+            )
+            retry_thread = threading.Thread(target=lambda: retry_result.append(store.begin_intent(retry)))
+            retry_thread.start()
+            release.set()
+            worker.join(timeout=5)
+            retry_thread.join(timeout=5)
+            self.assertFalse(worker.is_alive())
+            self.assertFalse(retry_thread.is_alive())
+            self.assertEqual(result, ["stored_reconciled"])
+            self.assertEqual(retry_result, [True])
+            outcomes = [item.outcome for item in store.list_records(task_id="task-race-reconcile", limit=10)]
+            self.assertIn("stored", outcomes)
+            self.assertIn("pending", outcomes)
+            self.assertEqual(outcomes.count("pending"), 2)
+
     def test_reconciler_marks_authoritative_memory_match_as_stored(self):
         import tempfile
         from pathlib import Path
