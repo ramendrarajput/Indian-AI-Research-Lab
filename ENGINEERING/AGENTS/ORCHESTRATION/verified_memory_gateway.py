@@ -54,22 +54,28 @@ class VerifiedMemoryGateway:
         self._write_authorizer = write_authorizer
 
     def store_verified(self, record: VerifiedExecutionRecord) -> MemoryWriteResult:
-        if not record.task_id or not record.agent_name:
+        if not isinstance(record.task_id, str) or not record.task_id.strip() or not isinstance(record.agent_name, str) or not record.agent_name.strip():
             return MemoryWriteResult(False, reason="Task and agent identity are required.")
         if record.verified is not True:
             return MemoryWriteResult(False, reason="Unverified execution output cannot enter trusted memory.")
-        if not record.authorization_reference.strip():
+        if not isinstance(record.authorization_reference, str) or not record.authorization_reference.strip():
             return MemoryWriteResult(False, reason="Authorization reference is required.")
-        if not record.source_provenance.strip():
+        if not isinstance(record.source_provenance, str) or not record.source_provenance.strip():
             return MemoryWriteResult(False, reason="Source provenance is required.")
 
-        decision = self._write_authorizer(
+        if not isinstance(record.classification, MemoryClassification):
+            return MemoryWriteResult(False, reason="A valid memory classification is required.")
+
+        try:
+            decision = self._write_authorizer(
             action="memory.write",
             resource=f"memory/{record.classification.value.lower()}/{record.task_id}",
             task_id=record.task_id,
             agent_name=record.agent_name,
-            classification=record.classification.value,
-        )
+                classification=record.classification.value,
+            )
+        except Exception:
+            return MemoryWriteResult(False, reason="SAEL authorization failed; memory write denied.")
         if getattr(decision, "allowed", decision) is not True:
             return MemoryWriteResult(False, reason="SAEL denied memory write.")
 
@@ -82,5 +88,8 @@ class VerifiedMemoryGateway:
             "authorization_reference": record.authorization_reference,
             "source_provenance": record.source_provenance,
         })
-        reference = self._memory.store(record.output, metadata=metadata)
+        try:
+            reference = self._memory.store(record.output, metadata=metadata)
+        except Exception:
+            return MemoryWriteResult(False, reason="Memory adapter failed to store the record.")
         return MemoryWriteResult(True, memory_reference=reference)
