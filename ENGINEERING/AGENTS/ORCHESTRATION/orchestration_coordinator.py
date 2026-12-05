@@ -9,6 +9,8 @@ from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
     AuthorizationRequest,
     Principal,
 )
+from ENGINEERING.CORE.EVENTBUS.publisher import EventPublisher
+from ENGINEERING.CORE.EVENTBUS.event_type import EventType
 
 from .orchestration_context import OrchestrationContext
 from .orchestration_scheduler import ExecutionSchedule, ExecutionMode, ScheduledTask
@@ -31,10 +33,13 @@ class CoordinationResult:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
-class OrchestrationCoordinator:
+class OrchestrationCoordinator(EventPublisher):
     """Coordinates registered agents; every execution is gated by SAEL."""
 
-    def __init__(self, *, execution_authorizer: Callable[..., Any] | None = None) -> None:
+    def __init__(self, *, execution_authorizer: Callable[..., Any] | None = None, event_bus: Any = None) -> None:
+        super().__init__(source='universal-agent.coordinator')
+        if event_bus is not None:
+            self.attach_bus(event_bus)
         # Direct coordinator use is deny-by-default. Runtime bootstrap must
         # provide an authorizer connected to the Kernel Security Manager.
         self.execution_authorizer = execution_authorizer
@@ -63,7 +68,18 @@ class OrchestrationCoordinator:
                 )
             )
 
-        return cls(execution_authorizer=authorize_execution)
+        return cls(
+            execution_authorizer=authorize_execution,
+            event_bus=getattr(runtime_context, 'event_bus', None),
+        )
+
+    def _publish_task_event(self, event_type: EventType, *, agent_name: str, task_id: str | None, detail: str | None = None) -> None:
+        if self._event_bus is None:
+            return
+        payload = {'agent_name': agent_name, 'task_id': task_id}
+        if detail is not None:
+            payload['detail'] = detail
+        self.publish(event_type, payload)
 
     def _authorize_execution(self, *, agent_name: str, task_id: str | None) -> None:
         authorizer = self.execution_authorizer
@@ -189,6 +205,7 @@ class OrchestrationCoordinator:
     ) -> AgentExecutionResult:
         agent = registry.get(agent_name)
         if agent is None:
+            self._publish_task_event(EventType.TASK_FAILED, agent_name=agent_name, task_id=task_id, detail='Agent not registered.')
             return AgentExecutionResult(
                 agent_name=agent_name,
                 task_id=task_id,
@@ -199,6 +216,7 @@ class OrchestrationCoordinator:
         try:
             self._authorize_execution(agent_name=agent_name, task_id=task_id)
         except Exception as exc:
+            self._publish_task_event(EventType.TASK_FAILED, agent_name=agent_name, task_id=task_id, detail=str(exc))
             return AgentExecutionResult(
                 agent_name=agent_name,
                 task_id=task_id,
@@ -206,10 +224,21 @@ class OrchestrationCoordinator:
                 error=str(exc),
             )
 
+        try:
+            self._publish_task_event(EventType.TASK_STARTED, agent_name=agent_name, task_id=task_id)
+        except Exception as exc:
+            return AgentExecutionResult(
+                agent_name=agent_name,
+                task_id=task_id,
+                success=False,
+                error=f'Task start event could not be published: {exc}',
+            )
+
         context.activate_agent(agent_name)
         try:
             output = agent.run(context)
             context.complete_agent(agent_name)
+            self._publish_task_event(EventType.TASK_COMPLETED, agent_name=agent_name, task_id=task_id)
             return AgentExecutionResult(
                 agent_name=agent_name,
                 task_id=task_id,
@@ -218,6 +247,10 @@ class OrchestrationCoordinator:
             )
         except Exception as exc:
             context.fail_agent(agent_name)
+            try:
+                self._publish_task_event(EventType.TASK_FAILED, agent_name=agent_name, task_id=task_id, detail=str(exc))
+            except Exception:
+                pass
             return AgentExecutionResult(
                 agent_name=agent_name,
                 task_id=task_id,
