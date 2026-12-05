@@ -40,6 +40,42 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.coordinator = OrchestrationCoordinator(execution_authorizer=lambda **_kwargs: True)
         self.context = OrchestrationContext()
 
+    def test_each_task_receives_isolated_context_snapshot(self):
+        class MutatingAgent:
+            def run(self, task_context):
+                self_context = task_context
+                self_context.metadata['private'] = {'changed': True}
+                self_context.environment['task_value'] = 'isolated'
+                self_context.observation = {'agent': 'private'}
+                return task_context.task_id
+
+        registry = OrchestrationRegistry()
+        registry.register('mutator', MutatingAgent())
+        self.context.metadata['shared'] = {'value': 'original'}
+        self.context.environment['base'] = 'preserved'
+        self.context.observation = {'source': 'caller'}
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask('mutator', task_id='isolated-task')],
+        )
+        result = self.coordinator.execute(
+            schedule=schedule, registry=registry, context=self.context
+        )
+        self.assertTrue(result.success)
+        self.assertEqual(result.results[0].output, 'isolated-task')
+        self.assertEqual(self.context.metadata['shared'], {'value': 'original'})
+        self.assertNotIn('private', self.context.metadata)
+        self.assertEqual(self.context.environment, {'base': 'preserved'})
+        self.assertEqual(self.context.observation, {'source': 'caller'})
+
+    def test_task_context_fork_preserves_session_but_not_mutable_state(self):
+        self.context.metadata['nested'] = {'items': [1, 2]}
+        fork = self.context.fork_for_task('forked-task')
+        self.assertEqual(fork.session_id, self.context.session_id)
+        self.assertEqual(fork.orchestration_id, self.context.orchestration_id)
+        self.assertEqual(fork.task_id, 'forked-task')
+        fork.metadata['nested']['items'].append(3)
+        self.assertEqual(self.context.metadata['nested']['items'], [1, 2])
     def test_task_plan_schedule_preserves_task_ids(self):
         plan = TaskDecomposer().decompose([
             TaskSpec("draft", "Draft"),
