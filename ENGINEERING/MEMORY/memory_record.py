@@ -24,6 +24,7 @@ from datetime import datetime
 from uuid import uuid4
 
 from ENGINEERING.MEMORY.memory_type import MemoryType
+from ENGINEERING.MEMORY.memory_classification import MemoryClassification
 
 @dataclass(slots=True)
 class MemoryRecord:
@@ -45,6 +46,17 @@ class MemoryRecord:
     payload: dict = field(default_factory=dict)
 
     metadata: dict = field(default_factory=dict)
+
+    classification: MemoryClassification = MemoryClassification.INTERNAL
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.classification, MemoryClassification):
+            try:
+                self.classification = MemoryClassification(self.classification)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("Invalid memory classification.") from exc
+        if not isinstance(self.metadata, dict):
+            raise TypeError("metadata must be a dictionary")
 
     def __repr__(self):
 
