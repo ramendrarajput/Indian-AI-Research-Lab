@@ -1,0 +1,42 @@
+name: BRAHMA Agentic AI Tests
+
+on:
+  push:
+    branches:
+      - agentic-ai/execution-authorization-gate
+  pull_request:
+    paths:
+      - "ENGINEERING/AGENTS/ORCHESTRATION/**"
+      - "ENGINEERING/CORE/IMPLEMENTATION/security_manager.py"
+      - "ENGINEERING/CORE/IMPLEMENTATION/runtime_context.py"
+      - ".github/workflows/brahma-agentic-ai-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  agentic-ai-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compile Agentic AI and SAEL modules
+        run: |
+          python -m compileall -q ENGINEERING/AGENTS/ORCHESTRATION
+          python -m compileall -q ENGINEERING/CORE/IMPLEMENTATION/security_manager.py
+          python -m compileall -q ENGINEERING/CORE/IMPLEMENTATION/runtime_context.py
+
+      - name: Run authorization unit tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestrator_authorization
+
+      - name: Run Runtime to SAEL end-to-end tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_runtime_sael_e2e
