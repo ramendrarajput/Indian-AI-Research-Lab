@@ -188,13 +188,13 @@ Reconciliation behavior:
 
 If the reconciler cannot append its terminal audit event, the exception is not converted into success; the pending intent remains unresolved. Legacy audit rows are migrated with an empty idempotency key and therefore require manual review rather than unsafe automatic recovery.
 
-The reconciler is a recovery primitive, not a distributed transaction. The check-then-write sequence is not yet serialized across independent Runtime processes. Deployments must avoid concurrent same-task write attempts until cross-process task-level locking/transactional intent acquisition is implemented. Audit DB access controls, backups, retention and tamper-evidence remain deployment responsibilities.
+The reconciler is a recovery primitive, not a distributed transaction. New verified-write intents use `SQLiteMemoryWriteAuditStore.begin_intent()`: it opens a SQLite `BEGIN IMMEDIATE` transaction, checks for an unresolved pending intent for the task, and inserts the pending row before committing. SQLite serializes competing writers across independent connections/processes, so only one same-task claimant can acquire the intent. A losing claimant does not call the Memory adapter. This is a task-level exclusion boundary; it does not make the audit database and Memory database one atomic transaction. Non-SQLite audit adapters retain a compatibility check-then-write path and do not gain cross-process exclusion from this change. Audit DB access controls, backups, retention and tamper-evidence remain deployment responsibilities.
 
 Focused tests now cover an authoritative match, authoritative absence, and metadata mismatch. They complement the existing terminal-audit-failure/no-blind-retry and SQLite reopen tests.
 
 ## 13. Next engineering work
 
-1. Add cross-process atomic intent acquisition / concurrency tests for the same task identity.
+1. Add multi-process (separate OS process, not only thread/connection) intent-acquisition tests and crash-recovery tests.
 2. Add provenance integrity binding and verification.
 3. Continue migrating public Memory access to the policy-aware facade and document remaining direct internal APIs.
 4. Run and record the authoritative full CI workflow for the commit containing these changes.
