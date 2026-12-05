@@ -11,7 +11,7 @@ from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
     SecurityManager,
 )
 from ENGINEERING.MEMORY.memory_classification import MemoryClassification
-from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import VerifiedExecutionRecord
+from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import VerifiedExecutionRecord, HMACProvenanceKeyring
 from ENGINEERING.MEMORY.memory_record import MemoryRecord
 
 
@@ -67,6 +67,7 @@ class FakeMemoryEngine:
 class RuntimeMemoryAccessTests(unittest.TestCase):
     def build_context(self, *, rules=()):
         context = RuntimeContext()
+        context.provenance_test_keyring = HMACProvenanceKeyring(keys={"runtime-test-v1": b"R" * 32}, active_key_id="runtime-test-v1")
         context.security_manager = SecurityManager(rules=rules)
         context.security_manager.initialize()
         return context
@@ -89,6 +90,7 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
             facade = context.bind_memory_access(
                 memory=memory,
                 principal=principal,
+                provenance_keyring=context.provenance_test_keyring,
                 audit_database=Path(directory) / "audit.db",
                 mutation_audit_database=Path(directory) / "mutation-audit.db",
                 write_audit_database=Path(directory) / "write-audit.db",
@@ -191,6 +193,16 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
             self.assertEqual(result.records, ())
             self.assertEqual(result.denied_count, 1)
 
+    def test_runtime_requires_explicit_trusted_provenance_keyring(self):
+        context = self.build_context()
+        principal = Principal("agent:keyring-required", frozenset({"memory.read"}), authenticated=True)
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(TypeError):
+                context.bind_memory_access(
+                    memory=FakeMemoryEngine(), principal=principal,
+                    audit_database=Path(directory) / "read.db",
+                )
+
     def test_unauthenticated_principal_cannot_bind_memory_facade(self):
         context = self.build_context()
         principal = Principal("agent:anonymous", frozenset(), authenticated=False)
@@ -199,6 +211,7 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
                 context.bind_memory_access(
                     memory=FakeMemoryEngine(),
                     principal=principal,
+                    provenance_keyring=context.provenance_test_keyring,
                     audit_database=Path(directory) / "audit.db",
                 )
 
