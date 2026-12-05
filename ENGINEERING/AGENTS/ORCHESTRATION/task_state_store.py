@@ -1,0 +1,87 @@
+"""SQLite-backed durable task state journal for orchestration recovery.
+
+The journal stores lifecycle metadata, not task inputs or outputs. Callers must
+not blindly replay RUNNING tasks after restart: their external side effects may
+be unknown and require reconciliation using the task's idempotency key.
+"""
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+
+VALID_STATES = frozenset({"PENDING", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED"})
+
+
+class SQLiteTaskStateStore:
+    """Small transactional task journal backed by SQLite."""
+
+    def __init__(self, database: str | Path) -> None:
+        self.database = str(database)
+        if self.database != ":memory:":
+            Path(self.database).parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as connection:
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS task_state (
+                    task_id TEXT PRIMARY KEY,
+                    state TEXT NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+                    idempotency_key TEXT,
+                    error TEXT,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(self.database, timeout=5.0)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    def record(
+        self,
+        *,
+        task_id: str,
+        state: str,
+        attempts: int = 0,
+        idempotency_key: str | None = None,
+        error: str | None = None,
+    ) -> dict[str, Any]:
+        if not task_id or state not in VALID_STATES or attempts < 0:
+            raise ValueError("Invalid task state record.")
+        with self._connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO task_state(task_id, state, attempts, idempotency_key, error, updated_at)
+                VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(task_id) DO UPDATE SET
+                    state=excluded.state,
+                    attempts=excluded.attempts,
+                    idempotency_key=excluded.idempotency_key,
+                    error=excluded.error,
+                    updated_at=CURRENT_TIMESTAMP
+                """,
+                (task_id, state, attempts, idempotency_key, error),
+            )
+        return self.get(task_id)
+
+    def get(self, task_id: str) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT task_id, state, attempts, idempotency_key, error, updated_at "
+                "FROM task_state WHERE task_id = ?",
+                (task_id,),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def list_incomplete(self) -> list[dict[str, Any]]:
+        """Return tasks needing reconciliation; do not imply safe automatic replay."""
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT task_id, state, attempts, idempotency_key, error, updated_at "
+                "FROM task_state WHERE state IN ('PENDING', 'RUNNING', 'FAILED') "
+                "ORDER BY updated_at, task_id"
+            ).fetchall()
+        return [dict(row) for row in rows]
