@@ -22,6 +22,7 @@ class ScheduledTask:
     requires_approval: bool = False
     max_attempts: int = 1
     idempotent: bool = False
+    retry_backoff_seconds: float = 0.5
 
 
 @dataclass(slots=True)
@@ -67,6 +68,8 @@ class OrchestrationScheduler:
             if task.max_attempts < 1 or task.max_attempts > 5:
                 return False
             if task.max_attempts > 1 and not task.idempotent:
+                return False
+            if task.retry_backoff_seconds < 0 or task.retry_backoff_seconds > 10:
                 return False
             if any(dep not in known for dep in task.dependencies):
                 return False
