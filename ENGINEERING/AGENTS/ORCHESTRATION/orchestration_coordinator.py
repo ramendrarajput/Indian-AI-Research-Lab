@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
+
+from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
+    AuthorizationRequest,
+    Principal,
+)
 
 from .orchestration_context import OrchestrationContext
 from .orchestration_scheduler import ExecutionSchedule, ExecutionMode, ScheduledTask
@@ -27,7 +32,47 @@ class CoordinationResult:
 
 
 class OrchestrationCoordinator:
-    """Coordinates registered agents; dependency references always use task IDs."""
+    """Coordinates registered agents; every execution is gated by SAEL."""
+
+    def __init__(self, *, execution_authorizer: Callable[..., Any] | None = None) -> None:
+        # Direct coordinator use is deny-by-default. Runtime bootstrap must
+        # provide an authorizer connected to the Kernel Security Manager.
+        self.execution_authorizer = execution_authorizer
+
+    @classmethod
+    def from_runtime_context(
+        cls,
+        runtime_context: Any,
+        *,
+        principal: Principal,
+        resource: str,
+    ) -> "OrchestrationCoordinator":
+        """Bind task execution to the Runtime's trusted SAEL context."""
+        security_manager = getattr(runtime_context, "security_manager", None)
+        if security_manager is None:
+            raise RuntimeError(
+                "Cannot bind OrchestrationCoordinator: Runtime has no SecurityManager."
+            )
+
+        def authorize_execution(**_kwargs: Any):
+            return security_manager.authorize(
+                AuthorizationRequest(
+                    principal=principal,
+                    action="agent.execute",
+                    resource=resource,
+                )
+            )
+
+        return cls(execution_authorizer=authorize_execution)
+
+    def _authorize_execution(self, *, agent_name: str, task_id: str | None) -> None:
+        authorizer = self.execution_authorizer
+        if authorizer is None:
+            raise PermissionError("Execution denied: no SAEL authorizer is configured.")
+        decision = authorizer(agent_name=agent_name, task_id=task_id)
+        allowed = getattr(decision, "allowed", decision)
+        if allowed is not True:
+            raise PermissionError("Execution denied: SAEL did not explicitly allow this task.")
 
     def execute(
         self,
@@ -149,6 +194,16 @@ class OrchestrationCoordinator:
                 task_id=task_id,
                 success=False,
                 error="Agent not registered.",
+            )
+
+        try:
+            self._authorize_execution(agent_name=agent_name, task_id=task_id)
+        except Exception as exc:
+            return AgentExecutionResult(
+                agent_name=agent_name,
+                task_id=task_id,
+                success=False,
+                error=str(exc),
             )
 
         context.activate_agent(agent_name)
