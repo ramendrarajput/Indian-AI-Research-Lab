@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import math
 from typing import Any, Callable
 
 from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
@@ -138,6 +139,7 @@ class OrchestrationCoordinator(EventPublisher):
                     requires_approval=task.requires_approval,
                     max_attempts=task.max_attempts,
                     idempotent=task.idempotent,
+                    retry_backoff_seconds=task.retry_backoff_seconds,
                 )
                 result.results.append(execution)
                 if not execution.success:
@@ -162,6 +164,8 @@ class OrchestrationCoordinator(EventPublisher):
         if len(ids) != len(set(ids)):
             return False
         if any(task.max_attempts < 1 or task.max_attempts > 5 for task in schedule.tasks):
+            return False
+        if any(not math.isfinite(task.retry_backoff_seconds) or task.retry_backoff_seconds < 0 or task.retry_backoff_seconds > 10 for task in schedule.tasks):
             return False
         if any(task.max_attempts > 1 and not task.idempotent for task in schedule.tasks):
             return False
@@ -233,6 +237,7 @@ class OrchestrationCoordinator(EventPublisher):
                         requires_approval=task.requires_approval,
                         max_attempts=task.max_attempts,
                         idempotent=task.idempotent,
+                        retry_backoff_seconds=task.retry_backoff_seconds,
                     )
                 result.results.append(execution)
                 outcomes[task_id] = execution.success
@@ -249,6 +254,7 @@ class OrchestrationCoordinator(EventPublisher):
         requires_approval: bool = False,
         max_attempts: int = 1,
         idempotent: bool = False,
+        retry_backoff_seconds: float = 0.5,
     ) -> AgentExecutionResult:
         agent = registry.get(agent_name)
         if agent is None:
@@ -300,7 +306,8 @@ class OrchestrationCoordinator(EventPublisher):
                 error=f"Task context isolation failed: {exc}",
             )
 
-        if max_attempts < 1 or max_attempts > 5 or (max_attempts > 1 and not idempotent):
+        if (max_attempts < 1 or max_attempts > 5 or (max_attempts > 1 and not idempotent)
+                or not math.isfinite(retry_backoff_seconds) or retry_backoff_seconds < 0 or retry_backoff_seconds > 10):
             error = 'Invalid retry configuration: retries require idempotent=True and max_attempts between 1 and 5.'
             return AgentExecutionResult(agent_name=agent_name, task_id=task_id, success=False, error=error, attempts=0)
         self._publish_task_event(EventType.TASK_STARTED, agent_name=agent_name, task_id=task_id)
@@ -325,8 +332,17 @@ class OrchestrationCoordinator(EventPublisher):
                 return AgentExecutionResult(agent_name=agent_name, task_id=task_id, success=False, skipped=True, error=str(exc), attempts=attempt)
             except Exception as exc:
                 last_error = exc
+                if context.cancellation_requested:
+                    context.fail_agent(agent_name)
+                    self._publish_task_event(EventType.TASK_CANCELLED, agent_name=agent_name, task_id=task_id, detail='Cancellation requested during failed attempt; retry suppressed.')
+                    return AgentExecutionResult(agent_name=agent_name, task_id=task_id, success=False, skipped=True, error='Cancellation requested; retry suppressed.', attempts=attempt)
                 if attempt >= max_attempts:
                     break
+                delay = min(retry_backoff_seconds * (2 ** (attempt - 1)), 10.0)
+                if context.cancellation_token.wait(delay):
+                    context.fail_agent(agent_name)
+                    self._publish_task_event(EventType.TASK_CANCELLED, agent_name=agent_name, task_id=task_id, detail='Cancellation requested during retry backoff.')
+                    return AgentExecutionResult(agent_name=agent_name, task_id=task_id, success=False, skipped=True, error='Cancellation requested during retry backoff.', attempts=attempt)
         context.fail_agent(agent_name)
         detail = f'Execution failed after {max_attempts} attempt(s): {last_error}'
         self._publish_task_event(EventType.TASK_FAILED, agent_name=agent_name, task_id=task_id, detail=detail)
