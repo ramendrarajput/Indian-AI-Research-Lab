@@ -175,7 +175,13 @@ class AuthorizedMemoryGateway:
         denied = 0
         for record in candidates:
             metadata = getattr(record, "metadata", None)
-            classification_value = metadata.get("classification") if isinstance(metadata, dict) else None
+            classification_value = getattr(record, "classification", None)
+            if classification_value is None:
+                classification_value = (
+                    metadata.get("classification")
+                    if isinstance(metadata, dict)
+                    else None
+                )
             try:
                 classification = MemoryClassification(classification_value)
             except (TypeError, ValueError):
