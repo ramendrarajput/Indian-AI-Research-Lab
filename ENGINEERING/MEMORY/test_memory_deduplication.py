@@ -66,6 +66,45 @@ class MemoryDeduplicationTests(unittest.TestCase):
             first_storage.close()
             second_storage.close()
 
+    def test_simultaneous_connections_cannot_persist_duplicate_fingerprint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "race.db"
+            stores = [
+                SQLiteMemoryStorage(database),
+                SQLiteMemoryStorage(database),
+            ]
+            barrier = threading.Barrier(2)
+            outcomes = []
+            outcome_lock = threading.Lock()
+
+            def write(storage, record):
+                barrier.wait()
+                try:
+                    storage.save(record)
+                    outcome = "stored"
+                except Exception as exc:
+                    outcome = type(exc).__name__
+                with outcome_lock:
+                    outcomes.append(outcome)
+
+            records = [
+                MemoryRecord(content="writer-a", dedupe_key="race-key"),
+                MemoryRecord(content="writer-b", dedupe_key="race-key"),
+            ]
+            threads = [
+                threading.Thread(target=write, args=(stores[i], records[i]))
+                for i in range(2)
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=5)
+            self.assertTrue(all(not thread.is_alive() for thread in threads))
+            self.assertEqual(outcomes.count("stored"), 1)
+            self.assertEqual(len(stores[0].load_all()), 1)
+            for storage in stores:
+                storage.close()
+
     def test_records_without_dedupe_key_remain_independent(self):
         with tempfile.TemporaryDirectory() as directory:
             storage = SQLiteMemoryStorage(Path(directory) / "memory.db")
