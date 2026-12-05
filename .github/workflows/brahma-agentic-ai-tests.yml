@@ -58,6 +58,10 @@ jobs:
         run: |
           python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
 
+      - name: Run durable task state store tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_state_store
+
       - name: Run Runtime and Event Bus integration tests
         run: |
           python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_eventbus_integration
