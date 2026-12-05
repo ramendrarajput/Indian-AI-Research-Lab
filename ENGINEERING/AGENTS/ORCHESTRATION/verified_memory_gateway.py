@@ -99,6 +99,42 @@ class SQLiteMemoryWriteAuditStore:
             ))
             connection.commit()
 
+    def begin_intent(self, record: MemoryWriteAuditRecord) -> bool:
+        """Atomically claim a task's write intent across SQLite connections/processes."""
+        if not isinstance(record, MemoryWriteAuditRecord) or record.outcome != "pending":
+            raise TypeError("begin_intent requires a pending MemoryWriteAuditRecord")
+        if not record.task_id.strip():
+            raise ValueError("task_id must be a non-empty string")
+        with sqlite3.connect(self.database, timeout=10.0, isolation_level=None) as connection:
+            connection.execute("PRAGMA busy_timeout = 10000")
+            connection.execute("BEGIN IMMEDIATE")
+            unresolved = connection.execute("""
+                SELECT 1 FROM memory_write_audit
+                WHERE task_id = ? AND outcome = 'pending'
+                  AND id > COALESCE((
+                      SELECT MAX(id) FROM memory_write_audit
+                      WHERE task_id = ? AND outcome IN ('stored', 'denied', 'reconciled_absent')
+                  ), 0)
+                LIMIT 1
+            """, (record.task_id, record.task_id)).fetchone()
+            if unresolved is not None:
+                connection.rollback()
+                return False
+            connection.execute("""
+                INSERT INTO memory_write_audit (
+                    principal_id, task_id, agent_name, classification,
+                    provenance_reference, authorization_reference,
+                    outcome, reason, timestamp, idempotency_key
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                record.principal_id, record.task_id, record.agent_name,
+                record.classification, record.provenance_reference,
+                record.authorization_reference, record.outcome, record.reason,
+                record.timestamp.isoformat(), record.idempotency_key,
+            ))
+            connection.commit()
+        return True
+
     def has_unresolved_pending(self, task_id: str) -> bool:
         """Return whether a task has a pending intent without a later terminal outcome."""
         if not isinstance(task_id, str) or not task_id.strip():
@@ -298,19 +334,39 @@ class VerifiedMemoryGateway:
             self._audit(record, "denied", "authorization_denied")
             return MemoryWriteResult(False, reason="SAEL denied memory write.")
 
-        # An unresolved intent means the prior write may have persisted.
-        # Never repeat the side effect until a trusted reconciler resolves it.
-        has_pending = getattr(self._write_audit_sink, "has_unresolved_pending", None)
-        if callable(has_pending):
+        # Claim and persist the intent atomically when the durable store supports it.
+        # BEGIN IMMEDIATE serializes competing writers across processes/connections.
+        begin_intent = getattr(self._write_audit_sink, "begin_intent", None)
+        if callable(begin_intent):
             try:
-                if has_pending(record.task_id):
-                    return MemoryWriteResult(False, reason="An earlier write has unresolved audit state; reconciliation required before retry.")
+                claimed = begin_intent(MemoryWriteAuditRecord(
+                    principal_id=self._principal_id,
+                    task_id=record.task_id,
+                    agent_name=record.agent_name,
+                    classification=record.classification.value,
+                    provenance_reference=record.source_provenance,
+                    authorization_reference=record.authorization_reference,
+                    outcome="pending",
+                    reason="authorized_write_intent",
+                    timestamp=datetime.now(timezone.utc),
+                    idempotency_key=self._idempotency_key(record),
+                ))
             except Exception:
-                return MemoryWriteResult(False, reason="Could not verify prior write-audit state; Memory write not started.")
-
-        # The durable intent must exist before any Memory side effect.
-        if not self._audit(record, "pending", "authorized_write_intent"):
-            return MemoryWriteResult(False, reason="Could not persist write-audit intent; Memory write not started.")
+                claimed = False
+            if not claimed:
+                return MemoryWriteResult(False, reason="An earlier write may be active or unresolved; atomic intent acquisition failed or reconciliation is required.")
+        else:
+            # Compatibility path for non-SQLite audit adapters. This is not a
+            # cross-process lock; production Runtime uses SQLite begin_intent.
+            has_pending = getattr(self._write_audit_sink, "has_unresolved_pending", None)
+            if callable(has_pending):
+                try:
+                    if has_pending(record.task_id):
+                        return MemoryWriteResult(False, reason="An earlier write has unresolved audit state; reconciliation required before retry.")
+                except Exception:
+                    return MemoryWriteResult(False, reason="Could not verify prior write-audit state; Memory write not started.")
+            if not self._audit(record, "pending", "authorized_write_intent"):
+                return MemoryWriteResult(False, reason="Could not persist write-audit intent; Memory write not started.")
 
         metadata = dict(record.metadata)
         metadata.update({
