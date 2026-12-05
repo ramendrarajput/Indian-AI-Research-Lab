@@ -303,3 +303,35 @@ and cooperation into intelligence.
 It is a better architecture for cooperation."*
 
 **Project BRAHMA**
+
+---
+
+# SECURITY-GATED MEMORY INTEGRATION
+
+The orchestration package includes two explicit Memory trust boundaries:
+
+- `VerifiedMemoryGateway` accepts only verified execution records with task/agent identity, authorization reference, provenance, valid classification, and a positive injected `memory.write` decision.
+- `AuthorizedMemoryGateway` filters retrieved records by classification and a per-record `memory.read` decision. An allowed record is returned only after its audit event is successfully written.
+
+The gateways are adapters, not substitutes for Runtime bootstrap. The principal identity and SAEL authorizer must be supplied by trusted Runtime wiring; agent-generated content must never choose its own principal.
+
+Read details, schemas, persistence/migration behavior, and known limitations in [Memory Security, Classification & Deduplication](../../MEMORY/README.md).
+
+## Task execution and authorization boundary
+
+The orchestration execution gate authorizes an agent execution before it begins. Memory read/write authorization is a separate resource-level policy check. Passing one gate does not imply permission to access every Memory record or write arbitrary knowledge.
+
+## Known limitation
+
+Direct access to LongTermMemory and SQLite storage APIs is not yet universally routed through these gateways. Do not expose raw storage handles to untrusted agents. The next milestone is a Runtime-owned policy-aware Memory facade that mediates public reads/writes and emits durable audit events.
+
+## Verification
+
+Memory security tests:
+
+- `python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_verified_memory_gateway`
+- `python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_authorized_memory_gateway`
+- `python -m unittest -v ENGINEERING.MEMORY.test_memory_classification`
+- `python -m unittest -v ENGINEERING.MEMORY.test_memory_deduplication`
+
+The authoritative current CI result is the workflow run attached to the commit being reviewed. Historical failures must not be represented as passing verification.
