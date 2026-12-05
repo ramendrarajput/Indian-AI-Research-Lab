@@ -84,12 +84,14 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
                 principal=principal,
                 audit_database=Path(directory) / "audit.db",
                 mutation_audit_database=Path(directory) / "mutation-audit.db",
+                write_audit_database=Path(directory) / "write-audit.db",
             )
             result = facade.retrieve("runtime")
             self.assertEqual([record.uid for record in result.records], ["mem-runtime-1"])
             self.assertIs(context.memory_manager, facade)
             self.assertIs(context.resolve("memory_access_facade"), facade)
             self.assertIsNotNone(context.resolve("memory_read_audit_store"))
+            self.assertIsNotNone(context.resolve("memory_write_audit_store"))
 
     def test_runtime_sael_authorizes_update_and_delete_with_durable_audit(self):
         principal = Principal(
@@ -109,6 +111,7 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
                 principal=principal,
                 audit_database=Path(directory) / "read.db",
                 mutation_audit_database=Path(directory) / "mutations.db",
+                write_audit_database=Path(directory) / "writes.db",
             )
             existing = memory.get_long_term_by_uid("mem-runtime-1")
             record = MemoryRecord(
@@ -138,6 +141,7 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
                 memory=FakeMemoryEngine(),
                 principal=principal,
                 audit_database=Path(directory) / "audit.db",
+                write_audit_database=Path(directory) / "writes.db",
             )
             result = facade.retrieve("runtime")
             self.assertEqual(result.records, ())
