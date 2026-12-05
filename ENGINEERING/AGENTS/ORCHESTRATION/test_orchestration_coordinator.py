@@ -6,6 +6,8 @@ from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_context import Orchestration
 from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_coordinator import OrchestrationCoordinator
 from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_registry import OrchestrationRegistry
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_context import RuntimeContext
+from ENGINEERING.CORE.EVENTBUS.event_bus import EventBus
+from ENGINEERING.CORE.EVENTBUS.event_type import EventType
 from ENGINEERING.CORE.IMPLEMENTATION.security_manager import PolicyRule, Principal, SecurityManager
 
 from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_scheduler import (
@@ -127,6 +129,75 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.assertTrue(result.success)
         self.assertEqual(self.calls, ['worker'])
         self.assertTrue(manager.audit_records()[-1].allowed)
+
+
+    def test_task_lifecycle_events_are_published_in_order(self):
+        bus = EventBus()
+        coordinator = OrchestrationCoordinator(
+            execution_authorizer=lambda **_kwargs: True,
+            event_bus=bus,
+        )
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask("worker", task_id="event-task")],
+        )
+        result = coordinator.execute(
+            schedule=schedule, registry=self.registry, context=self.context
+        )
+        self.assertTrue(result.success)
+        events = bus.history()
+        self.assertEqual(
+            [event.event_type for event in events],
+            [EventType.TASK_STARTED.value, EventType.TASK_COMPLETED.value],
+        )
+        self.assertEqual(events[0].payload["task_id"], "event-task")
+        self.assertEqual(events[1].payload["agent_name"], "worker")
+
+    def test_failed_agent_publishes_task_failed_event(self):
+        bus = EventBus()
+        coordinator = OrchestrationCoordinator(
+            execution_authorizer=lambda **_kwargs: True,
+            event_bus=bus,
+        )
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask("failing", task_id="failed-task")],
+        )
+        result = coordinator.execute(
+            schedule=schedule, registry=self.registry, context=self.context
+        )
+        self.assertFalse(result.success)
+        self.assertEqual(
+            [event.event_type for event in bus.history()],
+            [EventType.TASK_STARTED.value, EventType.TASK_FAILED.value],
+        )
+        self.assertEqual(bus.history()[-1].payload["task_id"], "failed-task")
+
+    def test_event_subscriber_failure_does_not_change_task_outcome(self):
+        class BrokenSubscriber:
+            def handle_event(self, event):
+                raise RuntimeError("observer unavailable")
+
+        bus = EventBus()
+        bus.subscribe(EventType.TASK_STARTED.value, BrokenSubscriber())
+        coordinator = OrchestrationCoordinator(
+            execution_authorizer=lambda **_kwargs: True,
+            event_bus=bus,
+        )
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask("worker", task_id="observer-failure-task")],
+        )
+        result = coordinator.execute(
+            schedule=schedule, registry=self.registry, context=self.context
+        )
+        self.assertTrue(result.success)
+        self.assertEqual(self.calls, ["worker"])
+        self.assertTrue(coordinator.event_delivery_errors)
+        self.assertEqual(
+            [event.event_type for event in bus.history()],
+            [EventType.TASK_STARTED.value, EventType.TASK_COMPLETED.value],
+        )
 
     def test_missing_agent_fails_task_and_blocks_dependents(self):
         schedule = ExecutionSchedule(
