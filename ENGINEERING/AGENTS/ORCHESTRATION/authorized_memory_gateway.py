@@ -7,6 +7,7 @@ gateway until each record has independently passed authorization.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 import sqlite3
@@ -325,7 +326,8 @@ class AuthorizedMemoryGateway:
                     principal_id=principal_id, memory_uid=uid,
                     resource=resource, allowed=True, reason=str(decision_reason),
                 ):
-                    allowed.append(record)
+                    # Never hand an Agent a live mutable object owned by Memory.
+                    allowed.append(deepcopy(record))
                 else:
                     denied += 1
             else:
