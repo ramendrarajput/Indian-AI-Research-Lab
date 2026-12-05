@@ -43,6 +43,7 @@ class OrchestrationCoordinator(EventPublisher):
         # Direct coordinator use is deny-by-default. Runtime bootstrap must
         # provide an authorizer connected to the Kernel Security Manager.
         self.execution_authorizer = execution_authorizer
+        self.event_delivery_errors: list[str] = []
 
     @classmethod
     def from_runtime_context(
@@ -79,7 +80,14 @@ class OrchestrationCoordinator(EventPublisher):
         payload = {'agent_name': agent_name, 'task_id': task_id}
         if detail is not None:
             payload['detail'] = detail
-        self.publish(event_type, payload)
+        try:
+            self.publish(event_type, payload)
+        except Exception as exc:
+            # Telemetry failures are recorded separately and never rewrite
+            # the actual result of an already executed agent task.
+            self.event_delivery_errors.append(
+                f'{event_type.value} for {task_id or agent_name}: {exc}'
+            )
 
     def _authorize_execution(self, *, agent_name: str, task_id: str | None) -> None:
         authorizer = self.execution_authorizer
@@ -224,16 +232,7 @@ class OrchestrationCoordinator(EventPublisher):
                 error=str(exc),
             )
 
-        try:
-            self._publish_task_event(EventType.TASK_STARTED, agent_name=agent_name, task_id=task_id)
-        except Exception as exc:
-            return AgentExecutionResult(
-                agent_name=agent_name,
-                task_id=task_id,
-                success=False,
-                error=f'Task start event could not be published: {exc}',
-            )
-
+        self._publish_task_event(EventType.TASK_STARTED, agent_name=agent_name, task_id=task_id)
         context.activate_agent(agent_name)
         try:
             output = agent.run(context)
@@ -247,10 +246,7 @@ class OrchestrationCoordinator(EventPublisher):
             )
         except Exception as exc:
             context.fail_agent(agent_name)
-            try:
-                self._publish_task_event(EventType.TASK_FAILED, agent_name=agent_name, task_id=task_id, detail=str(exc))
-            except Exception:
-                pass
+            self._publish_task_event(EventType.TASK_FAILED, agent_name=agent_name, task_id=task_id, detail=str(exc))
             return AgentExecutionResult(
                 agent_name=agent_name,
                 task_id=task_id,
