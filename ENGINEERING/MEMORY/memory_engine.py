@@ -154,6 +154,7 @@ class MemoryEngine:
         metadata: dict | None = None,
         source: str = "verified-agent-execution",
         classification: MemoryClassification = MemoryClassification.INTERNAL,
+        dedupe_key: str | None = None,
     ) -> MemoryRecord:
         """Persist an already verified record through the Memory Engine.
 
@@ -172,6 +173,7 @@ class MemoryEngine:
             tags=["verified", "agent-execution"],
             metadata=dict(metadata or {}),
             classification=classification,
+            dedupe_key=dedupe_key,
         )
         # LongTermMemory owns persistence; MemoryEngine exposes the governed path.
         return self.long_term.add(record)
