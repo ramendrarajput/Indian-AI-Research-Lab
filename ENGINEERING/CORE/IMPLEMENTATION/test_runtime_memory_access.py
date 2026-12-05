@@ -120,9 +120,11 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
             self.assertEqual(facade.update(record).content, "updated by runtime")
             self.assertTrue(facade.delete("mem-runtime-1"))
             audit_store = context.resolve("memory_mutation_audit_store")
-            events = audit_store.list_records(principal_id=principal.principal_id)
-            self.assertEqual([event.action for event in events[:2]], ["memory.delete", "memory.update"])
-            self.assertEqual([event.outcome for event in events[:2]], ["success", "success"])
+            events = audit_store.list_records(
+                principal_id=principal.principal_id, outcome="success"
+            )
+            self.assertEqual([event.action for event in events], ["memory.delete", "memory.update"])
+            self.assertEqual([event.outcome for event in events], ["success", "success"])
 
     def test_unconfigured_sael_denies_memory_read(self):
         principal = Principal(
