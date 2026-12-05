@@ -173,6 +173,13 @@ class MemoryAccessFacadeTests(unittest.TestCase):
         self.assertEqual(memory.get_long_term_by_uid("mem-1").classification, MemoryClassification.RESTRICTED)
         self.assertEqual(audit, [])
 
+    def test_read_returns_detached_copy_not_mutable_storage_object(self):
+        facade, memory, _ = self.make_facade()
+        returned = facade.retrieve("approved").records[0]
+        self.assertIsNot(returned, memory.get_long_term_by_uid("mem-1"))
+        returned.content = "tampered outside facade"
+        self.assertEqual(memory.get_long_term_by_uid("mem-1").content, "approved")
+
     def test_invalid_runtime_principal_rejected(self):
         with self.assertRaises(ValueError):
             MemoryAccessFacade(
