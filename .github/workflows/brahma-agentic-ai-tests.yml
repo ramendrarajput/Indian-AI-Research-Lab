@@ -33,6 +33,11 @@ jobs:
           python -m compileall -q ENGINEERING/CORE/IMPLEMENTATION/security_manager.py
           python -m compileall -q ENGINEERING/CORE/IMPLEMENTATION/runtime_context.py
 
+      - name: Compile Runtime and Event Bus modules
+        run: |
+          python -m compileall -q ENGINEERING/CORE/IMPLEMENTATION
+          python -m compileall -q ENGINEERING/CORE/EVENTBUS
+
       - name: Run authorization unit tests
         run: |
           python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestrator_authorization
@@ -52,3 +57,7 @@ jobs:
       - name: Run dependency-aware coordinator tests
         run: |
           python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
+
+      - name: Run Runtime and Event Bus integration tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_eventbus_integration
