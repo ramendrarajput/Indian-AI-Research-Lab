@@ -4,6 +4,8 @@ from unittest.mock import patch
 
 from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import (
     MemoryClassification,
+    MemoryWriteAuditRecord,
+    SQLiteMemoryWriteAuditStore,
     VerifiedExecutionRecord,
     VerifiedMemoryGateway,
 )
@@ -22,9 +24,12 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
     def setUp(self):
         self.memory = FakeMemory()
         self.calls = []
+        self.audit = []
         self.gateway = VerifiedMemoryGateway(
             memory=self.memory,
             write_authorizer=lambda **kwargs: self.calls.append(kwargs) or True,
+            write_audit_sink=self.audit.append,
+            principal_id="agent:test",
         )
 
     def make_record(self, **overrides):
@@ -60,12 +65,14 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
 
     def test_denied_or_exceptional_authorization_fails_closed(self):
         denied = VerifiedMemoryGateway(
-            memory=self.memory, write_authorizer=lambda **_: False
+            memory=self.memory, write_authorizer=lambda **_: False,
+            write_audit_sink=self.audit.append, principal_id="agent:test"
         )
         self.assertFalse(denied.store_verified(self.make_record()).stored)
         exceptional = VerifiedMemoryGateway(
             memory=self.memory,
             write_authorizer=lambda **_: (_ for _ in ()).throw(RuntimeError("policy offline")),
+            write_audit_sink=self.audit.append, principal_id="agent:test",
         )
         self.assertFalse(exceptional.store_verified(self.make_record()).stored)
         self.assertEqual(self.memory.writes, [])
@@ -96,7 +103,8 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
         with patch("ENGINEERING.MEMORY.memory_engine.LongTermMemory", FakeLongTerm):
             engine = MemoryEngine()
         result = VerifiedMemoryGateway(
-            memory=engine, write_authorizer=lambda **_: True
+            memory=engine, write_authorizer=lambda **_: True,
+            write_audit_sink=self.audit.append, principal_id="agent:test",
         ).store_verified(self.make_record())
         self.assertTrue(result.stored)
         self.assertEqual(len(engine.long_term.records), 1)
@@ -106,11 +114,71 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
         self.assertEqual(saved.metadata["trust_level"], "VERIFIED")
         self.assertIn('"answer": 42', saved.content)
 
+
+    def test_missing_audit_sink_blocks_memory_write(self):
+        gateway = VerifiedMemoryGateway(
+            memory=self.memory, write_authorizer=lambda **_: True,
+            principal_id="agent:test",
+        )
+        result = gateway.store_verified(self.make_record())
+        self.assertFalse(result.stored)
+        self.assertEqual(self.memory.writes, [])
+
+    def test_audit_intent_failure_blocks_memory_write(self):
+        def broken(_):
+            raise OSError("audit unavailable")
+        gateway = VerifiedMemoryGateway(
+            memory=self.memory, write_authorizer=lambda **_: True,
+            write_audit_sink=broken, principal_id="agent:test",
+        )
+        result = gateway.store_verified(self.make_record())
+        self.assertFalse(result.stored)
+        self.assertEqual(self.memory.writes, [])
+
+    def test_successful_write_has_pending_and_stored_audit(self):
+        result = self.gateway.store_verified(self.make_record())
+        self.assertTrue(result.stored)
+        self.assertEqual([r.outcome for r in self.audit], ["pending", "stored"])
+
+    def test_terminal_audit_failure_returns_ambiguous_result_without_retry(self):
+        writes = []
+        def audit(record):
+            writes.append(record)
+            if record.outcome == "stored":
+                raise OSError("audit database unavailable")
+        gateway = VerifiedMemoryGateway(
+            memory=self.memory, write_authorizer=lambda **_: True,
+            write_audit_sink=audit, principal_id="agent:test",
+        )
+        result = gateway.store_verified(self.make_record())
+        self.assertFalse(result.stored)
+        self.assertIsNotNone(result.memory_reference)
+        self.assertIn("reconciliation required", result.reason)
+        self.assertEqual(len(self.memory.writes), 1)
+        self.assertEqual([r.outcome for r in writes], ["pending", "stored"])
+
+    def test_sqlite_write_audit_persists_across_reopen(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "write-audit.db"
+            store = SQLiteMemoryWriteAuditStore(path)
+            result = VerifiedMemoryGateway(
+                memory=self.memory, write_authorizer=lambda **_: True,
+                write_audit_sink=store, principal_id="agent:test",
+            ).store_verified(self.make_record())
+            self.assertTrue(result.stored)
+            records = SQLiteMemoryWriteAuditStore(path).list_records(task_id="task-1")
+            self.assertEqual([item.outcome for item in records], ["stored", "pending"])
+
     def test_memory_adapter_failure_is_reported_without_false_success(self):
         class BrokenMemory:
             def store(self, content, *, metadata):
                 raise OSError("disk unavailable")
-        gateway = VerifiedMemoryGateway(memory=BrokenMemory(), write_authorizer=lambda **_: True)
+        gateway = VerifiedMemoryGateway(
+            memory=BrokenMemory(), write_authorizer=lambda **_: True,
+            write_audit_sink=self.audit.append, principal_id="agent:test",
+        )
         result = gateway.store_verified(self.make_record())
         self.assertFalse(result.stored)
         self.assertIn("failed", result.reason)
