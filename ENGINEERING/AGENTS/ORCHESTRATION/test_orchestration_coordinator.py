@@ -341,6 +341,53 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.assertFalse(result.success)
         self.assertEqual(self.calls, [])
         self.assertTrue(next(item for item in result.results if item.task_id == 'must-not-run').skipped)
+    def test_sensitive_task_denied_without_trusted_approval_verifier(self):
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask('worker', task_id='sensitive', requires_approval=True)],
+        )
+        result = self.coordinator.execute(
+            schedule=schedule, registry=self.registry, context=self.context
+        )
+        self.assertFalse(result.success)
+        self.assertEqual(self.calls, [])
+        self.assertIn('no trusted approval verifier', result.results[0].error)
+
+    def test_sensitive_task_requires_explicit_verified_approval(self):
+        verified = []
+        def verifier(*, agent_name, task_id):
+            verified.append((agent_name, task_id))
+            return True
+        coordinator = OrchestrationCoordinator(
+            execution_authorizer=lambda **_kwargs: True,
+            approval_verifier=verifier,
+        )
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask('worker', task_id='approved-sensitive', requires_approval=True)],
+        )
+        result = coordinator.execute(
+            schedule=schedule, registry=self.registry, context=self.context
+        )
+        self.assertTrue(result.success)
+        self.assertEqual(verified, [('worker', 'approved-sensitive')])
+        self.assertEqual(self.calls, ['worker'])
+
+    def test_sensitive_task_rejects_false_or_failed_approval_verification(self):
+        for verifier in (lambda **_kwargs: False, lambda **_kwargs: (_ for _ in ()).throw(RuntimeError('approval service down'))):
+            self.calls.clear()
+            coordinator = OrchestrationCoordinator(
+                execution_authorizer=lambda **_kwargs: True, approval_verifier=verifier
+            )
+            schedule = ExecutionSchedule(
+                ExecutionMode.DEPENDENCY,
+                [ScheduledTask('worker', task_id='sensitive-denied', requires_approval=True)],
+            )
+            result = coordinator.execute(
+                schedule=schedule, registry=self.registry, context=self.context
+            )
+            self.assertFalse(result.success)
+            self.assertEqual(self.calls, [])
     def test_missing_agent_fails_task_and_blocks_dependents(self):
         schedule = ExecutionSchedule(
             ExecutionMode.DEPENDENCY,
