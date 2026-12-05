@@ -337,6 +337,12 @@ class MemoryEngine:
 
         return None
 
+    def get_long_term_by_dedupe_key(self, dedupe_key: str):
+        """Look up the authoritative persisted record by its idempotency key."""
+        if not isinstance(dedupe_key, str) or not dedupe_key.strip():
+            raise ValueError("dedupe_key must be a non-empty string")
+        return self.long_term.storage.get_by_dedupe_key(dedupe_key)
+
     # ==========================================================
     # Statistics
     # ==========================================================
