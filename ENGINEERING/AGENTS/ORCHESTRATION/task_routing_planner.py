@@ -37,10 +37,8 @@ class RoutedPlan:
             ScheduledTask(
                 agent_name=routed[task_id].agent_name,
                 priority=task_specs[task_id].priority,
-                dependencies=[
-                    routed[dependency].agent_name
-                    for dependency in task_specs[task_id].dependencies
-                ],
+                dependencies=list(task_specs[task_id].dependencies),
+                task_id=task_id,
             )
             for task_id in self.ordered_task_ids
         ]
