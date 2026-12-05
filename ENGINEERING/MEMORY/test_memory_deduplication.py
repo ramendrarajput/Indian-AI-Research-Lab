@@ -21,6 +21,11 @@ class MemoryDeduplicationTests(unittest.TestCase):
             duplicate = MemoryRecord(content="second", dedupe_key="task:42")
             with self.assertRaises(Exception):
                 storage.save(duplicate)
+            # A conflicting dedupe key must not replace/delete the original row.
+            rows = storage.load_all()
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0].uid, first.uid)
+            self.assertEqual(rows[0].content, "first")
             storage.close()
 
     def test_long_term_add_returns_first_record_for_duplicate_key(self):
