@@ -33,6 +33,9 @@ Future
 
 from __future__ import annotations
 
+import hashlib
+import json
+
 from ENGINEERING.CORE.RUNTIME.logger import runtime
 
 from ENGINEERING.MEMORY.working_memory import WorkingMemory
@@ -165,10 +168,26 @@ class MemoryEngine:
             raise ValueError("Verified memory content must be a non-empty string.")
         if metadata is not None and not isinstance(metadata, dict):
             raise TypeError("metadata must be a dictionary.")
+        normalized_content = content.strip()
+        fingerprint_payload = json.dumps(
+            {
+                "task_id": (metadata or {}).get("task_id"),
+                "agent_name": (metadata or {}).get("agent_name"),
+                "source": source,
+                "content": normalized_content,
+                "classification": MemoryClassification(classification).value,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        dedupe_key = dedupe_key or hashlib.sha256(
+            fingerprint_payload.encode("utf-8")
+        ).hexdigest()
         record = MemoryRecord(
             category=MemoryType.EXPERIENCE,
             source=source,
-            content=content,
+            content=normalized_content,
             importance=0.5,
             tags=["verified", "agent-execution"],
             metadata=dict(metadata or {}),
