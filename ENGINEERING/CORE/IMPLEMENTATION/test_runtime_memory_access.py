@@ -156,6 +156,7 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
             facade = context.bind_memory_access(
                 memory=memory,
                 principal=principal,
+                provenance_keyring=self.provenance_test_keyring,
                 audit_database=Path(directory) / "read.db",
                 mutation_audit_database=Path(directory) / "mutations.db",
                 write_audit_database=Path(directory) / "writes.db",
