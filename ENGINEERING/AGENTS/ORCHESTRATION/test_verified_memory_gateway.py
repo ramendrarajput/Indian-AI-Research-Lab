@@ -156,6 +156,10 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
         self.assertIn("reconciliation required", result.reason)
         self.assertEqual(len(self.memory.writes), 1)
         self.assertEqual([r.outcome for r in writes], ["pending", "stored"])
+        retry = gateway.store_verified(self.make_record())
+        self.assertFalse(retry.stored)
+        self.assertIn("reconciliation required", retry.reason)
+        self.assertEqual(len(self.memory.writes), 1)
 
     def test_sqlite_write_audit_persists_across_reopen(self):
         import tempfile
