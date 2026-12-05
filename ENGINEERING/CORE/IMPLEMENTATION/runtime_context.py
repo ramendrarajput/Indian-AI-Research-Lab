@@ -74,6 +74,7 @@ class RuntimeContext:
         audit_database: str | Path = "memory_read_audit.db",
         mutation_audit_database: str | Path = "memory_mutation_audit.db",
         write_audit_database: str | Path = "memory_write_audit.db",
+        provenance_keyring: Any = None,
     ) -> Any:
         """Bind the Memory facade using a trusted principal and Kernel SAEL.
 
@@ -94,8 +95,11 @@ class RuntimeContext:
         from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import (
             SQLiteMemoryWriteAuditStore,
             TrustedMemoryWriteReconciler,
+            HMACProvenanceKeyring,
         )
 
+        if not isinstance(provenance_keyring, HMACProvenanceKeyring):
+            raise TypeError("Runtime Memory binding requires a deployment-injected HMACProvenanceKeyring.")
         if not isinstance(principal, Principal):
             raise TypeError("principal must be a trusted SecurityManager Principal")
         if not principal.authenticated:
@@ -121,6 +125,7 @@ class RuntimeContext:
         write_audit_store = SQLiteMemoryWriteAuditStore(write_audit_database)
         write_reconciler = TrustedMemoryWriteReconciler(
             memory=memory, audit_store=write_audit_store,
+            provenance_keyring=provenance_keyring,
         )
         facade = MemoryAccessFacade(
             memory=memory,
@@ -131,6 +136,7 @@ class RuntimeContext:
             mutation_authorizer=authorize,
             mutation_audit=mutation_audit_store,
             write_audit_sink=write_audit_store,
+            provenance_keyring=provenance_keyring,
         )
         self.memory_manager = facade
         self.register("memory_access_facade", facade)
