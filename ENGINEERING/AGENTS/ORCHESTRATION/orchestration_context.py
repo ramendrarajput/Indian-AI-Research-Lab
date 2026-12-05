@@ -42,6 +42,10 @@ class TaskCancellationToken:
     def is_cancelled(self) -> bool:
         return self._event.is_set()
 
+    def wait(self, timeout: float) -> bool:
+        """Wait up to timeout seconds; return early when cancellation is requested."""
+        return self._event.wait(timeout)
+
 # =============================================================================
 # Orchestration Context
 # =============================================================================
