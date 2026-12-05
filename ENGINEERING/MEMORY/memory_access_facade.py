@@ -74,13 +74,19 @@ class MemoryAccessFacade:
         )
 
         uid = getattr(record, "uid", None)
-        classification = getattr(record, "classification", None)
         if not isinstance(uid, str) or not uid.strip():
             raise ValueError("A valid Memory UID is required.")
-        if classification is None:
-            raise ValueError("A classified Memory record is required.")
         from ENGINEERING.MEMORY.memory_classification import MemoryClassification
-        classification = MemoryClassification(classification)
+        existing = self.__memory.get_long_term_by_uid(uid)
+        if existing is None:
+            return None
+        existing_classification = MemoryClassification(existing.classification)
+        requested_classification = getattr(record, "classification", None)
+        if requested_classification is None:
+            raise ValueError("A classified Memory record is required.")
+        classification = MemoryClassification(requested_classification)
+        if classification is not existing_classification:
+            raise PermissionError("Memory classification cannot be changed through update.")
         resource = f"memory/{classification.value.lower()}/{uid}"
         action = "memory.update"
 
