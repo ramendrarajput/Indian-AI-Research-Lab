@@ -109,6 +109,35 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
         self.assertEqual(metadata["provenance_integrity_sha256"], self.gateway._provenance_digest(self.make_record()))
         self.assertEqual(self.calls[0]["action"], "memory.write")
 
+    def test_sqlite_pending_intent_persists_provenance_digest(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteMemoryWriteAuditStore(Path(directory) / "write-audit.db")
+            gateway = VerifiedMemoryGateway(
+                memory=self.memory,
+                write_authorizer=lambda **_: True,
+                write_audit_sink=store,
+                principal_id="agent:test",
+            )
+            record = self.make_record()
+            result = gateway.store_verified(record)
+            self.assertTrue(result.stored)
+            pending = [
+                item for item in store.list_records(task_id=record.task_id, limit=10)
+                if item.outcome == "pending"
+            ]
+            self.assertEqual(len(pending), 1)
+            self.assertEqual(
+                pending[0].provenance_digest,
+                gateway._provenance_digest(record),
+            )
+            self.assertEqual(
+                pending[0].idempotency_key,
+                gateway._idempotency_key(record),
+            )
+
     def test_unverified_record_never_reaches_authorizer_or_memory(self):
         result = self.gateway.store_verified(self.make_record(verified=False))
         self.assertFalse(result.stored)
