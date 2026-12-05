@@ -13,6 +13,7 @@ The relevant implementation is in:
 - `ENGINEERING/MEMORY/memory_record.py`
 - `ENGINEERING/MEMORY/memory_engine.py`
 - `ENGINEERING/MEMORY/memory_access_facade.py`
+- `ENGINEERING/AGENTS/ORCHESTRATION/authorized_memory_gateway.py` (`SQLiteMemoryMutationAuditStore`)
 - `ENGINEERING/CORE/IMPLEMENTATION/runtime_context.py` (`bind_memory_access`)
 - `ENGINEERING/MEMORY/long_term_memory.py`
 - `ENGINEERING/MEMORY/sqlite_storage.py`
@@ -100,7 +101,7 @@ The principal ID is required to originate from trusted Runtime bootstrap, not ag
 
 `list_records()` supports optional principal and decision filters, parameterized SQL, newest-first ordering, and a bounded limit from 1 to 1000. Audit write failure is fail-closed for allowed retrievals.
 
-The current audit store covers the AuthorizedMemoryGateway read-decision path. It is not yet a universal audit journal for every Memory write, direct storage call, update, delete, or read path. Audit database access control, retention, tamper-evidence, rotation, and backup policy remain deployment responsibilities/future work.
+`SQLiteMemoryReadAuditStore` covers per-record read decisions. `SQLiteMemoryMutationAuditStore` separately records update/delete mutation events with principal, UID, action, resource, outcome, reason, and UTC timestamp. The facade writes an authorized `pending` event before mutation, then a `success`, `not_found`, or `failed` outcome event. If the initial audit write fails, the mutation does not begin. If the final outcome write fails after the storage operation, the durable `pending` event remains for reconciliation; the caller receives the audit failure, but the storage operation may already have completed. Audit database access control, retention, tamper-evidence, rotation, and backup policy remain deployment responsibilities/future work.
 
 ## 7. SQLite storage compatibility and conflict behavior
 
@@ -110,10 +111,12 @@ Storage upsert behavior updates a row only on primary-key UID conflict. A collis
 
 ## 8. Runtime-facing policy facade and current security boundary
 
-`MemoryAccessFacade` exposes only three public capabilities:
+`MemoryAccessFacade` exposes five public capabilities:
 
 - `retrieve(query)` — per-record SAEL authorization and durable read audit;
 - `store_verified(record)` — verified, provenance-bearing, SAEL-authorized write;
+- `update(record)` — per-record `memory.update` authorization and mutation audit; the existing classification cannot be changed through this operation;
+- `delete(uid)` — per-record `memory.delete` authorization and mutation audit;
 - `summary()` — aggregate counts only, with no raw records or storage handles.
 
 The facade keeps the raw MemoryEngine reference in a name-mangled, slotted private attribute and does not expose `long_term` or `storage` properties. `RuntimeContext.bind_memory_access()` constructs the facade from a trusted authenticated Principal and the Runtime Kernel SecurityManager, then registers it as `memory_manager` and `memory_access_facade`.
@@ -122,7 +125,7 @@ The facade keeps the raw MemoryEngine reference in a name-mangled, slotted priva
 
 Therefore the accurate security statement is:
 
-> The Runtime can now issue a narrow policy-gated Memory facade when explicitly bound to a trusted authenticated Principal. The repository does not yet claim automatic enforcement over every direct Memory API or isolation from malicious in-process Python code.
+> The Runtime can now issue a narrow policy-gated Memory facade when explicitly bound to a trusted authenticated Principal. Read, verified write, update, and delete operations exposed by this facade are policy-checked. The repository does not yet claim automatic enforcement over every direct Memory API or isolation from malicious in-process Python code.
 
 Do not describe the current state as complete Memory isolation.
 
@@ -139,13 +142,13 @@ Relevant test modules:
 
 The CI workflow is `.github/workflows/brahma-agentic-ai-tests.yml`.
 
-The 2026-12-05 workflow run #236 passed compilation, authorization, Runtime-to-SAEL E2E, orchestration, verified/authorized gateway, and classification tests, but failed one deduplication test because the test asserted Python object identity after a SQLite round-trip. SQLite correctly returned a newly reconstructed MemoryRecord with the same UID; the assertion was corrected to compare stable UID identity. A new CI run must pass before this change is marked verified.
+The 2026-12-05 workflow run #286 passed all 20 CI steps for the prior Memory facade and Runtime read/write binding. The current update/delete extension is awaiting its own CI verification.
 
 ## 10. Next engineering work
 
 1. Run and pass the corrected deduplication suite.
 2. Add cross-process/concurrent SQLite dedupe tests.
 3. Put all public Memory reads and writes behind a policy-aware facade.
-4. Add durable write/update/delete audit events.
+4. Extend durable audit coverage to every direct internal Memory operation and add reconciliation for pending mutation events.
 5. Add provenance integrity binding and verification.
 6. Document and test Runtime bootstrap wiring for trusted principal identity and SAEL authorizer construction.
