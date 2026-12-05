@@ -93,6 +93,22 @@ class SQLiteMemoryWriteAuditStore:
             ))
             connection.commit()
 
+    def has_unresolved_pending(self, task_id: str) -> bool:
+        """Return whether a task has a pending intent without a later terminal outcome."""
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError("task_id must be a non-empty string")
+        with sqlite3.connect(self.database, timeout=10.0) as connection:
+            row = connection.execute("""
+                SELECT 1 FROM memory_write_audit
+                WHERE task_id = ? AND outcome = 'pending'
+                  AND id > COALESCE((
+                      SELECT MAX(id) FROM memory_write_audit
+                      WHERE task_id = ? AND outcome IN ('stored', 'denied', 'failed')
+                  ), 0)
+                LIMIT 1
+            """, (task_id, task_id)).fetchone()
+        return row is not None
+
     def list_records(
         self, *, task_id: str | None = None,
         outcome: str | None = None, limit: int = 100,
@@ -200,6 +216,16 @@ class VerifiedMemoryGateway:
         if getattr(decision, "allowed", decision) is not True:
             self._audit(record, "denied", "authorization_denied")
             return MemoryWriteResult(False, reason="SAEL denied memory write.")
+
+        # An unresolved intent means the prior write may have persisted.
+        # Never repeat the side effect until a trusted reconciler resolves it.
+        has_pending = getattr(self._write_audit_sink, "has_unresolved_pending", None)
+        if callable(has_pending):
+            try:
+                if has_pending(record.task_id):
+                    return MemoryWriteResult(False, reason="An earlier write has unresolved audit state; reconciliation required before retry.")
+            except Exception:
+                return MemoryWriteResult(False, reason="Could not verify prior write-audit state; Memory write not started.")
 
         # The durable intent must exist before any Memory side effect.
         if not self._audit(record, "pending", "authorized_write_intent"):
