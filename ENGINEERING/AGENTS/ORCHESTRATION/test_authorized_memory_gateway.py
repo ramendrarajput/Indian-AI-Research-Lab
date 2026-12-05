@@ -87,6 +87,32 @@ class AuthorizedMemoryGatewayTests(unittest.TestCase):
         self.assertEqual(result.records, ())
         self.assertEqual(memory.long_term.queries, [])
 
+    def test_allowed_and_denied_decisions_are_audited(self):
+        item = record("m-1")
+        audit = []
+        gateway = AuthorizedMemoryGateway(
+            memory=FakeMemory([item]),
+            read_authorizer=lambda **_: True,
+            audit_sink=audit.append,
+        )
+        result = gateway.retrieve("query", principal_id="agent-1")
+        self.assertEqual(result.records, (item,))
+        self.assertEqual(len(audit), 1)
+        self.assertEqual(audit[0].action, "memory.read")
+        self.assertTrue(audit[0].allowed)
+        self.assertEqual(audit[0].principal_id, "agent-1")
+
+    def test_audit_sink_failure_fails_closed(self):
+        item = record("m-1")
+        gateway = AuthorizedMemoryGateway(
+            memory=FakeMemory([item]),
+            read_authorizer=lambda **_: True,
+            audit_sink=lambda _: (_ for _ in ()).throw(RuntimeError("audit unavailable")),
+        )
+        result = gateway.retrieve("query", principal_id="agent-1")
+        self.assertEqual(result.records, ())
+        self.assertEqual(result.denied_count, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
