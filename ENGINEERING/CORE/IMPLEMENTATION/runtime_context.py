@@ -75,6 +75,7 @@ class RuntimeContext:
         mutation_audit_database: str | Path = "memory_mutation_audit.db",
         write_audit_database: str | Path = "memory_write_audit.db",
         provenance_keyring: Any = None,
+        provenance_secret_provider: Any = None,
     ) -> Any:
         """Bind the Memory facade using a trusted principal and Kernel SAEL.
 
@@ -107,8 +108,12 @@ class RuntimeContext:
         if self.security_manager.health() != "healthy":
             raise RuntimeError("Kernel SecurityManager is not healthy")
 
+        if provenance_keyring is not None and provenance_secret_provider is not None:
+            raise ValueError("Supply either provenance_keyring or provenance_secret_provider, not both.")
+        if provenance_secret_provider is not None:
+            provenance_keyring = HMACProvenanceKeyring.from_secret_provider(provenance_secret_provider)
         if not isinstance(provenance_keyring, HMACProvenanceKeyring):
-            raise TypeError("Runtime Memory binding requires a deployment-injected HMACProvenanceKeyring.")
+            raise TypeError("Runtime Memory binding requires a deployment-injected HMAC keyring or secret provider.")
 
         def authorize(**request: Any) -> Any:
             if request.get("principal_id") not in (None, principal.principal_id):
