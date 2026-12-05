@@ -154,6 +154,11 @@ class OrchestrationContext:
     def cancellation_requested(self) -> bool:
         return self.cancellation_token.is_cancelled
 
+    def raise_if_cancelled(self) -> None:
+        """Let cooperative agents stop at safe checkpoints."""
+        if self.cancellation_requested:
+            raise InterruptedError('Orchestration cancellation requested.')
+
     # Agent Tracking
     # =========================================================================
 
