@@ -12,6 +12,8 @@ The relevant implementation is in:
 - `ENGINEERING/MEMORY/memory_classification.py`
 - `ENGINEERING/MEMORY/memory_record.py`
 - `ENGINEERING/MEMORY/memory_engine.py`
+- `ENGINEERING/MEMORY/memory_access_facade.py`
+- `ENGINEERING/CORE/IMPLEMENTATION/runtime_context.py` (`bind_memory_access`)
 - `ENGINEERING/MEMORY/long_term_memory.py`
 - `ENGINEERING/MEMORY/sqlite_storage.py`
 - `ENGINEERING/AGENTS/ORCHESTRATION/verified_memory_gateway.py`
@@ -82,7 +84,7 @@ For each candidate it:
 
 A missing principal rejects retrieval before querying Memory. Authorization exceptions fail closed. An absent or failing audit sink prevents an otherwise allowed record from being returned.
 
-The principal ID is required to originate from trusted Runtime bootstrap, not agent-generated task content. The gateway cannot itself prove that provenance; Runtime wiring must enforce it.
+The principal ID is required to originate from trusted Runtime bootstrap, not agent-generated task content. `RuntimeContext.bind_memory_access()` now accepts a `SecurityManager.Principal`, requires it to be authenticated, checks that the Kernel SecurityManager is healthy, and creates the facade with authorizer closures bound to that exact principal. The Runtime SecurityManager still denies by default when no explicit policy rules and permissions match. The caller must still obtain the Principal from a real trusted authenticator; this repository does not yet implement production authentication.
 
 ## 6. Durable read audit
 
@@ -106,15 +108,23 @@ The memories table stores classification and optional dedupe key. Legacy schema 
 
 Storage upsert behavior updates a row only on primary-key UID conflict. A collision on a different UID's unique dedupe key raises an integrity error; it must not replace the existing row. Callers should resolve an existing dedupe key before attempting a new insert.
 
-## 8. Current security boundary — important limitation
+## 8. Runtime-facing policy facade and current security boundary
 
-The authorized read gateway currently wraps the `long_term.recall()` path. The repository still exposes lower-level APIs such as direct LongTermMemory accessors and SQLite storage methods. Those APIs are not all SAEL-enforced by this gateway.
+`MemoryAccessFacade` exposes only three public capabilities:
+
+- `retrieve(query)` — per-record SAEL authorization and durable read audit;
+- `store_verified(record)` — verified, provenance-bearing, SAEL-authorized write;
+- `summary()` — aggregate counts only, with no raw records or storage handles.
+
+The facade keeps the raw MemoryEngine reference in a name-mangled, slotted private attribute and does not expose `long_term` or `storage` properties. `RuntimeContext.bind_memory_access()` constructs the facade from a trusted authenticated Principal and the Runtime Kernel SecurityManager, then registers it as `memory_manager` and `memory_access_facade`.
+
+**Important:** this is an opt-in binding API, not automatic construction by the default `RuntimeBuilder`. `RuntimeBuilder` still initializes `memory_manager` as `None`; an authentication/bootstrap integration must explicitly call `bind_memory_access()` after the SecurityManager is initialized and before handing Memory capabilities to agents. Direct MemoryEngine, LongTermMemory and SQLite APIs remain callable by trusted in-process code and are not themselves SAEL-enforced. Python privacy conventions are not a sandbox against hostile code running in the same process.
 
 Therefore the accurate security statement is:
 
-> SAEL authorization and audit are enforced when callers use AuthorizedMemoryGateway. The repository does not yet claim that every direct Memory read/write API is protected.
+> The Runtime can now issue a narrow policy-gated Memory facade when explicitly bound to a trusted authenticated Principal. The repository does not yet claim automatic enforcement over every direct Memory API or isolation from malicious in-process Python code.
 
-Do not describe the current state as complete Memory isolation. The next implementation stage is to centralize public Memory access behind a policy-aware facade and prevent untrusted Agents from receiving raw storage/LongTermMemory handles.
+Do not describe the current state as complete Memory isolation.
 
 ## 9. Tests and verification
 
@@ -122,6 +132,8 @@ Relevant test modules:
 
 - `ENGINEERING.MEMORY.test_memory_classification`
 - `ENGINEERING.MEMORY.test_memory_deduplication`
+- `ENGINEERING.MEMORY.test_memory_access_facade`
+- `ENGINEERING.CORE.IMPLEMENTATION.test_runtime_memory_access`
 - `ENGINEERING.AGENTS.ORCHESTRATION.test_authorized_memory_gateway`
 - `ENGINEERING.AGENTS.ORCHESTRATION.test_verified_memory_gateway`
 
