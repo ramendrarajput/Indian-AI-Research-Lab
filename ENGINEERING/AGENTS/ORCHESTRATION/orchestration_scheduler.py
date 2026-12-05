@@ -20,6 +20,8 @@ class ScheduledTask:
     dependencies: list[str] = field(default_factory=list)
     task_id: str | None = None
     requires_approval: bool = False
+    max_attempts: int = 1
+    idempotent: bool = False
 
 
 @dataclass(slots=True)
@@ -62,6 +64,10 @@ class OrchestrationScheduler:
             return False
         known = set(ids)
         for task in schedule.tasks:
+            if task.max_attempts < 1 or task.max_attempts > 5:
+                return False
+            if task.max_attempts > 1 and not task.idempotent:
+                return False
             if any(dep not in known for dep in task.dependencies):
                 return False
             if (task.task_id or task.agent_name) in task.dependencies:
