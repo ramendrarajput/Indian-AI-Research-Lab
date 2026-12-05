@@ -48,3 +48,7 @@ jobs:
       - name: Run capability-safe task routing tests
         run: |
           python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_routing_planner
+
+      - name: Run dependency-aware coordinator tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
