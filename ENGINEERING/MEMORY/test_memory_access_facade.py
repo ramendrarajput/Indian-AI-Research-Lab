@@ -165,6 +165,8 @@ class MemoryAccessFacadeTests(unittest.TestCase):
                 read_authorizer=lambda **_: True,
                 write_authorizer=lambda **_: True,
                 audit_sink=lambda _: None,
+                mutation_authorizer=lambda **_: True,
+                mutation_audit=lambda _: None,
             )
 
 
