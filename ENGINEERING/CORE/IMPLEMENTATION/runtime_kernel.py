@@ -185,9 +185,9 @@ class RuntimeKernel(EventPublisher):
     # =========================================================================
 
     def shutdown(self) -> None:
-        """
-        Shutdown Runtime.
-        """
+        """Shutdown Runtime; repeated shutdown requests are harmless."""
+        if self.state == RuntimeState.SHUTDOWN:
+            return
 
         logger.info("Shutting down Runtime...")
 
