@@ -152,3 +152,17 @@ The 2026-12-05 workflow run #286 passed all 20 CI steps for the prior Memory fac
 4. Extend durable audit coverage to every direct internal Memory operation and add reconciliation for pending mutation events.
 5. Add provenance integrity binding and verification.
 6. Document and test Runtime bootstrap wiring for trusted principal identity and SAEL authorizer construction.
+
+## 11. Verified-write audit status (2026-12-05)
+
+The current `VerifiedMemoryGateway.store_verified()` enforces verification and the injected `memory.write` authorizer, then calls the Memory adapter. It does **not yet** write a durable write-audit intent/outcome record. Do not infer write-audit coverage from the read or update/delete audit stores.
+
+This is a known gap. The next implementation must add a distinct durable write-audit contract and integrate it with the Runtime-bound facade. Required behavior:
+
+1. Persist a `pending` intent before the Memory write; if that audit write fails, do not begin the write.
+2. Record a terminal `stored`, `denied`, or `failed` outcome with task/agent identity, classification, provenance reference, authorization reference, and timestamp.
+3. Treat a missing audit store as deny-by-default for Runtime-bound verified writes.
+4. Preserve the idempotency key across retries and document the ambiguous case where the Memory write succeeds but its terminal audit write fails. That case must be reconciled; it must not trigger a blind duplicate write.
+5. Add tests for audit unavailable, audit failure before write, successful write audit, adapter failure, and terminal-audit failure after persistence.
+
+The Runtime's current `bind_memory_access()` creates read and mutation audit stores only. Until this work is implemented and tested, describe verified writes as SAEL-authorized and deduplicated where configured, **not** as durably write-audited.
