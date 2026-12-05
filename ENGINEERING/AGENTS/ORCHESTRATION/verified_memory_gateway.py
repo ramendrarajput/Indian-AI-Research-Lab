@@ -12,6 +12,7 @@ import json
 import sqlite3
 import hashlib
 import hmac
+from threading import RLock
 from typing import Any, Callable, Mapping, Protocol
 
 from ENGINEERING.MEMORY.memory_classification import MemoryClassification
@@ -70,31 +71,42 @@ class HMACProvenanceKeyring:
             raise ValueError("The active provenance key ID must exist in the keyring.")
         self._keys = validated
         self._active_key_id = active_key_id
+        self._lock = RLock()
 
     def active_key_id(self) -> str:
-        return self._active_key_id
+        with self._lock:
+            return self._active_key_id
 
     def sign(self, payload: bytes) -> tuple[str, str]:
         if not isinstance(payload, bytes):
             raise TypeError("HMAC payload must be bytes.")
-        signature = hmac.new(self._keys[self._active_key_id], payload, hashlib.sha256).hexdigest()
-        return self._active_key_id, signature
+        with self._lock:
+            key_id = self._active_key_id
+            secret = self._keys[key_id]
+        signature = hmac.new(secret, payload, hashlib.sha256).hexdigest()
+        return key_id, signature
 
     def verify(self, key_id: str, payload: bytes, signature: str) -> bool:
-        secret = self._keys.get(key_id) if isinstance(key_id, str) else None
-        if secret is None or not isinstance(payload, bytes) or not isinstance(signature, str):
+        if not isinstance(key_id, str) or not isinstance(payload, bytes) or not isinstance(signature, str):
+            return False
+        with self._lock:
+            secret = self._keys.get(key_id)
+        if secret is None:
             return False
         expected = hmac.new(secret, payload, hashlib.sha256).hexdigest()
         return hmac.compare_digest(expected, signature)
 
     def rotate_key(self, *, new_key_id: str, new_secret: bytes) -> None:
-        """Activate a new key while retaining old keys for historical verification."""
-        if not isinstance(new_key_id, str) or not new_key_id.strip():
-            raise ValueError("A non-empty new provenance key ID is required.")
+        """Activate a never-before-used key ID; retain old keys for verification."""
+        if not isinstance(new_key_id, str) or not new_key_id.strip() or new_key_id != new_key_id.strip():
+            raise ValueError("A non-empty, whitespace-normalized provenance key ID is required.")
         if not isinstance(new_secret, bytes) or len(new_secret) < 32:
             raise ValueError("The new HMAC-SHA256 secret must contain at least 32 bytes.")
-        self._keys[new_key_id] = bytes(new_secret)
-        self._active_key_id = new_key_id
+        with self._lock:
+            if new_key_id in self._keys:
+                raise ValueError("Provenance key IDs are immutable and cannot be reused.")
+            self._keys[new_key_id] = bytes(new_secret)
+            self._active_key_id = new_key_id
 
 
 def _canonical_provenance_payload(
@@ -436,11 +448,16 @@ class VerifiedMemoryGateway:
         }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
-    def _audit(self, record: VerifiedExecutionRecord, outcome: str, reason: str) -> bool:
+    def _audit(
+        self, record: VerifiedExecutionRecord, outcome: str, reason: str,
+        provenance_binding: tuple[str, str, str] | None = None,
+    ) -> bool:
         if self._write_audit_sink is None:
             return False
         try:
-            digest, key_id, signature = self._provenance_binding(record) if self._keyring is not None else ("", "", "")
+            digest, key_id, signature = provenance_binding or (
+                self._provenance_binding(record) if self._keyring is not None else ("", "", "")
+            )
             self._write_audit_sink(MemoryWriteAuditRecord(
                 principal_id=self._principal_id,
                 task_id=record.task_id,
@@ -495,6 +512,14 @@ class VerifiedMemoryGateway:
             self._audit(record, "denied", "authorization_denied")
             return MemoryWriteResult(False, reason="SAEL denied memory write.")
 
+        # Pin one signing identity for the complete write transaction. A key
+        # rotation during Memory persistence must not split pending/terminal audit
+        # signatures from the metadata committed to Memory.
+        try:
+            provenance_binding = self._provenance_binding(record)
+        except Exception:
+            return MemoryWriteResult(False, reason="Could not create trusted provenance signature; Memory write denied.")
+
         # Claim and persist the intent atomically when the durable store supports it.
         # BEGIN IMMEDIATE serializes competing writers across processes/connections.
         begin_intent = getattr(self._write_audit_sink, "begin_intent", None)
@@ -511,9 +536,9 @@ class VerifiedMemoryGateway:
                     reason="authorized_write_intent",
                     timestamp=datetime.now(timezone.utc),
                     idempotency_key=self._idempotency_key(record),
-                    provenance_digest=self._provenance_binding(record)[0],
-                    provenance_key_id=self._provenance_binding(record)[1],
-                    provenance_signature=self._provenance_binding(record)[2],
+                    provenance_digest=provenance_binding[0],
+                    provenance_key_id=provenance_binding[1],
+                    provenance_signature=provenance_binding[2],
                 ))
             except Exception:
                 claimed = False
@@ -529,10 +554,10 @@ class VerifiedMemoryGateway:
                         return MemoryWriteResult(False, reason="An earlier write has unresolved audit state; reconciliation required before retry.")
                 except Exception:
                     return MemoryWriteResult(False, reason="Could not verify prior write-audit state; Memory write not started.")
-            if not self._audit(record, "pending", "authorized_write_intent"):
+            if not self._audit(record, "pending", "authorized_write_intent", provenance_binding):
                 return MemoryWriteResult(False, reason="Could not persist write-audit intent; Memory write not started.")
 
-        provenance_digest, provenance_key_id, provenance_signature = self._provenance_binding(record)
+        provenance_digest, provenance_key_id, provenance_signature = provenance_binding
         metadata = dict(record.metadata)
         metadata.update({
             "task_id": record.task_id,
@@ -559,10 +584,10 @@ class VerifiedMemoryGateway:
             else:
                 reference = self._memory.store(record.output, metadata=metadata)
         except Exception:
-            self._audit(record, "failed", "memory_adapter_failed")
+            self._audit(record, "failed", "memory_adapter_failed", provenance_binding)
             return MemoryWriteResult(False, reason="Memory adapter failed to store the record.")
 
-        if not self._audit(record, "stored", "memory_persisted"):
+        if not self._audit(record, "stored", "memory_persisted", provenance_binding):
             # The pending record remains durable for reconciliation. Never retry blindly.
             return MemoryWriteResult(
                 False, memory_reference=reference,
