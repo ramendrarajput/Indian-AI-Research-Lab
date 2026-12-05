@@ -1,0 +1,110 @@
+name: BRAHMA Agentic AI Tests
+
+on:
+  push:
+    branches:
+      - agentic-ai/execution-authorization-gate
+  pull_request:
+    paths:
+      - "ENGINEERING/AGENTS/ORCHESTRATION/**"
+      - "ENGINEERING/MEMORY/**"
+      - "ENGINEERING/AGENTS/ORCHESTRATION/authorized_memory_gateway.py"
+      - "ENGINEERING/SECURITY/**"
+      - "ENGINEERING/MASTER_ARCHITECTURE.md"
+      - "ENGINEERING/DOCS/**"
+      - "ENGINEERING/CORE/IMPLEMENTATION/security_manager.py"
+      - "ENGINEERING/CORE/IMPLEMENTATION/runtime_context.py"
+      - "ENGINEERING/CORE/IMPLEMENTATION/**"
+      - ".github/workflows/brahma-agentic-ai-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  agentic-ai-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compile Agentic AI and SAEL modules
+        run: |
+          python -m compileall -q ENGINEERING/AGENTS/ORCHESTRATION
+          python -m compileall -q ENGINEERING/CORE/IMPLEMENTATION/security_manager.py
+          python -m compileall -q ENGINEERING/CORE/IMPLEMENTATION/runtime_context.py
+
+      - name: Compile Runtime and Event Bus modules
+        run: |
+          python -m compileall -q ENGINEERING/CORE/IMPLEMENTATION
+          python -m compileall -q ENGINEERING/CORE/EVENTBUS
+
+      - name: Run authorization unit tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestrator_authorization
+
+      - name: Run Runtime to SAEL end-to-end tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_runtime_sael_e2e
+
+      - name: Run task decomposition tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_decomposer
+
+      - name: Run capability-safe task routing tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_routing_planner
+
+      - name: Run dependency-aware coordinator tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
+
+      - name: Run verified memory gateway security tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_verified_memory_gateway
+
+      - name: Run SAEL-authorized memory retrieval tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_authorized_memory_gateway
+
+      - name: Run durable Memory mutation audit tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_authorized_memory_gateway
+
+      - name: Run Memory classification and SQLite migration tests
+        run: |
+          python -m unittest -v ENGINEERING.MEMORY.test_memory_classification
+
+      - name: Run deterministic Memory deduplication tests
+        run: |
+          python -m unittest -v ENGINEERING.MEMORY.test_memory_deduplication
+
+      - name: Run policy-gated Memory facade tests
+        run: |
+          python -m unittest -v ENGINEERING.MEMORY.test_memory_access_facade
+
+      - name: Run Runtime to Memory SAEL integration tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_memory_access
+
+      - name: Run durable task state store tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_state_store
+
+      - name: Run coordinator durable task state integration tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
+
+      - name: Run Runtime and Event Bus integration tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_eventbus_integration
+
+      - name: Run complete Runtime lifecycle end-to-end tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_lifecycle_e2e
+

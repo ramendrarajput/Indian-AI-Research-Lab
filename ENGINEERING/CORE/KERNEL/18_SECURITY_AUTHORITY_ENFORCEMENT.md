@@ -141,3 +141,14 @@ These tests are source-level unit tests. They do not establish full Runtime inte
 **Not yet implemented:** production authentication, durable audit, cryptographic approvals, secrets vault, complete enforcement across every runtime subsystem, sandboxing and external security assessment.
 
 Do not describe the Runtime as fully secured until these gaps are closed and verified.
+
+
+## 12. Memory access integration (current implementation)
+
+`RuntimeContext.bind_memory_access()` can bind a narrow `MemoryAccessFacade` to an authenticated `Principal`. The read and write authorizer closures construct `AuthorizationRequest` objects for the exact Memory action and resource and delegate to the Runtime Kernel `SecurityManager`. The facade uses separate SQLite-backed read and mutation audit sinks and is registered in RuntimeContext for controlled distribution.
+
+This is an explicit bootstrap method, not automatic default Runtime wiring. `RuntimeBuilder` still starts with no configured policy grants and no Memory facade. The authentication boundary must produce the Principal, bootstrap must supply policy rules and permissions, initialize the SecurityManager, then bind and distribute only the facade.
+
+The facade exposes `retrieve`, `store_verified`, `update`, `delete` and aggregate `summary`. Read access is individually authorized and durably audited. Update and delete use separate `memory.update` / `memory.delete` decisions and a SQLite mutation audit journal. Classification changes are rejected by the update API. Mutation intent is recorded before storage changes; a final outcome record follows the change. A failure to write the initial audit event blocks the mutation. The update/delete integration and full workflow passed in CI run #287. It does not expose public raw MemoryEngine or storage properties. This is an application-level capability boundary, not a Python sandbox: trusted code in the same process can still access raw objects if it is given them.
+
+Focused tests: `ENGINEERING.CORE.IMPLEMENTATION.test_runtime_memory_access` and `ENGINEERING.MEMORY.test_memory_access_facade`. System-wide enforcement remains incomplete until every Runtime consumer is migrated and direct raw APIs are kept inside trusted infrastructure.

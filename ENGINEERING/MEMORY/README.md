@@ -1,0 +1,245 @@
+# BRAHMA Memory Security, Classification & Deduplication
+
+**Status:** Implemented on the `agentic-ai/execution-authorization-gate` branch; CI verification is tracked separately.  
+**Scope:** Memory classification, SAEL-gated verified writes and reads, SQLite audit history, deterministic deduplication, and known access-boundary gaps.
+
+## 1. Purpose and authority
+
+This document is the implementation-facing reference for BRAHMA Memory security. It describes the behavior currently present in the repository, not an aspirational guarantee.
+
+The relevant implementation is in:
+
+- `ENGINEERING/MEMORY/memory_classification.py`
+- `ENGINEERING/MEMORY/memory_record.py`
+- `ENGINEERING/MEMORY/memory_engine.py`
+- `ENGINEERING/MEMORY/memory_access_facade.py`
+- `ENGINEERING/AGENTS/ORCHESTRATION/authorized_memory_gateway.py` (`SQLiteMemoryMutationAuditStore`)
+- `ENGINEERING/CORE/IMPLEMENTATION/runtime_context.py` (`bind_memory_access`)
+- `ENGINEERING/MEMORY/long_term_memory.py`
+- `ENGINEERING/MEMORY/sqlite_storage.py`
+- `ENGINEERING/AGENTS/ORCHESTRATION/verified_memory_gateway.py`
+- `ENGINEERING/AGENTS/ORCHESTRATION/authorized_memory_gateway.py`
+
+## 2. Classification model
+
+`MemoryClassification` is the shared string Enum with three supported values:
+
+| Value | Meaning |
+|---|---|
+| `INTERNAL` | Default internal project memory |
+| `CONFIDENTIAL` | Memory requiring a more restrictive policy |
+| `RESTRICTED` | Highest currently defined restriction tier |
+
+`MemoryRecord.classification` is a first-class validated field. A valid Enum value or matching string is accepted; unknown values are rejected. New records default to `INTERNAL`.
+
+Classification is persisted in SQLite. Existing databases are migrated by adding a non-null `classification` column with `INTERNAL` as the compatibility default. This default is a migration policy, not proof that legacy content was reviewed; deployments with sensitive historical records must reclassify them before granting broad access.
+
+## 3. Verified Memory writes
+
+`VerifiedMemoryGateway.store_verified()` is the policy-gated bridge for trusted agent outcomes.
+
+It requires:
+- non-empty task and agent identities;
+- `verified is True`;
+- an authorization reference;
+- source provenance;
+- a valid `MemoryClassification`;
+- an explicit positive result from the injected write authorizer.
+
+The gateway asks the authorizer for `memory.write`. Exceptions and denials reject the write. It adds protected provenance metadata including task ID, agent name, trust level, classification, authorization reference, and source provenance.
+
+When the native MemoryEngine adapter is used, the gateway calls `remember_verified()` and passes classification through to the MemoryRecord. A generic `store()` adapter remains supported; that adapter must independently preserve the supplied metadata and classification contract.
+
+## 4. Verified-write fingerprint and deduplication
+
+`MemoryEngine.remember_verified()` normalizes content using `strip()` and computes a SHA-256 fingerprint over a canonical JSON payload containing:
+
+- task ID;
+- agent name;
+- source;
+- normalized content;
+- classification.
+
+The JSON is serialized with sorted keys, compact separators, and UTF-8 encoding. An explicitly supplied `dedupe_key` overrides generated fingerprinting.
+
+`MemoryRecord.dedupe_key` is optional and validated as a non-empty string when present. SQLite persists it and creates a partial unique index for non-null keys. Existing databases receive a nullable `dedupe_key` column and the unique index.
+
+`SQLiteMemoryStorage.get_by_dedupe_key()` provides indexed lookup. `LongTermMemory.add()` checks the key while holding its process-local reentrant lock. If a matching record exists, it returns the persisted record and does not replace it. Otherwise it persists first and updates the in-memory list only after persistence succeeds.
+
+Records without a dedupe key remain independent. SQLite uniqueness is the cross-connection integrity boundary; the in-memory lock only coordinates threads sharing the same LongTermMemory instance.
+
+### Fingerprint semantics and limitations
+
+The fingerprint is deterministic for the fields listed above. It is not a universal semantic duplicate detector: paraphrases, different task IDs, different agents, or different classifications intentionally produce different keys. If task identity is absent from metadata, the canonical payload contains a null task ID; callers should provide stable task and agent IDs for verified task results.
+
+## 5. Authorized Memory reads
+
+`AuthorizedMemoryGateway.retrieve(query, principal_id=...)` obtains candidate records from `memory.long_term.recall(query)` and holds them inside the gateway while it checks each record.
+
+For each candidate it:
+1. reads the first-class classification, falling back to legacy metadata only when the field is absent;
+2. rejects missing or unknown classifications;
+3. requires a non-empty Memory UID;
+4. calls the injected authorizer with `action="memory.read"`, resource, principal ID, UID, and classification;
+5. returns the record only after an explicit allow and successful audit write.
+
+A missing principal rejects retrieval before querying Memory. Authorization exceptions fail closed. An absent or failing audit sink prevents an otherwise allowed record from being returned.
+
+The principal ID is required to originate from trusted Runtime bootstrap, not agent-generated task content. `RuntimeContext.bind_memory_access()` now accepts a `SecurityManager.Principal`, requires it to be authenticated, checks that the Kernel SecurityManager is healthy, and creates the facade with authorizer closures bound to that exact principal. The Runtime SecurityManager still denies by default when no explicit policy rules and permissions match. The caller must still obtain the Principal from a real trusted authenticator; this repository does not yet implement production authentication.
+
+## 6. Durable read audit
+
+`SQLiteMemoryReadAuditStore` is a callable audit sink that stores:
+
+- principal ID;
+- Memory UID (when available);
+- action;
+- resource;
+- allow/deny result;
+- reason;
+- UTC timestamp.
+
+`list_records()` supports optional principal and decision filters, parameterized SQL, newest-first ordering, and a bounded limit from 1 to 1000. Audit write failure is fail-closed for allowed retrievals.
+
+`SQLiteMemoryReadAuditStore` covers per-record read decisions. `SQLiteMemoryMutationAuditStore` separately records update/delete mutation events with principal, UID, action, resource, outcome, reason, and UTC timestamp. The facade writes an authorized `pending` event before mutation, then a `success`, `not_found`, or `failed` outcome event. If the initial audit write fails, the mutation does not begin. If the final outcome write fails after the storage operation, the durable `pending` event remains for reconciliation; the caller receives the audit failure, but the storage operation may already have completed. Audit database access control, retention, tamper-evidence, rotation, and backup policy remain deployment responsibilities/future work.
+
+## 7. SQLite storage compatibility and conflict behavior
+
+The memories table stores classification and optional dedupe key. Legacy schema migration adds missing columns. The dedupe key uses a unique index that permits multiple NULL values.
+
+Storage upsert behavior updates a row only on primary-key UID conflict. A collision on a different UID's unique dedupe key raises an integrity error; it must not replace the existing row. Callers should resolve an existing dedupe key before attempting a new insert.
+
+## 8. Runtime-facing policy facade and current security boundary
+
+`MemoryAccessFacade` exposes five public capabilities:
+
+- `retrieve(query)` — per-record SAEL authorization and durable read audit;
+- `store_verified(record)` — verified, provenance-bearing, SAEL-authorized write;
+- `update(record)` — per-record `memory.update` authorization and mutation audit; the existing classification cannot be changed through this operation;
+- `delete(uid)` — per-record `memory.delete` authorization and mutation audit;
+- `summary()` — aggregate counts only, with no raw records or storage handles.
+
+The facade keeps the raw MemoryEngine reference in a name-mangled, slotted private attribute and does not expose `long_term` or `storage` properties. `RuntimeContext.bind_memory_access()` constructs the facade from a trusted authenticated Principal and the Runtime Kernel SecurityManager, then registers it as `memory_manager` and `memory_access_facade`.
+
+**Important:** this is an opt-in binding API, not automatic construction by the default `RuntimeBuilder`. `RuntimeBuilder` still initializes `memory_manager` as `None`; an authentication/bootstrap integration must explicitly call `bind_memory_access()` after the SecurityManager is initialized and before handing Memory capabilities to agents. Direct MemoryEngine, LongTermMemory and SQLite APIs remain callable by trusted in-process code and are not themselves SAEL-enforced. Python privacy conventions are not a sandbox against hostile code running in the same process.
+
+Therefore the accurate security statement is:
+
+> The Runtime can now issue a narrow policy-gated Memory facade when explicitly bound to a trusted authenticated Principal. Read, verified write, update, and delete operations exposed by this facade are policy-checked. The repository does not yet claim automatic enforcement over every direct Memory API or isolation from malicious in-process Python code.
+
+Do not describe the current state as complete Memory isolation.
+
+## 9. Tests and verification
+
+Relevant test modules:
+
+- `ENGINEERING.MEMORY.test_memory_classification`
+- `ENGINEERING.MEMORY.test_memory_deduplication`
+- `ENGINEERING.MEMORY.test_memory_access_facade`
+- `ENGINEERING.CORE.IMPLEMENTATION.test_runtime_memory_access`
+- `ENGINEERING.AGENTS.ORCHESTRATION.test_authorized_memory_gateway`
+- `ENGINEERING.AGENTS.ORCHESTRATION.test_verified_memory_gateway`
+
+The CI workflow is `.github/workflows/brahma-agentic-ai-tests.yml`.
+
+The 2026-12-05 workflow run #286 passed all 20 CI steps for the prior Memory facade and Runtime read/write binding. The update/delete extension passed the full BRAHMA Agentic AI workflow #287 (21 steps), including Memory mutation audit, facade tests and Runtime-to-SAEL mutation integration: https://github.com/ramendrarajput/Indian-AI-Research-Lab/actions/runs/47532554321. A second PR-triggered run #288 also completed successfully: https://github.com/ramendrarajput/Indian-AI-Research-Lab/actions/runs/47532558763.
+
+## 10. Next engineering work
+
+1. Run and pass the corrected deduplication suite.
+2. Add multi-process SQLite mutation concurrency and audit reconciliation tests.
+3. Put all public Memory reads and writes behind a policy-aware facade.
+4. Extend durable audit coverage to every direct internal Memory operation and add reconciliation for pending mutation events.
+5. Persist the provenance SHA-256 digest in the same atomic pending intent as the idempotency key. Reconciliation now validates that audit digest before querying authoritative Memory, so a malformed or tampered audit binding cannot be resolved as an absent write.
+6. Add a trusted HMAC provenance keyring with key-ID/signature persistence, rotation-aware verification, fail-closed legacy handling, and explicit Runtime bootstrap injection. This is not yet implemented: the current SHA-256 digest is an integrity consistency check, not a keyed authenticity guarantee.
+7. Document and test Runtime bootstrap wiring for trusted principal identity and SAEL authorizer construction.
+
+## 11. Durable verified-write audit
+
+`VerifiedMemoryGateway.store_verified()` now requires an audit sink before it can begin a verified Memory write. Runtime binding constructs `SQLiteMemoryWriteAuditStore` and passes it through `MemoryAccessFacade` to the gateway.
+
+The SQLite journal records principal ID, task ID, agent name, classification, provenance reference, authorization reference, outcome, reason, and UTC timestamp. A successful write produces a durable `pending` intent before the adapter call and a `stored` terminal event afterward. Authorization denial/exception and adapter failure are also recorded when the sink is available.
+
+Failure behavior:
+- Missing audit sink or failed intent write: do not call the Memory adapter.
+- Adapter failure: return failure and attempt a terminal `failed` event.
+- Terminal audit failure after the Memory adapter returns: report an ambiguous result with the memory reference, leave the durable `pending` intent, and require reconciliation. Never treat it as a clean success.
+- If the SQLite audit store sees an unresolved pending task intent, it blocks another write for that task until a trusted reconciler resolves it. This is conservative task-level blocking; production reconciliation and task-level idempotency coordination remain follow-up work.
+
+The write audit is a separate journal from read and update/delete mutation audit. It is not an atomic cross-database transaction with Memory persistence.
+
+Focused tests:
+- `ENGINEERING.AGENTS.ORCHESTRATION.test_verified_memory_gateway`
+- `ENGINEERING.CORE.IMPLEMENTATION.test_runtime_memory_access`
+
+The Runtime's `bind_memory_access()` accepts `write_audit_database` (default `memory_write_audit.db`) and registers `memory_write_audit_store`. Deployments should configure durable storage paths and backup/retention controls rather than rely on the process working directory.
+
+## 12. Trusted reconciliation for verified-write audit
+
+The verified-write audit now carries the deterministic Memory idempotency key in every audit event. The key is calculated from the same canonical fields used by `MemoryEngine.remember_verified()`: task ID, agent name, source, normalized content, and classification. The gateway passes that exact key to MemoryEngine and the SQLite journal stores it alongside the pending intent.
+
+`MemoryEngine.get_long_term_by_dedupe_key()` exposes a read-only lookup through the existing LongTermMemory storage owner. `TrustedMemoryWriteReconciler` is bound by `RuntimeContext.bind_memory_access()` and registered as `memory_write_reconciler`. It only accepts the native MemoryEngine contract that supports both verified writes with dedupe keys and authoritative lookup; generic `store()` adapters are not automatically reconciled.
+
+Reconciliation behavior:
+
+- `stored_reconciled`: the authoritative dedupe lookup found a record and its task ID, agent, classification, authorization reference, and source provenance all match the durable pending intent. A terminal `stored` event is appended.
+- `absent_retry_may_be_authorized`: the authoritative lookup completed and found no record for the exact dedupe key. The reconciler appends `reconciled_absent`; this does not itself write Memory or bypass a fresh SAEL authorization decision.
+- `manual_review_required`: the intent lacks a usable idempotency key or a matching key resolves to metadata that does not match the pending intent. The pending state remains unresolved and the gateway continues blocking retries.
+- `no_pending_intent`: there is no unresolved pending intent for that task.
+
+If the reconciler cannot append its terminal audit event, the exception is not converted into success; the pending intent remains unresolved. Legacy audit rows are migrated with an empty idempotency key and therefore require manual review rather than unsafe automatic recovery.
+
+The reconciler is a recovery primitive, not a distributed transaction. New verified-write intents use `SQLiteMemoryWriteAuditStore.begin_intent()`: it opens a SQLite `BEGIN IMMEDIATE` transaction, checks for an unresolved pending intent for the task, and inserts the pending row before committing. SQLite serializes competing writers across independent connections/processes, so only one same-task claimant can acquire the intent. A losing claimant does not call the Memory adapter. This is a task-level exclusion boundary; it does not make the audit database and Memory database one atomic transaction. Non-SQLite audit adapters retain a compatibility check-then-write path and do not gain cross-process exclusion from this change. Audit DB access controls, backups, retention and tamper-evidence remain deployment responsibilities.
+
+Focused tests now cover an authoritative match, authoritative absence, and metadata mismatch. They complement the existing terminal-audit-failure/no-blind-retry and SQLite reopen tests.
+
+## 13. Next engineering work
+
+1. Add multi-process reconciliation-vs-retry race tests and verify terminal audit append is serialized with task intent state.
+2. Add provenance integrity binding and verification.
+3. Continue migrating public Memory access to the policy-aware facade and document remaining direct internal APIs.
+4. Run and record the authoritative full CI workflow for the commit containing these changes.
+
+
+## 14. Multi-process concurrency and crash verification
+
+The verified-write test suite now includes two OS-process tests using Python's `multiprocessing` spawn context and independent SQLite connections:
+
+- `test_sqlite_begin_intent_is_atomic_across_processes` starts two child processes at a shared barrier. Both attempt to claim the same task intent. Exactly one claim must succeed, the other must be rejected, and the journal must contain exactly one pending row.
+- `test_crashed_process_leaves_pending_intent_and_retry_blocked` starts a child process that commits a pending intent and then exits abruptly without a terminal event. The parent verifies that the pending state survives process termination and a subsequent atomic claim is rejected.
+
+These tests exercise the SQLite journal's cross-process serialization and durable pending-intent behavior, rather than only thread-level contention. They do not simulate power loss, filesystem corruption, or a crash at every instruction boundary. They also do not yet prove that reconciliation and a new retry are serialized as one cross-resource operation; that remains the next concurrency hardening target.
+
+## 15. Atomic reconciliation and retry coordination
+
+`SQLiteMemoryWriteAuditStore.resolve_pending_atomically()` now owns the terminal transition for an unresolved verified-write intent. It opens a SQLite `BEGIN IMMEDIATE` transaction, reads the latest unresolved pending intent, performs the reconciler's read-only authoritative Memory lookup while the SQLite write lock is held, and appends the terminal `stored` or `reconciled_absent` event before committing.
+
+This serializes a concurrent `begin_intent()` call against reconciliation across independent SQLite connections/processes. A retry attempting to acquire the same task while reconciliation is in progress waits for the transaction; after commit, it observes the terminal event and may acquire a new pending intent. If reconciliation reports a metadata mismatch, missing idempotency key, or the authoritative lookup raises, no terminal event is written and the pending intent remains unresolved.
+
+`test_reconciliation_serializes_with_concurrent_retry_claim` exercises the critical ordering with a blocked authoritative lookup and a concurrent retry thread. It verifies that reconciliation commits its terminal event before the retry claim can succeed. This is still not a distributed transaction with Memory storage: the authoritative read is performed while holding the audit DB write lock, but the Memory DB does not participate in the SQLite transaction. Deployments should keep the lookup bounded and read-only.
+
+
+## 16. Verified-write provenance integrity binding
+
+Verified Memory writes now compute a canonical SHA-256 provenance digest over the task ID, agent name, Memory classification, source provenance reference, and SAEL authorization reference. Canonical JSON uses sorted keys, compact separators, UTF-8 encoding, and normalized surrounding whitespace on the two references. The digest is stored in the SQLite verified-write audit journal and is also copied into protected Memory metadata as `provenance_integrity_sha256`.
+
+The audit schema is migrated additively with a non-null `provenance_digest` column defaulting to an empty string for legacy rows. All audit insertion, atomic intent acquisition, atomic reconciliation, and list/read paths must preserve this field. A legacy pending intent with no digest cannot be auto-reconciled and remains pending for manual review.
+
+During reconciliation, the digest is recomputed from the durable audit references and compared with `hmac.compare_digest`. The authoritative Memory record must also contain the same protected digest metadata and match the task, agent, classification, authorization reference, and source provenance. A missing or mismatched digest fails closed and leaves the pending intent unresolved.
+
+This is an integrity consistency check, not proof of source authenticity: SHA-256 is unkeyed, so an attacker able to modify both the audit database and Memory metadata can recompute it. Production authenticity requires a separately protected signing/HMAC key or trusted attestation service, key rotation and verification policy, plus access controls and tamper-evident audit retention. Do not describe the current digest as a digital signature.
+
+
+## 17. HMAC Provenance Authentication and key lifecycle
+
+The verified-write gateway now supports keyed provenance authenticity in addition to the canonical SHA-256 consistency digest.
+
+- `HMACProvenanceKeyring` accepts deployment-supplied key IDs and secrets. Every HMAC-SHA256 secret must contain at least 32 bytes. The keyring object contains key material only in process memory; keys and secrets are never written to SQLite audit rows or Memory metadata.
+- Runtime bootstrap must explicitly inject a trusted keyring into `RuntimeContext.bind_memory_access(..., provenance_keyring=...)`. Missing or invalid keyring configuration rejects the Runtime Memory facade binding. Direct `VerifiedMemoryGateway` writes also fail closed when no keyring is present.
+- The canonical signed payload binds principal ID, task ID, agent name, classification, source provenance, and authorization reference. Audit records persist only the SHA-256 digest, key ID, and HMAC signature. Memory metadata carries the same key ID/signature for reconciliation.
+- SQLite schema migration adds `provenance_key_id` and `provenance_signature` without changing existing rows. Historical rows with blank key ID/signature are deliberately not trusted: reconciliation returns `manual_review_required` before authoritative Memory lookup.
+- Rotation uses a new active key while retaining prior keys for verification. Key IDs are immutable within a running keyring: reusing an existing ID is rejected. Signing and verification take a lock-protected key snapshot, and each Memory write pins one key ID/signature for its pending audit, Memory metadata, and terminal audit—even if rotation occurs while the Memory adapter is executing. Operators must retain each retired key for at least as long as any audit/Memory record signed with it may need reconciliation. Removing an old key too early makes those records unverifiable and therefore manual-review only.
+- Runtime accepts either a prebuilt `HMACProvenanceKeyring` or a `ProvenanceSecretProvider`; supplying both is rejected. The provider contract is `load_provenance_keys() -> (mapping[key_id, secret_bytes], active_key_id)`. The built-in `EnvironmentProvenanceSecretProvider` reads a JSON map of hex-encoded key bytes from `BRAHMA_PROVENANCE_KEYS_JSON` and the active ID from `BRAHMA_PROVENANCE_ACTIVE_KEY_ID` by default. It fails closed when either value is missing or malformed and does not include secret values in errors. Custom secret-manager/HSM adapters can implement the same provider contract without changing Runtime or Memory code.
+- The environment adapter is a deployment-injection fallback, not a full secret manager: environment variables may be exposed to privileged process inspection, crash dumps, diagnostics, or misconfigured deployment logs. Prefer a managed secret store or HSM-backed provider with workload identity, least-privilege access, audit trails, and rotation controls. Do not commit secrets, paste them into chat, or store them in repository configuration or the audit database. Key distribution, access control, backup, and retirement remain deployment responsibilities.
+
+The implementation provides HMAC authentication only when a trusted keyring is supplied. A SHA-256 digest alone is not an authenticity guarantee. Tests cover valid signatures, tampering, unknown key IDs, rotation (including mid-write rotation), environment-provider parsing and fail-closed behavior, Runtime secret-provider bootstrap, and legacy unsigned SQLite migration.

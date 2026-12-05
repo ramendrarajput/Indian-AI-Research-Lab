@@ -13,6 +13,8 @@ import uuid
 
 from .runtime_context import RuntimeContext
 from .security_manager import SecurityManager
+from ENGINEERING.CORE.EVENTBUS.event_bus import EventBus
+from .runtime_kernel import RuntimeKernel
 
 
 class RuntimeBuilder:
@@ -47,7 +49,7 @@ class RuntimeBuilder:
         context.plugin_registry = None
 
     def _build_event_bus(self, context: RuntimeContext) -> None:
-        context.event_bus = None
+        context.event_bus = EventBus()
 
     def _build_memory(self, context: RuntimeContext) -> None:
         context.memory_manager = None
@@ -68,4 +70,4 @@ class RuntimeBuilder:
         context.lifecycle_manager = None
 
     def _build_runtime_kernel(self, context: RuntimeContext) -> None:
-        context.runtime_kernel = None
+        context.runtime_kernel = RuntimeKernel(context)

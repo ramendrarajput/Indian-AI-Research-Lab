@@ -33,6 +33,8 @@ import logging
 from enum import Enum, auto
 
 from .runtime_context import RuntimeContext
+from ENGINEERING.CORE.EVENTBUS.publisher import EventPublisher
+from ENGINEERING.CORE.EVENTBUS.event_type import EventType
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +65,7 @@ class RuntimeState(Enum):
 # Runtime Kernel
 # =============================================================================
 
-class RuntimeKernel:
+class RuntimeKernel(EventPublisher):
     """
     BRAHMA Runtime Kernel.
 
@@ -76,7 +78,10 @@ class RuntimeKernel:
 
     def __init__(self, context: RuntimeContext):
 
+        super().__init__(source="runtime.kernel")
         self.context = context
+        if context.event_bus is not None:
+            self.attach_bus(context.event_bus)
 
         self.state = RuntimeState.CREATED
 
@@ -94,6 +99,8 @@ class RuntimeKernel:
         logger.info("Initializing Runtime Kernel...")
 
         self.state = RuntimeState.INITIALIZED
+        if self._event_bus is not None:
+            self.publish(EventType.KERNEL_READY, {"state": self.state.name})
 
     # =========================================================================
 
@@ -107,6 +114,8 @@ class RuntimeKernel:
         self.running = True
 
         self.state = RuntimeState.RUNNING
+        if self._event_bus is not None:
+            self.publish(EventType.KERNEL_START, {"state": self.state.name})
 
     # =========================================================================
 
@@ -170,19 +179,23 @@ class RuntimeKernel:
         self.running = False
 
         self.state = RuntimeState.STOPPED
+        if self._event_bus is not None:
+            self.publish(EventType.KERNEL_STOP, {"state": self.state.name})
 
     # =========================================================================
 
     def shutdown(self) -> None:
-        """
-        Shutdown Runtime.
-        """
+        """Shutdown Runtime; repeated shutdown requests are harmless."""
+        if self.state == RuntimeState.SHUTDOWN:
+            return
 
         logger.info("Shutting down Runtime...")
 
         self.running = False
 
         self.state = RuntimeState.SHUTDOWN
+        if self._event_bus is not None:
+            self.publish(EventType.RUNTIME_STOP, {"state": self.state.name})
 
     # =========================================================================
 

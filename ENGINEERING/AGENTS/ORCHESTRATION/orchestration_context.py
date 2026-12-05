@@ -24,9 +24,27 @@ Author:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from copy import deepcopy
+from threading import Event
 from typing import Any
 from uuid import uuid4
 
+
+class TaskCancellationToken:
+    """Thread-safe cooperative cancellation signal shared by task forks."""
+    def __init__(self) -> None:
+        self._event = Event()
+
+    def cancel(self) -> None:
+        self._event.set()
+
+    @property
+    def is_cancelled(self) -> bool:
+        return self._event.is_set()
+
+    def wait(self, timeout: float) -> bool:
+        """Wait up to timeout seconds; return early when cancellation is requested."""
+        return self._event.wait(timeout)
 
 # =============================================================================
 # Orchestration Context
@@ -46,6 +64,10 @@ class OrchestrationContext:
 
     orchestration_id: str = field(default_factory=lambda: str(uuid4()))
 
+    task_id: str | None = None
+
+    cancellation_token: TaskCancellationToken = field(default_factory=TaskCancellationToken, repr=False)
+
     # -------------------------------------------------------------------------
     # Observation
     # -------------------------------------------------------------------------
@@ -58,15 +80,15 @@ class OrchestrationContext:
     # Cognitive Results
     # -------------------------------------------------------------------------
 
-    reasoning = None
+    reasoning: Any = None
 
-    planning = None
+    planning: Any = None
 
-    execution = None
+    execution: Any = None
 
-    reflection = None
+    reflection: Any = None
 
-    learning = None
+    learning: Any = None
 
     # -------------------------------------------------------------------------
     # Knowledge
@@ -97,6 +119,50 @@ class OrchestrationContext:
     metadata: dict[str, Any] = field(default_factory=dict)
 
     # =========================================================================
+    def fork_for_task(self, task_id: str) -> "OrchestrationContext":
+        """Create an isolated task context preserving session identity.
+
+        Mutable cognitive state and working collections are deep-copied. If a
+        value cannot be copied safely, fail closed rather than silently share
+        mutable state between agents.
+        """
+        if not task_id or not task_id.strip():
+            raise ValueError("task_id must not be empty")
+
+        return OrchestrationContext(
+            session_id=self.session_id,
+            orchestration_id=self.orchestration_id,
+            task_id=task_id,
+            cancellation_token=self.cancellation_token,
+            observation=deepcopy(self.observation),
+            objective=deepcopy(self.objective),
+            reasoning=deepcopy(self.reasoning),
+            planning=deepcopy(self.planning),
+            execution=deepcopy(self.execution),
+            reflection=deepcopy(self.reflection),
+            learning=deepcopy(self.learning),
+            memory=deepcopy(self.memory),
+            knowledge=deepcopy(self.knowledge),
+            active_agents=[],
+            completed_agents=[],
+            failed_agents=[],
+            environment=deepcopy(self.environment),
+            constraints=deepcopy(self.constraints),
+            metadata=deepcopy(self.metadata),
+        )
+    def request_cancellation(self) -> None:
+        """Request cooperative cancellation for this orchestration."""
+        self.cancellation_token.cancel()
+
+    @property
+    def cancellation_requested(self) -> bool:
+        return self.cancellation_token.is_cancelled
+
+    def raise_if_cancelled(self) -> None:
+        """Let cooperative agents stop at safe checkpoints."""
+        if self.cancellation_requested:
+            raise InterruptedError('Orchestration cancellation requested.')
+
     # Agent Tracking
     # =========================================================================
 
@@ -196,6 +262,7 @@ class OrchestrationContext:
         Reset runtime information while preserving identity.
         """
 
+        self.task_id = None
         self.observation = None
         self.objective = None
 

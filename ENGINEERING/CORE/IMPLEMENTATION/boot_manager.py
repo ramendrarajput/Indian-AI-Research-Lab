@@ -74,13 +74,18 @@ class BootManager:
         # Startup
         # ---------------------------------------------------------------------
 
-        StartupSequence(self.context).execute()
+        try:
+            StartupSequence(self.context).execute()
 
-        # ---------------------------------------------------------------------
-        # Start Runtime Kernel
-        # ---------------------------------------------------------------------
-
-        self._start_runtime()
+            # Start only after every startup component has initialized.
+            self._start_runtime()
+        except Exception:
+            logger.exception('BRAHMA Runtime boot failed; attempting rollback.')
+            try:
+                ShutdownSequence(self.context).execute()
+            except Exception:
+                logger.exception('Runtime rollback encountered an additional failure.')
+            raise
 
         logger.info("BRAHMA Runtime is now operational.")
 

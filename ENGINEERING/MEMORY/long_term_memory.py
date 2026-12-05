@@ -7,6 +7,8 @@ Stores permanent knowledge.
 
 from __future__ import annotations
 
+import threading
+
 from ENGINEERING.MEMORY.memory_record import MemoryRecord
 from ENGINEERING.MEMORY.sqlite_storage import SQLiteMemoryStorage
 
@@ -37,6 +39,7 @@ class LongTermMemory:
     def __init__(self):
 
         self._records: list[MemoryRecord] = []
+        self._lock = threading.RLock()
 
         self.storage = SQLiteMemoryStorage()
 
@@ -58,27 +61,21 @@ class LongTermMemory:
                 "record must be a MemoryRecord"
             )
 
-        # ------------------------------------------------------
-        # Avoid duplicate in-memory records
-        # ------------------------------------------------------
+        # Keep database and in-memory state consistent. A repeated
+        # dedupe key returns the first stored record without replacing it.
+        with self._lock:
+            if record.dedupe_key is not None:
+                existing = self.storage.get_by_dedupe_key(record.dedupe_key)
+                if existing is not None:
+                    return existing
 
-        existing_index = self._find_index(record.uid)
-
-        if existing_index is None:
-
-            self._records.append(record)
-
-        else:
-
-            self._records[existing_index] = record
-
-        # ------------------------------------------------------
-        # Persist
-        # ------------------------------------------------------
-
-        self.storage.save(record)
-
-        return record
+            self.storage.save(record)
+            existing_index = self._find_index(record.uid)
+            if existing_index is None:
+                self._records.append(record)
+            else:
+                self._records[existing_index] = record
+            return record
 
     # ==========================================================
     # Load Persistent Memories
@@ -192,17 +189,28 @@ class LongTermMemory:
                 "record must be a MemoryRecord"
             )
 
-        index = self._find_index(record.uid)
+        with self._lock:
+            index = self._find_index(record.uid)
+            if index is None:
+                return None
 
-        if index is None:
+            # Persist first. A failed write must not mutate in-memory state.
+            self.storage.save(record)
+            self._records[index] = record
+            return record
 
-            return None
-
-        self._records[index] = record
-
-        self.storage.save(record)
-
-        return record
+    def delete(self, uid: str) -> bool:
+        """Delete one record durably before removing it from memory."""
+        if not isinstance(uid, str) or not uid.strip():
+            raise ValueError("uid must be a non-empty string")
+        with self._lock:
+            index = self._find_index(uid)
+            if index is None:
+                return False
+            if not self.storage.delete(uid):
+                return False
+            self._records.pop(index)
+            return True
 
     # ==========================================================
     # Clear In-Memory Long-Term Memory

@@ -1,0 +1,171 @@
+"""SQLite-backed durable task state journal for orchestration recovery.
+
+The journal stores lifecycle metadata, not task inputs or outputs. Callers must
+not blindly replay RUNNING tasks after restart: their external side effects may
+be unknown and require reconciliation using the task's idempotency key.
+"""
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+
+VALID_STATES = frozenset({"PENDING", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED", "SKIPPED", "RECONCILIATION_REQUIRED"})
+
+
+class SQLiteTaskStateStore:
+    """Small transactional task journal backed by SQLite."""
+
+    def __init__(self, database: str | Path) -> None:
+        self.database = str(database)
+        self._memory_connection = (
+            sqlite3.connect(":memory:", timeout=5.0)
+            if self.database == ":memory:" else None
+        )
+        if self._memory_connection is None:
+            Path(self.database).parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as connection:
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS task_state (
+                    task_id TEXT PRIMARY KEY,
+                    state TEXT NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+                    idempotency_key TEXT,
+                    error TEXT,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS task_events (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    task_id TEXT,
+                    agent_name TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    detail TEXT,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = self._memory_connection or sqlite3.connect(self.database, timeout=5.0)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    def record(
+        self,
+        *,
+        task_id: str,
+        state: str,
+        attempts: int = 0,
+        idempotency_key: str | None = None,
+        error: str | None = None,
+    ) -> dict[str, Any]:
+        if not task_id or state not in VALID_STATES or attempts < 0:
+            raise ValueError("Invalid task state record.")
+        with self._connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO task_state(task_id, state, attempts, idempotency_key, error, updated_at)
+                VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(task_id) DO UPDATE SET
+                    state=excluded.state,
+                    attempts=excluded.attempts,
+                    idempotency_key=excluded.idempotency_key,
+                    error=excluded.error,
+                    updated_at=CURRENT_TIMESTAMP
+                """,
+                (task_id, state, attempts, idempotency_key, error),
+            )
+        return self.get(task_id)
+
+    def get(self, task_id: str) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT task_id, state, attempts, idempotency_key, error, updated_at "
+                "FROM task_state WHERE task_id = ?",
+                (task_id,),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def append_event(
+        self, *, event_type: str, agent_name: str,
+        task_id: str | None = None, detail: str | None = None,
+    ) -> dict[str, Any]:
+        """Append an immutable execution event to the task timeline."""
+        if not event_type or not agent_name:
+            raise ValueError("event_type and agent_name are required.")
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "INSERT INTO task_events(task_id, agent_name, event_type, detail) "
+                "VALUES (?, ?, ?, ?)",
+                (task_id, agent_name, event_type, detail),
+            )
+            event_id = cursor.lastrowid
+            row = connection.execute(
+                "SELECT event_id, task_id, agent_name, event_type, detail, created_at "
+                "FROM task_events WHERE event_id = ?",
+                (event_id,),
+            ).fetchone()
+        return dict(row)
+
+    def list_events(self, task_id: str) -> list[dict[str, Any]]:
+        """Return a task's append-only timeline in insertion order."""
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT event_id, task_id, agent_name, event_type, detail, created_at "
+                "FROM task_events WHERE task_id = ? ORDER BY event_id",
+                (task_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_reconciliation_required(self) -> list[dict[str, Any]]:
+        """Return uncertain tasks awaiting an explicit reconciliation decision."""
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT task_id, state, attempts, idempotency_key, error, updated_at "
+                "FROM task_state WHERE state='RECONCILIATION_REQUIRED' "
+                "ORDER BY updated_at, task_id"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def mark_interrupted_running(self) -> list[dict[str, Any]]:
+        """Mark newly interrupted RUNNING tasks as uncertain; never auto-replay them.
+
+        Return only rows transitioned by this invocation. Previously queued
+        reconciliation records remain available through
+        list_reconciliation_required() and are not reported as newly changed.
+        """
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT task_id FROM task_state WHERE state='RUNNING' ORDER BY task_id"
+            ).fetchall()
+            task_ids = [row["task_id"] for row in rows]
+            if task_ids:
+                connection.execute(
+                    """
+                    UPDATE task_state
+                    SET state='RECONCILIATION_REQUIRED',
+                        error=CASE
+                            WHEN error IS NULL OR error='' THEN 'Runtime restarted while task was RUNNING; external outcome is unknown.'
+                            ELSE error || ' | Runtime restarted while task was RUNNING; external outcome is unknown.'
+                        END,
+                        updated_at=CURRENT_TIMESTAMP
+                    WHERE state='RUNNING'
+                    """
+                )
+        return [self.get(task_id) for task_id in task_ids]
+
+    def list_incomplete(self) -> list[dict[str, Any]]:
+        """Return tasks needing reconciliation; do not imply safe automatic replay."""
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT task_id, state, attempts, idempotency_key, error, updated_at "
+                "FROM task_state WHERE state IN ('PENDING', 'RUNNING', 'FAILED', 'CANCELLED', 'SKIPPED', 'RECONCILIATION_REQUIRED') "
+                "ORDER BY updated_at, task_id"
+            ).fetchall()
+        return [dict(row) for row in rows]

@@ -16,6 +16,7 @@ from pathlib import Path
 
 from ENGINEERING.MEMORY.memory_record import MemoryRecord
 from ENGINEERING.MEMORY.memory_type import MemoryType
+from ENGINEERING.MEMORY.memory_classification import MemoryClassification
 
 from .storage import MemoryStorage
 
@@ -51,9 +52,11 @@ class SQLiteMemoryStorage(MemoryStorage):
         self.database = Path(database)
 
         self.connection = sqlite3.connect(
-            self.database
+            self.database,
+            timeout=10.0,
         )
 
+        self.connection.execute("PRAGMA busy_timeout = 10000")
         self.connection.row_factory = sqlite3.Row
 
         self.cursor = self.connection.cursor()
@@ -85,7 +88,7 @@ class SQLiteMemoryStorage(MemoryStorage):
 
         self.cursor.execute(
             """
-            INSERT OR REPLACE INTO memories(
+            INSERT INTO memories(
 
                 uid,
                 timestamp,
@@ -95,15 +98,28 @@ class SQLiteMemoryStorage(MemoryStorage):
                 importance,
                 tags,
                 payload,
-                metadata
+                metadata,
+                classification,
+                dedupe_key
 
             )
 
             VALUES(
 
-                ?, ?, ?, ?, ?, ?, ?, ?, ?
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 
             )
+            ON CONFLICT(uid) DO UPDATE SET
+                timestamp=excluded.timestamp,
+                category=excluded.category,
+                source=excluded.source,
+                content=excluded.content,
+                importance=excluded.importance,
+                tags=excluded.tags,
+                payload=excluded.payload,
+                metadata=excluded.metadata,
+                classification=excluded.classification,
+                dedupe_key=excluded.dedupe_key
             """,
             (
                 record.uid,
@@ -117,10 +133,22 @@ class SQLiteMemoryStorage(MemoryStorage):
                 json.dumps(record.tags),
                 json.dumps(record.payload),
                 json.dumps(record.metadata),
+                record.classification.value,
+                record.dedupe_key,
             ),
         )
 
         self.connection.commit()
+
+    def get_by_dedupe_key(self, dedupe_key: str) -> MemoryRecord | None:
+        """Return the existing record for a deterministic dedupe key."""
+        if not isinstance(dedupe_key, str) or not dedupe_key.strip():
+            raise ValueError("dedupe_key must be a non-empty string")
+        row = self.cursor.execute(
+            "SELECT * FROM memories WHERE dedupe_key = ? LIMIT 1",
+            (dedupe_key,),
+        ).fetchone()
+        return self._row_to_memory(row) if row is not None else None
 
     # ==========================================================
     # Load All Memories
@@ -202,6 +230,15 @@ class SQLiteMemoryStorage(MemoryStorage):
             self._row_to_memory(row)
             for row in rows
         ]
+
+    def delete(self, uid: str) -> bool:
+        """Delete one persistent Memory record by its stable UID."""
+        if not isinstance(uid, str) or not uid.strip():
+            raise ValueError("uid must be a non-empty string")
+        self.cursor.execute("DELETE FROM memories WHERE uid = ?", (uid,))
+        deleted = self.cursor.rowcount > 0
+        self.connection.commit()
+        return deleted
 
     # ==========================================================
     # Delete All Memories
@@ -298,6 +335,12 @@ class SQLiteMemoryStorage(MemoryStorage):
                 row["metadata"] or "{}"
             ),
 
+            classification=MemoryClassification(
+                row["classification"] if "classification" in row.keys() and row["classification"] else "INTERNAL"
+            ),
+
+            dedupe_key=row["dedupe_key"] if "dedupe_key" in row.keys() else None,
+
         )
 
     # ==========================================================
@@ -329,10 +372,32 @@ class SQLiteMemoryStorage(MemoryStorage):
 
                 payload TEXT,
 
-                metadata TEXT
+                metadata TEXT,
+
+                classification TEXT NOT NULL DEFAULT 'INTERNAL',
+
+                dedupe_key TEXT UNIQUE
 
             )
             """
         )
 
+        self.connection.commit()
+        # Backward-compatible migration for databases created before
+        # classification became a first-class MemoryRecord field.
+        columns = {
+            row["name"]
+            for row in self.cursor.execute("PRAGMA table_info(memories)").fetchall()
+        }
+        if "classification" not in columns:
+            self.cursor.execute(
+                "ALTER TABLE memories ADD COLUMN classification TEXT NOT NULL DEFAULT 'INTERNAL'"
+            )
+            self.connection.commit()
+        if "dedupe_key" not in columns:
+            self.cursor.execute("ALTER TABLE memories ADD COLUMN dedupe_key TEXT")
+            self.connection.commit()
+        self.cursor.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_memories_dedupe_key ON memories(dedupe_key) WHERE dedupe_key IS NOT NULL"
+        )
         self.connection.commit()

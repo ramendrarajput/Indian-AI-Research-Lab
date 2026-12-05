@@ -33,6 +33,9 @@ Future
 
 from __future__ import annotations
 
+import hashlib
+import json
+
 from ENGINEERING.CORE.RUNTIME.logger import runtime
 
 from ENGINEERING.MEMORY.working_memory import WorkingMemory
@@ -40,6 +43,7 @@ from ENGINEERING.MEMORY.session_memory import SessionMemory
 from ENGINEERING.MEMORY.long_term_memory import LongTermMemory
 from ENGINEERING.MEMORY.memory_record import MemoryRecord
 from ENGINEERING.MEMORY.memory_type import MemoryType
+from ENGINEERING.MEMORY.memory_classification import MemoryClassification
 
 
 class MemoryEngine:
@@ -145,6 +149,53 @@ class MemoryEngine:
         self.working.add(record)
 
         return record
+
+    def remember_verified(
+        self,
+        content: str,
+        *,
+        metadata: dict | None = None,
+        source: str = "verified-agent-execution",
+        classification: MemoryClassification = MemoryClassification.INTERNAL,
+        dedupe_key: str | None = None,
+    ) -> MemoryRecord:
+        """Persist an already verified record through the Memory Engine.
+
+        This explicit path avoids promoting unrelated Working/Session records.
+        The caller must enforce verification and authorization before calling.
+        """
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("Verified memory content must be a non-empty string.")
+        if metadata is not None and not isinstance(metadata, dict):
+            raise TypeError("metadata must be a dictionary.")
+        normalized_content = content.strip()
+        fingerprint_payload = json.dumps(
+            {
+                "task_id": (metadata or {}).get("task_id"),
+                "agent_name": (metadata or {}).get("agent_name"),
+                "source": source,
+                "content": normalized_content,
+                "classification": MemoryClassification(classification).value,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        dedupe_key = dedupe_key or hashlib.sha256(
+            fingerprint_payload.encode("utf-8")
+        ).hexdigest()
+        record = MemoryRecord(
+            category=MemoryType.EXPERIENCE,
+            source=source,
+            content=normalized_content,
+            importance=0.5,
+            tags=["verified", "agent-execution"],
+            metadata=dict(metadata or {}),
+            classification=classification,
+            dedupe_key=dedupe_key,
+        )
+        # LongTermMemory owns persistence; MemoryEngine exposes the governed path.
+        return self.long_term.add(record)
 
     # ==========================================================
     # Recent Working Memory
@@ -265,6 +316,10 @@ class MemoryEngine:
 
         return self.long_term.update(record)
 
+    def delete_memory(self, uid: str) -> bool:
+        """Delete one Long-Term Memory by UID through its owning layer."""
+        return self.long_term.delete(uid)
+
     # ==========================================================
     # Find Long-Term Memory By UID
     # ==========================================================
@@ -281,6 +336,12 @@ class MemoryEngine:
                 return record
 
         return None
+
+    def get_long_term_by_dedupe_key(self, dedupe_key: str):
+        """Look up the authoritative persisted record by its idempotency key."""
+        if not isinstance(dedupe_key, str) or not dedupe_key.strip():
+            raise ValueError("dedupe_key must be a non-empty string")
+        return self.long_term.storage.get_by_dedupe_key(dedupe_key)
 
     # ==========================================================
     # Statistics

@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
+from pathlib import Path
 
 
 @dataclass(slots=True)
@@ -64,6 +65,92 @@ class RuntimeContext:
 
     def resolve(self, name: str) -> Any:
         return self.shared_objects.get(name)
+
+    def bind_memory_access(
+        self,
+        *,
+        memory: Any,
+        principal: Any,
+        audit_database: str | Path = "memory_read_audit.db",
+        mutation_audit_database: str | Path = "memory_mutation_audit.db",
+        write_audit_database: str | Path = "memory_write_audit.db",
+        provenance_keyring: Any = None,
+        provenance_secret_provider: Any = None,
+    ) -> Any:
+        """Bind the Memory facade using a trusted principal and Kernel SAEL.
+
+        The caller must supply the authenticated principal obtained from the
+        Runtime's trusted authentication/bootstrap boundary. No principal is
+        inferred from agent-controlled input. An unconfigured SecurityManager
+        remains deny-by-default because it has no matching policy rules.
+        """
+        from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
+            AuthorizationRequest,
+            Principal,
+        )
+        from ENGINEERING.MEMORY.memory_access_facade import MemoryAccessFacade
+        from ENGINEERING.AGENTS.ORCHESTRATION.authorized_memory_gateway import (
+            SQLiteMemoryReadAuditStore,
+            SQLiteMemoryMutationAuditStore,
+        )
+        from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import (
+            SQLiteMemoryWriteAuditStore,
+            TrustedMemoryWriteReconciler,
+            HMACProvenanceKeyring,
+        )
+
+        if not isinstance(principal, Principal):
+            raise TypeError("principal must be a trusted SecurityManager Principal")
+        if not principal.authenticated:
+            raise PermissionError("Memory access requires an authenticated principal")
+        if self.security_manager is None:
+            raise RuntimeError("Kernel SecurityManager is unavailable")
+        if self.security_manager.health() != "healthy":
+            raise RuntimeError("Kernel SecurityManager is not healthy")
+
+        if provenance_keyring is not None and provenance_secret_provider is not None:
+            raise ValueError("Supply either provenance_keyring or provenance_secret_provider, not both.")
+        if provenance_secret_provider is not None:
+            provenance_keyring = HMACProvenanceKeyring.from_secret_provider(provenance_secret_provider)
+        if not isinstance(provenance_keyring, HMACProvenanceKeyring):
+            raise TypeError("Runtime Memory binding requires a deployment-injected HMAC keyring or secret provider.")
+
+        def authorize(**request: Any) -> Any:
+            if request.get("principal_id") not in (None, principal.principal_id):
+                raise PermissionError("Requested principal does not match Runtime principal")
+            return self.security_manager.authorize(
+                AuthorizationRequest(
+                    principal=principal,
+                    action=request["action"],
+                    resource=request["resource"],
+                )
+            )
+
+        audit_store = SQLiteMemoryReadAuditStore(audit_database)
+        mutation_audit_store = SQLiteMemoryMutationAuditStore(mutation_audit_database)
+        write_audit_store = SQLiteMemoryWriteAuditStore(write_audit_database)
+        write_reconciler = TrustedMemoryWriteReconciler(
+            memory=memory, audit_store=write_audit_store,
+            provenance_keyring=provenance_keyring,
+        )
+        facade = MemoryAccessFacade(
+            memory=memory,
+            principal_id=principal.principal_id,
+            read_authorizer=authorize,
+            write_authorizer=authorize,
+            audit_sink=audit_store,
+            mutation_authorizer=authorize,
+            mutation_audit=mutation_audit_store,
+            write_audit_sink=write_audit_store,
+            provenance_keyring=provenance_keyring,
+        )
+        self.memory_manager = facade
+        self.register("memory_access_facade", facade)
+        self.register("memory_read_audit_store", audit_store)
+        self.register("memory_mutation_audit_store", mutation_audit_store)
+        self.register("memory_write_audit_store", write_audit_store)
+        self.register("memory_write_reconciler", write_reconciler)
+        return facade
 
     def clear(self) -> None:
         self.state.clear()

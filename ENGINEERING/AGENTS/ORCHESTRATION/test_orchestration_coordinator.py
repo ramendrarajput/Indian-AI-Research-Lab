@@ -1,0 +1,546 @@
+"""Tests for task-ID-aware dependency execution in the coordinator."""
+
+import unittest
+
+from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_context import OrchestrationContext
+from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_coordinator import OrchestrationCoordinator
+from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_registry import OrchestrationRegistry
+from ENGINEERING.CORE.IMPLEMENTATION.runtime_context import RuntimeContext
+from ENGINEERING.CORE.EVENTBUS.event_bus import EventBus
+from ENGINEERING.CORE.EVENTBUS.event_type import EventType
+from ENGINEERING.CORE.IMPLEMENTATION.security_manager import PolicyRule, Principal, SecurityManager
+
+from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_scheduler import (
+    ExecutionMode,
+    ExecutionSchedule,
+    ScheduledTask,
+)
+from ENGINEERING.AGENTS.ORCHESTRATION.task_decomposer import TaskDecomposer, TaskSpec
+from ENGINEERING.AGENTS.ORCHESTRATION.task_state_store import SQLiteTaskStateStore
+
+
+class RecordingAgent:
+    def __init__(self, name, calls, *, fail=False):
+        self.name = name
+        self.calls = calls
+        self.fail = fail
+
+    def run(self, context):
+        self.calls.append(self.name)
+        if self.fail:
+            raise RuntimeError(f"{self.name} failed")
+        return self.name
+
+
+class CoordinatorDependencyTests(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        self.registry = OrchestrationRegistry()
+        self.registry.register("worker", RecordingAgent("worker", self.calls))
+        self.registry.register("failing", RecordingAgent("failing", self.calls, fail=True))
+        self.coordinator = OrchestrationCoordinator(execution_authorizer=lambda **_kwargs: True)
+        self.context = OrchestrationContext()
+
+    def test_success_journal_failure_does_not_retry_completed_side_effect(self):
+        class FailingSuccessStore:
+            def __init__(self):
+                self.states = []
+            def append_event(self, **_event):
+                return None
+            def record(self, **record):
+                self.states.append(record["state"])
+                if record["state"] == "SUCCEEDED":
+                    raise OSError("disk unavailable")
+                return record
+        class SideEffectAgent:
+            def __init__(self):
+                self.calls = 0
+            def run(self, task_context):
+                self.calls += 1
+                return "side-effect-completed"
+        agent = SideEffectAgent()
+        registry = OrchestrationRegistry()
+        registry.register("side-effect", agent)
+        store = FailingSuccessStore()
+        coordinator = OrchestrationCoordinator(
+            execution_authorizer=lambda **_kwargs: True,
+            task_state_store=store,
+        )
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask("side-effect", task_id="uncertain", max_attempts=3, idempotent=True)],
+        )
+        result = coordinator.execute(schedule=schedule, registry=registry, context=self.context)
+        self.assertFalse(result.success)
+        self.assertEqual(agent.calls, 1)
+        self.assertEqual(result.results[0].attempts, 1)
+        self.assertIn("SUCCEEDED state could not be persisted", result.results[0].error)
+
+    def test_coordinator_persists_successful_task_lifecycle(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteTaskStateStore(Path(directory) / "tasks.sqlite3")
+            coordinator = OrchestrationCoordinator(
+                execution_authorizer=lambda **_kwargs: True,
+                task_state_store=store,
+            )
+            schedule = ExecutionSchedule(
+                ExecutionMode.DEPENDENCY,
+                [ScheduledTask("worker", task_id="persisted-success", idempotent=True)],
+            )
+            result = coordinator.execute(schedule=schedule, registry=self.registry, context=self.context)
+            self.assertTrue(result.success)
+            state = store.get("persisted-success")
+            self.assertEqual(state["state"], "SUCCEEDED")
+            self.assertEqual(state["attempts"], 1)
+            self.assertEqual(state["idempotency_key"], "persisted-success")
+
+    def test_coordinator_persists_failed_and_skipped_tasks(self):
+        store = SQLiteTaskStateStore(":memory:")
+        coordinator = OrchestrationCoordinator(
+            execution_authorizer=lambda **_kwargs: True,
+            task_state_store=store,
+        )
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [
+                ScheduledTask("failing", task_id="persisted-failure"),
+                ScheduledTask("worker", task_id="persisted-child", dependencies=["persisted-failure"]),
+            ],
+        )
+        result = coordinator.execute(schedule=schedule, registry=self.registry, context=self.context)
+        self.assertFalse(result.success)
+        self.assertEqual(store.get("persisted-failure")["state"], "FAILED")
+        self.assertEqual(store.get("persisted-child")["state"], "SKIPPED")
+
+    def test_each_task_receives_isolated_context_snapshot(self):
+        class MutatingAgent:
+            def run(self, task_context):
+                self_context = task_context
+                self_context.metadata['private'] = {'changed': True}
+                self_context.environment['task_value'] = 'isolated'
+                self_context.observation = {'agent': 'private'}
+                return task_context.task_id
+
+        registry = OrchestrationRegistry()
+        registry.register('mutator', MutatingAgent())
+        self.context.metadata['shared'] = {'value': 'original'}
+        self.context.environment['base'] = 'preserved'
+        self.context.observation = {'source': 'caller'}
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask('mutator', task_id='isolated-task')],
+        )
+        result = self.coordinator.execute(
+            schedule=schedule, registry=registry, context=self.context
+        )
+        self.assertTrue(result.success)
+        self.assertEqual(result.results[0].output, 'isolated-task')
+        self.assertEqual(self.context.metadata['shared'], {'value': 'original'})
+        self.assertNotIn('private', self.context.metadata)
+        self.assertEqual(self.context.environment, {'base': 'preserved'})
+        self.assertEqual(self.context.observation, {'source': 'caller'})
+
+    def test_uncloneable_task_state_fails_closed_without_running_agent(self):
+        class Uncopyable:
+            def __deepcopy__(self, memo):
+                raise RuntimeError('copy prohibited')
+
+        self.context.metadata['unsafe'] = Uncopyable()
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask('worker', task_id='unsafe-context')],
+        )
+        result = self.coordinator.execute(
+            schedule=schedule, registry=self.registry, context=self.context
+        )
+        self.assertFalse(result.success)
+        self.assertEqual(self.calls, [])
+        self.assertIn('Task context isolation failed', result.results[0].error)
+    def test_task_context_fork_preserves_session_but_not_mutable_state(self):
+        self.context.metadata['nested'] = {'items': [1, 2]}
+        fork = self.context.fork_for_task('forked-task')
+        self.assertEqual(fork.session_id, self.context.session_id)
+        self.assertEqual(fork.orchestration_id, self.context.orchestration_id)
+        self.assertEqual(fork.task_id, 'forked-task')
+        fork.metadata['nested']['items'].append(3)
+        self.assertEqual(self.context.metadata['nested']['items'], [1, 2])
+    def test_task_plan_schedule_preserves_task_ids(self):
+        plan = TaskDecomposer().decompose([
+            TaskSpec("draft", "Draft"),
+            TaskSpec("review", "Review", dependencies=("draft",)),
+        ])
+        schedule = plan.to_schedule()
+        self.assertEqual([task.task_id for task in schedule.tasks], ["draft", "review"])
+        self.assertEqual(schedule.tasks[1].dependencies, ["draft"])
+
+    def test_dependency_execution_obeys_task_ids_even_when_input_is_reversed(self):
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [
+                ScheduledTask("worker", task_id="second", dependencies=["first"]),
+                ScheduledTask("worker", task_id="first"),
+            ],
+        )
+        result = self.coordinator.execute(
+            schedule=schedule, registry=self.registry, context=self.context
+        )
+        self.assertTrue(result.success)
+        self.assertEqual(self.calls, ["worker", "worker"])
+        self.assertEqual([item.task_id for item in result.results], ["first", "second"])
+        self.assertEqual(
+            self.coordinator.merge_results(result),
+            {"first": "worker", "second": "worker"},
+        )
+
+    def test_failed_dependency_skips_dependent_task(self):
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [
+                ScheduledTask("worker", task_id="blocked", dependencies=["bad"]),
+                ScheduledTask("failing", task_id="bad"),
+            ],
+        )
+        result = self.coordinator.execute(
+            schedule=schedule, registry=self.registry, context=self.context
+        )
+        self.assertFalse(result.success)
+        self.assertEqual(self.calls, ["failing"])
+        blocked = next(item for item in result.results if item.task_id == "blocked")
+        self.assertTrue(blocked.skipped)
+        self.assertIn("bad", blocked.error)
+
+    def test_invalid_dependency_graph_is_rejected_before_execution(self):
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [
+                ScheduledTask("worker", task_id="a", dependencies=["b"]),
+                ScheduledTask("worker", task_id="b", dependencies=["a"]),
+            ],
+        )
+        result = self.coordinator.execute(
+            schedule=schedule, registry=self.registry, context=self.context
+        )
+        self.assertFalse(result.success)
+        self.assertEqual(self.calls, [])
+        self.assertIn("Invalid schedule", result.metadata["error"])
+
+    def test_direct_coordinator_execution_without_authorizer_fails_closed(self):
+        coordinator = OrchestrationCoordinator()
+        schedule = ExecutionSchedule(ExecutionMode.DEPENDENCY, [ScheduledTask('worker', task_id='unauthorized')])
+        result = coordinator.execute(schedule=schedule, registry=self.registry, context=self.context)
+        self.assertFalse(result.success)
+        self.assertEqual(self.calls, [])
+        self.assertIn('SAEL authorizer', result.results[0].error)
+
+    def test_runtime_sael_denial_blocks_coordinator_agent_run(self):
+        principal = Principal('agent:coordinator', frozenset(), authenticated=True)
+        manager = SecurityManager(rules=[])
+        manager.initialize()
+        coordinator = OrchestrationCoordinator.from_runtime_context(RuntimeContext(security_manager=manager), principal=principal, resource='task:protected')
+        schedule = ExecutionSchedule(ExecutionMode.DEPENDENCY, [ScheduledTask('worker', task_id='protected-task')])
+        result = coordinator.execute(schedule=schedule, registry=self.registry, context=self.context)
+        self.assertFalse(result.success)
+        self.assertEqual(self.calls, [])
+        self.assertFalse(manager.audit_records()[-1].allowed)
+
+    def test_runtime_sael_authorized_coordinator_execution_is_audited(self):
+        principal = Principal('agent:coordinator', frozenset({'agent.execute'}), authenticated=True)
+        manager = SecurityManager(rules=[PolicyRule('agent:coordinator', 'agent.execute', 'task:allowed/worker/allowed-task')])
+        manager.initialize()
+        coordinator = OrchestrationCoordinator.from_runtime_context(RuntimeContext(security_manager=manager), principal=principal, resource='task:allowed')
+        schedule = ExecutionSchedule(ExecutionMode.DEPENDENCY, [ScheduledTask('worker', task_id='allowed-task')])
+        result = coordinator.execute(schedule=schedule, registry=self.registry, context=self.context)
+        self.assertTrue(result.success)
+        self.assertEqual(self.calls, ['worker'])
+        self.assertTrue(manager.audit_records()[-1].allowed)
+        self.assertEqual(manager.audit_records()[-1].resource, 'task:allowed/worker/allowed-task')
+
+
+
+    def test_runtime_sael_authorizes_each_task_resource_independently(self):
+        principal = Principal('agent:coordinator', frozenset({'agent.execute'}), authenticated=True)
+        manager = SecurityManager(rules=[
+            PolicyRule('agent:coordinator', 'agent.execute', 'scope/worker/approved-task')
+        ])
+        manager.initialize()
+        coordinator = OrchestrationCoordinator.from_runtime_context(
+            RuntimeContext(security_manager=manager),
+            principal=principal,
+            resource='scope',
+        )
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [
+                ScheduledTask('worker', task_id='approved-task'),
+                ScheduledTask('worker', task_id='unapproved-task'),
+            ],
+        )
+        result = coordinator.execute(
+            schedule=schedule, registry=self.registry, context=self.context
+        )
+        self.assertFalse(result.success)
+        self.assertEqual(self.calls, ['worker'])
+        records = manager.audit_records()
+        self.assertEqual(
+            [(record.resource, record.allowed) for record in records],
+            [
+                ('scope/worker/approved-task', True),
+                ('scope/worker/unapproved-task', False),
+            ],
+        )
+
+    def test_task_lifecycle_events_are_published_in_order(self):
+        bus = EventBus()
+        coordinator = OrchestrationCoordinator(
+            execution_authorizer=lambda **_kwargs: True,
+            event_bus=bus,
+        )
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask("worker", task_id="event-task")],
+        )
+        result = coordinator.execute(
+            schedule=schedule, registry=self.registry, context=self.context
+        )
+        self.assertTrue(result.success)
+        events = bus.history()
+        self.assertEqual(
+            [event.event_type for event in events],
+            [EventType.TASK_STARTED.value, EventType.TASK_COMPLETED.value],
+        )
+        self.assertEqual(events[0].payload["task_id"], "event-task")
+        self.assertEqual(events[1].payload["agent_name"], "worker")
+
+    def test_failed_agent_publishes_task_failed_event(self):
+        bus = EventBus()
+        coordinator = OrchestrationCoordinator(
+            execution_authorizer=lambda **_kwargs: True,
+            event_bus=bus,
+        )
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask("failing", task_id="failed-task")],
+        )
+        result = coordinator.execute(
+            schedule=schedule, registry=self.registry, context=self.context
+        )
+        self.assertFalse(result.success)
+        self.assertEqual(
+            [event.event_type for event in bus.history()],
+            [EventType.TASK_STARTED.value, EventType.TASK_FAILED.value],
+        )
+        self.assertEqual(bus.history()[-1].payload["task_id"], "failed-task")
+
+    def test_event_subscriber_failure_does_not_change_task_outcome(self):
+        class BrokenSubscriber:
+            def handle_event(self, event):
+                raise RuntimeError("observer unavailable")
+
+        bus = EventBus()
+        bus.subscribe(EventType.TASK_STARTED.value, BrokenSubscriber())
+        coordinator = OrchestrationCoordinator(
+            execution_authorizer=lambda **_kwargs: True,
+            event_bus=bus,
+        )
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask("worker", task_id="observer-failure-task")],
+        )
+        result = coordinator.execute(
+            schedule=schedule, registry=self.registry, context=self.context
+        )
+        self.assertTrue(result.success)
+        self.assertEqual(self.calls, ["worker"])
+        self.assertTrue(coordinator.event_delivery_errors)
+        self.assertEqual(
+            [event.event_type for event in bus.history()],
+            [EventType.TASK_STARTED.value, EventType.TASK_COMPLETED.value],
+        )
+
+    def test_cancelled_orchestration_skips_all_pending_tasks(self):
+        self.context.request_cancellation()
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [
+                ScheduledTask('worker', task_id='pending-one'),
+                ScheduledTask('worker', task_id='pending-two', dependencies=['pending-one']),
+            ],
+        )
+        bus = EventBus()
+        coordinator = OrchestrationCoordinator(
+            execution_authorizer=lambda **_kwargs: True, event_bus=bus
+        )
+        result = coordinator.execute(
+            schedule=schedule, registry=self.registry, context=self.context
+        )
+        self.assertFalse(result.success)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(result.metadata['skipped'], 2)
+        self.assertEqual(
+            [item.event_type for item in bus.history()],
+            [EventType.TASK_CANCELLED.value, EventType.TASK_CANCELLED.value],
+        )
+
+    def test_task_context_forks_share_only_cancellation_signal(self):
+        first = self.context.fork_for_task('first')
+        second = self.context.fork_for_task('second')
+        first.metadata['private'] = True
+        self.assertNotIn('private', second.metadata)
+        first.request_cancellation()
+        self.assertTrue(second.cancellation_requested)
+        with self.assertRaises(InterruptedError):
+            second.raise_if_cancelled()
+
+    def test_agent_can_cooperatively_cancel_remaining_tasks(self):
+        class CancellingAgent:
+            def run(self, task_context):
+                task_context.request_cancellation()
+                return 'cancel requested'
+
+        registry = OrchestrationRegistry()
+        registry.register('canceller', CancellingAgent())
+        registry.register('worker', RecordingAgent('worker', self.calls))
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [
+                ScheduledTask('canceller', task_id='cancel-now'),
+                ScheduledTask('worker', task_id='must-not-run', dependencies=['cancel-now']),
+            ],
+        )
+        result = self.coordinator.execute(
+            schedule=schedule, registry=registry, context=self.context
+        )
+        self.assertFalse(result.success)
+        self.assertEqual(self.calls, [])
+        self.assertTrue(next(item for item in result.results if item.task_id == 'must-not-run').skipped)
+    def test_sensitive_task_denied_without_trusted_approval_verifier(self):
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask('worker', task_id='sensitive', requires_approval=True)],
+        )
+        result = self.coordinator.execute(
+            schedule=schedule, registry=self.registry, context=self.context
+        )
+        self.assertFalse(result.success)
+        self.assertEqual(self.calls, [])
+        self.assertIn('no trusted approval verifier', result.results[0].error)
+
+    def test_sensitive_task_requires_explicit_verified_approval(self):
+        verified = []
+        def verifier(*, agent_name, task_id):
+            verified.append((agent_name, task_id))
+            return True
+        coordinator = OrchestrationCoordinator(
+            execution_authorizer=lambda **_kwargs: True,
+            approval_verifier=verifier,
+        )
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask('worker', task_id='approved-sensitive', requires_approval=True)],
+        )
+        result = coordinator.execute(
+            schedule=schedule, registry=self.registry, context=self.context
+        )
+        self.assertTrue(result.success)
+        self.assertEqual(verified, [('worker', 'approved-sensitive')])
+        self.assertEqual(self.calls, ['worker'])
+
+    def test_sensitive_task_rejects_false_or_failed_approval_verification(self):
+        for verifier in (lambda **_kwargs: False, lambda **_kwargs: (_ for _ in ()).throw(RuntimeError('approval service down'))):
+            self.calls.clear()
+            coordinator = OrchestrationCoordinator(
+                execution_authorizer=lambda **_kwargs: True, approval_verifier=verifier
+            )
+            schedule = ExecutionSchedule(
+                ExecutionMode.DEPENDENCY,
+                [ScheduledTask('worker', task_id='sensitive-denied', requires_approval=True)],
+            )
+            result = coordinator.execute(
+                schedule=schedule, registry=self.registry, context=self.context
+            )
+            self.assertFalse(result.success)
+            self.assertEqual(self.calls, [])
+    def test_idempotent_task_retries_with_stable_key_and_fresh_attempt_context(self):
+        class FlakyAgent:
+            def __init__(self):
+                self.calls = []
+            def run(self, context):
+                self.calls.append((context.metadata['attempt'], context.metadata['idempotency_key']))
+                if context.metadata['attempt'] == 1:
+                    raise RuntimeError('transient failure')
+                return 'recovered'
+
+        agent = FlakyAgent()
+        registry = OrchestrationRegistry()
+        registry.register('flaky', agent)
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask('flaky', task_id='retry-task', max_attempts=3, idempotent=True)],
+        )
+        result = self.coordinator.execute(schedule=schedule, registry=registry, context=self.context)
+        self.assertTrue(result.success)
+        self.assertEqual(result.results[0].attempts, 2)
+        self.assertEqual(agent.calls, [(1, 'retry-task'), (2, 'retry-task')])
+
+    def test_cancellation_during_failed_attempt_suppresses_retry(self):
+        class CancellingFlakyAgent:
+            def __init__(self):
+                self.calls = 0
+            def run(self, task_context):
+                self.calls += 1
+                task_context.request_cancellation()
+                raise RuntimeError("transient failure")
+
+        agent = CancellingFlakyAgent()
+        registry = OrchestrationRegistry()
+        registry.register("flaky", agent)
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask("flaky", task_id="cancel-retry", max_attempts=3, idempotent=True, retry_backoff_seconds=0)],
+        )
+        result = self.coordinator.execute(schedule=schedule, registry=registry, context=self.context)
+        self.assertFalse(result.success)
+        self.assertTrue(result.results[0].skipped)
+        self.assertEqual(result.results[0].attempts, 1)
+        self.assertEqual(agent.calls, 1)
+
+    def test_retry_configuration_rejected_for_non_idempotent_task(self):
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask('worker', task_id='unsafe-retry', max_attempts=2, idempotent=False)],
+        )
+        result = self.coordinator.execute(schedule=schedule, registry=self.registry, context=self.context)
+        self.assertFalse(result.success)
+        self.assertEqual(self.calls, [])
+        self.assertIn('Invalid schedule', result.metadata['error'])
+
+    def test_idempotent_task_stops_after_bounded_attempts(self):
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask('failing', task_id='bounded-retry', max_attempts=3, idempotent=True)],
+        )
+        result = self.coordinator.execute(schedule=schedule, registry=self.registry, context=self.context)
+        self.assertFalse(result.success)
+        self.assertEqual(result.results[0].attempts, 3)
+        self.assertEqual(self.calls, ['failing', 'failing', 'failing'])
+    def test_missing_agent_fails_task_and_blocks_dependents(self):
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [
+                ScheduledTask("missing", task_id="missing-task"),
+                ScheduledTask("worker", task_id="child", dependencies=["missing-task"]),
+            ],
+        )
+        result = self.coordinator.execute(
+            schedule=schedule, registry=self.registry, context=self.context
+        )
+        self.assertFalse(result.success)
+        self.assertEqual(self.calls, [])
+        child = next(item for item in result.results if item.task_id == "child")
+        self.assertTrue(child.skipped)
+
+
+if __name__ == "__main__":
+    unittest.main()
