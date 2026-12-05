@@ -39,4 +39,4 @@ This is not a sandbox against malicious Python code in the same process. Direct 
 - `ENGINEERING.CORE.IMPLEMENTATION.test_runtime_memory_access`
 - GitHub Actions run #286 passed the prior read/write facade integration: https://github.com/ramendrarajput/Indian-AI-Research-Lab/actions/runs/47525980583
 
-The update/delete implementation and tests are committed on the same engineering branch; their dedicated CI result is pending.
+The update/delete implementation and tests passed workflow #287 (21 steps): https://github.com/ramendrarajput/Indian-AI-Research-Lab/actions/runs/47532554321. PR-triggered workflow #288 also passed: https://github.com/ramendrarajput/Indian-AI-Research-Lab/actions/runs/47532558763.
