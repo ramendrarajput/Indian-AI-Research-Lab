@@ -1,5 +1,6 @@
 """Security tests for the verified execution memory gateway."""
 import unittest
+from unittest.mock import patch
 
 from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import (
     MemoryClassification,
@@ -74,6 +75,30 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
         self.assertFalse(self.gateway.store_verified(self.make_record(classification="PUBLIC")).stored)
         self.assertEqual(self.calls, [])
         self.assertEqual(self.memory.writes, [])
+
+    def test_native_brahma_memory_engine_persists_memory_record(self):
+        from ENGINEERING.MEMORY.memory_engine import MemoryEngine
+        from ENGINEERING.MEMORY.memory_type import MemoryType
+
+        class FakeLongTerm:
+            def __init__(self):
+                self.records = []
+            def add(self, record):
+                self.records.append(record)
+                return record
+
+        with patch("ENGINEERING.MEMORY.memory_engine.LongTermMemory", FakeLongTerm):
+            engine = MemoryEngine()
+        result = VerifiedMemoryGateway(
+            memory=engine, write_authorizer=lambda **_: True
+        ).store_verified(self.make_record())
+        self.assertTrue(result.stored)
+        self.assertEqual(len(engine.long_term.records), 1)
+        saved = engine.long_term.records[0]
+        self.assertEqual(saved.category, MemoryType.EXPERIENCE)
+        self.assertEqual(saved.metadata["task_id"], "task-1")
+        self.assertEqual(saved.metadata["trust_level"], "VERIFIED")
+        self.assertIn('"answer": 42', saved.content)
 
     def test_memory_adapter_failure_is_reported_without_false_success(self):
         class BrokenMemory:
