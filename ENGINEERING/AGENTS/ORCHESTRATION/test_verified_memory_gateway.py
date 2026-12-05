@@ -235,6 +235,8 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
         from datetime import datetime, timezone
 
         class NativeMemory:
+            def remember_verified(self, *args, **kwargs):
+                raise AssertionError("reconciliation must not write Memory")
             def get_long_term_by_dedupe_key(self, key):
                 return None
 
@@ -260,6 +262,8 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
         from types import SimpleNamespace
 
         class NativeMemory:
+            def remember_verified(self, *args, **kwargs):
+                raise AssertionError("reconciliation must not write Memory")
             def get_long_term_by_dedupe_key(self, key):
                 return SimpleNamespace(metadata={"task_id": "spoofed"})
 
