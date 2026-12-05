@@ -207,6 +207,44 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
         self.assertTrue(self.keyring.verify(old_id, payload, old_signature))
         self.assertTrue(self.keyring.verify(new_id, payload, new_signature))
 
+    def test_key_rotation_rejects_reusing_an_existing_key_id(self):
+        with self.assertRaises(ValueError):
+            self.keyring.rotate_key(new_key_id="test-v1", new_secret=b"X" * 32)
+        self.assertEqual(self.keyring.active_key_id(), "test-v1")
+
+    def test_rotation_during_memory_write_keeps_one_signature_binding(self):
+        class RotatingMemory:
+            def __init__(self, keyring):
+                self.keyring = keyring
+                self.metadata = None
+            def store(self, content, *, metadata):
+                self.metadata = dict(metadata)
+                self.keyring.rotate_key(new_key_id="test-v2", new_secret=b"N" * 32)
+                return "rotating-memory-ref"
+
+        memory = RotatingMemory(self.keyring)
+        audit = []
+        gateway = VerifiedMemoryGateway(
+            memory=memory, write_authorizer=lambda **_: True,
+            write_audit_sink=audit.append, principal_id="agent:test",
+            provenance_keyring=self.keyring,
+        )
+        result = gateway.store_verified(self.make_record())
+        self.assertTrue(result.stored)
+        self.assertEqual([item.provenance_key_id for item in audit], ["test-v1", "test-v1"])
+        self.assertEqual(memory.metadata["provenance_hmac_key_id"], "test-v1")
+        from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import _canonical_provenance_payload
+        payload = _canonical_provenance_payload(
+            principal_id="agent:test", task_id="task-1", agent_name="research-agent",
+            classification="INTERNAL", source_provenance="source://report-1",
+            authorization_reference="sael-decision-17",
+        )
+        self.assertTrue(self.keyring.verify(
+            memory.metadata["provenance_hmac_key_id"], payload,
+            memory.metadata["provenance_hmac_signature"],
+        ))
+        self.assertEqual(self.keyring.active_key_id(), "test-v2")
+
     def test_missing_hmac_keyring_fails_closed(self):
         gateway = VerifiedMemoryGateway(
             memory=self.memory, write_authorizer=lambda **_: True,
