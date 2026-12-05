@@ -40,6 +40,7 @@ from ENGINEERING.MEMORY.session_memory import SessionMemory
 from ENGINEERING.MEMORY.long_term_memory import LongTermMemory
 from ENGINEERING.MEMORY.memory_record import MemoryRecord
 from ENGINEERING.MEMORY.memory_type import MemoryType
+from ENGINEERING.MEMORY.memory_classification import MemoryClassification
 
 
 class MemoryEngine:
@@ -152,6 +153,7 @@ class MemoryEngine:
         *,
         metadata: dict | None = None,
         source: str = "verified-agent-execution",
+        classification: MemoryClassification = MemoryClassification.INTERNAL,
     ) -> MemoryRecord:
         """Persist an already verified record through the Memory Engine.
 
@@ -169,6 +171,7 @@ class MemoryEngine:
             importance=0.5,
             tags=["verified", "agent-execution"],
             metadata=dict(metadata or {}),
+            classification=classification,
         )
         # LongTermMemory owns persistence; MemoryEngine exposes the governed path.
         return self.long_term.add(record)
