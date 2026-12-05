@@ -36,13 +36,15 @@ class CoordinationResult:
 class OrchestrationCoordinator(EventPublisher):
     """Coordinates registered agents; every execution is gated by SAEL."""
 
-    def __init__(self, *, execution_authorizer: Callable[..., Any] | None = None, event_bus: Any = None) -> None:
+    def __init__(self, *, execution_authorizer: Callable[..., Any] | None = None, approval_verifier: Callable[..., Any] | None = None, event_bus: Any = None) -> None:
         super().__init__(source='universal-agent.coordinator')
         if event_bus is not None:
             self.attach_bus(event_bus)
         # Direct coordinator use is deny-by-default. Runtime bootstrap must
         # provide an authorizer connected to the Kernel Security Manager.
         self.execution_authorizer = execution_authorizer
+        # Approval is deny-by-default and must come from a trusted verifier.
+        self.approval_verifier = approval_verifier
         self.authorization_resource_prefix = 'brahma'
         self.event_delivery_errors: list[str] = []
 
@@ -53,6 +55,7 @@ class OrchestrationCoordinator(EventPublisher):
         *,
         principal: Principal,
         resource: str,
+        approval_verifier: Callable[..., Any] | None = None,
     ) -> "OrchestrationCoordinator":
         """Bind task execution to the Runtime's trusted SAEL context."""
         security_manager = getattr(runtime_context, "security_manager", None)
@@ -72,6 +75,7 @@ class OrchestrationCoordinator(EventPublisher):
 
         coordinator = cls(
             execution_authorizer=authorize_execution,
+            approval_verifier=approval_verifier,
             event_bus=getattr(runtime_context, 'event_bus', None),
         )
         coordinator.authorization_resource_prefix = resource.rstrip('/')
@@ -129,7 +133,8 @@ class OrchestrationCoordinator(EventPublisher):
                     result.success = False
                     continue
                 execution = self._execute_agent(
-                    task.agent_name, registry, context, task_id=task_id
+                    task.agent_name, registry, context, task_id=task_id,
+                    requires_approval=task.requires_approval,
                 )
                 result.results.append(execution)
                 if not execution.success:
@@ -217,7 +222,8 @@ class OrchestrationCoordinator(EventPublisher):
                     )
                 else:
                     execution = self._execute_agent(
-                        task.agent_name, registry, context, task_id=task_id
+                        task.agent_name, registry, context, task_id=task_id,
+                        requires_approval=task.requires_approval,
                     )
                 result.results.append(execution)
                 outcomes[task_id] = execution.success
@@ -231,6 +237,7 @@ class OrchestrationCoordinator(EventPublisher):
         context: OrchestrationContext,
         *,
         task_id: str | None = None,
+        requires_approval: bool = False,
     ) -> AgentExecutionResult:
         agent = registry.get(agent_name)
         if agent is None:
@@ -242,6 +249,22 @@ class OrchestrationCoordinator(EventPublisher):
                 error="Agent not registered.",
             )
 
+        if requires_approval:
+            verifier = self.approval_verifier
+            if verifier is None:
+                approval_error = 'Approval required but no trusted approval verifier is configured.'
+            else:
+                try:
+                    approval = verifier(agent_name=agent_name, task_id=task_id)
+                    if approval is not True:
+                        approval_error = 'Required human approval was not explicitly verified.'
+                    else:
+                        approval_error = None
+                except Exception as exc:
+                    approval_error = f'Approval verification failed: {exc}'
+            if approval_error is not None:
+                self._publish_task_event(EventType.TASK_FAILED, agent_name=agent_name, task_id=task_id, detail=approval_error)
+                return AgentExecutionResult(agent_name=agent_name, task_id=task_id, success=False, error=approval_error)
         try:
             authorization_resource = f"{self.authorization_resource_prefix}/{agent_name}/{task_id or 'unidentified'}" if hasattr(self, 'authorization_resource_prefix') else f"agent:{agent_name}:task:{task_id or 'unidentified'}"
             self._authorize_execution(agent_name=agent_name, task_id=task_id, resource=authorization_resource)
