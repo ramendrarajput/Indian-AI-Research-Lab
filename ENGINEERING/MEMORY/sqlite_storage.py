@@ -52,9 +52,11 @@ class SQLiteMemoryStorage(MemoryStorage):
         self.database = Path(database)
 
         self.connection = sqlite3.connect(
-            self.database
+            self.database,
+            timeout=10.0,
         )
 
+        self.connection.execute("PRAGMA busy_timeout = 10000")
         self.connection.row_factory = sqlite3.Row
 
         self.cursor = self.connection.cursor()
