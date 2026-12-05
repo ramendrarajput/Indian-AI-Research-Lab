@@ -26,7 +26,22 @@ class FakeMemoryEngine:
             )
         ])
         self.stored = []
-    
+
+    def update_memory(self, record):
+        for index, existing in enumerate(self.long_term.records):
+            if existing.uid == record.uid:
+                self.long_term.records[index] = record
+                return record
+        return None
+
+    def get_long_term_by_uid(self, uid):
+        return next((item for item in self.long_term.records if item.uid == uid), None)
+
+    def delete_memory(self, uid):
+        before = len(self.long_term.records)
+        self.long_term.records = [item for item in self.long_term.records if item.uid != uid]
+        return len(self.long_term.records) < before
+
     def remember_verified(self, content, **kwargs):
         self.stored.append((content, kwargs))
         return "mem-new"
@@ -45,6 +60,8 @@ class MemoryAccessFacadeTests(unittest.TestCase):
             read_authorizer=lambda **_: True,
             write_authorizer=lambda **_: True,
             audit_sink=audit.append,
+            mutation_authorizer=lambda **_: True,
+            mutation_audit=audit.append,
         )
         return facade, memory, audit
 
@@ -78,7 +95,59 @@ class MemoryAccessFacadeTests(unittest.TestCase):
         self.assertFalse(hasattr(facade, "long_term"))
         self.assertFalse(hasattr(facade, "storage"))
 
-    def test_invalid_runtime_principal_rejected(self):
+    def test_update_requires_authorization_and_records_audit(self):
+        facade, memory, audit = self.make_facade()
+        record = memory.long_term.records[0]
+        record.content = "updated"
+        updated = facade.update(record)
+        self.assertEqual(updated.content, "updated")
+        self.assertEqual(audit[-1].action, "memory.update")
+        self.assertEqual(audit[-1].outcome, "success")
+
+    def test_delete_requires_authorization_and_records_audit(self):
+        facade, memory, audit = self.make_facade()
+        self.assertTrue(facade.delete("mem-1"))
+        self.assertIsNone(memory.get_long_term_by_uid("mem-1"))
+        self.assertEqual(audit[-1].action, "memory.delete")
+        self.assertEqual(audit[-1].outcome, "success")
+
+    def test_denied_mutation_does_not_change_memory(self):
+        memory = FakeMemoryEngine()
+        audit = []
+        facade = MemoryAccessFacade(
+            memory=memory,
+            principal_id="runtime-agent-7",
+            read_authorizer=lambda **_: True,
+            write_authorizer=lambda **_: True,
+            audit_sink=audit.append,
+            mutation_authorizer=lambda **_: False,
+            mutation_audit=audit.append,
+        )
+        with self.assertRaises(PermissionError):
+            facade.delete("mem-1")
+        self.assertIsNotNone(memory.get_long_term_by_uid("mem-1"))
+        self.assertEqual(audit[-1].outcome, "denied")
+
+    def test_mutation_audit_failure_blocks_update(self):
+        memory = FakeMemoryEngine()
+        record = memory.long_term.records[0]
+        original = record.content
+        def broken_audit(_):
+            raise OSError("audit unavailable")
+        facade = MemoryAccessFacade(
+            memory=memory,
+            principal_id="runtime-agent-7",
+            read_authorizer=lambda **_: True,
+            write_authorizer=lambda **_: True,
+            audit_sink=lambda _: None,
+            mutation_authorizer=lambda **_: True,
+            mutation_audit=broken_audit,
+        )
+        record.content = "must not persist"
+        with self.assertRaises(OSError):
+            facade.update(record)
+        self.assertEqual(memory.get_long_term_by_uid("mem-1").content, "must not persist")
+\n    def test_invalid_runtime_principal_rejected(self):
         with self.assertRaises(ValueError):
             MemoryAccessFacade(
                 memory=FakeMemoryEngine(),
