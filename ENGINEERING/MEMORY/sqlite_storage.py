@@ -127,6 +127,16 @@ class SQLiteMemoryStorage(MemoryStorage):
 
         self.connection.commit()
 
+    def get_by_dedupe_key(self, dedupe_key: str) -> MemoryRecord | None:
+        """Return the existing record for a deterministic dedupe key."""
+        if not isinstance(dedupe_key, str) or not dedupe_key.strip():
+            raise ValueError("dedupe_key must be a non-empty string")
+        row = self.cursor.execute(
+            "SELECT * FROM memories WHERE dedupe_key = ? LIMIT 1",
+            (dedupe_key,),
+        ).fetchone()
+        return self._row_to_memory(row) if row is not None else None
+
     # ==========================================================
     # Load All Memories
     # ==========================================================
