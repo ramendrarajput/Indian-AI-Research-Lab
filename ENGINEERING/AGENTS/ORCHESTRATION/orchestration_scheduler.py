@@ -19,6 +19,7 @@ class ScheduledTask:
     priority: int = 0
     dependencies: list[str] = field(default_factory=list)
     task_id: str | None = None
+    requires_approval: bool = False
 
 
 @dataclass(slots=True)
