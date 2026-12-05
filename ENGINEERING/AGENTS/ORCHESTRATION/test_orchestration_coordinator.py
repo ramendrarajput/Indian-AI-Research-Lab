@@ -5,6 +5,9 @@ import unittest
 from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_context import OrchestrationContext
 from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_coordinator import OrchestrationCoordinator
 from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_registry import OrchestrationRegistry
+from ENGINEERING.CORE.IMPLEMENTATION.runtime_context import RuntimeContext
+from ENGINEERING.CORE.IMPLEMENTATION.security_manager import PolicyRule, Principal, SecurityManager
+
 from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_scheduler import (
     ExecutionMode,
     ExecutionSchedule,
@@ -32,7 +35,7 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.registry = OrchestrationRegistry()
         self.registry.register("worker", RecordingAgent("worker", self.calls))
         self.registry.register("failing", RecordingAgent("failing", self.calls, fail=True))
-        self.coordinator = OrchestrationCoordinator()
+        self.coordinator = OrchestrationCoordinator(execution_authorizer=lambda **_kwargs: True)
         self.context = OrchestrationContext()
 
     def test_task_plan_schedule_preserves_task_ids(self):
@@ -94,6 +97,36 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.assertFalse(result.success)
         self.assertEqual(self.calls, [])
         self.assertIn("Invalid schedule", result.metadata["error"])
+
+    def test_direct_coordinator_execution_without_authorizer_fails_closed(self):
+        coordinator = OrchestrationCoordinator()
+        schedule = ExecutionSchedule(ExecutionMode.DEPENDENCY, [ScheduledTask('worker', task_id='unauthorized')])
+        result = coordinator.execute(schedule=schedule, registry=self.registry, context=self.context)
+        self.assertFalse(result.success)
+        self.assertEqual(self.calls, [])
+        self.assertIn('SAEL authorizer', result.results[0].error)
+
+    def test_runtime_sael_denial_blocks_coordinator_agent_run(self):
+        principal = Principal('agent:coordinator', frozenset(), authenticated=True)
+        manager = SecurityManager(rules=[])
+        manager.initialize()
+        coordinator = OrchestrationCoordinator.from_runtime_context(RuntimeContext(security_manager=manager), principal=principal, resource='task:protected')
+        schedule = ExecutionSchedule(ExecutionMode.DEPENDENCY, [ScheduledTask('worker', task_id='protected-task')])
+        result = coordinator.execute(schedule=schedule, registry=self.registry, context=self.context)
+        self.assertFalse(result.success)
+        self.assertEqual(self.calls, [])
+        self.assertFalse(manager.audit_records()[-1].allowed)
+
+    def test_runtime_sael_authorized_coordinator_execution_is_audited(self):
+        principal = Principal('agent:coordinator', frozenset({'agent.execute'}), authenticated=True)
+        manager = SecurityManager(rules=[PolicyRule('agent:coordinator', 'agent.execute', 'task:allowed')])
+        manager.initialize()
+        coordinator = OrchestrationCoordinator.from_runtime_context(RuntimeContext(security_manager=manager), principal=principal, resource='task:allowed')
+        schedule = ExecutionSchedule(ExecutionMode.DEPENDENCY, [ScheduledTask('worker', task_id='allowed-task')])
+        result = coordinator.execute(schedule=schedule, registry=self.registry, context=self.context)
+        self.assertTrue(result.success)
+        self.assertEqual(self.calls, ['worker'])
+        self.assertTrue(manager.audit_records()[-1].allowed)
 
     def test_missing_agent_fails_task_and_blocks_dependents(self):
         schedule = ExecutionSchedule(
