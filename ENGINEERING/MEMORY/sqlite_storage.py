@@ -16,6 +16,7 @@ from pathlib import Path
 
 from ENGINEERING.MEMORY.memory_record import MemoryRecord
 from ENGINEERING.MEMORY.memory_type import MemoryType
+from ENGINEERING.MEMORY.memory_classification import MemoryClassification
 
 from .storage import MemoryStorage
 
@@ -95,13 +96,14 @@ class SQLiteMemoryStorage(MemoryStorage):
                 importance,
                 tags,
                 payload,
-                metadata
+                metadata,
+                classification
 
             )
 
             VALUES(
 
-                ?, ?, ?, ?, ?, ?, ?, ?, ?
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 
             )
             """,
@@ -117,6 +119,7 @@ class SQLiteMemoryStorage(MemoryStorage):
                 json.dumps(record.tags),
                 json.dumps(record.payload),
                 json.dumps(record.metadata),
+                record.classification.value,
             ),
         )
 
@@ -298,6 +301,10 @@ class SQLiteMemoryStorage(MemoryStorage):
                 row["metadata"] or "{}"
             ),
 
+            classification=MemoryClassification(
+                row["classification"] if "classification" in row.keys() and row["classification"] else "INTERNAL"
+            ),
+
         )
 
     # ==========================================================
@@ -329,10 +336,23 @@ class SQLiteMemoryStorage(MemoryStorage):
 
                 payload TEXT,
 
-                metadata TEXT
+                metadata TEXT,
+
+                classification TEXT NOT NULL DEFAULT 'INTERNAL'
 
             )
             """
         )
 
         self.connection.commit()
+        # Backward-compatible migration for databases created before
+        # classification became a first-class MemoryRecord field.
+        columns = {
+            row["name"]
+            for row in self.cursor.execute("PRAGMA table_info(memories)").fetchall()
+        }
+        if "classification" not in columns:
+            self.cursor.execute(
+                "ALTER TABLE memories ADD COLUMN classification TEXT NOT NULL DEFAULT 'INTERNAL'"
+            )
+            self.connection.commit()
