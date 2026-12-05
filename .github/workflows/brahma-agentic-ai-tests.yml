@@ -40,3 +40,7 @@ jobs:
       - name: Run Runtime to SAEL end-to-end tests
         run: |
           python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_runtime_sael_e2e
+
+      - name: Run task decomposition tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_decomposer
