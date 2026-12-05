@@ -8,6 +8,7 @@ on:
     paths:
       - "ENGINEERING/AGENTS/ORCHESTRATION/**"
       - "ENGINEERING/MEMORY/**"
+      - "ENGINEERING/AGENTS/ORCHESTRATION/authorized_memory_gateway.py"
       - "ENGINEERING/SECURITY/**"
       - "ENGINEERING/MASTER_ARCHITECTURE.md"
       - "ENGINEERING/DOCS/**"
