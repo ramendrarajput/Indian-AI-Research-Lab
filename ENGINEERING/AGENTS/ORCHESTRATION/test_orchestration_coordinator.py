@@ -388,6 +388,47 @@ class CoordinatorDependencyTests(unittest.TestCase):
             )
             self.assertFalse(result.success)
             self.assertEqual(self.calls, [])
+    def test_idempotent_task_retries_with_stable_key_and_fresh_attempt_context(self):
+        class FlakyAgent:
+            def __init__(self):
+                self.calls = []
+            def run(self, context):
+                self.calls.append((context.metadata['attempt'], context.metadata['idempotency_key']))
+                if context.metadata['attempt'] == 1:
+                    raise RuntimeError('transient failure')
+                return 'recovered'
+
+        agent = FlakyAgent()
+        registry = OrchestrationRegistry()
+        registry.register('flaky', agent)
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask('flaky', task_id='retry-task', max_attempts=3, idempotent=True)],
+        )
+        result = self.coordinator.execute(schedule=schedule, registry=registry, context=self.context)
+        self.assertTrue(result.success)
+        self.assertEqual(result.results[0].attempts, 2)
+        self.assertEqual(agent.calls, [(1, 'retry-task'), (2, 'retry-task')])
+
+    def test_retry_configuration_rejected_for_non_idempotent_task(self):
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask('worker', task_id='unsafe-retry', max_attempts=2, idempotent=False)],
+        )
+        result = self.coordinator.execute(schedule=schedule, registry=self.registry, context=self.context)
+        self.assertFalse(result.success)
+        self.assertEqual(self.calls, [])
+        self.assertIn('Invalid schedule', result.metadata['error'])
+
+    def test_idempotent_task_stops_after_bounded_attempts(self):
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask('failing', task_id='bounded-retry', max_attempts=3, idempotent=True)],
+        )
+        result = self.coordinator.execute(schedule=schedule, registry=self.registry, context=self.context)
+        self.assertFalse(result.success)
+        self.assertEqual(result.results[0].attempts, 3)
+        self.assertEqual(self.calls, ['failing', 'failing', 'failing'])
     def test_missing_agent_fails_task_and_blocks_dependents(self):
         schedule = ExecutionSchedule(
             ExecutionMode.DEPENDENCY,
