@@ -11,6 +11,7 @@ from pathlib import Path
 import json
 import sqlite3
 import hashlib
+import hmac
 from typing import Any, Callable, Protocol
 
 from ENGINEERING.MEMORY.memory_classification import MemoryClassification
@@ -47,6 +48,7 @@ class MemoryWriteAuditRecord:
     reason: str
     timestamp: datetime
     idempotency_key: str = ""
+    provenance_digest: str = ""
 
 
 class SQLiteMemoryWriteAuditStore:
@@ -70,12 +72,15 @@ class SQLiteMemoryWriteAuditStore:
                     outcome TEXT NOT NULL,
                     reason TEXT NOT NULL,
                     timestamp TEXT NOT NULL,
-                    idempotency_key TEXT NOT NULL DEFAULT ''
+                    idempotency_key TEXT NOT NULL DEFAULT '',
+                    provenance_digest TEXT NOT NULL DEFAULT ''
                 )
             """)
             columns = {row[1] for row in connection.execute("PRAGMA table_info(memory_write_audit)")}
             if "idempotency_key" not in columns:
                 connection.execute("ALTER TABLE memory_write_audit ADD COLUMN idempotency_key TEXT NOT NULL DEFAULT ''")
+            if "provenance_digest" not in columns:
+                connection.execute("ALTER TABLE memory_write_audit ADD COLUMN provenance_digest TEXT NOT NULL DEFAULT ''")
             connection.commit()
 
     def __call__(self, record: MemoryWriteAuditRecord) -> None:
@@ -89,13 +94,13 @@ class SQLiteMemoryWriteAuditStore:
                 INSERT INTO memory_write_audit (
                     principal_id, task_id, agent_name, classification,
                     provenance_reference, authorization_reference,
-                    outcome, reason, timestamp, idempotency_key
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    outcome, reason, timestamp, idempotency_key, provenance_digest
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 record.principal_id, record.task_id, record.agent_name,
                 record.classification, record.provenance_reference,
                 record.authorization_reference, record.outcome,
-                record.reason, record.timestamp.isoformat(), record.idempotency_key,
+                record.reason, record.timestamp.isoformat(), record.idempotency_key, record.provenance_digest,
             ))
             connection.commit()
 
@@ -148,7 +153,7 @@ class SQLiteMemoryWriteAuditStore:
             row = connection.execute("""
                 SELECT principal_id, task_id, agent_name, classification,
                        provenance_reference, authorization_reference,
-                       outcome, reason, timestamp, idempotency_key
+                       outcome, reason, timestamp, idempotency_key, provenance_digest
                 FROM memory_write_audit
                 WHERE task_id = ? AND outcome = 'pending'
                   AND id > COALESCE((
@@ -167,7 +172,7 @@ class SQLiteMemoryWriteAuditStore:
                 authorization_reference=row["authorization_reference"],
                 outcome=row["outcome"], reason=row["reason"],
                 timestamp=datetime.fromisoformat(row["timestamp"]),
-                idempotency_key=row["idempotency_key"],
+                idempotency_key=row["idempotency_key"], provenance_digest=row["provenance_digest"],
             )
             outcome, reason = resolver(pending)
             if outcome == "manual_review_required":
@@ -186,7 +191,7 @@ class SQLiteMemoryWriteAuditStore:
                 pending.principal_id, pending.task_id, pending.agent_name,
                 pending.classification, pending.provenance_reference,
                 pending.authorization_reference, outcome, reason,
-                datetime.now(timezone.utc).isoformat(), pending.idempotency_key,
+                datetime.now(timezone.utc).isoformat(), pending.idempotency_key, pending.provenance_digest,
             ))
             connection.commit()
         return "stored_reconciled" if outcome == "stored" else "absent_retry_may_be_authorized"
@@ -258,8 +263,8 @@ class TrustedMemoryWriteReconciler:
             raise ValueError("task_id must be a non-empty string")
 
         def verify(pending: MemoryWriteAuditRecord) -> tuple[str, str]:
-            if not pending.idempotency_key:
-                return "manual_review_required", "missing_idempotency_key"
+            if not pending.idempotency_key or not pending.provenance_digest:
+                return "manual_review_required", "missing_integrity_binding"
             memory_record = self._memory.get_long_term_by_dedupe_key(pending.idempotency_key)
             if memory_record is None:
                 return "reconciled_absent", "authoritative_memory_lookup_absent"
@@ -270,9 +275,19 @@ class TrustedMemoryWriteReconciler:
                 "classification": pending.classification,
                 "authorization_reference": pending.authorization_reference,
                 "source_provenance": pending.provenance_reference,
+                "provenance_integrity_sha256": pending.provenance_digest,
             }
             if not isinstance(metadata, dict) or any(metadata.get(key) != value for key, value in expected.items()):
                 return "manual_review_required", "authoritative_memory_metadata_mismatch"
+            expected_digest = hashlib.sha256(json.dumps({
+                "task_id": pending.task_id,
+                "agent_name": pending.agent_name,
+                "classification": pending.classification,
+                "source_provenance": pending.provenance_reference.strip(),
+                "authorization_reference": pending.authorization_reference.strip(),
+            }, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+            if not hmac.compare_digest(pending.provenance_digest, expected_digest):
+                return "manual_review_required", "audit_provenance_digest_mismatch"
             return "stored", "reconciled_authoritative_memory_match"
 
         return self._audit.resolve_pending_atomically(task_id, verify)
@@ -299,6 +314,19 @@ class VerifiedMemoryGateway:
         self._write_authorizer = write_authorizer
         self._write_audit_sink = write_audit_sink
         self._principal_id = principal_id
+
+    @staticmethod
+    def _provenance_digest(record: VerifiedExecutionRecord) -> str:
+        """Bind source provenance and authorization identity with canonical SHA-256."""
+        payload = {
+            "task_id": record.task_id,
+            "agent_name": record.agent_name,
+            "classification": record.classification.value,
+            "source_provenance": record.source_provenance.strip(),
+            "authorization_reference": record.authorization_reference.strip(),
+        }
+        canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
     @staticmethod
     def _idempotency_key(record: VerifiedExecutionRecord) -> str:
@@ -329,6 +357,7 @@ class VerifiedMemoryGateway:
                 reason=reason,
                 timestamp=datetime.now(timezone.utc),
                 idempotency_key=self._idempotency_key(record),
+                provenance_digest=self._provenance_digest(record),
             ))
             return True
         except Exception:
@@ -409,6 +438,7 @@ class VerifiedMemoryGateway:
             "classification": record.classification.value,
             "authorization_reference": record.authorization_reference,
             "source_provenance": record.source_provenance,
+            "provenance_integrity_sha256": self._provenance_digest(record),
         })
         try:
             if callable(getattr(self._memory, "remember_verified", None)):
