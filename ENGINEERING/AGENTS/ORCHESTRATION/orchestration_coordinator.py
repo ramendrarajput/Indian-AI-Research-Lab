@@ -236,10 +236,24 @@ class OrchestrationCoordinator(EventPublisher):
                 error=str(exc),
             )
 
+        effective_task_id = task_id or f"task-{context.session_id}-{agent_name}"
+        try:
+            task_context = context.fork_for_task(effective_task_id)
+        except Exception as exc:
+            self._publish_task_event(EventType.TASK_FAILED, agent_name=agent_name, task_id=task_id, detail=f"Task context isolation failed: {exc}")
+            return AgentExecutionResult(
+                agent_name=agent_name,
+                task_id=task_id,
+                success=False,
+                error=f"Task context isolation failed: {exc}",
+            )
+
         self._publish_task_event(EventType.TASK_STARTED, agent_name=agent_name, task_id=task_id)
         context.activate_agent(agent_name)
+        task_context.activate_agent(agent_name)
         try:
-            output = agent.run(context)
+            output = agent.run(task_context)
+            task_context.complete_agent(agent_name)
             context.complete_agent(agent_name)
             self._publish_task_event(EventType.TASK_COMPLETED, agent_name=agent_name, task_id=task_id)
             return AgentExecutionResult(
@@ -249,6 +263,7 @@ class OrchestrationCoordinator(EventPublisher):
                 output=output,
             )
         except Exception as exc:
+            task_context.fail_agent(agent_name)
             context.fail_agent(agent_name)
             self._publish_task_event(EventType.TASK_FAILED, agent_name=agent_name, task_id=task_id, detail=str(exc))
             return AgentExecutionResult(
