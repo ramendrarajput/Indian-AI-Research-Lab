@@ -157,7 +157,8 @@ class MemoryAccessFacadeTests(unittest.TestCase):
         with self.assertRaises(OSError):
             facade.update(record)
         self.assertEqual(memory.get_long_term_by_uid("mem-1").content, "approved")
-\n    def test_classification_cannot_be_downgraded_by_update(self):
+
+    def test_classification_cannot_be_downgraded_by_update(self):
         facade, memory, audit = self.make_facade()
         existing = memory.long_term.records[0]
         existing.classification = MemoryClassification.RESTRICTED
