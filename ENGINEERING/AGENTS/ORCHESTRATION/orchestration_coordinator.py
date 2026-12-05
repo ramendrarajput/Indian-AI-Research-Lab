@@ -43,6 +43,7 @@ class OrchestrationCoordinator(EventPublisher):
         # Direct coordinator use is deny-by-default. Runtime bootstrap must
         # provide an authorizer connected to the Kernel Security Manager.
         self.execution_authorizer = execution_authorizer
+        self.authorization_resource_prefix = 'brahma'
         self.event_delivery_errors: list[str] = []
 
     @classmethod
@@ -60,7 +61,7 @@ class OrchestrationCoordinator(EventPublisher):
                 "Cannot bind OrchestrationCoordinator: Runtime has no SecurityManager."
             )
 
-        def authorize_execution(**_kwargs: Any):
+        def authorize_execution(*, agent_name: str, task_id: str | None, resource: str):
             return security_manager.authorize(
                 AuthorizationRequest(
                     principal=principal,
@@ -69,10 +70,12 @@ class OrchestrationCoordinator(EventPublisher):
                 )
             )
 
-        return cls(
+        coordinator = cls(
             execution_authorizer=authorize_execution,
             event_bus=getattr(runtime_context, 'event_bus', None),
         )
+        coordinator.authorization_resource_prefix = resource.rstrip('/')
+        return coordinator
 
     def _publish_task_event(self, event_type: EventType, *, agent_name: str, task_id: str | None, detail: str | None = None) -> None:
         if self._event_bus is None:
@@ -89,11 +92,11 @@ class OrchestrationCoordinator(EventPublisher):
                 f'{event_type.value} for {task_id or agent_name}: {exc}'
             )
 
-    def _authorize_execution(self, *, agent_name: str, task_id: str | None) -> None:
+    def _authorize_execution(self, *, agent_name: str, task_id: str | None, resource: str) -> None:
         authorizer = self.execution_authorizer
         if authorizer is None:
             raise PermissionError("Execution denied: no SAEL authorizer is configured.")
-        decision = authorizer(agent_name=agent_name, task_id=task_id)
+        decision = authorizer(agent_name=agent_name, task_id=task_id, resource=resource)
         allowed = getattr(decision, "allowed", decision)
         if allowed is not True:
             raise PermissionError("Execution denied: SAEL did not explicitly allow this task.")
@@ -222,7 +225,8 @@ class OrchestrationCoordinator(EventPublisher):
             )
 
         try:
-            self._authorize_execution(agent_name=agent_name, task_id=task_id)
+            authorization_resource = f"{self.authorization_resource_prefix}/{agent_name}/{task_id or 'unidentified'}" if hasattr(self, 'authorization_resource_prefix') else f"agent:{agent_name}:task:{task_id or 'unidentified'}"
+            self._authorize_execution(agent_name=agent_name, task_id=task_id, resource=authorization_resource)
         except Exception as exc:
             self._publish_task_event(EventType.TASK_FAILED, agent_name=agent_name, task_id=task_id, detail=str(exc))
             return AgentExecutionResult(
