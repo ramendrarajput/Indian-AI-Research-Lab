@@ -93,6 +93,7 @@ class RuntimeContext:
         )
         from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import (
             SQLiteMemoryWriteAuditStore,
+            TrustedMemoryWriteReconciler,
         )
 
         if not isinstance(principal, Principal):
@@ -118,6 +119,9 @@ class RuntimeContext:
         audit_store = SQLiteMemoryReadAuditStore(audit_database)
         mutation_audit_store = SQLiteMemoryMutationAuditStore(mutation_audit_database)
         write_audit_store = SQLiteMemoryWriteAuditStore(write_audit_database)
+        write_reconciler = TrustedMemoryWriteReconciler(
+            memory=memory, audit_store=write_audit_store,
+        )
         facade = MemoryAccessFacade(
             memory=memory,
             principal_id=principal.principal_id,
@@ -133,6 +137,7 @@ class RuntimeContext:
         self.register("memory_read_audit_store", audit_store)
         self.register("memory_mutation_audit_store", mutation_audit_store)
         self.register("memory_write_audit_store", write_audit_store)
+        self.register("memory_write_reconciler", write_reconciler)
         return facade
 
     def clear(self) -> None:
