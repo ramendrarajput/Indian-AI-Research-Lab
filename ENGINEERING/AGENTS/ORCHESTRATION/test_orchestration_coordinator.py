@@ -41,6 +41,39 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.coordinator = OrchestrationCoordinator(execution_authorizer=lambda **_kwargs: True)
         self.context = OrchestrationContext()
 
+    def test_success_journal_failure_does_not_retry_completed_side_effect(self):
+        class FailingSuccessStore:
+            def __init__(self):
+                self.states = []
+            def record(self, **record):
+                self.states.append(record["state"])
+                if record["state"] == "SUCCEEDED":
+                    raise OSError("disk unavailable")
+                return record
+        class SideEffectAgent:
+            def __init__(self):
+                self.calls = 0
+            def run(self, task_context):
+                self.calls += 1
+                return "side-effect-completed"
+        agent = SideEffectAgent()
+        registry = OrchestrationRegistry()
+        registry.register("side-effect", agent)
+        store = FailingSuccessStore()
+        coordinator = OrchestrationCoordinator(
+            execution_authorizer=lambda **_kwargs: True,
+            task_state_store=store,
+        )
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask("side-effect", task_id="uncertain", max_attempts=3, idempotent=True)],
+        )
+        result = coordinator.execute(schedule=schedule, registry=registry, context=self.context)
+        self.assertFalse(result.success)
+        self.assertEqual(agent.calls, 1)
+        self.assertEqual(result.results[0].attempts, 1)
+        self.assertIn("SUCCEEDED state could not be persisted", result.results[0].error)
+
     def test_coordinator_persists_successful_task_lifecycle(self):
         import tempfile
         from pathlib import Path
