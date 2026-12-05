@@ -67,7 +67,7 @@ class FakeMemoryEngine:
 class RuntimeMemoryAccessTests(unittest.TestCase):
     def build_context(self, *, rules=()):
         context = RuntimeContext()
-        context.provenance_test_keyring = HMACProvenanceKeyring(keys={"runtime-test-v1": b"R" * 32}, active_key_id="runtime-test-v1")
+        self.provenance_test_keyring = HMACProvenanceKeyring(keys={"runtime-test-v1": b"R" * 32}, active_key_id="runtime-test-v1")
         context.security_manager = SecurityManager(rules=rules)
         context.security_manager.initialize()
         return context
@@ -90,7 +90,7 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
             facade = context.bind_memory_access(
                 memory=memory,
                 principal=principal,
-                provenance_keyring=context.provenance_test_keyring,
+                provenance_keyring=self.provenance_test_keyring,
                 audit_database=Path(directory) / "audit.db",
                 mutation_audit_database=Path(directory) / "mutation-audit.db",
                 write_audit_database=Path(directory) / "write-audit.db",
@@ -119,7 +119,7 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
             facade = context.bind_memory_access(
                 memory=memory,
                 principal=principal,
-                provenance_keyring=context.provenance_test_keyring,
+                provenance_keyring=self.provenance_test_keyring,
                 audit_database=Path(directory) / "read.db",
                 mutation_audit_database=Path(directory) / "mutations.db",
                 write_audit_database=Path(directory) / "writes.db",
@@ -187,7 +187,7 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
             facade = context.bind_memory_access(
                 memory=FakeMemoryEngine(),
                 principal=principal,
-                provenance_keyring=context.provenance_test_keyring,
+                provenance_keyring=self.provenance_test_keyring,
                 audit_database=Path(directory) / "audit.db",
                 write_audit_database=Path(directory) / "writes.db",
             )
@@ -213,7 +213,7 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
                 context.bind_memory_access(
                     memory=FakeMemoryEngine(),
                     principal=principal,
-                    provenance_keyring=context.provenance_test_keyring,
+                    provenance_keyring=self.provenance_test_keyring,
                     audit_database=Path(directory) / "audit.db",
                 )
 
