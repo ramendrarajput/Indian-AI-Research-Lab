@@ -116,6 +116,27 @@ class AuthorizedMemoryGatewayTests(unittest.TestCase):
                 ).fetchall()
             self.assertEqual(rows, [("agent-1", "m-1", "memory.read", 1)])
 
+    def test_sqlite_audit_history_supports_bounded_filters(self):
+        with TemporaryDirectory() as directory:
+            sink = SQLiteMemoryReadAuditStore(f"{directory}/audit.db")
+            gateway = AuthorizedMemoryGateway(
+                memory=FakeMemory([record("m-1")]),
+                read_authorizer=lambda **_: True,
+                audit_sink=sink,
+            )
+            gateway.retrieve("query", principal_id="agent-1")
+            records = sink.list_records(principal_id="agent-1", allowed=True, limit=10)
+            self.assertEqual(len(records), 1)
+            self.assertEqual(records[0].memory_uid, "m-1")
+            self.assertTrue(records[0].allowed)
+            self.assertEqual(records[0].action, "memory.read")
+
+    def test_sqlite_audit_history_rejects_invalid_limit(self):
+        with TemporaryDirectory() as directory:
+            sink = SQLiteMemoryReadAuditStore(f"{directory}/audit.db")
+            with self.assertRaises(ValueError):
+                sink.list_records(limit=0)
+
     def test_invalid_query_returns_empty_result(self):
         memory = FakeMemory([record("m-1")])
         gateway = AuthorizedMemoryGateway(memory=memory, read_authorizer=lambda **_: True)
