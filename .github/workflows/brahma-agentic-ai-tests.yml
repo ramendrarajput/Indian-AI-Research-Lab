@@ -61,3 +61,7 @@ jobs:
       - name: Run Runtime and Event Bus integration tests
         run: |
           python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_eventbus_integration
+
+      - name: Run complete Runtime lifecycle end-to-end tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_lifecycle_e2e
