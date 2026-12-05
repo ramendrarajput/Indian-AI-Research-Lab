@@ -129,13 +129,13 @@ class SQLiteMemoryWriteAuditStore:
                 INSERT INTO memory_write_audit (
                     principal_id, task_id, agent_name, classification,
                     provenance_reference, authorization_reference,
-                    outcome, reason, timestamp, idempotency_key
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    outcome, reason, timestamp, idempotency_key, provenance_digest
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 record.principal_id, record.task_id, record.agent_name,
                 record.classification, record.provenance_reference,
                 record.authorization_reference, record.outcome, record.reason,
-                record.timestamp.isoformat(), record.idempotency_key,
+                record.timestamp.isoformat(), record.idempotency_key, record.provenance_digest,
             ))
             connection.commit()
         return True
@@ -185,8 +185,8 @@ class SQLiteMemoryWriteAuditStore:
                 INSERT INTO memory_write_audit (
                     principal_id, task_id, agent_name, classification,
                     provenance_reference, authorization_reference,
-                    outcome, reason, timestamp, idempotency_key
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    outcome, reason, timestamp, idempotency_key, provenance_digest
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 pending.principal_id, pending.task_id, pending.agent_name,
                 pending.classification, pending.provenance_reference,
@@ -232,7 +232,7 @@ class SQLiteMemoryWriteAuditStore:
             rows = connection.execute(f"""
                 SELECT principal_id, task_id, agent_name, classification,
                        provenance_reference, authorization_reference,
-                       outcome, reason, timestamp, idempotency_key
+                       outcome, reason, timestamp, idempotency_key, provenance_digest
                 FROM memory_write_audit {where}
                 ORDER BY id DESC LIMIT ?
             """, (*parameters, limit)).fetchall()
@@ -243,7 +243,7 @@ class SQLiteMemoryWriteAuditStore:
             authorization_reference=row["authorization_reference"],
             outcome=row["outcome"], reason=row["reason"],
             timestamp=datetime.fromisoformat(row["timestamp"]),
-            idempotency_key=row["idempotency_key"],
+            idempotency_key=row["idempotency_key"], provenance_digest=row["provenance_digest"],
         ) for row in rows]
 
 
