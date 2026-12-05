@@ -73,6 +73,58 @@ class SQLiteMemoryReadAuditStore:
             )
             connection.commit()
 
+    def list_records(
+        self,
+        *,
+        principal_id: str | None = None,
+        allowed: bool | None = None,
+        limit: int = 100,
+    ) -> list[MemoryReadAuditRecord]:
+        """Read audit history with bounded, parameterized filters."""
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 1000:
+            raise ValueError("limit must be an integer between 1 and 1000")
+        if principal_id is not None and (
+            not isinstance(principal_id, str) or not principal_id.strip()
+        ):
+            raise ValueError("principal_id must be a non-empty string when provided")
+        if allowed is not None and not isinstance(allowed, bool):
+            raise TypeError("allowed must be bool or None")
+
+        clauses: list[str] = []
+        parameters: list[Any] = []
+        if principal_id is not None:
+            clauses.append("principal_id = ?")
+            parameters.append(principal_id)
+        if allowed is not None:
+            clauses.append("allowed = ?")
+            parameters.append(int(allowed))
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with sqlite3.connect(self.database) as connection:
+            connection.row_factory = sqlite3.Row
+            rows = connection.execute(
+                f"""
+                SELECT principal_id, memory_uid, action, resource,
+                       allowed, reason, timestamp
+                FROM memory_read_audit
+                {where}
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (*parameters, limit),
+            ).fetchall()
+        return [
+            MemoryReadAuditRecord(
+                principal_id=row["principal_id"],
+                memory_uid=row["memory_uid"],
+                action=row["action"],
+                resource=row["resource"],
+                allowed=bool(row["allowed"]),
+                reason=row["reason"],
+                timestamp=datetime.fromisoformat(row["timestamp"]),
+            )
+            for row in rows
+        ]
+
 
 class AuthorizedMemoryGateway:
     """Retrieve matching long-term memories and authorize each record before return."""
