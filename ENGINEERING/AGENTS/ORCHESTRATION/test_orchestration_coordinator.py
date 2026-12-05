@@ -285,6 +285,62 @@ class CoordinatorDependencyTests(unittest.TestCase):
             [EventType.TASK_STARTED.value, EventType.TASK_COMPLETED.value],
         )
 
+    def test_cancelled_orchestration_skips_all_pending_tasks(self):
+        self.context.request_cancellation()
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [
+                ScheduledTask('worker', task_id='pending-one'),
+                ScheduledTask('worker', task_id='pending-two', dependencies=['pending-one']),
+            ],
+        )
+        bus = EventBus()
+        coordinator = OrchestrationCoordinator(
+            execution_authorizer=lambda **_kwargs: True, event_bus=bus
+        )
+        result = coordinator.execute(
+            schedule=schedule, registry=self.registry, context=self.context
+        )
+        self.assertFalse(result.success)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(result.metadata['skipped'], 2)
+        self.assertEqual(
+            [item.event_type for item in bus.history()],
+            [EventType.TASK_CANCELLED.value, EventType.TASK_CANCELLED.value],
+        )
+
+    def test_task_context_forks_share_only_cancellation_signal(self):
+        first = self.context.fork_for_task('first')
+        second = self.context.fork_for_task('second')
+        first.metadata['private'] = True
+        self.assertNotIn('private', second.metadata)
+        first.request_cancellation()
+        self.assertTrue(second.cancellation_requested)
+        with self.assertRaises(InterruptedError):
+            second.raise_if_cancelled()
+
+    def test_agent_can_cooperatively_cancel_remaining_tasks(self):
+        class CancellingAgent:
+            def run(self, task_context):
+                task_context.request_cancellation()
+                return 'cancel requested'
+
+        registry = OrchestrationRegistry()
+        registry.register('canceller', CancellingAgent())
+        registry.register('worker', RecordingAgent('worker', self.calls))
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [
+                ScheduledTask('canceller', task_id='cancel-now'),
+                ScheduledTask('worker', task_id='must-not-run', dependencies=['cancel-now']),
+            ],
+        )
+        result = self.coordinator.execute(
+            schedule=schedule, registry=registry, context=self.context
+        )
+        self.assertFalse(result.success)
+        self.assertEqual(self.calls, [])
+        self.assertTrue(next(item for item in result.results if item.task_id == 'must-not-run').skipped)
     def test_missing_agent_fails_task_and_blocks_dependents(self):
         schedule = ExecutionSchedule(
             ExecutionMode.DEPENDENCY,
