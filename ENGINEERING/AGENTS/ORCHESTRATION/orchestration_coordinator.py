@@ -24,6 +24,7 @@ class AgentExecutionResult:
     error: str | None = None
     task_id: str | None = None
     skipped: bool = False
+    attempts: int = 1
 
 
 @dataclass(slots=True)
@@ -135,6 +136,8 @@ class OrchestrationCoordinator(EventPublisher):
                 execution = self._execute_agent(
                     task.agent_name, registry, context, task_id=task_id,
                     requires_approval=task.requires_approval,
+                    max_attempts=task.max_attempts,
+                    idempotent=task.idempotent,
                 )
                 result.results.append(execution)
                 if not execution.success:
@@ -224,6 +227,8 @@ class OrchestrationCoordinator(EventPublisher):
                     execution = self._execute_agent(
                         task.agent_name, registry, context, task_id=task_id,
                         requires_approval=task.requires_approval,
+                        max_attempts=task.max_attempts,
+                        idempotent=task.idempotent,
                     )
                 result.results.append(execution)
                 outcomes[task_id] = execution.success
@@ -238,6 +243,8 @@ class OrchestrationCoordinator(EventPublisher):
         *,
         task_id: str | None = None,
         requires_approval: bool = False,
+        max_attempts: int = 1,
+        idempotent: bool = False,
     ) -> AgentExecutionResult:
         agent = registry.get(agent_name)
         if agent is None:
@@ -289,43 +296,37 @@ class OrchestrationCoordinator(EventPublisher):
                 error=f"Task context isolation failed: {exc}",
             )
 
+        if max_attempts < 1 or max_attempts > 5 or (max_attempts > 1 and not idempotent):
+            error = 'Invalid retry configuration: retries require idempotent=True and max_attempts between 1 and 5.'
+            return AgentExecutionResult(agent_name=agent_name, task_id=task_id, success=False, error=error, attempts=0)
         self._publish_task_event(EventType.TASK_STARTED, agent_name=agent_name, task_id=task_id)
         context.activate_agent(agent_name)
-        task_context.activate_agent(agent_name)
-        try:
-            if task_context.cancellation_requested:
-                raise InterruptedError('Orchestration cancellation requested before agent execution.')
-            output = agent.run(task_context)
-            task_context.complete_agent(agent_name)
-            context.complete_agent(agent_name)
-            self._publish_task_event(EventType.TASK_COMPLETED, agent_name=agent_name, task_id=task_id)
-            return AgentExecutionResult(
-                agent_name=agent_name,
-                task_id=task_id,
-                success=True,
-                output=output,
-            )
-        except InterruptedError as exc:
-            task_context.fail_agent(agent_name)
-            context.fail_agent(agent_name)
-            self._publish_task_event(EventType.TASK_CANCELLED, agent_name=agent_name, task_id=task_id, detail=str(exc))
-            return AgentExecutionResult(
-                agent_name=agent_name,
-                task_id=task_id,
-                success=False,
-                skipped=True,
-                error=str(exc),
-            )
-        except Exception as exc:
-            task_context.fail_agent(agent_name)
-            context.fail_agent(agent_name)
-            self._publish_task_event(EventType.TASK_FAILED, agent_name=agent_name, task_id=task_id, detail=str(exc))
-            return AgentExecutionResult(
-                agent_name=agent_name,
-                task_id=task_id,
-                success=False,
-                error=str(exc),
-            )
+        last_error = None
+        for attempt in range(1, max_attempts + 1):
+            try:
+                # Each attempt receives a fresh isolated context and stable idempotency key.
+                task_context = context.fork_for_task(effective_task_id)
+                task_context.metadata['idempotency_key'] = effective_task_id
+                task_context.metadata['attempt'] = attempt
+                task_context.activate_agent(agent_name)
+                task_context.raise_if_cancelled()
+                output = agent.run(task_context)
+                task_context.complete_agent(agent_name)
+                context.complete_agent(agent_name)
+                self._publish_task_event(EventType.TASK_COMPLETED, agent_name=agent_name, task_id=task_id)
+                return AgentExecutionResult(agent_name=agent_name, task_id=task_id, success=True, output=output, attempts=attempt)
+            except InterruptedError as exc:
+                context.fail_agent(agent_name)
+                self._publish_task_event(EventType.TASK_CANCELLED, agent_name=agent_name, task_id=task_id, detail=str(exc))
+                return AgentExecutionResult(agent_name=agent_name, task_id=task_id, success=False, skipped=True, error=str(exc), attempts=attempt)
+            except Exception as exc:
+                last_error = exc
+                if attempt >= max_attempts:
+                    break
+        context.fail_agent(agent_name)
+        detail = f'Execution failed after {max_attempts} attempt(s): {last_error}'
+        self._publish_task_event(EventType.TASK_FAILED, agent_name=agent_name, task_id=task_id, detail=detail)
+        return AgentExecutionResult(agent_name=agent_name, task_id=task_id, success=False, error=detail, attempts=max_attempts)
 
     def merge_results(self, coordination: CoordinationResult) -> dict[str, Any]:
         """Merge successful results by task ID to avoid collisions for reused agents."""
