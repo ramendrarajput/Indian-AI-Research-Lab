@@ -16,6 +16,7 @@ from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_scheduler import (
     ScheduledTask,
 )
 from ENGINEERING.AGENTS.ORCHESTRATION.task_decomposer import TaskDecomposer, TaskSpec
+from ENGINEERING.AGENTS.ORCHESTRATION.task_state_store import SQLiteTaskStateStore
 
 
 class RecordingAgent:
@@ -39,6 +40,44 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.registry.register("failing", RecordingAgent("failing", self.calls, fail=True))
         self.coordinator = OrchestrationCoordinator(execution_authorizer=lambda **_kwargs: True)
         self.context = OrchestrationContext()
+
+    def test_coordinator_persists_successful_task_lifecycle(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteTaskStateStore(Path(directory) / "tasks.sqlite3")
+            coordinator = OrchestrationCoordinator(
+                execution_authorizer=lambda **_kwargs: True,
+                task_state_store=store,
+            )
+            schedule = ExecutionSchedule(
+                ExecutionMode.DEPENDENCY,
+                [ScheduledTask("worker", task_id="persisted-success", idempotent=True)],
+            )
+            result = coordinator.execute(schedule=schedule, registry=self.registry, context=self.context)
+            self.assertTrue(result.success)
+            state = store.get("persisted-success")
+            self.assertEqual(state["state"], "SUCCEEDED")
+            self.assertEqual(state["attempts"], 1)
+            self.assertEqual(state["idempotency_key"], "persisted-success")
+
+    def test_coordinator_persists_failed_and_skipped_tasks(self):
+        store = SQLiteTaskStateStore(":memory:")
+        coordinator = OrchestrationCoordinator(
+            execution_authorizer=lambda **_kwargs: True,
+            task_state_store=store,
+        )
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [
+                ScheduledTask("failing", task_id="persisted-failure"),
+                ScheduledTask("worker", task_id="persisted-child", dependencies=["persisted-failure"]),
+            ],
+        )
+        result = coordinator.execute(schedule=schedule, registry=self.registry, context=self.context)
+        self.assertFalse(result.success)
+        self.assertEqual(store.get("persisted-failure")["state"], "FAILED")
+        self.assertEqual(store.get("persisted-child")["state"], "SKIPPED")
 
     def test_each_task_receives_isolated_context_snapshot(self):
         class MutatingAgent:
