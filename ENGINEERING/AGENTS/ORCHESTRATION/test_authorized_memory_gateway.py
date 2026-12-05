@@ -7,6 +7,8 @@ from tempfile import TemporaryDirectory
 from ENGINEERING.AGENTS.ORCHESTRATION.authorized_memory_gateway import (
     AuthorizedMemoryGateway,
     SQLiteMemoryReadAuditStore,
+    MemoryMutationAuditRecord,
+    SQLiteMemoryMutationAuditStore,
 )
 
 
@@ -136,6 +138,42 @@ class AuthorizedMemoryGatewayTests(unittest.TestCase):
             sink = SQLiteMemoryReadAuditStore(f"{directory}/audit.db")
             with self.assertRaises(ValueError):
                 sink.list_records(limit=0)
+
+    def test_sqlite_mutation_audit_persists_lifecycle_and_filters(self):
+        with TemporaryDirectory() as directory:
+            sink = SQLiteMemoryMutationAuditStore(f"{directory}/mutations.db")
+            now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+            for outcome in ("pending", "success"):
+                sink(MemoryMutationAuditRecord(
+                    principal_id="agent-9",
+                    memory_uid="mem-9",
+                    action="memory.delete",
+                    resource="memory/internal/mem-9",
+                    outcome=outcome,
+                    reason=f"test_{outcome}",
+                    timestamp=now,
+                ))
+            events = sink.list_records(
+                principal_id="agent-9", memory_uid="mem-9", outcome="success"
+            )
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0].outcome, "success")
+            self.assertEqual(events[0].action, "memory.delete")
+
+    def test_sqlite_mutation_audit_rejects_unknown_outcome(self):
+        with TemporaryDirectory() as directory:
+            sink = SQLiteMemoryMutationAuditStore(f"{directory}/mutations.db")
+            now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+            with self.assertRaises(ValueError):
+                sink(MemoryMutationAuditRecord(
+                    principal_id="agent-9",
+                    memory_uid="mem-9",
+                    action="memory.delete",
+                    resource="memory/internal/mem-9",
+                    outcome="mystery",
+                    reason="invalid",
+                    timestamp=now,
+                ))
 
     def test_invalid_query_returns_empty_result(self):
         memory = FakeMemory([record("m-1")])
