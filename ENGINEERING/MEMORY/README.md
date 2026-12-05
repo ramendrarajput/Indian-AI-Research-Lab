@@ -217,3 +217,14 @@ This serializes a concurrent `begin_intent()` call against reconciliation across
 
 `test_reconciliation_serializes_with_concurrent_retry_claim` exercises the critical ordering with a blocked authoritative lookup and a concurrent retry thread. It verifies that reconciliation commits its terminal event before the retry claim can succeed. This is still not a distributed transaction with Memory storage: the authoritative read is performed while holding the audit DB write lock, but the Memory DB does not participate in the SQLite transaction. Deployments should keep the lookup bounded and read-only.
 
+
+## 16. Verified-write provenance integrity binding
+
+Verified Memory writes now compute a canonical SHA-256 provenance digest over the task ID, agent name, Memory classification, source provenance reference, and SAEL authorization reference. Canonical JSON uses sorted keys, compact separators, UTF-8 encoding, and normalized surrounding whitespace on the two references. The digest is stored in the SQLite verified-write audit journal and is also copied into protected Memory metadata as `provenance_integrity_sha256`.
+
+The audit schema is migrated additively with a non-null `provenance_digest` column defaulting to an empty string for legacy rows. All audit insertion, atomic intent acquisition, atomic reconciliation, and list/read paths must preserve this field. A legacy pending intent with no digest cannot be auto-reconciled and remains pending for manual review.
+
+During reconciliation, the digest is recomputed from the durable audit references and compared with `hmac.compare_digest`. The authoritative Memory record must also contain the same protected digest metadata and match the task, agent, classification, authorization reference, and source provenance. A missing or mismatched digest fails closed and leaves the pending intent unresolved.
+
+This is an integrity consistency check, not proof of source authenticity: SHA-256 is unkeyed, so an attacker able to modify both the audit database and Memory metadata can recompute it. Production authenticity requires a separately protected signing/HMAC key or trusted attestation service, key rotation and verification policy, plus access controls and tamper-evident audit retention. Do not describe the current digest as a digital signature.
+
