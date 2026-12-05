@@ -11,6 +11,7 @@ from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
     SecurityManager,
 )
 from ENGINEERING.MEMORY.memory_classification import MemoryClassification
+from ENGINEERING.MEMORY.memory_record import MemoryRecord
 
 
 class FakeLongTerm:
@@ -24,7 +25,7 @@ class FakeLongTerm:
 class FakeMemoryEngine:
     def __init__(self):
         self.long_term = FakeLongTerm([
-            SimpleNamespace(
+            MemoryRecord(
                 uid="mem-runtime-1",
                 classification=MemoryClassification.INTERNAL,
                 metadata={},
@@ -109,8 +110,13 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
                 audit_database=Path(directory) / "read.db",
                 mutation_audit_database=Path(directory) / "mutations.db",
             )
-            record = memory.get_long_term_by_uid("mem-runtime-1")
-            record.content = "updated by runtime"
+            existing = memory.get_long_term_by_uid("mem-runtime-1")
+            record = MemoryRecord(
+                uid=existing.uid,
+                classification=existing.classification,
+                metadata=dict(existing.metadata),
+                content="updated by runtime",
+            )
             self.assertEqual(facade.update(record).content, "updated by runtime")
             self.assertTrue(facade.delete("mem-runtime-1"))
             audit_store = context.resolve("memory_mutation_audit_store")
