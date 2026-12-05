@@ -265,6 +265,15 @@ class TrustedMemoryWriteReconciler:
         def verify(pending: MemoryWriteAuditRecord) -> tuple[str, str]:
             if not pending.idempotency_key or not pending.provenance_digest:
                 return "manual_review_required", "missing_integrity_binding"
+            expected_digest = hashlib.sha256(json.dumps({
+                "task_id": pending.task_id,
+                "agent_name": pending.agent_name,
+                "classification": pending.classification,
+                "source_provenance": pending.provenance_reference.strip(),
+                "authorization_reference": pending.authorization_reference.strip(),
+            }, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+            if not hmac.compare_digest(pending.provenance_digest, expected_digest):
+                return "manual_review_required", "audit_provenance_digest_mismatch"
             memory_record = self._memory.get_long_term_by_dedupe_key(pending.idempotency_key)
             if memory_record is None:
                 return "reconciled_absent", "authoritative_memory_lookup_absent"
@@ -279,15 +288,6 @@ class TrustedMemoryWriteReconciler:
             }
             if not isinstance(metadata, dict) or any(metadata.get(key) != value for key, value in expected.items()):
                 return "manual_review_required", "authoritative_memory_metadata_mismatch"
-            expected_digest = hashlib.sha256(json.dumps({
-                "task_id": pending.task_id,
-                "agent_name": pending.agent_name,
-                "classification": pending.classification,
-                "source_provenance": pending.provenance_reference.strip(),
-                "authorization_reference": pending.authorization_reference.strip(),
-            }, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
-            if not hmac.compare_digest(pending.provenance_digest, expected_digest):
-                return "manual_review_required", "audit_provenance_digest_mismatch"
             return "stored", "reconciled_authoritative_memory_match"
 
         return self._audit.resolve_pending_atomically(task_id, verify)
