@@ -465,6 +465,11 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
         from datetime import datetime, timezone
         from types import SimpleNamespace
 
+        signed_fields = self._signed_audit_fields(
+            task_id="task-race-reconcile", agent_name="research-agent",
+            classification="INTERNAL", source_provenance="source://race",
+            authorization_reference="sael-race",
+        )
         class BlockingMemory:
             def __init__(self, entered, release):
                 self.entered = entered
@@ -481,9 +486,9 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
                     "classification": "INTERNAL",
                     "authorization_reference": "sael-race",
                     "source_provenance": "source://race",
-                    "provenance_integrity_sha256": _provenance_digest("task-race-reconcile", "research-agent", "INTERNAL", "source://race", "sael-race"),
-                    "provenance_hmac_key_id": self.keyring.active_key_id(),
-                    "provenance_hmac_signature": self._signed_audit_fields(task_id="task-race-reconcile", agent_name="research-agent", classification="INTERNAL", source_provenance="source://race", authorization_reference="sael-race")["provenance_signature"],
+                    "provenance_integrity_sha256": signed_fields["provenance_digest"],
+                    "provenance_hmac_key_id": signed_fields["provenance_key_id"],
+                    "provenance_hmac_signature": signed_fields["provenance_signature"],
                 })
 
         with tempfile.TemporaryDirectory() as directory:
