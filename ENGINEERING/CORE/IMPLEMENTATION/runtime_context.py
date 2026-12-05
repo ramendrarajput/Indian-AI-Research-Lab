@@ -73,6 +73,7 @@ class RuntimeContext:
         principal: Any,
         audit_database: str | Path = "memory_read_audit.db",
         mutation_audit_database: str | Path = "memory_mutation_audit.db",
+        write_audit_database: str | Path = "memory_write_audit.db",
     ) -> Any:
         """Bind the Memory facade using a trusted principal and Kernel SAEL.
 
@@ -89,6 +90,9 @@ class RuntimeContext:
         from ENGINEERING.AGENTS.ORCHESTRATION.authorized_memory_gateway import (
             SQLiteMemoryReadAuditStore,
             SQLiteMemoryMutationAuditStore,
+        )
+        from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import (
+            SQLiteMemoryWriteAuditStore,
         )
 
         if not isinstance(principal, Principal):
@@ -113,6 +117,7 @@ class RuntimeContext:
 
         audit_store = SQLiteMemoryReadAuditStore(audit_database)
         mutation_audit_store = SQLiteMemoryMutationAuditStore(mutation_audit_database)
+        write_audit_store = SQLiteMemoryWriteAuditStore(write_audit_database)
         facade = MemoryAccessFacade(
             memory=memory,
             principal_id=principal.principal_id,
@@ -121,11 +126,13 @@ class RuntimeContext:
             audit_sink=audit_store,
             mutation_authorizer=authorize,
             mutation_audit=mutation_audit_store,
+            write_audit_sink=write_audit_store,
         )
         self.memory_manager = facade
         self.register("memory_access_facade", facade)
         self.register("memory_read_audit_store", audit_store)
         self.register("memory_mutation_audit_store", mutation_audit_store)
+        self.register("memory_write_audit_store", write_audit_store)
         return facade
 
     def clear(self) -> None:
