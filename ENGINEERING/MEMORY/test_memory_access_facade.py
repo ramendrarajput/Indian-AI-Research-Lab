@@ -63,6 +63,7 @@ class MemoryAccessFacadeTests(unittest.TestCase):
             audit_sink=audit.append,
             mutation_authorizer=lambda **_: True,
             mutation_audit=audit.append,
+            write_audit_sink=audit.append,
         )
         return facade, memory, audit
 
