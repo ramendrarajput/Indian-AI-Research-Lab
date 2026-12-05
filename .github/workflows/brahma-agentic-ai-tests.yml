@@ -66,6 +66,10 @@ jobs:
         run: |
           python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_authorized_memory_gateway
 
+      - name: Run Memory classification and SQLite migration tests
+        run: |
+          python -m unittest -v ENGINEERING.MEMORY.test_memory_classification
+
       - name: Run durable task state store tests
         run: |
           python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_state_store
