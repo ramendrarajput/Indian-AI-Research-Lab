@@ -83,6 +83,9 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
         class FakeLongTerm:
             def __init__(self):
                 self.records = []
+                self.storage = self
+            def load_all(self):
+                return []
             def add(self, record):
                 self.records.append(record)
                 return record
