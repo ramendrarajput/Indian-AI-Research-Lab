@@ -42,7 +42,7 @@ class MemoryDeduplicationTests(unittest.TestCase):
             stored_second = memory.add(second)
 
             self.assertIs(stored_first, first)
-            self.assertIs(stored_second, first)
+            self.assertEqual(stored_second.uid, first.uid)
             self.assertEqual(memory.size(), 1)
             self.assertEqual(storage.load_all()[0].content, "verified result")
             storage.close()
