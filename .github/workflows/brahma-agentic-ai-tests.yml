@@ -70,6 +70,10 @@ jobs:
         run: |
           python -m unittest -v ENGINEERING.MEMORY.test_memory_classification
 
+      - name: Run deterministic Memory deduplication tests
+        run: |
+          python -m unittest -v ENGINEERING.MEMORY.test_memory_deduplication
+
       - name: Run durable task state store tests
         run: |
           python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_state_store
