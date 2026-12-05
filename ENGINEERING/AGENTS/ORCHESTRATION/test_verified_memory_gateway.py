@@ -211,7 +211,6 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
         gateway = VerifiedMemoryGateway(
             memory=self.memory, write_authorizer=lambda **_: True,
             write_audit_sink=self.audit.append, principal_id="agent:test",
-            provenance_keyring=self.keyring,
         )
         result = gateway.store_verified(self.make_record())
         self.assertFalse(result.stored)
@@ -483,6 +482,8 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
                     "authorization_reference": "sael-race",
                     "source_provenance": "source://race",
                     "provenance_integrity_sha256": _provenance_digest("task-race-reconcile", "research-agent", "INTERNAL", "source://race", "sael-race"),
+                    "provenance_hmac_key_id": self.keyring.active_key_id(),
+                    "provenance_hmac_signature": self._signed_audit_fields(task_id="task-race-reconcile", agent_name="research-agent", classification="INTERNAL", source_provenance="source://race", authorization_reference="sael-race")["provenance_signature"],
                 })
 
         with tempfile.TemporaryDirectory() as directory:
