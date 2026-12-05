@@ -1,0 +1,139 @@
+# BRAHMA Memory Security, Classification & Deduplication
+
+**Status:** Implemented on the `agentic-ai/execution-authorization-gate` branch; CI verification is tracked separately.  
+**Scope:** Memory classification, SAEL-gated verified writes and reads, SQLite audit history, deterministic deduplication, and known access-boundary gaps.
+
+## 1. Purpose and authority
+
+This document is the implementation-facing reference for BRAHMA Memory security. It describes the behavior currently present in the repository, not an aspirational guarantee.
+
+The relevant implementation is in:
+
+- `ENGINEERING/MEMORY/memory_classification.py`
+- `ENGINEERING/MEMORY/memory_record.py`
+- `ENGINEERING/MEMORY/memory_engine.py`
+- `ENGINEERING/MEMORY/long_term_memory.py`
+- `ENGINEERING/MEMORY/sqlite_storage.py`
+- `ENGINEERING/AGENTS/ORCHESTRATION/verified_memory_gateway.py`
+- `ENGINEERING/AGENTS/ORCHESTRATION/authorized_memory_gateway.py`
+
+## 2. Classification model
+
+`MemoryClassification` is the shared string Enum with three supported values:
+
+| Value | Meaning |
+|---|---|
+| `INTERNAL` | Default internal project memory |
+| `CONFIDENTIAL` | Memory requiring a more restrictive policy |
+| `RESTRICTED` | Highest currently defined restriction tier |
+
+`MemoryRecord.classification` is a first-class validated field. A valid Enum value or matching string is accepted; unknown values are rejected. New records default to `INTERNAL`.
+
+Classification is persisted in SQLite. Existing databases are migrated by adding a non-null `classification` column with `INTERNAL` as the compatibility default. This default is a migration policy, not proof that legacy content was reviewed; deployments with sensitive historical records must reclassify them before granting broad access.
+
+## 3. Verified Memory writes
+
+`VerifiedMemoryGateway.store_verified()` is the policy-gated bridge for trusted agent outcomes.
+
+It requires:
+- non-empty task and agent identities;
+- `verified is True`;
+- an authorization reference;
+- source provenance;
+- a valid `MemoryClassification`;
+- an explicit positive result from the injected write authorizer.
+
+The gateway asks the authorizer for `memory.write`. Exceptions and denials reject the write. It adds protected provenance metadata including task ID, agent name, trust level, classification, authorization reference, and source provenance.
+
+When the native MemoryEngine adapter is used, the gateway calls `remember_verified()` and passes classification through to the MemoryRecord. A generic `store()` adapter remains supported; that adapter must independently preserve the supplied metadata and classification contract.
+
+## 4. Verified-write fingerprint and deduplication
+
+`MemoryEngine.remember_verified()` normalizes content using `strip()` and computes a SHA-256 fingerprint over a canonical JSON payload containing:
+
+- task ID;
+- agent name;
+- source;
+- normalized content;
+- classification.
+
+The JSON is serialized with sorted keys, compact separators, and UTF-8 encoding. An explicitly supplied `dedupe_key` overrides generated fingerprinting.
+
+`MemoryRecord.dedupe_key` is optional and validated as a non-empty string when present. SQLite persists it and creates a partial unique index for non-null keys. Existing databases receive a nullable `dedupe_key` column and the unique index.
+
+`SQLiteMemoryStorage.get_by_dedupe_key()` provides indexed lookup. `LongTermMemory.add()` checks the key while holding its process-local reentrant lock. If a matching record exists, it returns the persisted record and does not replace it. Otherwise it persists first and updates the in-memory list only after persistence succeeds.
+
+Records without a dedupe key remain independent. SQLite uniqueness is the cross-connection integrity boundary; the in-memory lock only coordinates threads sharing the same LongTermMemory instance.
+
+### Fingerprint semantics and limitations
+
+The fingerprint is deterministic for the fields listed above. It is not a universal semantic duplicate detector: paraphrases, different task IDs, different agents, or different classifications intentionally produce different keys. If task identity is absent from metadata, the canonical payload contains a null task ID; callers should provide stable task and agent IDs for verified task results.
+
+## 5. Authorized Memory reads
+
+`AuthorizedMemoryGateway.retrieve(query, principal_id=...)` obtains candidate records from `memory.long_term.recall(query)` and holds them inside the gateway while it checks each record.
+
+For each candidate it:
+1. reads the first-class classification, falling back to legacy metadata only when the field is absent;
+2. rejects missing or unknown classifications;
+3. requires a non-empty Memory UID;
+4. calls the injected authorizer with `action="memory.read"`, resource, principal ID, UID, and classification;
+5. returns the record only after an explicit allow and successful audit write.
+
+A missing principal rejects retrieval before querying Memory. Authorization exceptions fail closed. An absent or failing audit sink prevents an otherwise allowed record from being returned.
+
+The principal ID is required to originate from trusted Runtime bootstrap, not agent-generated task content. The gateway cannot itself prove that provenance; Runtime wiring must enforce it.
+
+## 6. Durable read audit
+
+`SQLiteMemoryReadAuditStore` is a callable audit sink that stores:
+
+- principal ID;
+- Memory UID (when available);
+- action;
+- resource;
+- allow/deny result;
+- reason;
+- UTC timestamp.
+
+`list_records()` supports optional principal and decision filters, parameterized SQL, newest-first ordering, and a bounded limit from 1 to 1000. Audit write failure is fail-closed for allowed retrievals.
+
+The current audit store covers the AuthorizedMemoryGateway read-decision path. It is not yet a universal audit journal for every Memory write, direct storage call, update, delete, or read path. Audit database access control, retention, tamper-evidence, rotation, and backup policy remain deployment responsibilities/future work.
+
+## 7. SQLite storage compatibility and conflict behavior
+
+The memories table stores classification and optional dedupe key. Legacy schema migration adds missing columns. The dedupe key uses a unique index that permits multiple NULL values.
+
+Storage upsert behavior updates a row only on primary-key UID conflict. A collision on a different UID's unique dedupe key raises an integrity error; it must not replace the existing row. Callers should resolve an existing dedupe key before attempting a new insert.
+
+## 8. Current security boundary — important limitation
+
+The authorized read gateway currently wraps the `long_term.recall()` path. The repository still exposes lower-level APIs such as direct LongTermMemory accessors and SQLite storage methods. Those APIs are not all SAEL-enforced by this gateway.
+
+Therefore the accurate security statement is:
+
+> SAEL authorization and audit are enforced when callers use AuthorizedMemoryGateway. The repository does not yet claim that every direct Memory read/write API is protected.
+
+Do not describe the current state as complete Memory isolation. The next implementation stage is to centralize public Memory access behind a policy-aware facade and prevent untrusted Agents from receiving raw storage/LongTermMemory handles.
+
+## 9. Tests and verification
+
+Relevant test modules:
+
+- `ENGINEERING.MEMORY.test_memory_classification`
+- `ENGINEERING.MEMORY.test_memory_deduplication`
+- `ENGINEERING.AGENTS.ORCHESTRATION.test_authorized_memory_gateway`
+- `ENGINEERING.AGENTS.ORCHESTRATION.test_verified_memory_gateway`
+
+The CI workflow is `.github/workflows/brahma-agentic-ai-tests.yml`.
+
+The 2026-12-05 workflow run #236 passed compilation, authorization, Runtime-to-SAEL E2E, orchestration, verified/authorized gateway, and classification tests, but failed one deduplication test because the test asserted Python object identity after a SQLite round-trip. SQLite correctly returned a newly reconstructed MemoryRecord with the same UID; the assertion was corrected to compare stable UID identity. A new CI run must pass before this change is marked verified.
+
+## 10. Next engineering work
+
+1. Run and pass the corrected deduplication suite.
+2. Add cross-process/concurrent SQLite dedupe tests.
+3. Put all public Memory reads and writes behind a policy-aware facade.
+4. Add durable write/update/delete audit events.
+5. Add provenance integrity binding and verification.
+6. Document and test Runtime bootstrap wiring for trusted principal identity and SAEL authorizer construction.
