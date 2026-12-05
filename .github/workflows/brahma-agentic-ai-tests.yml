@@ -13,6 +13,7 @@ on:
       - "ENGINEERING/DOCS/**"
       - "ENGINEERING/CORE/IMPLEMENTATION/security_manager.py"
       - "ENGINEERING/CORE/IMPLEMENTATION/runtime_context.py"
+      - "ENGINEERING/CORE/IMPLEMENTATION/**"
       - ".github/workflows/brahma-agentic-ai-tests.yml"
   workflow_dispatch:
 
@@ -77,6 +78,14 @@ jobs:
       - name: Run deterministic Memory deduplication tests
         run: |
           python -m unittest -v ENGINEERING.MEMORY.test_memory_deduplication
+
+      - name: Run policy-gated Memory facade tests
+        run: |
+          python -m unittest -v ENGINEERING.MEMORY.test_memory_access_facade
+
+      - name: Run Runtime to Memory SAEL integration tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_memory_access
 
       - name: Run durable task state store tests
         run: |
