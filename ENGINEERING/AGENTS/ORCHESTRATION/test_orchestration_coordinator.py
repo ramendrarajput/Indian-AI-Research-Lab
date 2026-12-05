@@ -68,6 +68,22 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.assertEqual(self.context.environment, {'base': 'preserved'})
         self.assertEqual(self.context.observation, {'source': 'caller'})
 
+    def test_uncloneable_task_state_fails_closed_without_running_agent(self):
+        class Uncopyable:
+            def __deepcopy__(self, memo):
+                raise RuntimeError('copy prohibited')
+
+        self.context.metadata['unsafe'] = Uncopyable()
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask('worker', task_id='unsafe-context')],
+        )
+        result = self.coordinator.execute(
+            schedule=schedule, registry=self.registry, context=self.context
+        )
+        self.assertFalse(result.success)
+        self.assertEqual(self.calls, [])
+        self.assertIn('Task context isolation failed', result.results[0].error)
     def test_task_context_fork_preserves_session_but_not_mutable_state(self):
         self.context.metadata['nested'] = {'items': [1, 2]}
         fork = self.context.fork_for_task('forked-task')
