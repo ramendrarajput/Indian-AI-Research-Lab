@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
+import json
 from typing import Any, Callable, Protocol
 
 
@@ -46,8 +47,8 @@ class VerifiedMemoryGateway:
     def __init__(
         self, *, memory: IMemoryWriter, write_authorizer: Callable[..., Any]
     ) -> None:
-        if memory is None or not callable(getattr(memory, "store", None)):
-            raise TypeError("An IMemory-compatible store adapter is required.")
+        if memory is None or not (callable(getattr(memory, "remember_verified", None)) or callable(getattr(memory, "store", None))):
+            raise TypeError("A BRAHMA MemoryEngine or IMemory-compatible store adapter is required.")
         if not callable(write_authorizer):
             raise TypeError("A trusted memory write authorizer is required.")
         self._memory = memory
@@ -89,7 +90,17 @@ class VerifiedMemoryGateway:
             "source_provenance": record.source_provenance,
         })
         try:
-            reference = self._memory.store(record.output, metadata=metadata)
+            if callable(getattr(self._memory, "remember_verified", None)):
+                content = record.output if isinstance(record.output, str) else json.dumps(
+                    record.output, ensure_ascii=False, sort_keys=True, default=str
+                )
+                reference = self._memory.remember_verified(
+                    content,
+                    metadata=metadata,
+                    source="verified-agent-execution",
+                )
+            else:
+                reference = self._memory.store(record.output, metadata=metadata)
         except Exception:
             return MemoryWriteResult(False, reason="Memory adapter failed to store the record.")
         return MemoryWriteResult(True, memory_reference=reference)
