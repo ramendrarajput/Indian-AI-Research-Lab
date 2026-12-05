@@ -14,6 +14,7 @@ from ENGINEERING.AGENTS.ORCHESTRATION.authorized_memory_gateway import (
 from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import (
     VerifiedExecutionRecord,
     VerifiedMemoryGateway,
+    HMACProvenanceKeyring,
 )
 from ENGINEERING.MEMORY.memory_engine import MemoryEngine
 
@@ -34,6 +35,7 @@ class MemoryAccessFacade:
         mutation_authorizer: Callable[..., Any] | None = None,
         mutation_audit: Callable[..., Any] | None = None,
         write_audit_sink: Callable[..., Any] | None = None,
+        provenance_keyring: HMACProvenanceKeyring | None = None,
     ) -> None:
         if memory is None:
             raise TypeError("A Runtime-owned MemoryEngine is required.")
@@ -58,11 +60,14 @@ class MemoryAccessFacade:
             read_authorizer=read_authorizer,
             audit_sink=audit_sink,
         )
+        if not isinstance(provenance_keyring, HMACProvenanceKeyring):
+            raise TypeError("A trusted provenance HMAC keyring is required for Memory writes.")
         self.__writer = VerifiedMemoryGateway(
             memory=memory,
             write_authorizer=write_authorizer,
             write_audit_sink=write_audit_sink,
             principal_id=principal_id,
+            provenance_keyring=provenance_keyring,
         )
 
     def retrieve(self, query: str):
