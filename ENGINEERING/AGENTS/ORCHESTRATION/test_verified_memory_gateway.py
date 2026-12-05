@@ -8,6 +8,7 @@ from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import (
     SQLiteMemoryWriteAuditStore,
     VerifiedExecutionRecord,
     VerifiedMemoryGateway,
+    TrustedMemoryWriteReconciler,
 )
 
 
@@ -185,6 +186,96 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
             self.assertTrue(result.stored)
             records = SQLiteMemoryWriteAuditStore(path).list_records(task_id="task-1")
             self.assertEqual([item.outcome for item in records], ["stored", "pending"])
+
+    def test_reconciler_marks_authoritative_memory_match_as_stored(self):
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+
+        class NativeMemory:
+            def __init__(self):
+                self.record = None
+            def remember_verified(self, content, **kwargs):
+                self.record = SimpleNamespace(metadata=kwargs["metadata"], dedupe_key=kwargs["dedupe_key"])
+                return self.record
+            def get_long_term_by_dedupe_key(self, key):
+                return self.record if self.record and self.record.dedupe_key == key else None
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteMemoryWriteAuditStore(Path(directory) / "audit.db")
+            memory = NativeMemory()
+            record = self.make_record()
+            gateway = VerifiedMemoryGateway(memory=memory, write_authorizer=lambda **_: True,
+                write_audit_sink=store, principal_id="agent:test")
+            # Simulate the crash window: Memory persisted, terminal audit did not.
+            key = gateway._idempotency_key(record)
+            store(MemoryWriteAuditRecord(
+                principal_id="agent:test", task_id=record.task_id,
+                agent_name=record.agent_name, classification=record.classification.value,
+                provenance_reference=record.source_provenance,
+                authorization_reference=record.authorization_reference,
+                outcome="pending", reason="authorized_write_intent",
+                timestamp=__import__("datetime").datetime.now(__import__("datetime").timezone.utc),
+                idempotency_key=key,
+            ))
+            memory.remember_verified('{"answer": 42}', metadata={
+                "task_id": record.task_id, "agent_name": record.agent_name,
+                "classification": record.classification.value,
+                "authorization_reference": record.authorization_reference,
+                "source_provenance": record.source_provenance,
+            }, dedupe_key=key)
+            reconciler = TrustedMemoryWriteReconciler(memory=memory, audit_store=store)
+            self.assertEqual(reconciler.reconcile_task("task-1"), "stored_reconciled")
+            self.assertFalse(store.has_unresolved_pending("task-1"))
+            self.assertEqual(store.list_records(task_id="task-1")[0].outcome, "stored")
+
+    def test_reconciler_resolves_authoritative_absence_without_claiming_stored(self):
+        import tempfile
+        from pathlib import Path
+        from datetime import datetime, timezone
+
+        class NativeMemory:
+            def get_long_term_by_dedupe_key(self, key):
+                return None
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteMemoryWriteAuditStore(Path(directory) / "audit.db")
+            store(MemoryWriteAuditRecord(
+                principal_id="agent:test", task_id="task-absent",
+                agent_name="research-agent", classification="INTERNAL",
+                provenance_reference="source://report-1",
+                authorization_reference="sael-decision-17",
+                outcome="pending", reason="authorized_write_intent",
+                timestamp=datetime.now(timezone.utc), idempotency_key="stable-key",
+            ))
+            reconciler = TrustedMemoryWriteReconciler(memory=NativeMemory(), audit_store=store)
+            self.assertEqual(reconciler.reconcile_task("task-absent"), "absent_retry_may_be_authorized")
+            self.assertFalse(store.has_unresolved_pending("task-absent"))
+            self.assertEqual(store.list_records(task_id="task-absent")[0].outcome, "reconciled_absent")
+
+    def test_reconciler_keeps_mismatched_memory_for_manual_review(self):
+        import tempfile
+        from pathlib import Path
+        from datetime import datetime, timezone
+        from types import SimpleNamespace
+
+        class NativeMemory:
+            def get_long_term_by_dedupe_key(self, key):
+                return SimpleNamespace(metadata={"task_id": "spoofed"})
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteMemoryWriteAuditStore(Path(directory) / "audit.db")
+            store(MemoryWriteAuditRecord(
+                principal_id="agent:test", task_id="task-review",
+                agent_name="research-agent", classification="INTERNAL",
+                provenance_reference="source://report-1",
+                authorization_reference="sael-decision-17",
+                outcome="pending", reason="authorized_write_intent",
+                timestamp=datetime.now(timezone.utc), idempotency_key="stable-key",
+            ))
+            reconciler = TrustedMemoryWriteReconciler(memory=NativeMemory(), audit_store=store)
+            self.assertEqual(reconciler.reconcile_task("task-review"), "manual_review_required")
+            self.assertTrue(store.has_unresolved_pending("task-review"))
 
     def test_memory_adapter_failure_is_reported_without_false_success(self):
         class BrokenMemory:
