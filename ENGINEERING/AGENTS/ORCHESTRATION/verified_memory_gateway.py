@@ -6,7 +6,6 @@ must adapt its concrete IMemory implementation; no database is imported here.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
 import json
 from typing import Any, Callable, Protocol
 
