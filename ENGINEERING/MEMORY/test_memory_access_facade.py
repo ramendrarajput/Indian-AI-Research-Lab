@@ -130,6 +130,8 @@ class MemoryAccessFacadeTests(unittest.TestCase):
             audit_sink=audit.append,
             mutation_authorizer=lambda **_: False,
             mutation_audit=audit.append,
+            write_audit_sink=audit.append,
+            provenance_keyring=HMACProvenanceKeyring(keys={"facade-test-v1": b"F" * 32}, active_key_id="facade-test-v1"),
         )
         with self.assertRaises(PermissionError):
             facade.delete("mem-1")
@@ -155,6 +157,8 @@ class MemoryAccessFacadeTests(unittest.TestCase):
             audit_sink=lambda _: None,
             mutation_authorizer=lambda **_: True,
             mutation_audit=broken_audit,
+            write_audit_sink=audit.append,
+            provenance_keyring=HMACProvenanceKeyring(keys={"facade-test-v1": b"F" * 32}, active_key_id="facade-test-v1"),
         )
         with self.assertRaises(OSError):
             facade.update(record)
