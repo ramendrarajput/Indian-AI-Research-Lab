@@ -134,21 +134,31 @@ class SQLiteTaskStateStore:
         return [dict(row) for row in rows]
 
     def mark_interrupted_running(self) -> list[dict[str, Any]]:
-        """Mark RUNNING tasks as uncertain after restart; never auto-replay them."""
+        """Mark newly interrupted RUNNING tasks as uncertain; never auto-replay them.
+
+        Return only rows transitioned by this invocation. Previously queued
+        reconciliation records remain available through
+        list_reconciliation_required() and are not reported as newly changed.
+        """
         with self._connect() as connection:
-            connection.execute(
-                """
-                UPDATE task_state
-                SET state='RECONCILIATION_REQUIRED',
-                    error=CASE
-                        WHEN error IS NULL OR error='' THEN 'Runtime restarted while task was RUNNING; external outcome is unknown.'
-                        ELSE error || ' | Runtime restarted while task was RUNNING; external outcome is unknown.'
-                    END,
-                    updated_at=CURRENT_TIMESTAMP
-                WHERE state='RUNNING'
-                """
-            )
-        return self.list_reconciliation_required()
+            rows = connection.execute(
+                "SELECT task_id FROM task_state WHERE state='RUNNING' ORDER BY task_id"
+            ).fetchall()
+            task_ids = [row["task_id"] for row in rows]
+            if task_ids:
+                connection.execute(
+                    """
+                    UPDATE task_state
+                    SET state='RECONCILIATION_REQUIRED',
+                        error=CASE
+                            WHEN error IS NULL OR error='' THEN 'Runtime restarted while task was RUNNING; external outcome is unknown.'
+                            ELSE error || ' | Runtime restarted while task was RUNNING; external outcome is unknown.'
+                        END,
+                        updated_at=CURRENT_TIMESTAMP
+                    WHERE state='RUNNING'
+                    """
+                )
+        return [self.get(task_id) for task_id in task_ids]
 
     def list_incomplete(self) -> list[dict[str, Any]]:
         """Return tasks needing reconciliation; do not imply safe automatic replay."""
