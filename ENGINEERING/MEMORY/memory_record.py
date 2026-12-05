@@ -49,6 +49,8 @@ class MemoryRecord:
 
     classification: MemoryClassification = MemoryClassification.INTERNAL
 
+    dedupe_key: str | None = None
+
     def __post_init__(self) -> None:
         if not isinstance(self.classification, MemoryClassification):
             try:
@@ -57,6 +59,10 @@ class MemoryRecord:
                 raise ValueError("Invalid memory classification.") from exc
         if not isinstance(self.metadata, dict):
             raise TypeError("metadata must be a dictionary")
+        if self.dedupe_key is not None and (
+            not isinstance(self.dedupe_key, str) or not self.dedupe_key.strip()
+        ):
+            raise ValueError("dedupe_key must be a non-empty string or None")
 
     def __repr__(self):
 
