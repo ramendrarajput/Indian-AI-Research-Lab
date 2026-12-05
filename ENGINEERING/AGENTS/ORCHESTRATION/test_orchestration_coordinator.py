@@ -410,6 +410,28 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.assertEqual(result.results[0].attempts, 2)
         self.assertEqual(agent.calls, [(1, 'retry-task'), (2, 'retry-task')])
 
+    def test_cancellation_during_failed_attempt_suppresses_retry(self):
+        class CancellingFlakyAgent:
+            def __init__(self):
+                self.calls = 0
+            def run(self, task_context):
+                self.calls += 1
+                task_context.request_cancellation()
+                raise RuntimeError("transient failure")
+
+        agent = CancellingFlakyAgent()
+        registry = OrchestrationRegistry()
+        registry.register("flaky", agent)
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask("flaky", task_id="cancel-retry", max_attempts=3, idempotent=True, retry_backoff_seconds=0)],
+        )
+        result = self.coordinator.execute(schedule=schedule, registry=registry, context=self.context)
+        self.assertFalse(result.success)
+        self.assertTrue(result.results[0].skipped)
+        self.assertEqual(result.results[0].attempts, 1)
+        self.assertEqual(agent.calls, 1)
+
     def test_retry_configuration_rejected_for_non_idempotent_task(self):
         schedule = ExecutionSchedule(
             ExecutionMode.DEPENDENCY,
