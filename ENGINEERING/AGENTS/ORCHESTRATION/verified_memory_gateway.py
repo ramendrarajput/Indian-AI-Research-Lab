@@ -198,8 +198,9 @@ class SQLiteMemoryWriteAuditStore:
                 INSERT INTO memory_write_audit (
                     principal_id, task_id, agent_name, classification,
                     provenance_reference, authorization_reference,
-                    outcome, reason, timestamp, idempotency_key, provenance_digest
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    outcome, reason, timestamp, idempotency_key, provenance_digest,
+                    provenance_key_id, provenance_signature
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 record.principal_id, record.task_id, record.agent_name,
                 record.classification, record.provenance_reference,
@@ -257,8 +258,9 @@ class SQLiteMemoryWriteAuditStore:
                 INSERT INTO memory_write_audit (
                     principal_id, task_id, agent_name, classification,
                     provenance_reference, authorization_reference,
-                    outcome, reason, timestamp, idempotency_key, provenance_digest
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    outcome, reason, timestamp, idempotency_key, provenance_digest,
+                    provenance_key_id, provenance_signature
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 pending.principal_id, pending.task_id, pending.agent_name,
                 pending.classification, pending.provenance_reference,
@@ -305,7 +307,8 @@ class SQLiteMemoryWriteAuditStore:
             rows = connection.execute(f"""
                 SELECT principal_id, task_id, agent_name, classification,
                        provenance_reference, authorization_reference,
-                       outcome, reason, timestamp, idempotency_key, provenance_digest
+                       outcome, reason, timestamp, idempotency_key, provenance_digest,
+                       provenance_key_id, provenance_signature
                 FROM memory_write_audit {where}
                 ORDER BY id DESC LIMIT ?
             """, (*parameters, limit)).fetchall()
