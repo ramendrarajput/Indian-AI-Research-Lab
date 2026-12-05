@@ -542,6 +542,6 @@ Implementation details and current test status are maintained in [Memory Securit
 
 ## Runtime-issued Memory capability
 
-The Runtime may issue `MemoryAccessFacade` as a narrow capability to Agents. It is bound to one authenticated Kernel `Principal` and delegates `memory.read` and `memory.write` authorization to the Kernel SecurityManager. It provides audited retrieval, verified writes, and aggregate summaries; raw storage handles are not part of its public interface.
+The Runtime may issue `MemoryAccessFacade` as a narrow capability to Agents. It is bound to one authenticated Kernel `Principal` and delegates `memory.read` and `memory.write` authorization to the Kernel SecurityManager. It provides per-record audited retrieval, verified writes, SAEL-controlled updates and deletes with durable mutation-intent/outcome records, and aggregate summaries; raw storage handles are not part of its public interface. Updates cannot change a record's classification through the facade.
 
 The default RuntimeBuilder does not automatically bind this facade. Trusted authentication and policy bootstrap must occur first. Direct Memory APIs remain trusted-internal interfaces until all consumers have migrated. See [Runtime Memory Security](MEMORY/README.md).
