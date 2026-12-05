@@ -7,9 +7,21 @@ gateway until each record has independently passed authorization.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any, Callable
 
 from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import MemoryClassification
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryReadAuditRecord:
+    principal_id: str
+    memory_uid: str | None
+    action: str
+    resource: str
+    allowed: bool
+    reason: str
+    timestamp: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,13 +33,34 @@ class MemoryReadResult:
 class AuthorizedMemoryGateway:
     """Retrieve matching long-term memories and authorize each record before return."""
 
-    def __init__(self, *, memory: Any, read_authorizer: Callable[..., Any]) -> None:
+    def __init__(
+        self, *, memory: Any, read_authorizer: Callable[..., Any],
+        audit_sink: Callable[[MemoryReadAuditRecord], None] | None = None,
+    ) -> None:
         if memory is None:
             raise TypeError("A BRAHMA MemoryEngine is required.")
         if not callable(read_authorizer):
             raise TypeError("A trusted memory read authorizer is required.")
         self._memory = memory
         self._read_authorizer = read_authorizer
+        self._audit_sink = audit_sink
+
+    def _audit(
+        self, *, principal_id: str, memory_uid: str | None,
+        resource: str, allowed: bool, reason: str,
+    ) -> bool:
+        if self._audit_sink is None:
+            return True
+        record = MemoryReadAuditRecord(
+            principal_id=principal_id, memory_uid=memory_uid,
+            action="memory.read", resource=resource, allowed=allowed,
+            reason=reason, timestamp=datetime.now(timezone.utc),
+        )
+        try:
+            self._audit_sink(record)
+            return True
+        except Exception:
+            return False
 
     def retrieve(self, query: str, *, principal_id: str) -> MemoryReadResult:
         if not isinstance(query, str) or not query.strip():
@@ -52,11 +85,23 @@ class AuthorizedMemoryGateway:
             except (TypeError, ValueError):
                 # Legacy/unclassified records are inaccessible by default.
                 denied += 1
+                uid = getattr(record, "uid", None)
+                self._audit(
+                    principal_id=principal_id,
+                    memory_uid=uid if isinstance(uid, str) else None,
+                    resource="memory/unclassified",
+                    allowed=False, reason="missing_or_unknown_classification",
+                )
                 continue
 
             uid = getattr(record, "uid", None)
             if not isinstance(uid, str) or not uid.strip():
                 denied += 1
+                self._audit(
+                    principal_id=principal_id, memory_uid=None,
+                    resource="memory/invalid-record", allowed=False,
+                    reason="missing_memory_uid",
+                )
                 continue
             resource = f"memory/{classification.value.lower()}/{uid}"
             try:
@@ -69,9 +114,26 @@ class AuthorizedMemoryGateway:
                 )
             except Exception:
                 denied += 1
+                self._audit(
+                    principal_id=principal_id, memory_uid=uid,
+                    resource=resource, allowed=False,
+                    reason="authorization_exception",
+                )
                 continue
-            if getattr(decision, "allowed", decision) is True:
-                allowed.append(record)
+            decision_allowed = getattr(decision, "allowed", decision) is True
+            decision_reason = getattr(decision, "reason", "explicit_allow" if decision_allowed else "authorization_denied")
+            if decision_allowed:
+                if self._audit(
+                    principal_id=principal_id, memory_uid=uid,
+                    resource=resource, allowed=True, reason=str(decision_reason),
+                ):
+                    allowed.append(record)
+                else:
+                    denied += 1
             else:
                 denied += 1
+                self._audit(
+                    principal_id=principal_id, memory_uid=uid,
+                    resource=resource, allowed=False, reason=str(decision_reason),
+                )
         return MemoryReadResult(tuple(allowed), denied_count=denied)
