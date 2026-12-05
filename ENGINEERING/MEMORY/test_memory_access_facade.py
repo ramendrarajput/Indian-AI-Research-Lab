@@ -130,8 +130,13 @@ class MemoryAccessFacadeTests(unittest.TestCase):
 
     def test_mutation_audit_failure_blocks_update(self):
         memory = FakeMemoryEngine()
-        record = memory.long_term.records[0]
-        original = record.content
+        existing = memory.long_term.records[0]
+        record = SimpleNamespace(
+            uid=existing.uid,
+            classification=existing.classification,
+            metadata=dict(existing.metadata),
+            content="must not persist",
+        )
         def broken_audit(_):
             raise OSError("audit unavailable")
         facade = MemoryAccessFacade(
@@ -143,10 +148,9 @@ class MemoryAccessFacadeTests(unittest.TestCase):
             mutation_authorizer=lambda **_: True,
             mutation_audit=broken_audit,
         )
-        record.content = "must not persist"
         with self.assertRaises(OSError):
             facade.update(record)
-        self.assertEqual(memory.get_long_term_by_uid("mem-1").content, "must not persist")
+        self.assertEqual(memory.get_long_term_by_uid("mem-1").content, "approved")
 \n    def test_invalid_runtime_principal_rejected(self):
         with self.assertRaises(ValueError):
             MemoryAccessFacade(
