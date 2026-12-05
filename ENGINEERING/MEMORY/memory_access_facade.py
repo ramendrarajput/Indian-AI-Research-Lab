@@ -33,6 +33,7 @@ class MemoryAccessFacade:
         audit_sink: Callable[[MemoryReadAuditRecord], None],
         mutation_authorizer: Callable[..., Any] | None = None,
         mutation_audit: Callable[..., Any] | None = None,
+        write_audit_sink: Callable[..., Any] | None = None,
     ) -> None:
         if memory is None:
             raise TypeError("A Runtime-owned MemoryEngine is required.")
@@ -60,6 +61,8 @@ class MemoryAccessFacade:
         self.__writer = VerifiedMemoryGateway(
             memory=memory,
             write_authorizer=write_authorizer,
+            write_audit_sink=write_audit_sink,
+            principal_id=principal_id,
         )
 
     def retrieve(self, query: str):
