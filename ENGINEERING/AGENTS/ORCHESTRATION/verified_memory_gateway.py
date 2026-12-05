@@ -94,6 +94,7 @@ class VerifiedMemoryGateway:
                     content,
                     metadata=metadata,
                     source="verified-agent-execution",
+                    classification=record.classification,
                 )
             else:
                 reference = self._memory.store(record.output, metadata=metadata)
