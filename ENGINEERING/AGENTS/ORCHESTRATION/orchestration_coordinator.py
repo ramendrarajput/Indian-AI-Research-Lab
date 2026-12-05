@@ -371,10 +371,18 @@ class OrchestrationCoordinator(EventPublisher):
                 )
                 output = agent.run(task_context)
                 task_context.complete_agent(agent_name)
-                self._record_task_state(
-                    task_id=effective_task_id, state="SUCCEEDED", attempts=attempt,
-                    idempotency_key=effective_task_id if idempotent else None,
-                )
+                try:
+                    self._record_task_state(
+                        task_id=effective_task_id, state="SUCCEEDED", attempts=attempt,
+                        idempotency_key=effective_task_id if idempotent else None,
+                    )
+                except Exception as store_exc:
+                    # The agent already ran. Never retry an uncertain side effect
+                    # merely because the success journal could not be committed.
+                    context.fail_agent(agent_name)
+                    detail = f"Agent returned, but SUCCEEDED state could not be persisted: {store_exc}"
+                    self._publish_task_event(EventType.TASK_FAILED, agent_name=agent_name, task_id=task_id, detail=detail)
+                    return AgentExecutionResult(agent_name=agent_name, task_id=task_id, success=False, error=detail, attempts=attempt)
                 context.complete_agent(agent_name)
                 self._publish_task_event(EventType.TASK_COMPLETED, agent_name=agent_name, task_id=task_id)
                 return AgentExecutionResult(agent_name=agent_name, task_id=task_id, success=True, output=output, attempts=attempt)
