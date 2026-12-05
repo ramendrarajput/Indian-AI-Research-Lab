@@ -86,7 +86,7 @@ class SQLiteMemoryStorage(MemoryStorage):
 
         self.cursor.execute(
             """
-            INSERT OR REPLACE INTO memories(
+            INSERT INTO memories(
 
                 uid,
                 timestamp,
@@ -107,6 +107,17 @@ class SQLiteMemoryStorage(MemoryStorage):
                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 
             )
+            ON CONFLICT(uid) DO UPDATE SET
+                timestamp=excluded.timestamp,
+                category=excluded.category,
+                source=excluded.source,
+                content=excluded.content,
+                importance=excluded.importance,
+                tags=excluded.tags,
+                payload=excluded.payload,
+                metadata=excluded.metadata,
+                classification=excluded.classification,
+                dedupe_key=excluded.dedupe_key
             """,
             (
                 record.uid,
