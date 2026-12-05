@@ -44,3 +44,7 @@ jobs:
       - name: Run task decomposition tests
         run: |
           python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_decomposer
+
+      - name: Run capability-safe task routing tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_routing_planner
