@@ -15,6 +15,7 @@ from ENGINEERING.CORE.EVENTBUS.event_type import EventType
 
 from .orchestration_context import OrchestrationContext
 from .orchestration_scheduler import ExecutionSchedule, ExecutionMode, ScheduledTask
+from .task_state_store import SQLiteTaskStateStore
 
 
 @dataclass(slots=True)
@@ -38,7 +39,7 @@ class CoordinationResult:
 class OrchestrationCoordinator(EventPublisher):
     """Coordinates registered agents; every execution is gated by SAEL."""
 
-    def __init__(self, *, execution_authorizer: Callable[..., Any] | None = None, approval_verifier: Callable[..., Any] | None = None, event_bus: Any = None) -> None:
+    def __init__(self, *, execution_authorizer: Callable[..., Any] | None = None, approval_verifier: Callable[..., Any] | None = None, event_bus: Any = None, task_state_store: SQLiteTaskStateStore | None = None) -> None:
         super().__init__(source='universal-agent.coordinator')
         if event_bus is not None:
             self.attach_bus(event_bus)
@@ -49,6 +50,7 @@ class OrchestrationCoordinator(EventPublisher):
         self.approval_verifier = approval_verifier
         self.authorization_resource_prefix = 'brahma'
         self.event_delivery_errors: list[str] = []
+        self.task_state_store = task_state_store
 
     @classmethod
     def from_runtime_context(
@@ -58,6 +60,7 @@ class OrchestrationCoordinator(EventPublisher):
         principal: Principal,
         resource: str,
         approval_verifier: Callable[..., Any] | None = None,
+        task_state_store: SQLiteTaskStateStore | None = None,
     ) -> "OrchestrationCoordinator":
         """Bind task execution to the Runtime's trusted SAEL context."""
         security_manager = getattr(runtime_context, "security_manager", None)
@@ -79,9 +82,21 @@ class OrchestrationCoordinator(EventPublisher):
             execution_authorizer=authorize_execution,
             approval_verifier=approval_verifier,
             event_bus=getattr(runtime_context, 'event_bus', None),
+            task_state_store=task_state_store,
         )
         coordinator.authorization_resource_prefix = resource.rstrip('/')
         return coordinator
+
+    def _record_task_state(
+        self, *, task_id: str, state: str, attempts: int = 0,
+        idempotency_key: str | None = None, error: str | None = None,
+    ) -> None:
+        """Persist task lifecycle metadata; persistence errors fail closed."""
+        if self.task_state_store is not None:
+            self.task_state_store.record(
+                task_id=task_id, state=state, attempts=attempts,
+                idempotency_key=idempotency_key, error=error,
+            )
 
     def _publish_task_event(self, event_type: EventType, *, agent_name: str, task_id: str | None, detail: str | None = None) -> None:
         if self._event_bus is None:
@@ -120,6 +135,17 @@ class OrchestrationCoordinator(EventPublisher):
                 success=False,
                 metadata={"error": "Invalid schedule: duplicate IDs, missing dependencies, or cycle."},
             )
+
+        if self.task_state_store is not None:
+            try:
+                for index, task in enumerate(schedule.tasks):
+                    task_key = task.task_id or f"task-{index}"
+                    self._record_task_state(
+                        task_id=task_key, state="PENDING",
+                        idempotency_key=task_key if task.idempotent else None,
+                    )
+            except Exception as exc:
+                return CoordinationResult(success=False, metadata={"error": f"Task state persistence failed before execution: {exc}"})
 
         if schedule.mode == ExecutionMode.DEPENDENCY:
             self._execute_dependency_schedule(schedule, registry, context, result)
@@ -321,19 +347,35 @@ class OrchestrationCoordinator(EventPublisher):
                 task_context.metadata['attempt'] = attempt
                 task_context.activate_agent(agent_name)
                 task_context.raise_if_cancelled()
+                self._record_task_state(
+                    task_id=effective_task_id, state="RUNNING", attempts=attempt,
+                    idempotency_key=effective_task_id if idempotent else None,
+                )
                 output = agent.run(task_context)
                 task_context.complete_agent(agent_name)
+                self._record_task_state(
+                    task_id=effective_task_id, state="SUCCEEDED", attempts=attempt,
+                    idempotency_key=effective_task_id if idempotent else None,
+                )
                 context.complete_agent(agent_name)
                 self._publish_task_event(EventType.TASK_COMPLETED, agent_name=agent_name, task_id=task_id)
                 return AgentExecutionResult(agent_name=agent_name, task_id=task_id, success=True, output=output, attempts=attempt)
             except InterruptedError as exc:
                 context.fail_agent(agent_name)
+                try:
+                    self._record_task_state(task_id=effective_task_id, state="CANCELLED", attempts=attempt, idempotency_key=effective_task_id if idempotent else None, error=str(exc))
+                except Exception as store_exc:
+                    exc = RuntimeError(f"{exc}; cancellation state persistence failed: {store_exc}")
                 self._publish_task_event(EventType.TASK_CANCELLED, agent_name=agent_name, task_id=task_id, detail=str(exc))
                 return AgentExecutionResult(agent_name=agent_name, task_id=task_id, success=False, skipped=True, error=str(exc), attempts=attempt)
             except Exception as exc:
                 last_error = exc
                 if context.cancellation_requested:
                     context.fail_agent(agent_name)
+                    try:
+                        self._record_task_state(task_id=effective_task_id, state="CANCELLED", attempts=attempt, idempotency_key=effective_task_id if idempotent else None, error="Cancellation requested; retry suppressed.")
+                    except Exception as store_exc:
+                        exc = RuntimeError(f"{exc}; cancellation state persistence failed: {store_exc}")
                     self._publish_task_event(EventType.TASK_CANCELLED, agent_name=agent_name, task_id=task_id, detail='Cancellation requested during failed attempt; retry suppressed.')
                     return AgentExecutionResult(agent_name=agent_name, task_id=task_id, success=False, skipped=True, error='Cancellation requested; retry suppressed.', attempts=attempt)
                 if attempt >= max_attempts:
@@ -345,6 +387,10 @@ class OrchestrationCoordinator(EventPublisher):
                     return AgentExecutionResult(agent_name=agent_name, task_id=task_id, success=False, skipped=True, error='Cancellation requested during retry backoff.', attempts=attempt)
         context.fail_agent(agent_name)
         detail = f'Execution failed after {max_attempts} attempt(s): {last_error}'
+        try:
+            self._record_task_state(task_id=effective_task_id, state="FAILED", attempts=max_attempts, idempotency_key=effective_task_id if idempotent else None, error=detail)
+        except Exception as store_exc:
+            detail = f"{detail}; task state persistence failed: {store_exc}"
         self._publish_task_event(EventType.TASK_FAILED, agent_name=agent_name, task_id=task_id, detail=detail)
         return AgentExecutionResult(agent_name=agent_name, task_id=task_id, success=False, error=detail, attempts=max_attempts)
 
