@@ -1,27 +1,4 @@
-"""
-===============================================================================
-Project BRAHMA
-Orchestration Coordinator
-
-File:
-    orchestration_coordinator.py
-
-Purpose:
-    Coordinates multiple cognitive agents during orchestration.
-
-Description:
-    The Coordinator is responsible for executing scheduled agents,
-    collecting their outputs, and maintaining a unified orchestration
-    context.
-
-    The Coordinator never performs cognition.
-
-    It coordinates cognition.
-
-Author:
-    Project BRAHMA
-===============================================================================
-"""
+"""Task-ID-aware multi-agent coordinator with dependency enforcement."""
 
 from __future__ import annotations
 
@@ -29,58 +6,28 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .orchestration_context import OrchestrationContext
-from .orchestration_scheduler import (
-    ExecutionSchedule,
-    ExecutionMode,
-)
+from .orchestration_scheduler import ExecutionSchedule, ExecutionMode, ScheduledTask
 
-
-# =============================================================================
-# Agent Result
-# =============================================================================
 
 @dataclass(slots=True)
 class AgentExecutionResult:
-    """
-    Result produced by a single cognitive agent.
-    """
-
     agent_name: str
-
     success: bool
-
     output: Any = None
-
     error: str | None = None
+    task_id: str | None = None
+    skipped: bool = False
 
-
-# =============================================================================
-# Coordination Result
-# =============================================================================
 
 @dataclass(slots=True)
 class CoordinationResult:
-    """
-    Complete orchestration output.
-    """
-
     success: bool
-
     results: list[AgentExecutionResult] = field(default_factory=list)
-
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
-# =============================================================================
-# Orchestration Coordinator
-# =============================================================================
-
 class OrchestrationCoordinator:
-    """
-    Coordinates execution of multiple cognitive agents.
-    """
-
-    # ---------------------------------------------------------------------
+    """Coordinates registered agents; dependency references always use task IDs."""
 
     def execute(
         self,
@@ -89,170 +36,147 @@ class OrchestrationCoordinator:
         registry,
         context: OrchestrationContext,
     ) -> CoordinationResult:
-        """
-        Execute all scheduled agents.
-        """
-
         result = CoordinationResult(success=True)
+        if not self._valid_schedule(schedule):
+            return CoordinationResult(
+                success=False,
+                metadata={"error": "Invalid schedule: duplicate IDs, missing dependencies, or cycle."},
+            )
 
-        if schedule.mode == ExecutionMode.SEQUENTIAL:
-
-            for task in schedule.tasks:
-
+        if schedule.mode == ExecutionMode.DEPENDENCY:
+            self._execute_dependency_schedule(schedule, registry, context, result)
+        else:
+            for index, task in enumerate(schedule.tasks):
+                task_id = task.task_id or f"task-{index}"
                 execution = self._execute_agent(
-
-                    task.agent_name,
-
-                    registry,
-
-                    context,
+                    task.agent_name, registry, context, task_id=task_id
                 )
-
                 result.results.append(execution)
-
                 if not execution.success:
-
-                    result.success = False
-
-        elif schedule.mode == ExecutionMode.PARALLEL:
-
-            #
-            # Current implementation executes sequentially.
-            #
-            # Future implementation may use:
-            #
-            # asyncio
-            # threading
-            # multiprocessing
-            # distributed execution
-            #
-
-            for task in schedule.tasks:
-
-                execution = self._execute_agent(
-
-                    task.agent_name,
-
-                    registry,
-
-                    context,
-                )
-
-                result.results.append(execution)
-
-                if not execution.success:
-
-                    result.success = False
-
-        elif schedule.mode == ExecutionMode.DEPENDENCY:
-
-            #
-            # Future dependency graph execution.
-            #
-
-            for task in schedule.tasks:
-
-                execution = self._execute_agent(
-
-                    task.agent_name,
-
-                    registry,
-
-                    context,
-                )
-
-                result.results.append(execution)
-
-                if not execution.success:
-
                     result.success = False
 
         result.metadata["execution_mode"] = schedule.mode.name
-
-        result.metadata["agents"] = len(result.results)
-
+        result.metadata["tasks"] = len(result.results)
+        result.metadata["completed"] = sum(
+            item.success for item in result.results
+        )
+        result.metadata["failed"] = sum(
+            not item.success and not item.skipped for item in result.results
+        )
+        result.metadata["skipped"] = sum(item.skipped for item in result.results)
         return result
 
-    # =========================================================================
+    def _valid_schedule(self, schedule: ExecutionSchedule) -> bool:
+        ids = [
+            task.task_id or task.agent_name
+            for task in schedule.tasks
+        ]
+        if len(ids) != len(set(ids)):
+            return False
+        known = set(ids)
+        remaining = {
+            task.task_id or task.agent_name: set(task.dependencies)
+            for task in schedule.tasks
+        }
+        if any(not deps.issubset(known) for deps in remaining.values()):
+            return False
+        completed: set[str] = set()
+        while remaining:
+            ready = {
+                task_id for task_id, deps in remaining.items()
+                if deps.issubset(completed)
+            }
+            if not ready:
+                return False
+            completed.update(ready)
+            for task_id in ready:
+                remaining.pop(task_id)
+        return True
+
+    def _execute_dependency_schedule(
+        self, schedule, registry, context, result
+    ) -> None:
+        pending = {
+            (task.task_id or task.agent_name): task
+            for task in schedule.tasks
+        }
+        outcomes: dict[str, bool] = {}
+        while pending:
+            ready_ids = [
+                task_id for task_id, task in pending.items()
+                if all(dependency in outcomes for dependency in task.dependencies)
+            ]
+            # The schedule was validated; lack of ready tasks is defensive.
+            if not ready_ids:
+                result.success = False
+                break
+            for task_id in ready_ids:
+                task = pending.pop(task_id)
+                failed_dependencies = [
+                    dependency for dependency in task.dependencies
+                    if outcomes.get(dependency) is False
+                ]
+                if failed_dependencies:
+                    execution = AgentExecutionResult(
+                        agent_name=task.agent_name,
+                        task_id=task_id,
+                        success=False,
+                        skipped=True,
+                        error="Blocked by failed dependencies: "
+                        + ", ".join(failed_dependencies),
+                    )
+                else:
+                    execution = self._execute_agent(
+                        task.agent_name, registry, context, task_id=task_id
+                    )
+                result.results.append(execution)
+                outcomes[task_id] = execution.success
+                if not execution.success:
+                    result.success = False
 
     def _execute_agent(
         self,
         agent_name: str,
         registry,
         context: OrchestrationContext,
+        *,
+        task_id: str | None = None,
     ) -> AgentExecutionResult:
-        """
-        Execute one registered agent.
-        """
-
         agent = registry.get(agent_name)
-
         if agent is None:
-
             return AgentExecutionResult(
-
                 agent_name=agent_name,
-
+                task_id=task_id,
                 success=False,
-
                 error="Agent not registered.",
             )
 
         context.activate_agent(agent_name)
-
         try:
-
-            #
-            # Universal execution entry point.
-            #
             output = agent.run(context)
-
             context.complete_agent(agent_name)
-
             return AgentExecutionResult(
-
                 agent_name=agent_name,
-
+                task_id=task_id,
                 success=True,
-
                 output=output,
             )
-
         except Exception as exc:
-
             context.fail_agent(agent_name)
-
             return AgentExecutionResult(
-
                 agent_name=agent_name,
-
+                task_id=task_id,
                 success=False,
-
                 error=str(exc),
             )
 
-    # =========================================================================
-
-    def merge_results(
-        self,
-        coordination: CoordinationResult,
-    ) -> dict[str, Any]:
-        """
-        Merge all successful outputs into one structure.
-        """
-
+    def merge_results(self, coordination: CoordinationResult) -> dict[str, Any]:
+        """Merge successful results by task ID to avoid collisions for reused agents."""
         merged = {}
-
-        for result in coordination.results:
-
-            if result.success:
-
-                merged[result.agent_name] = result.output
-
+        for index, item in enumerate(coordination.results):
+            if item.success:
+                merged[item.task_id or f"task-{index}"] = item.output
         return merged
 
-    # =========================================================================
-
     def __repr__(self) -> str:
-
         return "OrchestrationCoordinator()"
