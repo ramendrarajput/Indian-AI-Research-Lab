@@ -47,6 +47,25 @@ class MemoryDeduplicationTests(unittest.TestCase):
             self.assertEqual(storage.load_all()[0].content, "verified result")
             storage.close()
 
+    def test_unique_dedupe_constraint_is_shared_across_storage_connections(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "shared.db"
+            first_storage = SQLiteMemoryStorage(database)
+            second_storage = SQLiteMemoryStorage(database)
+            first = MemoryRecord(content="first writer", dedupe_key="shared-task")
+            second = MemoryRecord(content="second writer", dedupe_key="shared-task")
+
+            first_storage.save(first)
+            with self.assertRaises(Exception):
+                second_storage.save(second)
+
+            persisted = first_storage.load_all()
+            self.assertEqual(len(persisted), 1)
+            self.assertEqual(persisted[0].uid, first.uid)
+            self.assertEqual(persisted[0].content, "first writer")
+            first_storage.close()
+            second_storage.close()
+
     def test_records_without_dedupe_key_remain_independent(self):
         with tempfile.TemporaryDirectory() as directory:
             storage = SQLiteMemoryStorage(Path(directory) / "memory.db")
