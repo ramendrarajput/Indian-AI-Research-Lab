@@ -363,3 +363,23 @@ The **CORE/IMPLEMENTATION** layer therefore serves as the bridge between archite
 **Core Implementation**
 
 *"Architecture becomes software here."*
+
+
+---
+
+# RUNTIME MEMORY ACCESS BINDING
+
+`RuntimeContext.bind_memory_access()` is the explicit bootstrap integration for the policy-gated Memory facade.
+
+The caller supplies:
+- the Runtime-owned `MemoryEngine`;
+- a `Principal` from the Kernel SecurityManager trusted authentication boundary;
+- an optional SQLite audit database path.
+
+The binding rejects a non-Principal object, an unauthenticated Principal, a missing SecurityManager, or a SecurityManager whose health is not `healthy`. It constructs read/write authorizer closures bound to the supplied principal and uses the Kernel `SecurityManager.authorize(AuthorizationRequest(...))` decision for both `memory.read` and `memory.write`. The audit sink is a `SQLiteMemoryReadAuditStore` instance.
+
+The facade is registered as `context.memory_manager` and `context.resolve("memory_access_facade")`. The audit store is registered as `memory_read_audit_store`.
+
+**This binding is explicit and opt-in.** The default RuntimeBuilder still leaves `memory_manager` unset and configures SecurityManager with no grants. A real authentication provider and trusted bootstrap policy must be configured before agents receive the facade. No agent should be handed `MemoryEngine`, `LongTermMemory`, or `SQLiteMemoryStorage` directly.
+
+Tests: `ENGINEERING.CORE.IMPLEMENTATION.test_runtime_memory_access` and `ENGINEERING.MEMORY.test_memory_access_facade`.
