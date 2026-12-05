@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 from ENGINEERING.MEMORY.memory_access_facade import MemoryAccessFacade
 from ENGINEERING.MEMORY.memory_classification import MemoryClassification
+from ENGINEERING.MEMORY.memory_record import MemoryRecord
 from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import VerifiedExecutionRecord
 
 
@@ -98,7 +99,7 @@ class MemoryAccessFacadeTests(unittest.TestCase):
     def test_update_requires_authorization_and_records_audit(self):
         facade, memory, audit = self.make_facade()
         existing = memory.long_term.records[0]
-        record = SimpleNamespace(
+        record = MemoryRecord(
             uid=existing.uid,
             classification=existing.classification,
             metadata=dict(existing.metadata),
@@ -136,7 +137,7 @@ class MemoryAccessFacadeTests(unittest.TestCase):
     def test_mutation_audit_failure_blocks_update(self):
         memory = FakeMemoryEngine()
         existing = memory.long_term.records[0]
-        record = SimpleNamespace(
+        record = MemoryRecord(
             uid=existing.uid,
             classification=existing.classification,
             metadata=dict(existing.metadata),
