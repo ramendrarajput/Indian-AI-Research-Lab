@@ -57,6 +57,33 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
             # A second recovery pass does not replay or reclassify the task.
             self.assertEqual(after_restart.mark_interrupted_running(), [])
 
+    def test_task_event_timeline_is_append_only_and_ordered(self):
+        store = SQLiteTaskStateStore(":memory:")
+        first = store.append_event(
+            task_id="timeline-1", agent_name="planner",
+            event_type="TASK_STARTED", detail="authorized",
+        )
+        second = store.append_event(
+            task_id="timeline-1", agent_name="planner",
+            event_type="TASK_COMPLETED", detail="verified",
+        )
+        events = store.list_events("timeline-1")
+        self.assertEqual([event["event_id"] for event in events], [first["event_id"], second["event_id"]])
+        self.assertEqual([event["event_type"] for event in events], ["TASK_STARTED", "TASK_COMPLETED"])
+        self.assertEqual(events[1]["detail"], "verified")
+
+    def test_event_timeline_survives_database_reopen(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "events.sqlite3"
+            SQLiteTaskStateStore(database).append_event(
+                task_id="durable-event", agent_name="worker",
+                event_type="AUTHORIZATION_ALLOWED",
+            )
+            reopened = SQLiteTaskStateStore(database)
+            events = reopened.list_events("durable-event")
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0]["event_type"], "AUTHORIZATION_ALLOWED")
+
     def test_invalid_state_record_is_rejected(self):
         store = SQLiteTaskStateStore(":memory:")
         with self.assertRaises(ValueError):
