@@ -1,0 +1,77 @@
+"""Deny-by-default, per-record SAEL gate for BRAHMA memory retrieval.
+
+The caller must supply principal identity from a trusted Runtime bootstrap,
+never from agent-generated task input. Backend results remain inside this
+gateway until each record has independently passed authorization.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Callable
+
+from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import MemoryClassification
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryReadResult:
+    records: tuple[Any, ...]
+    denied_count: int = 0
+
+
+class AuthorizedMemoryGateway:
+    """Retrieve matching long-term memories and authorize each record before return."""
+
+    def __init__(self, *, memory: Any, read_authorizer: Callable[..., Any]) -> None:
+        if memory is None:
+            raise TypeError("A BRAHMA MemoryEngine is required.")
+        if not callable(read_authorizer):
+            raise TypeError("A trusted memory read authorizer is required.")
+        self._memory = memory
+        self._read_authorizer = read_authorizer
+
+    def retrieve(self, query: str, *, principal_id: str) -> MemoryReadResult:
+        if not isinstance(query, str) or not query.strip():
+            return MemoryReadResult(())
+        if not isinstance(principal_id, str) or not principal_id.strip():
+            return MemoryReadResult((), denied_count=1)
+
+        long_term = getattr(self._memory, "long_term", None)
+        recall = getattr(long_term, "recall", None)
+        if not callable(recall):
+            raise TypeError("MemoryEngine must expose long_term.recall(query).")
+
+        # Do not return or expose backend records until policy checks complete.
+        candidates = recall(query)
+        allowed: list[Any] = []
+        denied = 0
+        for record in candidates:
+            metadata = getattr(record, "metadata", None)
+            classification_value = metadata.get("classification") if isinstance(metadata, dict) else None
+            try:
+                classification = MemoryClassification(classification_value)
+            except (TypeError, ValueError):
+                # Legacy/unclassified records are inaccessible by default.
+                denied += 1
+                continue
+
+            uid = getattr(record, "uid", None)
+            if not isinstance(uid, str) or not uid.strip():
+                denied += 1
+                continue
+            resource = f"memory/{classification.value.lower()}/{uid}"
+            try:
+                decision = self._read_authorizer(
+                    action="memory.read",
+                    resource=resource,
+                    principal_id=principal_id,
+                    memory_uid=uid,
+                    classification=classification.value,
+                )
+            except Exception:
+                denied += 1
+                continue
+            if getattr(decision, "allowed", decision) is True:
+                allowed.append(record)
+            else:
+                denied += 1
+        return MemoryReadResult(tuple(allowed), denied_count=denied)
