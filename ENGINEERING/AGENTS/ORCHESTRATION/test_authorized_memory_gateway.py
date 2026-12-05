@@ -2,7 +2,12 @@
 import unittest
 from types import SimpleNamespace
 
-from ENGINEERING.AGENTS.ORCHESTRATION.authorized_memory_gateway import AuthorizedMemoryGateway
+from tempfile import TemporaryDirectory
+
+from ENGINEERING.AGENTS.ORCHESTRATION.authorized_memory_gateway import (
+    AuthorizedMemoryGateway,
+    SQLiteMemoryReadAuditStore,
+)
 
 
 class FakeLongTerm:
@@ -79,6 +84,36 @@ class AuthorizedMemoryGatewayTests(unittest.TestCase):
         self.assertEqual(result.records, ())
         self.assertEqual(result.denied_count, 1)
         self.assertEqual(memory.long_term.queries, [])
+
+    def test_audit_sink_is_required_for_authorized_records(self):
+        item = record("m-1")
+        gateway = AuthorizedMemoryGateway(
+            memory=FakeMemory([item]),
+            read_authorizer=lambda **_: True,
+        )
+        result = gateway.retrieve("query", principal_id="agent-1")
+        self.assertEqual(result.records, ())
+        self.assertEqual(result.denied_count, 1)
+
+    def test_sqlite_audit_survives_reopening_store(self):
+        item = record("m-1")
+        with TemporaryDirectory() as directory:
+            database = f"{directory}/audit.db"
+            sink = SQLiteMemoryReadAuditStore(database)
+            gateway = AuthorizedMemoryGateway(
+                memory=FakeMemory([item]),
+                read_authorizer=lambda **_: True,
+                audit_sink=sink,
+            )
+            result = gateway.retrieve("query", principal_id="agent-1")
+            self.assertEqual(result.records, (item,))
+
+            import sqlite3
+            with sqlite3.connect(database) as connection:
+                rows = connection.execute(
+                    "SELECT principal_id, memory_uid, action, allowed FROM memory_read_audit"
+                ).fetchall()
+            self.assertEqual(rows, [("agent-1", "m-1", "memory.read", 1)])
 
     def test_invalid_query_returns_empty_result(self):
         memory = FakeMemory([record("m-1")])
