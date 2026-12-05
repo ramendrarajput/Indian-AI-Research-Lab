@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from ENGINEERING.MEMORY.memory_access_facade import MemoryAccessFacade
 from ENGINEERING.MEMORY.memory_classification import MemoryClassification
 from ENGINEERING.MEMORY.memory_record import MemoryRecord
-from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import VerifiedExecutionRecord
+from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import VerifiedExecutionRecord, HMACProvenanceKeyring
 
 
 class FakeLongTerm:
@@ -64,6 +64,7 @@ class MemoryAccessFacadeTests(unittest.TestCase):
             mutation_authorizer=lambda **_: True,
             mutation_audit=audit.append,
             write_audit_sink=audit.append,
+            provenance_keyring=HMACProvenanceKeyring(keys={"facade-test-v1": b"F" * 32}, active_key_id="facade-test-v1"),
         )
         return facade, memory, audit
 
