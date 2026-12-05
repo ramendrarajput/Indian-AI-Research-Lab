@@ -335,3 +335,12 @@ Memory security tests:
 - `python -m unittest -v ENGINEERING.MEMORY.test_memory_deduplication`
 
 The authoritative current CI result is the workflow run attached to the commit being reviewed. Historical failures must not be represented as passing verification.
+
+
+## Memory mutation capability boundary
+
+`MemoryAccessFacade` now exposes `update(record)` and `delete(uid)` in addition to authorized retrieval and verified writes. Update and delete require distinct Kernel SAEL actions (`memory.update` and `memory.delete`), are scoped to the record's current classification and UID, and write durable mutation audit events. The update operation rejects classification changes. Authorized reads return defensive copies so an Agent cannot mutate a Memory-owned object in place after a read.
+
+Runtime bootstrap registers `SQLiteMemoryMutationAuditStore` alongside the read audit store. Mutation events follow a `pending` → `success` / `failed` lifecycle. If a final event cannot be written after storage has changed, the pending event remains for reconciliation; this is not an atomic cross-database transaction.
+
+Focused tests: `ENGINEERING.MEMORY.test_memory_access_facade` and `ENGINEERING.CORE.IMPLEMENTATION.test_runtime_memory_access`. The full workflow must pass before this increment is marked CI-verified.
