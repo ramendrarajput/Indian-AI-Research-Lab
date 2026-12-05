@@ -19,7 +19,11 @@ class SQLiteTaskStateStore:
 
     def __init__(self, database: str | Path) -> None:
         self.database = str(database)
-        if self.database != ":memory:":
+        self._memory_connection = (
+            sqlite3.connect(":memory:", timeout=5.0)
+            if self.database == ":memory:" else None
+        )
+        if self._memory_connection is None:
             Path(self.database).parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as connection:
             connection.execute(
@@ -36,7 +40,7 @@ class SQLiteTaskStateStore:
             )
 
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.database, timeout=5.0)
+        connection = self._memory_connection or sqlite3.connect(self.database, timeout=5.0)
         connection.row_factory = sqlite3.Row
         return connection
 
