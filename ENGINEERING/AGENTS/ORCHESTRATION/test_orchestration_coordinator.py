@@ -45,6 +45,8 @@ class CoordinatorDependencyTests(unittest.TestCase):
         class FailingSuccessStore:
             def __init__(self):
                 self.states = []
+            def append_event(self, **_event):
+                return None
             def record(self, **record):
                 self.states.append(record["state"])
                 if record["state"] == "SUCCEEDED":
