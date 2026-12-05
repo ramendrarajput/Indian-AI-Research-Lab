@@ -1,0 +1,61 @@
+"""Deterministic and idempotent Memory deduplication tests."""
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from ENGINEERING.MEMORY.long_term_memory import LongTermMemory
+from ENGINEERING.MEMORY.memory_record import MemoryRecord
+from ENGINEERING.MEMORY.sqlite_storage import SQLiteMemoryStorage
+
+
+class MemoryDeduplicationTests(unittest.TestCase):
+    def test_sqlite_unique_dedupe_key_and_lookup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            storage = SQLiteMemoryStorage(Path(directory) / "memory.db")
+            first = MemoryRecord(content="first", dedupe_key="task:42")
+            storage.save(first)
+            found = storage.get_by_dedupe_key("task:42")
+            self.assertIsNotNone(found)
+            self.assertEqual(found.uid, first.uid)
+            duplicate = MemoryRecord(content="second", dedupe_key="task:42")
+            with self.assertRaises(Exception):
+                storage.save(duplicate)
+            storage.close()
+
+    def test_long_term_add_returns_first_record_for_duplicate_key(self):
+        with tempfile.TemporaryDirectory() as directory:
+            storage = SQLiteMemoryStorage(Path(directory) / "memory.db")
+            memory = object.__new__(LongTermMemory)
+            memory._records = []
+            memory._lock = threading.RLock()
+            memory.storage = storage
+
+            first = MemoryRecord(content="verified result", dedupe_key="task:42")
+            second = MemoryRecord(content="changed duplicate", dedupe_key="task:42")
+            stored_first = memory.add(first)
+            stored_second = memory.add(second)
+
+            self.assertIs(stored_first, first)
+            self.assertIs(stored_second, first)
+            self.assertEqual(memory.size(), 1)
+            self.assertEqual(storage.load_all()[0].content, "verified result")
+            storage.close()
+
+    def test_records_without_dedupe_key_remain_independent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            storage = SQLiteMemoryStorage(Path(directory) / "memory.db")
+            first = MemoryRecord(content="one")
+            second = MemoryRecord(content="one")
+            storage.save(first)
+            storage.save(second)
+            self.assertEqual(len(storage.load_all()), 2)
+            storage.close()
+
+    def test_dedupe_key_validation(self):
+        with self.assertRaises(ValueError):
+            MemoryRecord(content="invalid", dedupe_key=" ")
+
+
+if __name__ == "__main__":
+    unittest.main()
