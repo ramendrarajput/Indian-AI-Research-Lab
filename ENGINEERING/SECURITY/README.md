@@ -32,3 +32,12 @@ These controls apply when the corresponding gateway is used. Direct LongTermMemo
 ## Next security milestone
 
 Introduce a Runtime-owned policy-aware Memory facade, route public read/write/update/delete operations through it, add durable write/update/delete audit events, and test that untrusted Agents cannot access raw storage handles.
+
+
+## Runtime-bound Memory facade
+
+`RuntimeContext.bind_memory_access()` now offers an explicit integration path from a trusted authenticated `Principal` and the Kernel `SecurityManager` to `MemoryAccessFacade`. The facade mediates authorized reads, verified writes, and aggregate summaries. Its read path requires durable SQLite audit success.
+
+This is opt-in bootstrap wiring; it is not automatically activated by the default `RuntimeBuilder`. Default SecurityManager policy remains deny-by-default. Production authentication and policy configuration are still required. The facade is not a sandbox for hostile Python code in the same process, and direct Memory APIs remain available to trusted internal code.
+
+See [Memory Security, Classification & Deduplication](../MEMORY/README.md) and [Runtime Memory Access](../CORE/IMPLEMENTATION/README.md).
