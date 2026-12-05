@@ -19,7 +19,7 @@ class FakeLongTerm:
 class FakeMemoryEngine:
     def __init__(self):
         self.long_term = FakeLongTerm([
-            SimpleNamespace(
+            MemoryRecord(
                 uid="mem-1",
                 classification=MemoryClassification.INTERNAL,
                 metadata={},
