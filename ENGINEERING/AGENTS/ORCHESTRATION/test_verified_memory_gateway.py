@@ -141,25 +141,36 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
         self.assertEqual([r.outcome for r in self.audit], ["pending", "stored"])
 
     def test_terminal_audit_failure_returns_ambiguous_result_without_retry(self):
-        writes = []
-        def audit(record):
-            writes.append(record)
-            if record.outcome == "stored":
-                raise OSError("audit database unavailable")
-        gateway = VerifiedMemoryGateway(
-            memory=self.memory, write_authorizer=lambda **_: True,
-            write_audit_sink=audit, principal_id="agent:test",
-        )
-        result = gateway.store_verified(self.make_record())
-        self.assertFalse(result.stored)
-        self.assertIsNotNone(result.memory_reference)
-        self.assertIn("reconciliation required", result.reason)
-        self.assertEqual(len(self.memory.writes), 1)
-        self.assertEqual([r.outcome for r in writes], ["pending", "stored"])
-        retry = gateway.store_verified(self.make_record())
-        self.assertFalse(retry.stored)
-        self.assertIn("reconciliation required", retry.reason)
-        self.assertEqual(len(self.memory.writes), 1)
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            durable_store = SQLiteMemoryWriteAuditStore(Path(directory) / "audit.db")
+
+            class FailingTerminalAudit:
+                def __call__(self, record):
+                    if record.outcome == "stored":
+                        raise OSError("audit database unavailable")
+                    durable_store(record)
+
+                def has_unresolved_pending(self, task_id):
+                    return durable_store.has_unresolved_pending(task_id)
+
+            gateway = VerifiedMemoryGateway(
+                memory=self.memory, write_authorizer=lambda **_: True,
+                write_audit_sink=FailingTerminalAudit(), principal_id="agent:test",
+            )
+            result = gateway.store_verified(self.make_record())
+            self.assertFalse(result.stored)
+            self.assertIsNotNone(result.memory_reference)
+            self.assertIn("reconciliation required", result.reason)
+            self.assertEqual(len(self.memory.writes), 1)
+            self.assertTrue(durable_store.has_unresolved_pending("task-1"))
+
+            retry = gateway.store_verified(self.make_record())
+            self.assertFalse(retry.stored)
+            self.assertIn("reconciliation required", retry.reason)
+            self.assertEqual(len(self.memory.writes), 1)
 
     def test_sqlite_write_audit_persists_across_reopen(self):
         import tempfile
