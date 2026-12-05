@@ -165,6 +165,8 @@ class SQLiteMemoryMutationAuditStore:
     def __call__(self, record: MemoryMutationAuditRecord) -> None:
         if not isinstance(record, MemoryMutationAuditRecord):
             raise TypeError("record must be a MemoryMutationAuditRecord")
+        if record.outcome not in {"pending", "success", "failed", "denied", "not_found"}:
+            raise ValueError("Unsupported Memory mutation audit outcome")
         with sqlite3.connect(self.database, timeout=10.0) as connection:
             connection.execute("PRAGMA busy_timeout = 10000")
             connection.execute(
