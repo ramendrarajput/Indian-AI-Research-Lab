@@ -161,6 +161,10 @@ class OrchestrationCoordinator(EventPublisher):
         ]
         if len(ids) != len(set(ids)):
             return False
+        if any(task.max_attempts < 1 or task.max_attempts > 5 for task in schedule.tasks):
+            return False
+        if any(task.max_attempts > 1 and not task.idempotent for task in schedule.tasks):
+            return False
         known = set(ids)
         remaining = {
             task.task_id or task.agent_name: set(task.dependencies)
