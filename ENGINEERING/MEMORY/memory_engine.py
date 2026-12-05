@@ -316,6 +316,10 @@ class MemoryEngine:
 
         return self.long_term.update(record)
 
+    def delete_memory(self, uid: str) -> bool:
+        """Delete one Long-Term Memory by UID through its owning layer."""
+        return self.long_term.delete(uid)
+
     # ==========================================================
     # Find Long-Term Memory By UID
     # ==========================================================
