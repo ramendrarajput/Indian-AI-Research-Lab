@@ -24,6 +24,7 @@ Author:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from copy import deepcopy
 from typing import Any
 from uuid import uuid4
 
@@ -45,6 +46,8 @@ class OrchestrationContext:
     session_id: str = field(default_factory=lambda: str(uuid4()))
 
     orchestration_id: str = field(default_factory=lambda: str(uuid4()))
+
+    task_id: str | None = None
 
     # -------------------------------------------------------------------------
     # Observation
@@ -97,6 +100,36 @@ class OrchestrationContext:
     metadata: dict[str, Any] = field(default_factory=dict)
 
     # =========================================================================
+    def fork_for_task(self, task_id: str) -> "OrchestrationContext":
+        """Create an isolated task context preserving session identity.
+
+        Mutable cognitive state and working collections are deep-copied. If a
+        value cannot be copied safely, fail closed rather than silently share
+        mutable state between agents.
+        """
+        if not task_id or not task_id.strip():
+            raise ValueError("task_id must not be empty")
+
+        return OrchestrationContext(
+            session_id=self.session_id,
+            orchestration_id=self.orchestration_id,
+            task_id=task_id,
+            observation=deepcopy(self.observation),
+            objective=deepcopy(self.objective),
+            reasoning=deepcopy(self.reasoning),
+            planning=deepcopy(self.planning),
+            execution=deepcopy(self.execution),
+            reflection=deepcopy(self.reflection),
+            learning=deepcopy(self.learning),
+            memory=deepcopy(self.memory),
+            knowledge=deepcopy(self.knowledge),
+            active_agents=[],
+            completed_agents=[],
+            failed_agents=[],
+            environment=deepcopy(self.environment),
+            constraints=deepcopy(self.constraints),
+            metadata=deepcopy(self.metadata),
+        )
     # Agent Tracking
     # =========================================================================
 
@@ -196,6 +229,7 @@ class OrchestrationContext:
         Reset runtime information while preserving identity.
         """
 
+        self.task_id = None
         self.observation = None
         self.objective = None
 
