@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
+from pathlib import Path
 
 
 @dataclass(slots=True)
@@ -64,6 +65,62 @@ class RuntimeContext:
 
     def resolve(self, name: str) -> Any:
         return self.shared_objects.get(name)
+
+    def bind_memory_access(
+        self,
+        *,
+        memory: Any,
+        principal: Any,
+        audit_database: str | Path = "memory_read_audit.db",
+    ) -> Any:
+        """Bind the Memory facade using a trusted principal and Kernel SAEL.
+
+        The caller must supply the authenticated principal obtained from the
+        Runtime's trusted authentication/bootstrap boundary. No principal is
+        inferred from agent-controlled input. An unconfigured SecurityManager
+        remains deny-by-default because it has no matching policy rules.
+        """
+        from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
+            AuthorizationRequest,
+            Principal,
+        )
+        from ENGINEERING.MEMORY.memory_access_facade import MemoryAccessFacade
+        from ENGINEERING.AGENTS.ORCHESTRATION.authorized_memory_gateway import (
+            SQLiteMemoryReadAuditStore,
+        )
+
+        if not isinstance(principal, Principal):
+            raise TypeError("principal must be a trusted SecurityManager Principal")
+        if not principal.authenticated:
+            raise PermissionError("Memory access requires an authenticated principal")
+        if self.security_manager is None:
+            raise RuntimeError("Kernel SecurityManager is unavailable")
+        if self.security_manager.health() != "healthy":
+            raise RuntimeError("Kernel SecurityManager is not healthy")
+
+        def authorize(**request: Any) -> Any:
+            if request.get("principal_id") not in (None, principal.principal_id):
+                raise PermissionError("Requested principal does not match Runtime principal")
+            return self.security_manager.authorize(
+                AuthorizationRequest(
+                    principal=principal,
+                    action=request["action"],
+                    resource=request["resource"],
+                )
+            )
+
+        audit_store = SQLiteMemoryReadAuditStore(audit_database)
+        facade = MemoryAccessFacade(
+            memory=memory,
+            principal_id=principal.principal_id,
+            read_authorizer=authorize,
+            write_authorizer=authorize,
+            audit_sink=audit_store,
+        )
+        self.memory_manager = facade
+        self.register("memory_access_facade", facade)
+        self.register("memory_read_audit_store", audit_store)
+        return facade
 
     def clear(self) -> None:
         self.state.clear()
