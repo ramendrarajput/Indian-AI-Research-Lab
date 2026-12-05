@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import json
 import sqlite3
+import hashlib
 from typing import Any, Callable, Protocol
 
 from ENGINEERING.MEMORY.memory_classification import MemoryClassification
@@ -45,6 +46,7 @@ class MemoryWriteAuditRecord:
     outcome: str
     reason: str
     timestamp: datetime
+    idempotency_key: str = ""
 
 
 class SQLiteMemoryWriteAuditStore:
@@ -67,9 +69,13 @@ class SQLiteMemoryWriteAuditStore:
                     authorization_reference TEXT NOT NULL,
                     outcome TEXT NOT NULL,
                     reason TEXT NOT NULL,
-                    timestamp TEXT NOT NULL
+                    timestamp TEXT NOT NULL,
+                    idempotency_key TEXT NOT NULL DEFAULT ''
                 )
             """)
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(memory_write_audit)")}
+            if "idempotency_key" not in columns:
+                connection.execute("ALTER TABLE memory_write_audit ADD COLUMN idempotency_key TEXT NOT NULL DEFAULT ''")
             connection.commit()
 
     def __call__(self, record: MemoryWriteAuditRecord) -> None:
@@ -83,13 +89,13 @@ class SQLiteMemoryWriteAuditStore:
                 INSERT INTO memory_write_audit (
                     principal_id, task_id, agent_name, classification,
                     provenance_reference, authorization_reference,
-                    outcome, reason, timestamp
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    outcome, reason, timestamp, idempotency_key
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 record.principal_id, record.task_id, record.agent_name,
                 record.classification, record.provenance_reference,
                 record.authorization_reference, record.outcome,
-                record.reason, record.timestamp.isoformat(),
+                record.reason, record.timestamp.isoformat(), record.idempotency_key,
             ))
             connection.commit()
 
@@ -129,7 +135,7 @@ class SQLiteMemoryWriteAuditStore:
             rows = connection.execute(f"""
                 SELECT principal_id, task_id, agent_name, classification,
                        provenance_reference, authorization_reference,
-                       outcome, reason, timestamp
+                       outcome, reason, timestamp, idempotency_key
                 FROM memory_write_audit {where}
                 ORDER BY id DESC LIMIT ?
             """, (*parameters, limit)).fetchall()
@@ -140,6 +146,7 @@ class SQLiteMemoryWriteAuditStore:
             authorization_reference=row["authorization_reference"],
             outcome=row["outcome"], reason=row["reason"],
             timestamp=datetime.fromisoformat(row["timestamp"]),
+            idempotency_key=row["idempotency_key"],
         ) for row in rows]
 
 
@@ -165,6 +172,20 @@ class VerifiedMemoryGateway:
         self._write_audit_sink = write_audit_sink
         self._principal_id = principal_id
 
+    @staticmethod
+    def _idempotency_key(record: VerifiedExecutionRecord) -> str:
+        content = record.output if isinstance(record.output, str) else json.dumps(
+            record.output, ensure_ascii=False, sort_keys=True, default=str
+        )
+        payload = json.dumps({
+            "task_id": record.task_id,
+            "agent_name": record.agent_name,
+            "source": "verified-agent-execution",
+            "content": content.strip(),
+            "classification": record.classification.value,
+        }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
     def _audit(self, record: VerifiedExecutionRecord, outcome: str, reason: str) -> bool:
         if self._write_audit_sink is None:
             return False
@@ -179,6 +200,7 @@ class VerifiedMemoryGateway:
                 outcome=outcome,
                 reason=reason,
                 timestamp=datetime.now(timezone.utc),
+                idempotency_key=self._idempotency_key(record),
             ))
             return True
         except Exception:
@@ -249,6 +271,7 @@ class VerifiedMemoryGateway:
                     content, metadata=metadata,
                     source="verified-agent-execution",
                     classification=record.classification,
+                    dedupe_key=self._idempotency_key(record),
                 )
             else:
                 reference = self._memory.store(record.output, metadata=metadata)
