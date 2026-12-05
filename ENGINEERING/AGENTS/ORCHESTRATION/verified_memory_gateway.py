@@ -10,11 +10,7 @@ from enum import Enum
 import json
 from typing import Any, Callable, Protocol
 
-
-class MemoryClassification(str, Enum):
-    INTERNAL = "INTERNAL"
-    CONFIDENTIAL = "CONFIDENTIAL"
-    RESTRICTED = "RESTRICTED"
+from ENGINEERING.MEMORY.memory_classification import MemoryClassification
 
 
 @dataclass(frozen=True, slots=True)
