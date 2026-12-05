@@ -21,6 +21,42 @@ class FakeMemory:
         return "memory-ref-1"
 
 
+def _multiprocess_claim_intent(database, barrier, results):
+    """Child-process target: independently open the audit DB and claim one task."""
+    from datetime import datetime, timezone
+    store = SQLiteMemoryWriteAuditStore(database)
+    record = MemoryWriteAuditRecord(
+        principal_id="agent:process-test", task_id="task-process-race",
+        agent_name="research-agent", classification="INTERNAL",
+        provenance_reference="source://process-race",
+        authorization_reference="sael-process-race",
+        outcome="pending", reason="authorized_write_intent",
+        timestamp=datetime.now(timezone.utc), idempotency_key="process-race-key",
+    )
+    barrier.wait(timeout=10)
+    results.put(store.begin_intent(record))
+
+
+def _multiprocess_crash_after_intent(database, ready):
+    """Persist an intent, signal parent, then terminate without a terminal event."""
+    import os
+    from datetime import datetime, timezone
+    store = SQLiteMemoryWriteAuditStore(database)
+    record = MemoryWriteAuditRecord(
+        principal_id="agent:crash-test", task_id="task-process-crash",
+        agent_name="research-agent", classification="INTERNAL",
+        provenance_reference="source://crash",
+        authorization_reference="sael-crash",
+        outcome="pending", reason="authorized_write_intent",
+        timestamp=datetime.now(timezone.utc), idempotency_key="process-crash-key",
+    )
+    if not store.begin_intent(record):
+        os._exit(3)
+    ready.set()
+    os._exit(0)
+
+
+
 class VerifiedMemoryGatewayTests(unittest.TestCase):
     def setUp(self):
         self.memory = FakeMemory()
@@ -229,6 +265,67 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
             self.assertEqual(
                 len(SQLiteMemoryWriteAuditStore(Path(directory) / "audit.db").list_records(task_id="task-race")),
                 1,
+            )
+
+    def test_sqlite_begin_intent_is_atomic_across_processes(self):
+        import multiprocessing
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            database = str(Path(directory) / "audit.db")
+            SQLiteMemoryWriteAuditStore(database)
+            context = multiprocessing.get_context("spawn")
+            barrier = context.Barrier(2)
+            results = context.Queue()
+            processes = [
+                context.Process(target=_multiprocess_claim_intent, args=(database, barrier, results))
+                for _ in range(2)
+            ]
+            for process in processes:
+                process.start()
+            for process in processes:
+                process.join(timeout=15)
+            for process in processes:
+                if process.is_alive():
+                    process.terminate()
+                    process.join(timeout=5)
+            self.assertEqual([process.exitcode for process in processes], [0, 0])
+            outcomes = sorted([results.get(timeout=3), results.get(timeout=3)])
+            self.assertEqual(outcomes, [False, True])
+            records = SQLiteMemoryWriteAuditStore(database).list_records(task_id="task-process-race")
+            self.assertEqual(len(records), 1)
+            self.assertEqual(records[0].outcome, "pending")
+
+    def test_crashed_process_leaves_pending_intent_and_retry_blocked(self):
+        import multiprocessing
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            database = str(Path(directory) / "audit.db")
+            store = SQLiteMemoryWriteAuditStore(database)
+            context = multiprocessing.get_context("spawn")
+            ready = context.Event()
+            process = context.Process(target=_multiprocess_crash_after_intent, args=(database, ready))
+            process.start()
+            self.assertTrue(ready.wait(timeout=10))
+            process.join(timeout=10)
+            self.assertEqual(process.exitcode, 0)
+            self.assertTrue(store.has_unresolved_pending("task-process-crash"))
+
+            from datetime import datetime, timezone
+            retry = MemoryWriteAuditRecord(
+                principal_id="agent:retry", task_id="task-process-crash",
+                agent_name="research-agent", classification="INTERNAL",
+                provenance_reference="source://crash",
+                authorization_reference="sael-crash",
+                outcome="pending", reason="retry_attempt",
+                timestamp=datetime.now(timezone.utc), idempotency_key="process-crash-key",
+            )
+            self.assertFalse(store.begin_intent(retry))
+            self.assertEqual(
+                len(store.list_records(task_id="task-process-crash")), 1
             )
 
     def test_reconciler_marks_authoritative_memory_match_as_stored(self):
