@@ -126,6 +126,102 @@ class SQLiteMemoryReadAuditStore:
         ]
 
 
+
+@dataclass(frozen=True, slots=True)
+class MemoryMutationAuditRecord:
+    principal_id: str
+    memory_uid: str
+    action: str
+    resource: str
+    outcome: str
+    reason: str
+    timestamp: datetime
+
+
+class SQLiteMemoryMutationAuditStore:
+    """Durable append-only intent/outcome journal for Memory mutations."""
+
+    def __init__(self, database: str | Path = "memory_mutation_audit.db") -> None:
+        self.database = str(database)
+        with sqlite3.connect(self.database, timeout=10.0) as connection:
+            connection.execute("PRAGMA busy_timeout = 10000")
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS memory_mutation_audit (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    principal_id TEXT NOT NULL,
+                    memory_uid TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    resource TEXT NOT NULL,
+                    outcome TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    timestamp TEXT NOT NULL
+                )
+                """
+            )
+            connection.commit()
+
+    def __call__(self, record: MemoryMutationAuditRecord) -> None:
+        if not isinstance(record, MemoryMutationAuditRecord):
+            raise TypeError("record must be a MemoryMutationAuditRecord")
+        with sqlite3.connect(self.database, timeout=10.0) as connection:
+            connection.execute("PRAGMA busy_timeout = 10000")
+            connection.execute(
+                """
+                INSERT INTO memory_mutation_audit (
+                    principal_id, memory_uid, action, resource,
+                    outcome, reason, timestamp
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record.principal_id, record.memory_uid, record.action,
+                    record.resource, record.outcome, record.reason,
+                    record.timestamp.isoformat(),
+                ),
+            )
+            connection.commit()
+
+    def list_records(
+        self, *, principal_id: str | None = None,
+        memory_uid: str | None = None, limit: int = 100,
+    ) -> list[MemoryMutationAuditRecord]:
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 1000:
+            raise ValueError("limit must be an integer between 1 and 1000")
+        clauses: list[str] = []
+        parameters: list[Any] = []
+        for column, value in (("principal_id", principal_id), ("memory_uid", memory_uid)):
+            if value is not None:
+                if not isinstance(value, str) or not value.strip():
+                    raise ValueError(f"{column} must be a non-empty string")
+                clauses.append(f"{column} = ?")
+                parameters.append(value)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with sqlite3.connect(self.database, timeout=10.0) as connection:
+            connection.row_factory = sqlite3.Row
+            rows = connection.execute(
+                f"""
+                SELECT principal_id, memory_uid, action, resource,
+                       outcome, reason, timestamp
+                FROM memory_mutation_audit
+                {where}
+                ORDER BY id DESC LIMIT ?
+                """,
+                (*parameters, limit),
+            ).fetchall()
+        return [
+            MemoryMutationAuditRecord(
+                principal_id=row["principal_id"],
+                memory_uid=row["memory_uid"],
+                action=row["action"],
+                resource=row["resource"],
+                outcome=row["outcome"],
+                reason=row["reason"],
+                timestamp=datetime.fromisoformat(row["timestamp"]),
+            )
+            for row in rows
+        ]
+
+
 class AuthorizedMemoryGateway:
     """Retrieve matching long-term memories and authorize each record before return."""
 
