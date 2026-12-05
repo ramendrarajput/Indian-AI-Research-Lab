@@ -231,6 +231,15 @@ class SQLiteMemoryStorage(MemoryStorage):
             for row in rows
         ]
 
+    def delete(self, uid: str) -> bool:
+        """Delete one persistent Memory record by its stable UID."""
+        if not isinstance(uid, str) or not uid.strip():
+            raise ValueError("uid must be a non-empty string")
+        self.cursor.execute("DELETE FROM memories WHERE uid = ?", (uid,))
+        deleted = self.cursor.rowcount > 0
+        self.connection.commit()
+        return deleted
+
     # ==========================================================
     # Delete All Memories
     # ==========================================================
