@@ -35,6 +35,7 @@ Future
 from __future__ import annotations
 
 from collections import defaultdict
+from collections import Counter
 from typing import DefaultDict
 
 from ENGINEERING.CORE.EVENTBUS.event import Event
@@ -62,6 +63,11 @@ class EventBus:
         #
 
         self._history: list[Event] = []
+        self._statistics = {
+            "published_events": 0,
+            "events_by_type": Counter(),
+            "events_by_source": Counter(),
+        }
 
     # ==========================================================
     # Subscribe
@@ -118,6 +124,9 @@ class EventBus:
         #
 
         self._history.append(event)
+        self._statistics["published_events"] += 1
+        self._statistics["events_by_type"][event.event_type] += 1
+        self._statistics["events_by_source"][event.source] += 1
         from ENGINEERING.CORE.EVENTBUS.history import runtime_event_history
 
         runtime_event_history.add(event)
@@ -153,6 +162,11 @@ class EventBus:
     def clear_history(self) -> None:
 
         self._history.clear()
+        self._statistics = {
+            "published_events": 0,
+            "events_by_type": Counter(),
+            "events_by_source": Counter(),
+        }
 
     # ==========================================================
     # Statistics
