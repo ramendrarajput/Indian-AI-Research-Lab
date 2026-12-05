@@ -135,6 +135,62 @@ class SQLiteMemoryWriteAuditStore:
             connection.commit()
         return True
 
+    def resolve_pending_atomically(self, task_id: str, resolver: Callable[[MemoryWriteAuditRecord], tuple[str, str]]) -> str:
+        """Resolve a pending intent while excluding concurrent SQLite task claims."""
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError("task_id must be a non-empty string")
+        if not callable(resolver):
+            raise TypeError("resolver must be callable")
+        with sqlite3.connect(self.database, timeout=10.0, isolation_level=None) as connection:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA busy_timeout = 10000")
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute("""
+                SELECT principal_id, task_id, agent_name, classification,
+                       provenance_reference, authorization_reference,
+                       outcome, reason, timestamp, idempotency_key
+                FROM memory_write_audit
+                WHERE task_id = ? AND outcome = 'pending'
+                  AND id > COALESCE((
+                      SELECT MAX(id) FROM memory_write_audit
+                      WHERE task_id = ? AND outcome IN ('stored', 'denied', 'reconciled_absent')
+                  ), 0)
+                ORDER BY id DESC LIMIT 1
+            """, (task_id, task_id)).fetchone()
+            if row is None:
+                connection.rollback()
+                return "no_pending_intent"
+            pending = MemoryWriteAuditRecord(
+                principal_id=row["principal_id"], task_id=row["task_id"],
+                agent_name=row["agent_name"], classification=row["classification"],
+                provenance_reference=row["provenance_reference"],
+                authorization_reference=row["authorization_reference"],
+                outcome=row["outcome"], reason=row["reason"],
+                timestamp=datetime.fromisoformat(row["timestamp"]),
+                idempotency_key=row["idempotency_key"],
+            )
+            outcome, reason = resolver(pending)
+            if outcome == "manual_review_required":
+                connection.rollback()
+                return outcome
+            if outcome not in {"stored", "reconciled_absent"}:
+                connection.rollback()
+                raise ValueError("Resolver returned unsupported terminal outcome")
+            connection.execute("""
+                INSERT INTO memory_write_audit (
+                    principal_id, task_id, agent_name, classification,
+                    provenance_reference, authorization_reference,
+                    outcome, reason, timestamp, idempotency_key
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                pending.principal_id, pending.task_id, pending.agent_name,
+                pending.classification, pending.provenance_reference,
+                pending.authorization_reference, outcome, reason,
+                datetime.now(timezone.utc).isoformat(), pending.idempotency_key,
+            ))
+            connection.commit()
+        return "stored_reconciled" if outcome == "stored" else "absent_retry_may_be_authorized"
+
     def has_unresolved_pending(self, task_id: str) -> bool:
         """Return whether a task has a pending intent without a later terminal outcome."""
         if not isinstance(task_id, str) or not task_id.strip():
@@ -200,49 +256,26 @@ class TrustedMemoryWriteReconciler:
     def reconcile_task(self, task_id: str) -> str:
         if not isinstance(task_id, str) or not task_id.strip():
             raise ValueError("task_id must be a non-empty string")
-        if not self._audit.has_unresolved_pending(task_id):
-            return "no_pending_intent"
 
-        records = self._audit.list_records(task_id=task_id, limit=1000)
-        pending = next((item for item in records if item.outcome == "pending"), None)
-        if pending is None or not pending.idempotency_key:
-            return "manual_review_required"
+        def verify(pending: MemoryWriteAuditRecord) -> tuple[str, str]:
+            if not pending.idempotency_key:
+                return "manual_review_required", "missing_idempotency_key"
+            memory_record = self._memory.get_long_term_by_dedupe_key(pending.idempotency_key)
+            if memory_record is None:
+                return "reconciled_absent", "authoritative_memory_lookup_absent"
+            metadata = getattr(memory_record, "metadata", None)
+            expected = {
+                "task_id": pending.task_id,
+                "agent_name": pending.agent_name,
+                "classification": pending.classification,
+                "authorization_reference": pending.authorization_reference,
+                "source_provenance": pending.provenance_reference,
+            }
+            if not isinstance(metadata, dict) or any(metadata.get(key) != value for key, value in expected.items()):
+                return "manual_review_required", "authoritative_memory_metadata_mismatch"
+            return "stored", "reconciled_authoritative_memory_match"
 
-        memory_record = self._memory.get_long_term_by_dedupe_key(pending.idempotency_key)
-        if memory_record is None:
-            # This terminal outcome means the authoritative dedupe index was
-            # checked successfully and no side effect exists; a fresh attempt
-            # may now be considered by the normal authorization path.
-            self._audit(MemoryWriteAuditRecord(
-                principal_id=pending.principal_id, task_id=pending.task_id,
-                agent_name=pending.agent_name, classification=pending.classification,
-                provenance_reference=pending.provenance_reference,
-                authorization_reference=pending.authorization_reference,
-                outcome="reconciled_absent", reason="authoritative_memory_lookup_absent",
-                timestamp=datetime.now(timezone.utc), idempotency_key=pending.idempotency_key,
-            ))
-            return "absent_retry_may_be_authorized"
-
-        metadata = getattr(memory_record, "metadata", None)
-        expected = {
-            "task_id": pending.task_id,
-            "agent_name": pending.agent_name,
-            "classification": pending.classification,
-            "authorization_reference": pending.authorization_reference,
-            "source_provenance": pending.provenance_reference,
-        }
-        if not isinstance(metadata, dict) or any(metadata.get(key) != value for key, value in expected.items()):
-            return "manual_review_required"
-
-        self._audit(MemoryWriteAuditRecord(
-            principal_id=pending.principal_id, task_id=pending.task_id,
-            agent_name=pending.agent_name, classification=pending.classification,
-            provenance_reference=pending.provenance_reference,
-            authorization_reference=pending.authorization_reference,
-            outcome="stored", reason="reconciled_authoritative_memory_match",
-            timestamp=datetime.now(timezone.utc), idempotency_key=pending.idempotency_key,
-        ))
-        return "stored_reconciled"
+        return self._audit.resolve_pending_atomically(task_id, verify)
 
 
 class IMemoryWriter(Protocol):
