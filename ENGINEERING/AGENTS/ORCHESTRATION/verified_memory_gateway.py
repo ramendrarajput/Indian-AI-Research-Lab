@@ -154,8 +154,8 @@ class TrustedMemoryWriteReconciler:
     """Resolve one ambiguous task intent only against authoritative Memory storage."""
 
     def __init__(self, *, memory: Any, audit_store: SQLiteMemoryWriteAuditStore) -> None:
-        if memory is None or not callable(getattr(memory, "get_long_term_by_dedupe_key", None)):
-            raise TypeError("MemoryEngine with authoritative dedupe-key lookup is required.")
+        if memory is None or not callable(getattr(memory, "remember_verified", None)) or not callable(getattr(memory, "get_long_term_by_dedupe_key", None)):
+            raise TypeError("Native MemoryEngine with verified dedupe-key persistence and lookup is required.")
         if not isinstance(audit_store, SQLiteMemoryWriteAuditStore):
             raise TypeError("A trusted SQLiteMemoryWriteAuditStore is required.")
         self._memory = memory
