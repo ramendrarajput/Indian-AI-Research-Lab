@@ -57,6 +57,20 @@ def _multiprocess_crash_after_intent(database, ready):
 
 
 
+def _provenance_digest(task_id, agent_name, classification, source_provenance, authorization_reference):
+    import hashlib
+    import json
+    payload = {
+        "task_id": task_id,
+        "agent_name": agent_name,
+        "classification": classification,
+        "source_provenance": source_provenance.strip(),
+        "authorization_reference": authorization_reference.strip(),
+    }
+    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 class VerifiedMemoryGatewayTests(unittest.TestCase):
     def setUp(self):
         self.memory = FakeMemory()
@@ -92,6 +106,7 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
         self.assertEqual(metadata["trust_level"], "VERIFIED")
         self.assertEqual(metadata["task_id"], "task-1")
         self.assertEqual(metadata["authorization_reference"], "sael-decision-17")
+        self.assertEqual(metadata["provenance_integrity_sha256"], self.gateway._provenance_digest(self.make_record()))
         self.assertEqual(self.calls[0]["action"], "memory.write")
 
     def test_unverified_record_never_reaches_authorizer_or_memory(self):
@@ -351,6 +366,7 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
                     "classification": "INTERNAL",
                     "authorization_reference": "sael-race",
                     "source_provenance": "source://race",
+                    "provenance_integrity_sha256": _provenance_digest("task-race-reconcile", "research-agent", "INTERNAL", "source://race", "sael-race"),
                 })
 
         with tempfile.TemporaryDirectory() as directory:
@@ -363,6 +379,7 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
                 authorization_reference="sael-race", outcome="pending",
                 reason="authorized_write_intent", timestamp=datetime.now(timezone.utc),
                 idempotency_key="race-reconcile-key",
+                provenance_digest=_provenance_digest("task-race-reconcile", "research-agent", "INTERNAL", "source://race", "sael-race"),
             ))
             entered, release = threading.Event(), threading.Event()
             reconciler = TrustedMemoryWriteReconciler(
@@ -424,12 +441,14 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
                 outcome="pending", reason="authorized_write_intent",
                 timestamp=__import__("datetime").datetime.now(__import__("datetime").timezone.utc),
                 idempotency_key=key,
+                provenance_digest=gateway._provenance_digest(record),
             ))
             memory.remember_verified('{"answer": 42}', metadata={
                 "task_id": record.task_id, "agent_name": record.agent_name,
                 "classification": record.classification.value,
                 "authorization_reference": record.authorization_reference,
                 "source_provenance": record.source_provenance,
+                "provenance_integrity_sha256": gateway._provenance_digest(record),
             }, dedupe_key=key)
             reconciler = TrustedMemoryWriteReconciler(memory=memory, audit_store=store)
             self.assertEqual(reconciler.reconcile_task("task-1"), "stored_reconciled")
@@ -456,6 +475,8 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
                 authorization_reference="sael-decision-17",
                 outcome="pending", reason="authorized_write_intent",
                 timestamp=datetime.now(timezone.utc), idempotency_key="stable-key",
+                provenance_digest=_provenance_digest("task-review", "research-agent", "INTERNAL", "source://report-1", "sael-decision-17"),
+                provenance_digest=_provenance_digest("task-absent", "research-agent", "INTERNAL", "source://report-1", "sael-decision-17"),
             ))
             reconciler = TrustedMemoryWriteReconciler(memory=NativeMemory(), audit_store=store)
             self.assertEqual(reconciler.reconcile_task("task-absent"), "absent_retry_may_be_authorized")
