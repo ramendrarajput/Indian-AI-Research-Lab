@@ -38,6 +38,12 @@ class FakeMemoryEngine:
     def get_long_term_by_uid(self, uid):
         return next((item for item in self.long_term.records if item.uid == uid), None)
 
+    def get_long_term_by_dedupe_key(self, dedupe_key):
+        return next(
+            (item for item in self.long_term.records if item.dedupe_key == dedupe_key),
+            None,
+        )
+
     def update_memory(self, record):
         for index, item in enumerate(self.long_term.records):
             if item.uid == record.uid:
@@ -93,6 +99,7 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
             self.assertIs(context.resolve("memory_access_facade"), facade)
             self.assertIsNotNone(context.resolve("memory_read_audit_store"))
             self.assertIsNotNone(context.resolve("memory_write_audit_store"))
+            self.assertIsNotNone(context.resolve("memory_write_reconciler"))
 
     def test_runtime_sael_authorizes_update_and_delete_with_durable_audit(self):
         principal = Principal(
