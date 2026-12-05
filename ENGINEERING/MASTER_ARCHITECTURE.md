@@ -538,3 +538,10 @@ Authorized Memory reads require a successful SQLite audit write before an allowe
 This architecture is not yet a claim that every direct LongTermMemory or SQLite API is SAEL-protected. The next security milestone is a Runtime-owned policy-aware Memory facade that mediates every public operation and prevents untrusted Agents from receiving raw storage handles.
 
 Implementation details and current test status are maintained in [Memory Security, Classification & Deduplication](MEMORY/README.md).
+
+
+## Runtime-issued Memory capability
+
+The Runtime may issue `MemoryAccessFacade` as a narrow capability to Agents. It is bound to one authenticated Kernel `Principal` and delegates `memory.read` and `memory.write` authorization to the Kernel SecurityManager. It provides audited retrieval, verified writes, and aggregate summaries; raw storage handles are not part of its public interface.
+
+The default RuntimeBuilder does not automatically bind this facade. Trusted authentication and policy bootstrap must occur first. Direct Memory APIs remain trusted-internal interfaces until all consumers have migrated. See [Runtime Memory Security](MEMORY/README.md).
