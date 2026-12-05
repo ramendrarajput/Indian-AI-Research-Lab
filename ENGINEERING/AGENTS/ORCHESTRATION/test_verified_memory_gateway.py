@@ -187,6 +187,50 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
             records = SQLiteMemoryWriteAuditStore(path).list_records(task_id="task-1")
             self.assertEqual([item.outcome for item in records], ["stored", "pending"])
 
+    def test_sqlite_begin_intent_is_atomic_across_threads(self):
+        import tempfile
+        import threading
+        from pathlib import Path
+        from datetime import datetime, timezone
+
+        with tempfile.TemporaryDirectory() as directory:
+            store_a = SQLiteMemoryWriteAuditStore(Path(directory) / "audit.db")
+            store_b = SQLiteMemoryWriteAuditStore(Path(directory) / "audit.db")
+            record = MemoryWriteAuditRecord(
+                principal_id="agent:test", task_id="task-race",
+                agent_name="research-agent", classification="INTERNAL",
+                provenance_reference="source://race",
+                authorization_reference="sael-race",
+                outcome="pending", reason="authorized_write_intent",
+                timestamp=datetime.now(timezone.utc), idempotency_key="race-key",
+            )
+            barrier = threading.Barrier(2)
+            outcomes = []
+            errors = []
+
+            def claim(store):
+                try:
+                    barrier.wait()
+                    outcomes.append(store.begin_intent(record))
+                except Exception as exc:
+                    errors.append(exc)
+
+            threads = [
+                threading.Thread(target=claim, args=(store_a,)),
+                threading.Thread(target=claim, args=(store_b,)),
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=5)
+
+            self.assertEqual(errors, [])
+            self.assertEqual(sorted(outcomes), [False, True])
+            self.assertEqual(
+                len(SQLiteMemoryWriteAuditStore(Path(directory) / "audit.db").list_records(task_id="task-race")),
+                1,
+            )
+
     def test_reconciler_marks_authoritative_memory_match_as_stored(self):
         import tempfile
         from pathlib import Path
