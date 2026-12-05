@@ -21,6 +21,7 @@ from ENGINEERING.UI.pages.ai_chat import AI_Chatbot
 from ENGINEERING.UI.pages.image_to_video import Image_2_video
 from ENGINEERING.UI.pages.wikipedia import Mypedia
 from ENGINEERING.UI.navigation import render_sidebar
+from ENGINEERING.UI.authentication import require_authenticated_user
 from ENGINEERING.UI.pages.image_generation import (
     IT_2_Image,
     IT_2_Image2,
@@ -41,6 +42,8 @@ def Automation():
 
 def main():
     try:
+        # All pages behind the same verified login gate.
+        principal = require_authenticated_user()
         selected_app = render_sidebar()
         if selected_app == None:
             welcome()

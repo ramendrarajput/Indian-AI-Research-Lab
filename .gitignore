@@ -58,3 +58,7 @@ ENGINEERING/CORE/RUNTIME/runtime_metadata.json
 ENGINEERING/MEMORY/memory_engine1.py
 ENGINEERING/MEMORY/long_term_memory1.py
 ENGINEERING/MEMORY/sqlite_storage1.py
+# BRAHMA identity, audit and approval databases (contain security metadata)
+data/*.sqlite3
+data/*.sqlite3-wal
+data/*.sqlite3-shm

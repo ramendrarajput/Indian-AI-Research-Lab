@@ -10,9 +10,14 @@ it never executes the Runtime.
 from __future__ import annotations
 
 import uuid
+import os
+import json
 
 from .runtime_context import RuntimeContext
-from .security_manager import SecurityManager
+from .security_manager import SecurityManager, PolicyRule
+from .identity_auth import IdentityAuthService
+from .security_integrations import SQLiteAuditSink, SignedApprovalProvider
+from .security_boundary import ExecutionGuard
 
 
 class RuntimeBuilder:
@@ -56,8 +61,44 @@ class RuntimeBuilder:
         context.storage_manager = None
 
     def _build_security(self, context: RuntimeContext) -> None:
-        # Safe baseline: no grants are configured, so authorization denies by default.
-        context.security_manager = SecurityManager()
+        # Safe baseline: no grants are configured. Without a signing key, the
+        # SecurityManager has no principal verifier and denies all authenticated
+        # requests rather than trusting a caller-supplied boolean.
+        signing_key = os.getenv("BRAHMA_AUTH_SIGNING_KEY")
+        audit_path = os.getenv("BRAHMA_SECURITY_AUDIT_DB", "data/security_audit.sqlite3")
+        audit_sink = SQLiteAuditSink(audit_path)
+        approval_key = os.getenv("BRAHMA_APPROVAL_SIGNING_KEY")
+        approval_provider = (
+            SignedApprovalProvider(
+                os.getenv("BRAHMA_APPROVAL_DB", "data/security_approvals.sqlite3"),
+                approval_key,
+            ) if approval_key else None
+        )
+        verifier = None
+        if signing_key:
+            context.identity_auth = IdentityAuthService(
+                os.getenv("BRAHMA_AUTH_DB", "data/identity.sqlite3"),
+                signing_key=signing_key,
+            )
+            verifier = context.identity_auth.verify_access_token
+        policy_path = os.getenv("BRAHMA_AUTH_POLICY_FILE")
+        rules = ()
+        if policy_path:
+            with open(policy_path, "r", encoding="utf-8") as policy_file:
+                raw_rules = json.load(policy_file)
+            if not isinstance(raw_rules, list):
+                raise RuntimeError("BRAHMA_AUTH_POLICY_FILE must contain a JSON list")
+            try:
+                rules = tuple(PolicyRule(**item) for item in raw_rules)
+            except (TypeError, ValueError) as exc:
+                raise RuntimeError("Invalid BRAHMA authorization policy file") from exc
+        context.security_manager = SecurityManager(
+            rules=rules,
+            approval_provider=approval_provider,
+            audit_sink=audit_sink,
+            principal_verifier=verifier,
+        )
+        context.execution_guard = ExecutionGuard(context.security_manager)
 
     def _build_observability(self, context: RuntimeContext) -> None:
         context.logger = None
