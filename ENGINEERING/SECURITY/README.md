@@ -23,6 +23,7 @@ Current implemented controls on the agentic execution branch include:
 - shared `MemoryClassification` values (`INTERNAL`, `CONFIDENTIAL`, `RESTRICTED`);
 - a validated classification field persisted by SQLite with a legacy-schema migration;
 - `VerifiedMemoryGateway` write authorization for verified outcomes;
+- `MemoryAccessFacade` per-record `memory.update` and `memory.delete` authorization with a separate durable SQLite mutation journal;
 - `AuthorizedMemoryGateway` per-record `memory.read` authorization;
 - SQLite-backed read-decision audit, with fail-closed behavior if an allowed read cannot be audited;
 - deterministic SHA-256 fingerprints and a SQLite unique index for records carrying a dedupe key.
@@ -36,7 +37,7 @@ Introduce a Runtime-owned policy-aware Memory facade, route public read/write/up
 
 ## Runtime-bound Memory facade
 
-`RuntimeContext.bind_memory_access()` now offers an explicit integration path from a trusted authenticated `Principal` and the Kernel `SecurityManager` to `MemoryAccessFacade`. The facade mediates authorized reads, verified writes, and aggregate summaries. Its read path requires durable SQLite audit success.
+`RuntimeContext.bind_memory_access()` now offers an explicit integration path from a trusted authenticated `Principal` and the Kernel `SecurityManager` to `MemoryAccessFacade`. The facade mediates authorized reads, verified writes, updates, deletes, and aggregate summaries. Reads require durable SQLite read-audit success. Updates and deletes require separate SAEL actions and a durable mutation-intent audit before the storage operation; a later outcome event records success or failure.
 
 This is opt-in bootstrap wiring; it is not automatically activated by the default `RuntimeBuilder`. Default SecurityManager policy remains deny-by-default. Production authentication and policy configuration are still required. The facade is not a sandbox for hostile Python code in the same process, and direct Memory APIs remain available to trusted internal code.
 
