@@ -38,6 +38,10 @@ class MemoryAccessFacade:
             raise TypeError("A Runtime-owned MemoryEngine is required.")
         if not isinstance(principal_id, str) or not principal_id.strip():
             raise ValueError("A trusted Runtime principal ID is required.")
+        if not callable(read_authorizer):
+            raise TypeError("A Memory read authorizer is required.")
+        if not callable(write_authorizer):
+            raise TypeError("A Memory write authorizer is required.")
         if not callable(audit_sink):
             raise TypeError("A durable Memory read audit sink is required.")
         if not callable(mutation_authorizer):
