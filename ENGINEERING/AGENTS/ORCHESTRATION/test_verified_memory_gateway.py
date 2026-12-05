@@ -9,6 +9,7 @@ from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import (
     VerifiedExecutionRecord,
     VerifiedMemoryGateway,
     TrustedMemoryWriteReconciler,
+    HMACProvenanceKeyring,
 )
 
 
@@ -76,11 +77,13 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
         self.memory = FakeMemory()
         self.calls = []
         self.audit = []
+        self.keyring = HMACProvenanceKeyring(keys={"test-v1": b"T" * 32}, active_key_id="test-v1")
         self.gateway = VerifiedMemoryGateway(
             memory=self.memory,
             write_authorizer=lambda **kwargs: self.calls.append(kwargs) or True,
             write_audit_sink=self.audit.append,
             principal_id="agent:test",
+            provenance_keyring=self.keyring,
         )
 
     def make_record(self, **overrides):
@@ -120,6 +123,7 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
                 write_authorizer=lambda **_: True,
                 write_audit_sink=store,
                 principal_id="agent:test",
+                provenance_keyring=self.keyring,
             )
             record = self.make_record()
             result = gateway.store_verified(record)
@@ -138,6 +142,33 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
                 gateway._idempotency_key(record),
             )
 
+    def test_hmac_signature_verifies_and_detects_tampering(self):
+        payload = b"canonical provenance"
+        key_id, signature = self.keyring.sign(payload)
+        self.assertTrue(self.keyring.verify(key_id, payload, signature))
+        self.assertFalse(self.keyring.verify(key_id, b"tampered provenance", signature))
+        self.assertFalse(self.keyring.verify("unknown-key", payload, signature))
+        self.assertFalse(self.keyring.verify(key_id, payload, signature[:-1] + "0"))
+
+    def test_key_rotation_keeps_old_signatures_verifiable(self):
+        payload = b"rotation payload"
+        old_id, old_signature = self.keyring.sign(payload)
+        self.keyring.rotate_key(new_key_id="test-v2", new_secret=b"N" * 32)
+        new_id, new_signature = self.keyring.sign(payload)
+        self.assertEqual(new_id, "test-v2")
+        self.assertTrue(self.keyring.verify(old_id, payload, old_signature))
+        self.assertTrue(self.keyring.verify(new_id, payload, new_signature))
+
+    def test_missing_hmac_keyring_fails_closed(self):
+        gateway = VerifiedMemoryGateway(
+            memory=self.memory, write_authorizer=lambda **_: True,
+            write_audit_sink=self.audit.append, principal_id="agent:test",
+        )
+        result = gateway.store_verified(self.make_record())
+        self.assertFalse(result.stored)
+        self.assertIn("HMAC keyring", result.reason)
+        self.assertEqual(self.memory.writes, [])
+
     def test_unverified_record_never_reaches_authorizer_or_memory(self):
         result = self.gateway.store_verified(self.make_record(verified=False))
         self.assertFalse(result.stored)
@@ -147,13 +178,15 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
     def test_denied_or_exceptional_authorization_fails_closed(self):
         denied = VerifiedMemoryGateway(
             memory=self.memory, write_authorizer=lambda **_: False,
-            write_audit_sink=self.audit.append, principal_id="agent:test"
+            write_audit_sink=self.audit.append, principal_id="agent:test",
+            provenance_keyring=self.keyring,
         )
         self.assertFalse(denied.store_verified(self.make_record()).stored)
         exceptional = VerifiedMemoryGateway(
             memory=self.memory,
             write_authorizer=lambda **_: (_ for _ in ()).throw(RuntimeError("policy offline")),
             write_audit_sink=self.audit.append, principal_id="agent:test",
+            provenance_keyring=self.keyring,
         )
         self.assertFalse(exceptional.store_verified(self.make_record()).stored)
         self.assertEqual(self.memory.writes, [])
@@ -186,6 +219,7 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
         result = VerifiedMemoryGateway(
             memory=engine, write_authorizer=lambda **_: True,
             write_audit_sink=self.audit.append, principal_id="agent:test",
+            provenance_keyring=self.keyring,
         ).store_verified(self.make_record())
         self.assertTrue(result.stored)
         self.assertEqual(len(engine.long_term.records), 1)
@@ -459,7 +493,7 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
             memory = NativeMemory()
             record = self.make_record()
             gateway = VerifiedMemoryGateway(memory=memory, write_authorizer=lambda **_: True,
-                write_audit_sink=store, principal_id="agent:test")
+                write_audit_sink=store, principal_id="agent:test", provenance_keyring=self.keyring)
             # Simulate the crash window: Memory persisted, terminal audit did not.
             key = gateway._idempotency_key(record)
             store(MemoryWriteAuditRecord(
@@ -479,7 +513,7 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
                 "source_provenance": record.source_provenance,
                 "provenance_integrity_sha256": gateway._provenance_digest(record),
             }, dedupe_key=key)
-            reconciler = TrustedMemoryWriteReconciler(memory=memory, audit_store=store)
+            reconciler = TrustedMemoryWriteReconciler(memory=memory, audit_store=store, provenance_keyring=self.keyring)
             self.assertEqual(reconciler.reconcile_task("task-1"), "stored_reconciled")
             self.assertFalse(store.has_unresolved_pending("task-1"))
             self.assertEqual(store.list_records(task_id="task-1")[0].outcome, "stored")
@@ -506,7 +540,7 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
                 timestamp=datetime.now(timezone.utc), idempotency_key="stable-key",
                 provenance_digest=_provenance_digest("task-absent", "research-agent", "INTERNAL", "source://report-1", "sael-decision-17"),
             ))
-            reconciler = TrustedMemoryWriteReconciler(memory=NativeMemory(), audit_store=store)
+            reconciler = TrustedMemoryWriteReconciler(memory=NativeMemory(), audit_store=store, provenance_keyring=self.keyring)
             self.assertEqual(reconciler.reconcile_task("task-absent"), "absent_retry_may_be_authorized")
             self.assertFalse(store.has_unresolved_pending("task-absent"))
             self.assertEqual(store.list_records(task_id="task-absent")[0].outcome, "reconciled_absent")
