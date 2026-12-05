@@ -475,7 +475,6 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
                 authorization_reference="sael-decision-17",
                 outcome="pending", reason="authorized_write_intent",
                 timestamp=datetime.now(timezone.utc), idempotency_key="stable-key",
-                provenance_digest=_provenance_digest("task-review", "research-agent", "INTERNAL", "source://report-1", "sael-decision-17"),
                 provenance_digest=_provenance_digest("task-absent", "research-agent", "INTERNAL", "source://report-1", "sael-decision-17"),
             ))
             reconciler = TrustedMemoryWriteReconciler(memory=NativeMemory(), audit_store=store)
@@ -504,6 +503,7 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
                 authorization_reference="sael-decision-17",
                 outcome="pending", reason="authorized_write_intent",
                 timestamp=datetime.now(timezone.utc), idempotency_key="stable-key",
+                provenance_digest=_provenance_digest("task-review", "research-agent", "INTERNAL", "source://report-1", "sael-decision-17"),
             ))
             reconciler = TrustedMemoryWriteReconciler(memory=NativeMemory(), audit_store=store)
             self.assertEqual(reconciler.reconcile_task("task-review"), "manual_review_required")
