@@ -100,7 +100,7 @@ class MemoryDeduplicationTests(unittest.TestCase):
             for thread in threads:
                 thread.join(timeout=5)
             self.assertTrue(all(not thread.is_alive() for thread in threads))
-            self.assertEqual(outcomes.count("stored"), 1)
+            self.assertEqual(outcomes.count("stored"), 1, msg=f"Concurrent outcomes: {outcomes!r}")
             self.assertEqual(len(stores[0].load_all()), 1)
             for storage in stores:
                 storage.close()
