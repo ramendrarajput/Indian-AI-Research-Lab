@@ -190,6 +190,39 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
             self.assertEqual(reconciler.reconcile_task("legacy-task"), "manual_review_required")
             self.assertTrue(store.has_unresolved_pending("legacy-task"))
 
+    def test_environment_secret_provider_loads_hex_keys_without_persisting_them(self):
+        import os
+        from unittest.mock import patch
+        from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import EnvironmentProvenanceSecretProvider
+        provider = EnvironmentProvenanceSecretProvider(
+            keys_env="BRAHMA_TEST_KEYS", active_key_id_env="BRAHMA_TEST_ACTIVE",
+        )
+        with patch.dict(os.environ, {
+            "BRAHMA_TEST_KEYS": '{"env-v1":"' + ("AB" * 32) + '"}',
+            "BRAHMA_TEST_ACTIVE": "env-v1",
+        }, clear=False):
+            keyring = HMACProvenanceKeyring.from_secret_provider(provider)
+        key_id, signature = keyring.sign(b"provider-test")
+        self.assertEqual(key_id, "env-v1")
+        self.assertTrue(keyring.verify(key_id, b"provider-test", signature))
+
+    def test_environment_secret_provider_fails_closed_when_missing_or_malformed(self):
+        import os
+        from unittest.mock import patch
+        from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import EnvironmentProvenanceSecretProvider
+        provider = EnvironmentProvenanceSecretProvider(
+            keys_env="BRAHMA_TEST_MISSING_KEYS", active_key_id_env="BRAHMA_TEST_MISSING_ACTIVE",
+        )
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(RuntimeError):
+                HMACProvenanceKeyring.from_secret_provider(provider)
+        with patch.dict(os.environ, {
+            "BRAHMA_TEST_MISSING_KEYS": '{"bad":"not-hex"}',
+            "BRAHMA_TEST_MISSING_ACTIVE": "bad",
+        }, clear=True):
+            with self.assertRaises(RuntimeError):
+                HMACProvenanceKeyring.from_secret_provider(provider)
+
     def test_hmac_signature_verifies_and_detects_tampering(self):
         payload = b"canonical provenance"
         key_id, signature = self.keyring.sign(payload)
