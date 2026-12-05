@@ -194,7 +194,17 @@ Focused tests now cover an authoritative match, authoritative absence, and metad
 
 ## 13. Next engineering work
 
-1. Add multi-process (separate OS process, not only thread/connection) intent-acquisition tests and crash-recovery tests.
+1. Add multi-process reconciliation-vs-retry race tests and verify terminal audit append is serialized with task intent state.
 2. Add provenance integrity binding and verification.
 3. Continue migrating public Memory access to the policy-aware facade and document remaining direct internal APIs.
 4. Run and record the authoritative full CI workflow for the commit containing these changes.
+
+
+## 14. Multi-process concurrency and crash verification
+
+The verified-write test suite now includes two OS-process tests using Python's `multiprocessing` spawn context and independent SQLite connections:
+
+- `test_sqlite_begin_intent_is_atomic_across_processes` starts two child processes at a shared barrier. Both attempt to claim the same task intent. Exactly one claim must succeed, the other must be rejected, and the journal must contain exactly one pending row.
+- `test_crashed_process_leaves_pending_intent_and_retry_blocked` starts a child process that commits a pending intent and then exits abruptly without a terminal event. The parent verifies that the pending state survives process termination and a subsequent atomic claim is rejected.
+
+These tests exercise the SQLite journal's cross-process serialization and durable pending-intent behavior, rather than only thread-level contention. They do not simulate power loss, filesystem corruption, or a crash at every instruction boundary. They also do not yet prove that reconciliation and a new retry are serialized as one cross-resource operation; that remains the next concurrency hardening target.
