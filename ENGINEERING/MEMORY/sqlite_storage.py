@@ -97,13 +97,14 @@ class SQLiteMemoryStorage(MemoryStorage):
                 tags,
                 payload,
                 metadata,
-                classification
+                classification,
+                dedupe_key
 
             )
 
             VALUES(
 
-                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 
             )
             """,
@@ -120,6 +121,7 @@ class SQLiteMemoryStorage(MemoryStorage):
                 json.dumps(record.payload),
                 json.dumps(record.metadata),
                 record.classification.value,
+                record.dedupe_key,
             ),
         )
 
@@ -305,6 +307,8 @@ class SQLiteMemoryStorage(MemoryStorage):
                 row["classification"] if "classification" in row.keys() and row["classification"] else "INTERNAL"
             ),
 
+            dedupe_key=row["dedupe_key"] if "dedupe_key" in row.keys() else None,
+
         )
 
     # ==========================================================
@@ -338,7 +342,9 @@ class SQLiteMemoryStorage(MemoryStorage):
 
                 metadata TEXT,
 
-                classification TEXT NOT NULL DEFAULT 'INTERNAL'
+                classification TEXT NOT NULL DEFAULT 'INTERNAL',
+
+                dedupe_key TEXT UNIQUE
 
             )
             """
@@ -356,3 +362,10 @@ class SQLiteMemoryStorage(MemoryStorage):
                 "ALTER TABLE memories ADD COLUMN classification TEXT NOT NULL DEFAULT 'INTERNAL'"
             )
             self.connection.commit()
+        if "dedupe_key" not in columns:
+            self.cursor.execute("ALTER TABLE memories ADD COLUMN dedupe_key TEXT")
+            self.connection.commit()
+        self.cursor.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_memories_dedupe_key ON memories(dedupe_key) WHERE dedupe_key IS NOT NULL"
+        )
+        self.connection.commit()
