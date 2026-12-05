@@ -153,16 +153,30 @@ The 2026-12-05 workflow run #286 passed all 20 CI steps for the prior Memory fac
 5. Add provenance integrity binding and verification.
 6. Document and test Runtime bootstrap wiring for trusted principal identity and SAEL authorizer construction.
 
-## 11. Verified-write audit status (2026-12-05)
+## 11. Durable verified-write audit
 
-The current `VerifiedMemoryGateway.store_verified()` enforces verification and the injected `memory.write` authorizer, then calls the Memory adapter. It does **not yet** write a durable write-audit intent/outcome record. Do not infer write-audit coverage from the read or update/delete audit stores.
+`VerifiedMemoryGateway.store_verified()` now requires an audit sink before it can begin a verified Memory write. Runtime binding constructs `SQLiteMemoryWriteAuditStore` and passes it through `MemoryAccessFacade` to the gateway.
 
-This is a known gap. The next implementation must add a distinct durable write-audit contract and integrate it with the Runtime-bound facade. Required behavior:
+The SQLite journal records principal ID, task ID, agent name, classification, provenance reference, authorization reference, outcome, reason, and UTC timestamp. A successful write produces a durable `pending` intent before the adapter call and a `stored` terminal event afterward. Authorization denial/exception and adapter failure are also recorded when the sink is available.
 
-1. Persist a `pending` intent before the Memory write; if that audit write fails, do not begin the write.
-2. Record a terminal `stored`, `denied`, or `failed` outcome with task/agent identity, classification, provenance reference, authorization reference, and timestamp.
-3. Treat a missing audit store as deny-by-default for Runtime-bound verified writes.
-4. Preserve the idempotency key across retries and document the ambiguous case where the Memory write succeeds but its terminal audit write fails. That case must be reconciled; it must not trigger a blind duplicate write.
-5. Add tests for audit unavailable, audit failure before write, successful write audit, adapter failure, and terminal-audit failure after persistence.
+Failure behavior:
+- Missing audit sink or failed intent write: do not call the Memory adapter.
+- Adapter failure: return failure and attempt a terminal `failed` event.
+- Terminal audit failure after the Memory adapter returns: report an ambiguous result with the memory reference, leave the durable `pending` intent, and require reconciliation. Never treat it as a clean success.
+- If the SQLite audit store sees an unresolved pending task intent, it blocks another write for that task until a trusted reconciler resolves it. This is conservative task-level blocking; production reconciliation and task-level idempotency coordination remain follow-up work.
 
-The Runtime's current `bind_memory_access()` creates read and mutation audit stores only. Until this work is implemented and tested, describe verified writes as SAEL-authorized and deduplicated where configured, **not** as durably write-audited.
+The write audit is a separate journal from read and update/delete mutation audit. It is not an atomic cross-database transaction with Memory persistence.
+
+Focused tests:
+- `ENGINEERING.AGENTS.ORCHESTRATION.test_verified_memory_gateway`
+- `ENGINEERING.CORE.IMPLEMENTATION.test_runtime_memory_access`
+
+The Runtime's `bind_memory_access()` accepts `write_audit_database` (default `memory_write_audit.db`) and registers `memory_write_audit_store`. Deployments should configure durable storage paths and backup/retention controls rather than rely on the process working directory.
+
+## 12. Next engineering work
+
+1. Add trusted reconciliation for unresolved verified-write audit intents; reconcile Memory by stable task/idempotency key before allowing retry.
+2. Add cross-process/concurrency tests for concurrent writes with the same task identity.
+3. Add provenance integrity binding and verification.
+4. Continue migrating public Memory access to the policy-aware facade and document remaining direct internal APIs.
+5. Run and record the authoritative full CI workflow for the commit containing these changes.
