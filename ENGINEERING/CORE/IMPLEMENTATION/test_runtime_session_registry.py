@@ -390,12 +390,10 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
                 session_registry=self.registry, session_lease=lease,
                 session_signature=signature,
             )
-        # Rebuild with a Runtime ID fixed to the signed lease via a deterministic builder hook.
-        builder = RuntimeBuilder()
-        builder._initialize_metadata = lambda context: setattr(context.metadata, "session_id", lease.session_id)
-        context = builder.build(
+        # The control plane supplies the session ID before signing its lease.
+        context = RuntimeBuilder().build(
             session_registry=self.registry, session_lease=lease,
-            session_signature=signature,
+            session_signature=signature, session_id=lease.session_id,
         )
         self.assertTrue(self.registry.is_active(session_id=lease.session_id, principal_id=lease.principal_id))
         self.assertIs(context.session_registry, self.registry)
