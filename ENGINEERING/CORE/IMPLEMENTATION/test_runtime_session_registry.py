@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import Ed25519SnapshotVerifier
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_session_registry import (
-    RuntimeSessionLease, RuntimeSessionRegistry,
+    RuntimeSessionLease, RuntimeSessionRegistry, RuntimeSessionLeaseIssuer,
 )
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_builder import RuntimeBuilder
 
@@ -381,11 +381,61 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
         self.assertEqual(self.registry.authority_epoch(principal_id="epoch-operator"), 0)
 
 
-    def test_runtime_builder_binds_task_store_to_injected_registry_database(self):
-        context = RuntimeBuilder().build(session_registry=self.registry)
+    def test_runtime_builder_binds_task_store_and_registers_signed_lease(self):
+        lease = self.lease(session_id="runtime-instance-42")
+        signature = self.private_key.sign(lease.canonical_bytes())
+        # Builder binds the signed session ID to Runtime metadata before use.
+        with self.assertRaisesRegex(PermissionError, "must match"):
+            RuntimeBuilder().build(
+                session_registry=self.registry, session_lease=lease,
+                session_signature=signature,
+            )
+        # Rebuild with a Runtime ID fixed to the signed lease via a deterministic builder hook.
+        builder = RuntimeBuilder()
+        builder._initialize_metadata = lambda context: setattr(context.metadata, "session_id", lease.session_id)
+        context = builder.build(
+            session_registry=self.registry, session_lease=lease,
+            session_signature=signature,
+        )
+        self.assertTrue(self.registry.is_active(session_id=lease.session_id, principal_id=lease.principal_id))
         self.assertIs(context.session_registry, self.registry)
         self.assertEqual(Path(context.task_state_store.database).resolve(), self.database.resolve())
         self.assertTrue(context.task_state_store.get("not-created") is None)
+
+    def test_lease_issuer_uses_current_principal_epoch_and_bounded_lifetime(self):
+        issuer = RuntimeSessionLeaseIssuer(
+            issuer="brahma-runtime-control-plane", registry=self.registry,
+            signer=self.private_key, clock=lambda: self.now,
+            maximum_lifetime_seconds=600,
+        )
+        lease, signature = issuer.issue(
+            session_id="issued-session", principal_id="issued-principal", lifetime_seconds=120,
+        )
+        self.assertEqual(lease.contract_version, 2)
+        self.assertEqual(lease.authority_epoch, 0)
+        self.registry.register(lease, signature)
+        self.assertTrue(self.registry.is_active(session_id="issued-session", principal_id="issued-principal"))
+        self.registry.revoke_principal(principal_id="issued-principal", reason="rotate authority")
+        stale_lease, stale_signature = issuer.issue(
+            session_id="stale-session", principal_id="issued-principal", lifetime_seconds=120,
+        )
+        self.assertEqual(stale_lease.authority_epoch, 1)
+        self.registry.register(stale_lease, stale_signature)
+        with self.assertRaisesRegex(ValueError, "outside the issuer policy"):
+            issuer.issue(session_id="too-long", principal_id="issued-principal", lifetime_seconds=601)
+
+    def test_lease_v1_is_rejected_instead_of_silently_migrated(self):
+        lease = self.lease()
+        legacy = RuntimeSessionLease(
+            lease.issuer, lease.session_id, lease.principal_id,
+            lease.issued_at, lease.expires_at, authority_epoch=0, contract_version=1,
+        )
+        with self.assertRaisesRegex(ValueError, "Only Runtime session lease contract version 2"):
+            legacy.canonical_bytes()
+
+    def test_runtime_builder_rejects_missing_signed_lease(self):
+        with self.assertRaisesRegex(PermissionError, "requires a signed RuntimeSessionLease"):
+            RuntimeBuilder().build(session_registry=self.registry)
 
     def test_runtime_builder_rejects_different_authority_database(self):
         other_database = Path(self.temp.name) / "other-authority.sqlite3"
