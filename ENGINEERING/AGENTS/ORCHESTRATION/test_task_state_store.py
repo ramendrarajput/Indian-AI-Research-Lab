@@ -127,6 +127,34 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
                 expected_attempts=2, expected_idempotency_key="stable",
             )
 
+    def test_reconcile_rejects_stale_attempt_snapshot(self):
+        store = SQLiteTaskStateStore(":memory:")
+        store.record(
+            task_id="stale-snapshot", state="RECONCILIATION_REQUIRED",
+            attempts=3, idempotency_key="current-key",
+        )
+        self.assertIsNone(store.reconcile(
+            task_id="stale-snapshot", outcome="SUCCEEDED", agent_name="worker",
+            evidence_ref="ledger:verified", approval_ref="operator:approved",
+            expected_attempts=2, expected_idempotency_key="current-key",
+        ))
+        self.assertEqual(store.get("stale-snapshot")["state"], "RECONCILIATION_REQUIRED")
+        self.assertEqual(store.list_events("stale-snapshot"), [])
+
+    def test_reconcile_rejects_stale_idempotency_snapshot(self):
+        store = SQLiteTaskStateStore(":memory:")
+        store.record(
+            task_id="stale-key", state="RECONCILIATION_REQUIRED",
+            attempts=1, idempotency_key="current-key",
+        )
+        self.assertIsNone(store.reconcile(
+            task_id="stale-key", outcome="FAILED", agent_name="worker",
+            evidence_ref="ledger:verified", approval_ref="operator:approved",
+            expected_attempts=1, expected_idempotency_key="old-key",
+        ))
+        self.assertEqual(store.get("stale-key")["state"], "RECONCILIATION_REQUIRED")
+        self.assertEqual(store.list_events("stale-key"), [])
+
     def test_reconcile_atomically_finalizes_uncertain_task_and_never_requeues(self):
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "recovery.sqlite3"
