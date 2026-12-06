@@ -50,7 +50,8 @@ class ExecutionAuthorizationTests(unittest.TestCase):
         result = orchestrator.execute_pipeline(agent)
 
         self.assertTrue(agent.executed)
-        self.assertEqual(len(calls), 1)
+        # Initial authorization plus before/after execution checkpoint checks.
+        self.assertEqual(len(calls), 3)
         self.assertIsNotNone(result.execution)
 
     def test_non_true_authorization_denies_execution(self):
