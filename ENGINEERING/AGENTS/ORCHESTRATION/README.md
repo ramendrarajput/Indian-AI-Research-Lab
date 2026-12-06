@@ -358,3 +358,14 @@ observes revocation, marks the task cancelled/denied, and suppresses retries.
 This test establishes retry suppression at the coordinator's cooperative
 checkpoint. It does not forcibly stop a non-cooperative agent or roll back
 external side effects already performed during the failed attempt.
+
+### Durable cancellation after Runtime Session revocation
+
+A Runtime-bound regression test now covers the complete retry-denial lifecycle
+with the SQLite Task State Store. The first attempt revokes its own Runtime
+Session and raises a transient failure. The coordinator's post-failure
+cooperative authority checkpoint must prevent attempts two and three, return
+a cancelled result, persist the task as `CANCELLED`, and emit exactly one
+`STATE_CANCELLED` event. This verifies both execution suppression and the
+durable lifecycle outcome; it does not claim interruption of non-cooperative
+code or rollback of external effects from attempt one.
