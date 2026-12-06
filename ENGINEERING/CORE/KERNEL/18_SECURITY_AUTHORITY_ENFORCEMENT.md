@@ -152,3 +152,70 @@ This is an explicit bootstrap method, not automatic default Runtime wiring. `Run
 The facade exposes `retrieve`, `store_verified`, `update`, `delete` and aggregate `summary`. Read access is individually authorized and durably audited. Update and delete use separate `memory.update` / `memory.delete` decisions and a SQLite mutation audit journal. Classification changes are rejected by the update API. Mutation intent is recorded before storage changes; a final outcome record follows the change. A failure to write the initial audit event blocks the mutation. The update/delete integration and full workflow passed in CI run #287. It does not expose public raw MemoryEngine or storage properties. This is an application-level capability boundary, not a Python sandbox: trusted code in the same process can still access raw objects if it is given them.
 
 Focused tests: `ENGINEERING.CORE.IMPLEMENTATION.test_runtime_memory_access` and `ENGINEERING.MEMORY.test_memory_access_facade`. System-wide enforcement remains incomplete until every Runtime consumer is migrated and direct raw APIs are kept inside trusted infrastructure.
+
+
+## 13. Authenticated durable Authority Revocation (2026-12-06)
+
+The implementation now includes
+`ENGINEERING/CORE/IMPLEMENTATION/authority_revocation.py`.
+
+- `AuthorityRevocationSnapshot` signs the canonical exact tuple
+  `(principal_id, action, resource)`, issuer, version and validity window.
+- Runtime verifies Ed25519 signatures with a deployment-injected public-key
+  verifier. The signing private key belongs to the trusted control plane and
+  must never be placed in an agent or Runtime configuration.
+- `AuthorityRevocationStore` persists the monotonic high-water mark and
+  revoked tuples in SQLite. It rejects invalid signatures, untrusted issuers,
+  expired/future snapshots, rollback and same-version equivocation.
+- Accepted revocations are merged monotonically. A later snapshot cannot
+  silently restore a previously revoked tuple.
+- `SecurityManager` can receive the store through the optional
+  `authority_revocation_store` constructor argument and checks it on every
+  authorization decision. Store read failures deny authorization.
+
+Processes configured with the same SQLite database can observe accepted
+revocations through SQLite's transactional locking and durable storage
+semantics. This is a shared-host/local-filesystem coordination mechanism, not
+distributed consensus; do not assume equivalent guarantees on arbitrary
+network filesystems.
+
+## 14. Cooperative execution cancellation checkpoints
+
+The orchestration context supports a trusted cancellation-check callback.
+The single-agent Orchestrator revalidates SAEL authority immediately before
+and after its execution stage. The multi-agent coordinator installs the same
+check on each task context before calling `agent.run()`, and checks again
+after the call returns.
+
+A cooperative Agent can call:
+
+```python
+task_context.raise_if_cancelled()
+```
+
+at safe points inside a long-running task. A revoked authority or failed
+checkpoint cancels the shared token and raises `InterruptedError`. Task
+contexts created by `fork_for_task()` retain the shared cancellation token
+and trusted checkpoint callback.
+
+This mechanism does **not** forcibly terminate arbitrary Python code or
+interrupt a blocking native call. Agents that do not call cooperative
+checkpoints can only be stopped at the orchestrator's before/after checks.
+External side effects already committed cannot be rolled back by cancellation.
+
+Focused verification:
+
+```bash
+python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_authority_revocation
+python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_runtime_sael_e2e
+```
+
+The multiprocessing test verifies that a separately spawned process reads
+the same revocation from the shared SQLite checkpoint. The cooperative
+execution test verifies that a task stops at a checkpoint after its authority
+is revoked during execution.
+
+These changes strengthen the SAEL integration but do not constitute a
+production security certification. Production rollout still requires
+controlled key provisioning/rotation, deployment-specific SQLite durability
+validation, monitoring, and independent security review.
