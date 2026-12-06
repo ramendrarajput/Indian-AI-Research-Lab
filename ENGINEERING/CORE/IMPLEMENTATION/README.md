@@ -409,3 +409,31 @@ at the commit boundary.
 
 Regression tests are maintained in
 `ENGINEERING/CORE/IMPLEMENTATION/test_runtime_session_registry.py`.
+
+
+## Signed Runtime Session Lease issuance and bootstrap
+
+Runtime session lease contract version 2 explicitly signs both
+`authority_epoch` and `contract_version` in canonical JSON. Version 1 leases
+are rejected by the v2 canonicalizer; there is no silent legacy-signature
+reinterpretation. Existing SQLite session rows are preserved by the additive
+schema migration, but a pre-existing session without a valid v2 lease must not
+be re-issued or treated as authenticated merely because its row exists.
+
+`RuntimeSessionLeaseIssuer` is a control-plane helper. It requires an injected
+signer implementing `sign(payload)`, a trusted Principal ID supplied only
+after upstream authentication, and the Registry's current Principal epoch.
+It enforces a configured maximum lifetime and returns the lease plus raw
+signature. It never generates or stores a private key.
+
+`RuntimeBuilder.build()` now requires both the signed lease and signature
+whenever a Session Registry is injected. It verifies that the lease session ID
+matches the Runtime instance ID, registers the lease through the Registry's
+signature verifier, and then binds the Task State Store to the same SQLite
+file. The deployment should construct the Runtime using the lease's session
+identifier as the Runtime ID; a mismatch fails closed. The coordinator still
+requires the caller to supply the authenticated `Principal` object, whose ID
+must match the registered lease.
+
+Tests cover v2 epoch-bound issuance, maximum lease lifetime, v1 rejection,
+signed-lease registration, and missing lease denial.
