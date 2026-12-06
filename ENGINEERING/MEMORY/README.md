@@ -269,6 +269,12 @@ The `cryptography` package is declared in the root `requirements.txt` and instal
 
 Legacy deployments that omit the controller retain the previous provider-fed, process-local revocation behavior. That compatibility mode is not authenticated or rollback-proof.
 
+### Concurrency enforcement update (2026-12-06)
+
+A further review found a race window when Keyring signing/verification refreshed the durable revocation checkpoint, released its lock, and only then used the key. Snapshot acceptance could interleave between those operations. The Keyring now holds its re-entrant lock across checkpoint refresh and the cryptographic sign/verify operation; snapshot acceptance uses the same lock while verifying and persisting the snapshot. This establishes a per-Keyring-instance serialization boundary: an operation already holding the lock may complete before revocation is accepted, while operations acquiring it after acceptance must observe the revoked ID.
+
+A focused threaded regression test blocks checkpoint refresh, starts concurrent snapshot acceptance, verifies acceptance waits for the in-flight atomic operation, then confirms subsequent signing is denied. This is an in-process guarantee only. Separate processes sharing the SQLite database still need a shared coordination/locking strategy if strict cross-process ordering between key use and revocation acceptance is required; SQLite transaction serialization protects checkpoint writes, not cryptographic operations in other processes.
+
 ### Implementation follow-up (2026-12-06)
 
 The Ed25519 verifier is now implemented and connected to the Runtime bootstrap path:
