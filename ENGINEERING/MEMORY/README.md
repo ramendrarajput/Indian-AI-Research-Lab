@@ -297,3 +297,13 @@ The control-plane private key is not generated, stored, or managed by this repos
 5. The Ed25519 verifier is the recommended trust boundary; the HMAC path remains only for compatibility and controlled tests.
 
 Do not describe this subsystem as distributed push revocation or fully tamper-proof. It provides authenticated Ed25519 snapshot verification, durable local anti-rollback state, and fail-closed Keyring enforcement when configured with the public-key verifier and a protected checkpoint.
+
+### Revoked provenance enforcement regression coverage (2026-12-06)
+
+The verified-memory gateway test suite now includes two focused revocation-boundary checks:
+
+- test_revoked_key_blocks_verified_memory_write accepts a signed revocation for the active provenance key, then confirms VerifiedMemoryGateway.store_verified() fails closed before the Memory adapter receives a write.
+- test_revoked_key_cannot_verify_previously_signed_memory_provenance signs a provenance payload, verifies it before revocation, accepts a signed revocation, and confirms the same historical signature is rejected afterward.
+
+These are regression tests for the Keyring-to-Gateway boundary. They do not by themselves prove that a deployed SAEL authorization decision is revoked or that an already-running agent execution is cancelled. Those require separate authorization lifecycle and execution-interruption tests. The tests added in commit 7f1e82e have not yet been confirmed by a workflow run; do not describe them as CI-passing until the exact commit's Actions result is checked.
+
