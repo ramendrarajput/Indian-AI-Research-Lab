@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import math
+from pathlib import Path
 from typing import Any, Callable
 
 from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
@@ -116,6 +117,14 @@ class OrchestrationCoordinator(EventPublisher):
             raise TypeError("Runtime session registry must provide assert_active().")
         checker(session_id=session_id, principal_id=principal.principal_id)
         coordinator.session_registry = registry
+        if task_state_store is not None:
+            registry_database = getattr(registry, "database", None)
+            if not isinstance(registry_database, str) or registry_database == ":memory:":
+                raise RuntimeError("Atomic recovery requires a file-backed Runtime Session Registry database.")
+            if task_state_store.database == ":memory:" or Path(task_state_store.database).resolve() != Path(registry_database).resolve():
+                raise RuntimeError("Atomic recovery requires Task State Store and Session Registry to share one SQLite database file.")
+            if not callable(getattr(registry, "session_authority_epoch", None)):
+                raise RuntimeError("Atomic recovery requires a Registry with Principal epoch fencing support.")
         return coordinator
 
     def _record_task_state(
@@ -351,14 +360,35 @@ class OrchestrationCoordinator(EventPublisher):
             )
             raise
 
-        reconciled = self.task_state_store.reconcile(
-            task_id=task_id, outcome=outcome, agent_name=agent_name,
-            evidence_ref=evidence_ref, approval_ref=approval_ref,
-            expected_attempts=state.get("attempts", 0),
-            expected_idempotency_key=state.get("idempotency_key"),
-        )
+        # Trusted Runtime-bound recovery uses a single SQLite transaction for
+        # the authority fence, task compare-and-set, and TASK_RECONCILED event.
+        fenced_commit = getattr(self.task_state_store, "reconcile_with_runtime_authority", None)
+        epoch_reader = getattr(self.session_registry, "session_authority_epoch", None)
+        clock = getattr(self.session_registry, "current_time", None)
+        if callable(fenced_commit) and callable(epoch_reader) and callable(clock):
+            expected_epoch = epoch_reader(
+                session_id=self.runtime_session_id, principal_id=self.principal_id,
+            )
+            reconciled = fenced_commit(
+                task_id=task_id, outcome=outcome, agent_name=agent_name,
+                evidence_ref=evidence_ref, approval_ref=approval_ref,
+                expected_attempts=state.get("attempts", 0),
+                expected_idempotency_key=state.get("idempotency_key"),
+                principal_id=self.principal_id, session_id=self.runtime_session_id,
+                expected_authority_epoch=expected_epoch, now=clock(),
+            )
+        else:
+            # Lightweight coordinator fakes used by isolated unit tests do not
+            # model the trusted Runtime database. They cannot be used by
+            # from_runtime_context(), which validates the shared DB contract.
+            reconciled = self.task_state_store.reconcile(
+                task_id=task_id, outcome=outcome, agent_name=agent_name,
+                evidence_ref=evidence_ref, approval_ref=approval_ref,
+                expected_attempts=state.get("attempts", 0),
+                expected_idempotency_key=state.get("idempotency_key"),
+            )
         if reconciled is None:
-            raise PermissionError("Recovery denied: task state changed concurrently; refresh and re-evaluate.")
+            raise PermissionError("Recovery denied: task state or Runtime authority changed before atomic commit.")
         return reconciled
 
     def _valid_schedule(self, schedule: ExecutionSchedule) -> bool:
