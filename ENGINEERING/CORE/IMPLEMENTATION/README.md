@@ -430,8 +430,9 @@ signature. It never generates or stores a private key.
 whenever a Session Registry is injected. It verifies that the lease session ID
 matches the Runtime instance ID, registers the lease through the Registry's
 signature verifier, and then binds the Task State Store to the same SQLite
-file. The deployment should construct the Runtime using the lease's session
-identifier as the Runtime ID; a mismatch fails closed. The coordinator still
+file. The deployment passes the same preselected identifier as `session_id` to
+RuntimeBuilder; the builder binds it to Runtime metadata before validating
+the signed lease. A mismatch fails closed. The coordinator still
 requires the caller to supply the authenticated `Principal` object, whose ID
 must match the registered lease.
 
