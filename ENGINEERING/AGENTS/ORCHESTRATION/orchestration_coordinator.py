@@ -168,11 +168,19 @@ class OrchestrationCoordinator(EventPublisher):
 
         if self.task_state_store is not None:
             try:
-                for index, task in enumerate(schedule.tasks):
-                    task_key = task.task_id or f"task-{index}"
-                    self._record_task_state(
-                        task_id=task_key, state="PENDING",
-                        idempotency_key=task_key if task.idempotent else None,
+                registrations = [
+                    (task.task_id or f"task-{index}",
+                     (task.task_id or f"task-{index}") if task.idempotent else None)
+                    for index, task in enumerate(schedule.tasks)
+                ]
+                conflict = self.task_state_store.create_pending_batch(registrations)
+                if conflict is not None:
+                    return CoordinationResult(
+                        success=False,
+                        metadata={
+                            "error": f"Task ID '{conflict}' already exists; task replay/reuse is denied.",
+                            "duplicate_task_id": conflict,
+                        },
                     )
             except Exception as exc:
                 return CoordinationResult(success=False, metadata={"error": f"Task state persistence failed before execution: {exc}"})
@@ -406,10 +414,24 @@ class OrchestrationCoordinator(EventPublisher):
 
                 task_context.set_cancellation_check(authority_checkpoint)
                 task_context.raise_if_cancelled()
-                self._record_task_state(
-                    task_id=effective_task_id, state="RUNNING", attempts=attempt,
-                    idempotency_key=effective_task_id if idempotent else None,
-                )
+                if attempt == 1 and self.task_state_store is not None:
+                    if not self.task_state_store.claim_pending(
+                        task_id=effective_task_id,
+                        idempotency_key=effective_task_id if idempotent else None,
+                    ):
+                        raise PermissionError(
+                            f"Task '{effective_task_id}' is not a fresh PENDING task; duplicate or stale execution denied."
+                        )
+                elif attempt > 1:
+                    self._record_task_state(
+                        task_id=effective_task_id, state="RUNNING", attempts=attempt,
+                        idempotency_key=effective_task_id if idempotent else None,
+                    )
+                else:
+                    self._record_task_state(
+                        task_id=effective_task_id, state="RUNNING", attempts=attempt,
+                        idempotency_key=effective_task_id if idempotent else None,
+                    )
                 output = agent.run(task_context)
                 # Catch a revocation that arrived during a non-cooperative agent
                 # call before reporting the task as successful.
