@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 from pathlib import Path
+from uuid import uuid4
 
 
 @dataclass(slots=True)
@@ -19,7 +20,8 @@ class RuntimeMetadata:
     runtime_name: str = "BRAHMA Runtime"
     runtime_version: str = "1.0.0"
     started_at: datetime = field(default_factory=datetime.utcnow)
-    session_id: str = ""
+    # Unique Runtime instance identifier; an identifier is not authentication.
+    session_id: str = field(default_factory=lambda: str(uuid4()))
 
 
 @dataclass(slots=True)
