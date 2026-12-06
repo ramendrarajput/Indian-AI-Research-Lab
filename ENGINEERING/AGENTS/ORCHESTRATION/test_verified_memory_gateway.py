@@ -57,6 +57,35 @@ def _multiprocess_crash_after_intent(database, ready):
     os._exit(0)
 
 
+def _multiprocess_revoked_key_sign_attempt(database, ready, proceed, results):
+    """Open an independent Runtime keyring and attempt signing after parent revocation."""
+    from pathlib import Path
+    from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import AuthenticatedRevocationController
+    from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import HMACProvenanceKeyring
+
+    controller = AuthenticatedRevocationController(
+        issuer="brahma-security-control-plane",
+        verification_key=b"C" * 32,
+        checkpoint_database=Path(database),
+        clock=lambda: 1_800_000_000,
+    )
+    keyring = HMACProvenanceKeyring(
+        keys={"test-v1": b"T" * 32},
+        active_key_id="test-v1",
+        authenticated_revocation_controller=controller,
+    )
+    ready.set()
+    if not proceed.wait(timeout=10):
+        results.put("child_timeout")
+        return
+    try:
+        keyring.sign(b"cross-runtime-revocation-check")
+    except RuntimeError as exc:
+        results.put("denied" if "revoked" in str(exc).lower() else "unexpected_runtime_error")
+    else:
+        results.put("signed")
+
+
 
 def _provenance_digest(task_id, agent_name, classification, source_provenance, authorization_reference, principal_id="agent:test"):
     import hashlib
@@ -909,6 +938,57 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "refresh"):
                 keyring.refresh_revocations()
             self.assertEqual(keyring.revoked_key_ids(), frozenset())
+
+
+    def test_second_runtime_process_cannot_sign_after_shared_revocation(self):
+        import multiprocessing
+        import tempfile
+        from pathlib import Path
+        from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import (
+            AuthenticatedRevocationController, RevocationSnapshot,
+        )
+
+        context = multiprocessing.get_context("spawn")
+        now = 1_800_000_000
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "shared-revocations.db"
+            controller_a = AuthenticatedRevocationController(
+                issuer="brahma-security-control-plane",
+                verification_key=b"C" * 32,
+                checkpoint_database=database,
+                clock=lambda: now,
+            )
+            ready = context.Event()
+            proceed = context.Event()
+            results = context.Queue()
+            runtime_b = context.Process(
+                target=_multiprocess_revoked_key_sign_attempt,
+                args=(str(database), ready, proceed, results),
+            )
+            runtime_b.start()
+            try:
+                self.assertTrue(ready.wait(timeout=10), "Runtime B did not initialize")
+                snapshot = RevocationSnapshot(
+                    issuer="brahma-security-control-plane",
+                    version=1,
+                    revoked_key_ids=("test-v1",),
+                    issued_at=now - 1,
+                    expires_at=now + 60,
+                )
+                signature = controller_a.sign_for_testing_or_control_plane(snapshot)
+                self.assertEqual(
+                    controller_a.accept(snapshot, signature),
+                    frozenset({"test-v1"}),
+                )
+                proceed.set()
+                self.assertEqual(results.get(timeout=10), "denied")
+            finally:
+                proceed.set()
+                runtime_b.join(timeout=10)
+                if runtime_b.is_alive():
+                    runtime_b.terminate()
+                    runtime_b.join(timeout=5)
+            self.assertEqual(runtime_b.exitcode, 0)
 
     def test_memory_adapter_failure_is_reported_without_false_success(self):
         class BrokenMemory:
