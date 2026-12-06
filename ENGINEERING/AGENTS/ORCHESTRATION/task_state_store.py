@@ -149,7 +149,31 @@ class SQLiteTaskStateStore:
     ) -> dict[str, Any]:
         if not task_id or state not in VALID_STATES or attempts < 0:
             raise ValueError("Invalid task state record.")
+        allowed_transitions = {
+            "PENDING": {"PENDING", "RUNNING", "FAILED", "CANCELLED", "SKIPPED"},
+            "RUNNING": {"RUNNING", "SUCCEEDED", "FAILED", "CANCELLED", "RECONCILIATION_REQUIRED"},
+            "RECONCILIATION_REQUIRED": {"RECONCILIATION_REQUIRED"},
+            "SUCCEEDED": {"SUCCEEDED"},
+            "FAILED": {"FAILED"},
+            "CANCELLED": {"CANCELLED"},
+            "SKIPPED": {"SKIPPED"},
+        }
         with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            existing = connection.execute(
+                "SELECT state, idempotency_key FROM task_state WHERE task_id=?",
+                (task_id,),
+            ).fetchone()
+            if existing is not None:
+                if state not in allowed_transitions[existing["state"]]:
+                    connection.rollback()
+                    raise ValueError(
+                        f"Illegal task state transition: {existing['state']} -> {state}"
+                    )
+                old_key = existing["idempotency_key"]
+                if old_key is not None and idempotency_key not in (None, old_key):
+                    connection.rollback()
+                    raise ValueError("Task idempotency_key is immutable once assigned.")
             connection.execute(
                 """
                 INSERT INTO task_state(task_id, state, attempts, idempotency_key, error, updated_at)
@@ -157,12 +181,13 @@ class SQLiteTaskStateStore:
                 ON CONFLICT(task_id) DO UPDATE SET
                     state=excluded.state,
                     attempts=excluded.attempts,
-                    idempotency_key=excluded.idempotency_key,
+                    idempotency_key=COALESCE(task_state.idempotency_key, excluded.idempotency_key),
                     error=excluded.error,
                     updated_at=CURRENT_TIMESTAMP
                 """,
                 (task_id, state, attempts, idempotency_key, error),
             )
+            connection.commit()
         return self.get(task_id)
 
     def get(self, task_id: str) -> dict[str, Any] | None:
