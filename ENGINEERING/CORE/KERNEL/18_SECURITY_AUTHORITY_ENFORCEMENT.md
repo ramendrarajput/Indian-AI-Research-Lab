@@ -324,3 +324,19 @@ python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordi
 The tests cover restart quarantine, duplicate recovery scans, terminal-only
 state changes, durable audit references, missing verifier denial, invalid
 evidence denial, fresh SAEL action/resource checks, and no Agent replay.
+
+## 18. Monotonic task lifecycle and immutable identity (2026-12-06)
+
+The durable task journal now enforces an explicit state-transition policy inside a SQLite BEGIN IMMEDIATE transaction. Terminal states (SUCCEEDED, FAILED, CANCELLED, and SKIPPED) cannot be reopened through the generic record() API. A RECONCILIATION_REQUIRED task cannot be reset to an executable state; it must use the dedicated evidence/approval/SAEL reconciliation path.
+
+Once an idempotency key is assigned to a task ID, generic state updates cannot replace it. This prevents accidental rebinding of an existing task identity to a different external-side-effect key. Existing records retain their assigned key when callers omit the key on a later state update.
+
+This is a local durable-journal invariant, not a distributed exactly-once guarantee. External systems must still honor idempotency keys, and deployments must use a shared, reliable SQLite storage location with appropriate backup and concurrency practices.
+
+Focused tests:
+```bash
+python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_state_store
+python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
+```
+
+Regression coverage includes terminal-state replay rejection, immutable idempotency-key binding, and quarantine reopening rejection.
