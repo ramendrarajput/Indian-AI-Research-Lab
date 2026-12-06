@@ -1,0 +1,163 @@
+"""Signed Runtime session leases and durable local expiry/revocation.
+
+A session UUID is only an identifier. This module requires a signed lease
+issued by a trusted control plane and verifies its principal binding and
+validity window before a session is admitted. SQLite provides local durable
+revocation, not distributed consensus.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import hashlib
+import json
+import sqlite3
+from pathlib import Path
+from typing import Protocol
+
+
+class SessionSignatureVerifier(Protocol):
+    def verify(self, payload: bytes, signature: bytes) -> None:
+        """Return normally only when the signature is valid."""
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeSessionLease:
+    issuer: str
+    session_id: str
+    principal_id: str
+    issued_at: int
+    expires_at: int
+
+    def canonical_bytes(self) -> bytes:
+        values = (self.issuer, self.session_id, self.principal_id)
+        if any(not isinstance(value, str) or not value.strip() or value != value.strip()
+               for value in values):
+            raise ValueError("Lease issuer, session_id and principal_id must be normalized non-empty strings.")
+        for name, value in (("issued_at", self.issued_at), ("expires_at", self.expires_at)):
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise ValueError(f"{name} must be an integer Unix timestamp.")
+        if self.expires_at <= self.issued_at:
+            raise ValueError("Session lease expiry must be later than issue time.")
+        payload = {
+            "issuer": self.issuer,
+            "session_id": self.session_id,
+            "principal_id": self.principal_id,
+            "issued_at": self.issued_at,
+            "expires_at": self.expires_at,
+        }
+        return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+class RuntimeSessionRegistry:
+    """Verify signed session leases and persist expiry/revocation state."""
+
+    def __init__(
+        self, *, issuer: str, database: str | Path,
+        signature_verifier: SessionSignatureVerifier, clock=None,
+        maximum_lifetime_seconds: int = 86400,
+    ) -> None:
+        if not isinstance(issuer, str) or not issuer.strip():
+            raise ValueError("A trusted Runtime session issuer is required.")
+        if not callable(getattr(signature_verifier, "verify", None)):
+            raise TypeError("signature_verifier must implement verify(payload, signature).")
+        if (isinstance(maximum_lifetime_seconds, bool)
+                or not isinstance(maximum_lifetime_seconds, int)
+                or maximum_lifetime_seconds < 1):
+            raise ValueError("maximum_lifetime_seconds must be a positive integer.")
+        self._issuer = issuer
+        self._database = str(database)
+        self._verifier = signature_verifier
+        self._clock = clock or (lambda: int(datetime.now(timezone.utc).timestamp()))
+        self._maximum_lifetime = maximum_lifetime_seconds
+        Path(self._database).parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self._database, timeout=10.0) as connection:
+            connection.execute("PRAGMA busy_timeout = 10000")
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS runtime_sessions (
+                    session_id TEXT PRIMARY KEY,
+                    principal_id TEXT NOT NULL,
+                    issuer TEXT NOT NULL,
+                    issued_at INTEGER NOT NULL,
+                    expires_at INTEGER NOT NULL,
+                    lease_digest TEXT NOT NULL,
+                    state TEXT NOT NULL CHECK (state IN ('ACTIVE', 'REVOKED', 'EXPIRED')),
+                    revocation_reason TEXT
+                )
+            """)
+
+    def register(self, lease: RuntimeSessionLease, signature: bytes) -> None:
+        payload = lease.canonical_bytes()
+        if lease.issuer != self._issuer:
+            raise PermissionError("Runtime session lease issuer is not trusted.")
+        if not isinstance(signature, bytes):
+            raise PermissionError("Runtime session signature must be raw bytes.")
+        self._verifier.verify(payload, signature)
+        now = int(self._clock())
+        if lease.issued_at > now or lease.expires_at <= now:
+            raise ValueError("Runtime session lease is not currently valid.")
+        if lease.expires_at - lease.issued_at > self._maximum_lifetime:
+            raise ValueError("Runtime session lease exceeds the maximum lifetime.")
+        digest = hashlib.sha256(payload).hexdigest()
+        with sqlite3.connect(self._database, timeout=10.0, isolation_level=None) as connection:
+            connection.execute("PRAGMA busy_timeout = 10000")
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                connection.execute(
+                    "INSERT INTO runtime_sessions(session_id, principal_id, issuer, issued_at, "
+                    "expires_at, lease_digest, state) VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE')",
+                    (lease.session_id, lease.principal_id, lease.issuer, lease.issued_at,
+                     lease.expires_at, digest),
+                )
+                connection.commit()
+            except sqlite3.IntegrityError:
+                connection.rollback()
+                raise ValueError("Runtime session ID has already been registered.") from None
+            except Exception:
+                connection.rollback()
+                raise
+
+    def is_active(self, *, session_id: str, principal_id: str) -> bool:
+        if any(not isinstance(value, str) or not value.strip()
+               for value in (session_id, principal_id)):
+            return False
+        now = int(self._clock())
+        with sqlite3.connect(self._database, timeout=10.0, isolation_level=None) as connection:
+            connection.execute("PRAGMA busy_timeout = 10000")
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT principal_id, expires_at, state FROM runtime_sessions WHERE session_id=?",
+                (session_id,),
+            ).fetchone()
+            if row is None or row[0] != principal_id or row[2] != "ACTIVE":
+                connection.rollback()
+                return False
+            if int(row[1]) <= now:
+                connection.execute(
+                    "UPDATE runtime_sessions SET state='EXPIRED' WHERE session_id=? AND state='ACTIVE'",
+                    (session_id,),
+                )
+                connection.commit()
+                return False
+            connection.commit()
+            return True
+
+    def assert_active(self, *, session_id: str, principal_id: str) -> None:
+        if not self.is_active(session_id=session_id, principal_id=principal_id):
+            raise PermissionError("Runtime session is unknown, expired, revoked, or bound to another Principal.")
+
+    def revoke(self, *, session_id: str, reason: str) -> bool:
+        if not isinstance(session_id, str) or not session_id.strip():
+            raise ValueError("session_id is required.")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError("A non-empty revocation reason is required.")
+        with sqlite3.connect(self._database, timeout=10.0, isolation_level=None) as connection:
+            connection.execute("PRAGMA busy_timeout = 10000")
+            connection.execute("BEGIN IMMEDIATE")
+            cursor = connection.execute(
+                "UPDATE runtime_sessions SET state='REVOKED', revocation_reason=? "
+                "WHERE session_id=? AND state='ACTIVE'",
+                (reason, session_id),
+            )
+            connection.commit()
+            return cursor.rowcount == 1
