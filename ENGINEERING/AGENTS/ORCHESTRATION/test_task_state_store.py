@@ -319,5 +319,122 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
             store.record(task_id="", state="PENDING")
 
 
+
+    def test_atomic_recovery_commit_rejects_stale_principal_epoch(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "shared.sqlite3"
+            store = SQLiteTaskStateStore(database)
+            with sqlite3.connect(database) as connection:
+                connection.executescript("""
+                    CREATE TABLE principal_authority_epochs (
+                        principal_id TEXT PRIMARY KEY,
+                        authority_epoch INTEGER NOT NULL CHECK (authority_epoch >= 0),
+                        updated_at INTEGER NOT NULL
+                    );
+                    CREATE TABLE runtime_sessions (
+                        session_id TEXT PRIMARY KEY, principal_id TEXT NOT NULL,
+                        issuer TEXT NOT NULL, issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+                        lease_digest TEXT NOT NULL, state TEXT NOT NULL,
+                        revocation_reason TEXT, authority_epoch INTEGER NOT NULL DEFAULT 0
+                    );
+                    INSERT INTO principal_authority_epochs VALUES ('operator', 1, 100);
+                    INSERT INTO runtime_sessions(
+                        session_id, principal_id, issuer, issued_at, expires_at,
+                        lease_digest, state, authority_epoch
+                    ) VALUES ('session-live', 'operator', 'trusted', 90, 500, 'digest', 'ACTIVE', 1);
+                """)
+            store.record(
+                task_id="fenced-task", state="RECONCILIATION_REQUIRED",
+                attempts=2, idempotency_key="stable",
+            )
+            # Simulate Principal revocation winning the serialized DB write.
+            with sqlite3.connect(database) as connection:
+                connection.execute(
+                    "UPDATE principal_authority_epochs SET authority_epoch=2 WHERE principal_id='operator'"
+                )
+            result = store.reconcile_with_runtime_authority(
+                task_id="fenced-task", outcome="SUCCEEDED", agent_name="worker",
+                evidence_ref="ledger:ok", approval_ref="approval:ok",
+                expected_attempts=2, expected_idempotency_key="stable",
+                principal_id="operator", session_id="session-live",
+                expected_authority_epoch=1, now=200,
+            )
+            self.assertIsNone(result)
+            self.assertEqual(store.get("fenced-task")["state"], "RECONCILIATION_REQUIRED")
+            self.assertEqual(store.list_events("fenced-task"), [])
+
+    def test_atomic_recovery_commit_checks_session_revocation_in_same_database(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "shared-session.sqlite3"
+            store = SQLiteTaskStateStore(database)
+            with sqlite3.connect(database) as connection:
+                connection.executescript("""
+                    CREATE TABLE principal_authority_epochs (
+                        principal_id TEXT PRIMARY KEY,
+                        authority_epoch INTEGER NOT NULL CHECK (authority_epoch >= 0),
+                        updated_at INTEGER NOT NULL
+                    );
+                    CREATE TABLE runtime_sessions (
+                        session_id TEXT PRIMARY KEY, principal_id TEXT NOT NULL,
+                        issuer TEXT NOT NULL, issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+                        lease_digest TEXT NOT NULL, state TEXT NOT NULL,
+                        revocation_reason TEXT, authority_epoch INTEGER NOT NULL DEFAULT 0
+                    );
+                    INSERT INTO principal_authority_epochs VALUES ('operator', 0, 100);
+                    INSERT INTO runtime_sessions(
+                        session_id, principal_id, issuer, issued_at, expires_at,
+                        lease_digest, state, authority_epoch
+                    ) VALUES ('session-revoked', 'operator', 'trusted', 90, 500, 'digest', 'REVOKED', 0);
+                """)
+            store.record(task_id="session-fenced", state="RECONCILIATION_REQUIRED", attempts=1)
+            result = store.reconcile_with_runtime_authority(
+                task_id="session-fenced", outcome="FAILED", agent_name="worker",
+                evidence_ref="ledger:failed", approval_ref="approval:ok",
+                expected_attempts=1, expected_idempotency_key=None,
+                principal_id="operator", session_id="session-revoked",
+                expected_authority_epoch=0, now=200,
+            )
+            self.assertIsNone(result)
+            self.assertEqual(store.get("session-fenced")["state"], "RECONCILIATION_REQUIRED")
+
+    def test_atomic_recovery_commit_writes_terminal_state_and_audit_together(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "shared-success.sqlite3"
+            store = SQLiteTaskStateStore(database)
+            with sqlite3.connect(database) as connection:
+                connection.executescript("""
+                    CREATE TABLE principal_authority_epochs (
+                        principal_id TEXT PRIMARY KEY,
+                        authority_epoch INTEGER NOT NULL CHECK (authority_epoch >= 0),
+                        updated_at INTEGER NOT NULL
+                    );
+                    CREATE TABLE runtime_sessions (
+                        session_id TEXT PRIMARY KEY, principal_id TEXT NOT NULL,
+                        issuer TEXT NOT NULL, issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+                        lease_digest TEXT NOT NULL, state TEXT NOT NULL,
+                        revocation_reason TEXT, authority_epoch INTEGER NOT NULL DEFAULT 0
+                    );
+                    INSERT INTO principal_authority_epochs VALUES ('operator', 0, 100);
+                    INSERT INTO runtime_sessions(
+                        session_id, principal_id, issuer, issued_at, expires_at,
+                        lease_digest, state, authority_epoch
+                    ) VALUES ('session-good', 'operator', 'trusted', 90, 500, 'digest', 'ACTIVE', 0);
+                """)
+            store.record(task_id="fenced-success", state="RECONCILIATION_REQUIRED", attempts=1, idempotency_key="key")
+            result = store.reconcile_with_runtime_authority(
+                task_id="fenced-success", outcome="SUCCEEDED", agent_name="worker",
+                evidence_ref="ledger:success", approval_ref="approval:approved",
+                expected_attempts=1, expected_idempotency_key="key",
+                principal_id="operator", session_id="session-good",
+                expected_authority_epoch=0, now=200,
+            )
+            self.assertEqual(result["state"], "SUCCEEDED")
+            events = store.list_events("fenced-success")
+            self.assertEqual([event["event_type"] for event in events], ["TASK_RECONCILED"])
+            self.assertIn("authority_epoch=0", events[0]["detail"])
+
 if __name__ == "__main__":
     unittest.main()
