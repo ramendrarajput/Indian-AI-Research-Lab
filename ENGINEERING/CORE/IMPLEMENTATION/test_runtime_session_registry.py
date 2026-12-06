@@ -2,6 +2,7 @@
 import sqlite3
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization
@@ -136,6 +137,52 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
             [event["event_type"] for event in self.registry.list_events(session_id="session-1")],
             ["SESSION_REGISTERED"],
         )
+
+    def test_concurrent_revocations_record_exactly_one_event(self):
+        self.register(self.lease())
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(
+                lambda reason: self.registry.revoke(session_id="session-1", reason=reason),
+                ("operator-1", "operator-2"),
+            ))
+        self.assertEqual(sorted(results), [False, True])
+        events = self.registry.list_events(session_id="session-1")
+        self.assertEqual(
+            [event["event_type"] for event in events],
+            ["SESSION_REGISTERED", "SESSION_REVOKED"],
+        )
+
+    def test_existing_registry_database_gets_audit_schema_on_upgrade(self):
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("""
+                CREATE TABLE runtime_sessions (
+                    session_id TEXT PRIMARY KEY,
+                    principal_id TEXT NOT NULL,
+                    issuer TEXT NOT NULL,
+                    issued_at INTEGER NOT NULL,
+                    expires_at INTEGER NOT NULL,
+                    lease_digest TEXT NOT NULL,
+                    state TEXT NOT NULL CHECK (state IN ('ACTIVE', 'REVOKED', 'EXPIRED')),
+                    revocation_reason TEXT
+                )
+            """)
+        upgraded = self.make_registry()
+        with sqlite3.connect(self.database) as connection:
+            event_table = connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='runtime_session_events'"
+            ).fetchone()
+            trigger_names = {
+                row[0] for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='trigger' "
+                    "AND name LIKE 'runtime_session_events_no_%'"
+                )
+            }
+        self.assertIsNotNone(event_table)
+        self.assertEqual(
+            trigger_names,
+            {"runtime_session_events_no_update", "runtime_session_events_no_delete"},
+        )
+        self.assertIsInstance(upgraded, RuntimeSessionRegistry)
 
     def test_duplicate_session_registration_is_rejected(self):
         lease = self.lease()
