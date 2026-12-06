@@ -142,9 +142,11 @@ class RuntimeSessionRegistry:
                     (lease.session_id, lease.principal_id, now, digest),
                 )
                 connection.commit()
-            except sqlite3.IntegrityError:
+            except sqlite3.IntegrityError as error:
                 connection.rollback()
-                raise ValueError("Runtime session ID has already been registered.") from None
+                if "UNIQUE constraint failed: runtime_sessions.session_id" in str(error):
+                    raise ValueError("Runtime session ID has already been registered.") from None
+                raise
             except Exception:
                 connection.rollback()
                 raise
