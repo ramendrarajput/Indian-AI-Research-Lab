@@ -775,3 +775,10 @@ and checks that the session remains ACTIVE and no revocation event is written.
 Expiry follows the same atomicity rule: if its audit insert fails, the state
 transition rolls back and the exception propagates. A regression test verifies
 that the session remains ACTIVE and no expiry event is recorded.
+
+### Registration audit atomicity
+
+Registration inserts the ACTIVE session record and its `SESSION_REGISTERED` audit event
+inside one SQLite transaction. If the audit insert fails, the transaction rolls back
+and the session record is not admitted. A regression test injects an audit-insert
+failure and verifies that neither the session row nor a registration event remains.
