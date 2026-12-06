@@ -432,7 +432,7 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.assertEqual(agent.calls, 1)
         self.assertEqual(result.results[0].attempts, 1)
         self.assertTrue(result.results[0].skipped)
-        self.assertIn('session revoked', result.results[0].error.lower())
+        self.assertIn('execution authority checkpoint failed', result.results[0].error.lower())
         self.assertGreaterEqual(lease_registry.checks, 3)
 
     def test_runtime_sael_denial_blocks_coordinator_agent_run(self):
