@@ -642,6 +642,73 @@ class CoordinatorDependencyTests(unittest.TestCase):
             ]
             self.assertEqual(len(cancelled_events), 1)
 
+    def test_recovery_requires_all_trusted_verifiers_and_fresh_authority(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteTaskStateStore(Path(directory) / "recovery.sqlite3")
+            store.record(task_id="recover-me", state="RECONCILIATION_REQUIRED", attempts=1, idempotency_key="stable")
+            coordinator = OrchestrationCoordinator(task_state_store=store)
+            with self.assertRaises(PermissionError):
+                coordinator.reconcile_interrupted_task(
+                    task_id="recover-me", agent_name="worker", outcome="SUCCEEDED",
+                    evidence_ref="ledger:1", approval_ref="operator:1",
+                )
+            self.assertEqual(store.get("recover-me")["state"], "RECONCILIATION_REQUIRED")
+
+    def test_recovery_requires_evidence_approval_and_sael_then_finalizes_without_replay(self):
+        import tempfile
+        from pathlib import Path
+        calls = []
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteTaskStateStore(Path(directory) / "recovery.sqlite3")
+            store.record(task_id="recover-approved", state="RUNNING", attempts=2, idempotency_key="stable")
+            coordinator = OrchestrationCoordinator(
+                task_state_store=store,
+                recovery_evidence_verifier=lambda **data: calls.append(("evidence", data["task_id"])) or True,
+                recovery_approval_verifier=lambda **data: calls.append(("approval", data["approval_ref"])) or True,
+                recovery_authorizer=lambda **data: calls.append(("sael", data["action"], data["resource"])) or True,
+            )
+            quarantined = coordinator.quarantine_interrupted_tasks()
+            self.assertEqual(quarantined[0]["state"], "RECONCILIATION_REQUIRED")
+            result = coordinator.reconcile_interrupted_task(
+                task_id="recover-approved", agent_name="worker", outcome="SUCCEEDED",
+                evidence_ref="ledger:tx-77", approval_ref="operator:approval-8",
+            )
+            self.assertEqual(result["state"], "SUCCEEDED")
+            self.assertEqual([item[0] for item in calls], ["evidence", "approval", "sael"])
+            self.assertEqual(calls[2][1], "task.reconcile")
+            self.assertEqual(store.list_reconciliation_required(), [])
+            # Reconciliation only updates durable outcome; it never calls Agent.run().
+            with self.assertRaises(PermissionError):
+                coordinator.reconcile_interrupted_task(
+                    task_id="recover-approved", agent_name="worker", outcome="FAILED",
+                    evidence_ref="ledger:tx-77", approval_ref="operator:approval-8",
+                )
+
+    def test_recovery_denial_is_audited_and_does_not_change_uncertain_state(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteTaskStateStore(Path(directory) / "recovery.sqlite3")
+            store.record(task_id="deny-recovery", state="RECONCILIATION_REQUIRED", attempts=1)
+            coordinator = OrchestrationCoordinator(
+                task_state_store=store,
+                recovery_evidence_verifier=lambda **_data: False,
+                recovery_approval_verifier=lambda **_data: True,
+                recovery_authorizer=lambda **_data: True,
+            )
+            with self.assertRaises(PermissionError):
+                coordinator.reconcile_interrupted_task(
+                    task_id="deny-recovery", agent_name="worker", outcome="FAILED",
+                    evidence_ref="unverified:1", approval_ref="operator:1",
+                )
+            self.assertEqual(store.get("deny-recovery")["state"], "RECONCILIATION_REQUIRED")
+            self.assertEqual(
+                store.list_events("deny-recovery")[-1]["event_type"],
+                "TASK_RECONCILIATION_DENIED",
+            )
+
     def test_retry_configuration_rejected_for_non_idempotent_task(self):
         schedule = ExecutionSchedule(
             ExecutionMode.DEPENDENCY,
