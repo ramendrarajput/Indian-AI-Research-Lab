@@ -383,3 +383,29 @@ The facade is registered as `context.memory_manager` and `context.resolve("memor
 **This binding is explicit and opt-in.** The default RuntimeBuilder still leaves `memory_manager` unset and configures SecurityManager with no grants. A real authentication provider and trusted bootstrap policy must be configured before agents receive the facade. No agent should be handed `MemoryEngine`, `LongTermMemory`, or `SQLiteMemoryStorage` directly.
 
 Tests: `ENGINEERING.CORE.IMPLEMENTATION.test_runtime_memory_access` and `ENGINEERING.MEMORY.test_memory_access_facade`. The full CI workflow #287 passed all 21 steps, including both suites: https://github.com/ramendrarajput/Indian-AI-Research-Lab/actions/runs/47532554321.
+
+
+---
+
+# RUNTIME AUTHORITY JOURNAL BINDING
+
+`RuntimeBuilder.build(session_registry=...)` is the explicit composition
+boundary for atomic Runtime recovery. The deployment injects an already
+constructed signed-session Registry; the builder validates that it is
+file-backed and exposes active-session, Principal-epoch and validated-clock
+checks. It then creates the durable `SQLiteTaskStateStore` using the exact
+same SQLite file and exposes both stores through `RuntimeContext`.
+
+An optional `authority_database` parameter asserts the expected database
+path. It cannot override the Registry's database: a mismatch fails closed.
+A database path without a Registry is rejected. The builder does not create
+signing keys, issue signed leases, or authenticate Principals; those remain
+owned by the deployment's trusted control plane.
+
+`OrchestrationCoordinator.from_runtime_context()` automatically uses the
+Runtime-bound task store unless an explicit store is supplied. Runtime-bound
+recovery still validates that both stores share the same file-backed database
+at the commit boundary.
+
+Regression tests are maintained in
+`ENGINEERING/CORE/IMPLEMENTATION/test_runtime_session_registry.py`.
