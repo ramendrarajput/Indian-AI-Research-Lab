@@ -322,11 +322,13 @@ class SQLiteTaskStateStore:
     def reconcile(
         self, *, task_id: str, outcome: str, agent_name: str,
         evidence_ref: str, approval_ref: str,
+        expected_attempts: int, expected_idempotency_key: str | None,
     ) -> dict[str, Any] | None:
-        """Atomically finalize an uncertain task from verified external evidence.
+        """Atomically finalize only the exact task snapshot that was verified.
 
-        Only terminal outcomes are accepted. This method never makes a task
-        executable again and only transitions RECONCILIATION_REQUIRED rows.
+        Only terminal outcomes are accepted. The compare-and-set predicate
+        prevents reconciliation from consuming evidence for a stale attempt
+        count or idempotency identity.
         """
         if (not task_id or not agent_name or not evidence_ref or not approval_ref
                 or outcome not in {"SUCCEEDED", "FAILED"}):
@@ -339,11 +341,12 @@ class SQLiteTaskStateStore:
                 UPDATE task_state
                 SET state=?, error=?, updated_at=CURRENT_TIMESTAMP
                 WHERE task_id=? AND state='RECONCILIATION_REQUIRED'
+                  AND attempts=? AND idempotency_key IS ?
                 """,
                 (
                     outcome,
                     f"Reconciled from verified evidence; evidence_ref={evidence_ref}; approval_ref={approval_ref}",
-                    task_id,
+                    task_id, expected_attempts, expected_idempotency_key,
                 ),
             )
             if cursor.rowcount != 1:
