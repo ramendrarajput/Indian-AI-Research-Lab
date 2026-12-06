@@ -348,3 +348,44 @@ The single-claim path now validates the registered idempotency key inside the sa
 These checks close two mutation-path gaps beyond the generic state transition policy. They remain local journal guarantees; they do not make external side effects exactly-once and do not replace idempotency enforcement by downstream services.
 
 Regression tests cover claim-key mismatch rejection and attempt-counter rollback rejection.
+
+
+## 20. Runtime session and Principal binding for task claims (2026-12-06)
+
+`RuntimeMetadata.session_id` is now initialized with a fresh UUID for each newly
+constructed Runtime metadata object. This value is an instance identifier only;
+it is not a credential, signature, attestation, or proof of Runtime authenticity.
+
+The durable SQLite task journal now stores two ownership attributes on each
+newly registered task:
+
+- `orchestration_session_id`: the Runtime session identifier associated with
+  the schedule (or the direct orchestration context session when no Runtime
+  binding is configured);
+- `principal_id`: the authenticated Principal selected by trusted Runtime
+  bootstrap, when the coordinator is created through `from_runtime_context`.
+
+`claim_pending()` compares both values against the registered ownership in the
+same transaction that claims a fresh task. A different session or Principal
+cannot claim the pending task. Generic state transitions do not modify these
+ownership columns. Existing SQLite databases are migrated in place by adding
+the columns; legacy rows remain unowned and cannot be claimed by a new owned
+Runtime session.
+
+The coordinator's Runtime factory now requires an authenticated `Principal`
+and a non-empty Runtime session identifier. Direct, non-Runtime coordinator
+tests remain compatible and bind their task claims to the
+`OrchestrationContext.session_id` with no Principal owner.
+
+This is an ownership-consistency control, not cryptographic session
+authentication. The UUID is locally generated and the current implementation
+does not sign Runtime sessions, attest process identity, enforce expiry, or
+authenticate a distributed Runtime. Production deployments still need a
+trusted session issuer/attestation mechanism, session revocation/expiry, and
+a clear policy for quarantining tasks from previous sessions.
+
+Focused tests:
+```bash
+python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_state_store
+python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
+```
