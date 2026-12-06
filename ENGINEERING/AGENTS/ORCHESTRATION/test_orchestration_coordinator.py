@@ -32,6 +32,12 @@ class RecordingAgent:
         return self.name
 
 
+class AlwaysActiveSessionRegistry:
+    def assert_active(self, *, session_id, principal_id):
+        if not session_id or not principal_id:
+            raise PermissionError("session identity missing")
+
+
 class CoordinatorDependencyTests(unittest.TestCase):
     def setUp(self):
         self.calls = []
@@ -286,7 +292,7 @@ class CoordinatorDependencyTests(unittest.TestCase):
         principal = Principal('agent:coordinator', frozenset(), authenticated=True)
         manager = SecurityManager(rules=[])
         manager.initialize()
-        coordinator = OrchestrationCoordinator.from_runtime_context(RuntimeContext(security_manager=manager), principal=principal, resource='task:protected')
+        coordinator = OrchestrationCoordinator.from_runtime_context(RuntimeContext(security_manager=manager, session_registry=AlwaysActiveSessionRegistry()), principal=principal, resource='task:protected')
         schedule = ExecutionSchedule(ExecutionMode.DEPENDENCY, [ScheduledTask('worker', task_id='protected-task')])
         result = coordinator.execute(schedule=schedule, registry=self.registry, context=self.context)
         self.assertFalse(result.success)
