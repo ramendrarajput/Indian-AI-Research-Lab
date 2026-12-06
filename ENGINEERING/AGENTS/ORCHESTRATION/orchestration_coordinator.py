@@ -57,6 +57,8 @@ class OrchestrationCoordinator(EventPublisher):
         self.authorization_resource_prefix = 'brahma'
         self.event_delivery_errors: list[str] = []
         self.task_state_store = task_state_store
+        self.runtime_session_id: str | None = None
+        self.principal_id: str | None = None
 
     @classmethod
     def from_runtime_context(
@@ -72,6 +74,8 @@ class OrchestrationCoordinator(EventPublisher):
         task_state_store: SQLiteTaskStateStore | None = None,
     ) -> "OrchestrationCoordinator":
         """Bind task execution to the Runtime's trusted SAEL context."""
+        if not isinstance(principal, Principal) or not principal.authenticated:
+            raise PermissionError("Orchestration requires an authenticated trusted Principal.")
         security_manager = getattr(runtime_context, "security_manager", None)
         if security_manager is None:
             raise RuntimeError(
@@ -97,6 +101,11 @@ class OrchestrationCoordinator(EventPublisher):
             task_state_store=task_state_store,
         )
         coordinator.authorization_resource_prefix = resource.rstrip('/')
+        session_id = getattr(getattr(runtime_context, "metadata", None), "session_id", "")
+        if not isinstance(session_id, str) or not session_id.strip():
+            raise RuntimeError("Runtime metadata must provide a non-empty session_id.")
+        coordinator.runtime_session_id = session_id
+        coordinator.principal_id = principal.principal_id
         return coordinator
 
     def _record_task_state(
@@ -184,7 +193,11 @@ class OrchestrationCoordinator(EventPublisher):
                      (task.task_id or f"task-{index}") if task.idempotent else None)
                     for index, task in enumerate(schedule.tasks)
                 ]
-                conflict = self.task_state_store.create_pending_batch(registrations)
+                conflict = self.task_state_store.create_pending_batch(
+                    registrations,
+                    orchestration_session_id=context.session_id,
+                    principal_id=self.principal_id,
+                )
                 if conflict is not None:
                     return CoordinationResult(
                         success=False,
@@ -489,6 +502,8 @@ class OrchestrationCoordinator(EventPublisher):
                     if not self.task_state_store.claim_pending(
                         task_id=effective_task_id,
                         idempotency_key=effective_task_id if idempotent else None,
+                        orchestration_session_id=context.session_id,
+                        principal_id=self.principal_id,
                     ):
                         context.fail_agent(agent_name)
                         detail = (
