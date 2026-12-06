@@ -782,3 +782,10 @@ Registration inserts the ACTIVE session record and its `SESSION_REGISTERED` audi
 inside one SQLite transaction. If the audit insert fails, the transaction rolls back
 and the session record is not admitted. A regression test injects an audit-insert
 failure and verifies that neither the session row nor a registration event remains.
+
+### Registration error classification
+
+A duplicate session ID is translated to a domain-level `ValueError`. Other SQLite
+integrity failures—including an audit-trigger failure—are rolled back and re-raised
+without being mislabeled as duplicate registration. This preserves actionable
+failure information for callers while keeping the admission transaction atomic.
