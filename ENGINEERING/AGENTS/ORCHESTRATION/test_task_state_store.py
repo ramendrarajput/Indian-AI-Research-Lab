@@ -99,7 +99,7 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
 
     def test_claim_pending_is_single_winner_and_journaled(self):
         store = SQLiteTaskStateStore(":memory:")
-        self.assertTrue(store.create_pending("claim-once", idempotency_key="stable"))
+        self.assertTrue(store.create_pending(task_id="claim-once", idempotency_key="stable"))
         self.assertTrue(store.claim_pending(task_id="claim-once", idempotency_key="stable"))
         self.assertFalse(store.claim_pending(task_id="claim-once", idempotency_key="stable"))
         state = store.get("claim-once")
