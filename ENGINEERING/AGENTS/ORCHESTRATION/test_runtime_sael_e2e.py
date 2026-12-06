@@ -135,6 +135,30 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
         self.assertEqual(agent.execution_calls, 1)
         self.assertEqual(manager.audit_records()[-1].reason, "authority_revoked")
 
+    def test_in_flight_agent_can_stop_at_checkpoint_after_authority_revocation(self):
+        runtime, manager, principal = self.build_runtime()
+
+        class CooperativeAgent(RecordingAgent):
+            def execute(self, **kwargs):
+                context = kwargs["context"]
+                context.raise_if_cancelled()
+                manager.revoke_authority(
+                    principal_id=self.PRINCIPAL_ID,
+                    action="agent.execute",
+                    resource=self.RESOURCE,
+                    reason="mid_execution_revocation",
+                )
+                context.raise_if_cancelled()
+                self.execution_calls += 1
+                return {"status": "must-not-be-reached"}
+
+        agent = CooperativeAgent()
+        orchestrator = self.build_orchestrator(runtime, principal)
+        with self.assertRaisesRegex(InterruptedError, "authority"):
+            orchestrator.execute_pipeline(agent)
+        self.assertEqual(agent.execution_calls, 0)
+        self.assertEqual(manager.audit_records()[-1].reason, "authority_revoked")
+
     def test_runtime_without_sael_fails_closed_at_binding(self):
         runtime = RuntimeContext()
         principal = Principal(self.PRINCIPAL_ID, frozenset({"agent.execute"}), authenticated=True)
