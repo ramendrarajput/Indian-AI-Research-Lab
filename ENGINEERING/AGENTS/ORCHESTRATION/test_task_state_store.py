@@ -179,6 +179,20 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
             store.record(task_id="quarantined", state="PENDING", attempts=0, idempotency_key="stable")
         self.assertEqual(store.get("quarantined")["state"], "RECONCILIATION_REQUIRED")
 
+    def test_claim_rejects_idempotency_key_mismatch(self):
+        store = SQLiteTaskStateStore(":memory:")
+        store.create_pending(task_id="claim-bound", idempotency_key="registered")
+        with self.assertRaises(ValueError):
+            store.claim_pending(task_id="claim-bound", idempotency_key="attacker-key")
+        self.assertEqual(store.get("claim-bound")["state"], "PENDING")
+
+    def test_attempt_counter_cannot_decrease(self):
+        store = SQLiteTaskStateStore(":memory:")
+        store.record(task_id="attempts", state="RUNNING", attempts=3, idempotency_key="stable")
+        with self.assertRaises(ValueError):
+            store.record(task_id="attempts", state="RUNNING", attempts=1, idempotency_key="stable")
+        self.assertEqual(store.get("attempts")["attempts"], 3)
+
     def test_invalid_state_record_is_rejected(self):
         store = SQLiteTaskStateStore(":memory:")
         with self.assertRaises(ValueError):
