@@ -770,3 +770,6 @@ behavior; they do not establish distributed coordination across independent
 database files or hosts. Revocation explicitly rolls back its state transition
 if the corresponding audit insert fails; a regression test injects that failure
 and checks that the session remains ACTIVE and no revocation event is written.
+Expiry follows the same atomicity rule: if its audit insert fails, the state
+transition rolls back and the exception propagates. A regression test verifies
+that the session remains ACTIVE and no expiry event is recorded.
