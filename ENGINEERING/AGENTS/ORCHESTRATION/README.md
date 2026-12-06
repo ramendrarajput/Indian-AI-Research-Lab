@@ -480,3 +480,23 @@ implemented. The existing two-check recovery flow and task-snapshot
 compare-and-set remain in place, with the cross-store race explicitly
 unresolved until shared-database bootstrap and transaction integration are
 implemented and tested.
+
+
+### Principal authority epoch — Registry primitives implemented
+
+The Runtime Session Registry now includes a signed `authority_epoch` field on
+`RuntimeSessionLease`, a durable per-Principal epoch ledger, and append-only
+Principal-wide revocation events. The epoch is included in canonical signed
+lease bytes. Registration rejects a lease whose signed epoch differs from the
+ledger; active-session checks reject sessions made stale by a Principal-wide
+epoch advance. `revoke_principal()` increments the epoch and appends its audit
+event inside one SQLite `BEGIN IMMEDIATE` transaction. Existing session
+databases are migrated additively, with pre-existing Principals initialized at
+epoch zero.
+
+Session-scoped `revoke(session_id=...)` remains distinct and does not advance
+the Principal epoch. These changes establish Registry-side monotonicity only.
+They do **not** yet provide atomic recovery fencing: the Task State Store must
+use the same database file and compare the captured epoch in the same
+transaction as its task-state update and `TASK_RECONCILED` event. Until that
+integration and its race test land, the cross-store recovery race remains open.
