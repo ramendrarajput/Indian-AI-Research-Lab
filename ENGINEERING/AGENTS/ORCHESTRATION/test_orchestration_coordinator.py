@@ -341,7 +341,7 @@ class CoordinatorDependencyTests(unittest.TestCase):
         principal = Principal('agent:coordinator', frozenset({'agent.execute'}), authenticated=True)
         manager = SecurityManager(rules=[PolicyRule('agent:coordinator', 'agent.execute', 'task:allowed/worker/allowed-task')])
         manager.initialize()
-        coordinator = OrchestrationCoordinator.from_runtime_context(RuntimeContext(security_manager=manager), principal=principal, resource='task:allowed')
+        coordinator = OrchestrationCoordinator.from_runtime_context(RuntimeContext(security_manager=manager, session_registry=AlwaysActiveSessionRegistry()), principal=principal, resource='task:allowed')
         schedule = ExecutionSchedule(ExecutionMode.DEPENDENCY, [ScheduledTask('worker', task_id='allowed-task')])
         result = coordinator.execute(schedule=schedule, registry=self.registry, context=self.context)
         self.assertTrue(result.success)
@@ -358,7 +358,7 @@ class CoordinatorDependencyTests(unittest.TestCase):
         ])
         manager.initialize()
         coordinator = OrchestrationCoordinator.from_runtime_context(
-            RuntimeContext(security_manager=manager),
+            RuntimeContext(security_manager=manager, session_registry=AlwaysActiveSessionRegistry()),
             principal=principal,
             resource='scope',
         )
@@ -393,7 +393,7 @@ class CoordinatorDependencyTests(unittest.TestCase):
         ])
         manager.initialize()
         coordinator = OrchestrationCoordinator.from_runtime_context(
-            RuntimeContext(security_manager=manager),
+            RuntimeContext(security_manager=manager, session_registry=AlwaysActiveSessionRegistry()),
             principal=principal,
             resource='task:protected',
         )
