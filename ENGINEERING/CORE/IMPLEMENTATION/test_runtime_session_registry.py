@@ -84,6 +84,30 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
         self.now -= 20
         self.assertFalse(self.registry.is_active(session_id="session-1", principal_id="operator-1"))
 
+    def test_failed_revocation_audit_insert_rolls_back_state_change(self):
+        self.register(self.lease())
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("""
+                CREATE TRIGGER reject_revocation_audit
+                BEFORE INSERT ON runtime_session_events
+                WHEN NEW.event_type = 'SESSION_REVOKED'
+                BEGIN
+                    SELECT RAISE(ABORT, 'simulated audit sink failure');
+                END
+            """)
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "simulated audit sink failure"):
+            self.registry.revoke(session_id="session-1", reason="operator request")
+        with sqlite3.connect(self.database) as connection:
+            state = connection.execute(
+                "SELECT state, revocation_reason FROM runtime_sessions WHERE session_id=?",
+                ("session-1",),
+            ).fetchone()
+        self.assertEqual(state, ("ACTIVE", None))
+        self.assertEqual(
+            [event["event_type"] for event in self.registry.list_events(session_id="session-1")],
+            ["SESSION_REGISTERED"],
+        )
+
     def test_revocation_is_durable_and_idempotent(self):
         self.register(self.lease())
         self.assertTrue(self.registry.revoke(session_id="session-1", reason="operator revoked"))
