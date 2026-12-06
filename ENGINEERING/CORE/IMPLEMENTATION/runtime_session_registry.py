@@ -157,30 +157,34 @@ class RuntimeSessionRegistry:
         with sqlite3.connect(self._database, timeout=10.0, isolation_level=None) as connection:
             connection.execute("PRAGMA busy_timeout = 10000")
             connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute(
-                "SELECT principal_id, expires_at, state FROM runtime_sessions WHERE session_id=?",
-                (session_id,),
-            ).fetchone()
-            if row is None or row[0] != principal_id or row[2] != "ACTIVE":
-                connection.rollback()
-                return False
-            if int(row[1]) <= now:
-                cursor = connection.execute(
-                    "UPDATE runtime_sessions SET state='EXPIRED' WHERE session_id=? AND state='ACTIVE'",
+            try:
+                row = connection.execute(
+                    "SELECT principal_id, expires_at, state FROM runtime_sessions WHERE session_id=?",
                     (session_id,),
-                )
-                if cursor.rowcount == 1:
-                    connection.execute(
-                        "INSERT INTO runtime_session_events(session_id, principal_id, event_type, "
-                        "event_time, lease_digest, detail) "
-                        "SELECT session_id, principal_id, 'SESSION_EXPIRED', ?, lease_digest, NULL "
-                        "FROM runtime_sessions WHERE session_id=?",
-                        (now, session_id),
+                ).fetchone()
+                if row is None or row[0] != principal_id or row[2] != "ACTIVE":
+                    connection.rollback()
+                    return False
+                if int(row[1]) <= now:
+                    cursor = connection.execute(
+                        "UPDATE runtime_sessions SET state='EXPIRED' WHERE session_id=? AND state='ACTIVE'",
+                        (session_id,),
                     )
+                    if cursor.rowcount == 1:
+                        connection.execute(
+                            "INSERT INTO runtime_session_events(session_id, principal_id, event_type, "
+                            "event_time, lease_digest, detail) "
+                            "SELECT session_id, principal_id, 'SESSION_EXPIRED', ?, lease_digest, NULL "
+                            "FROM runtime_sessions WHERE session_id=?",
+                            (now, session_id),
+                        )
+                    connection.commit()
+                    return False
                 connection.commit()
-                return False
-            connection.commit()
-            return True
+                return True
+            except Exception:
+                connection.rollback()
+                raise
 
     def assert_active(self, *, session_id: str, principal_id: str) -> None:
         if not self.is_active(session_id=session_id, principal_id=principal_id):
