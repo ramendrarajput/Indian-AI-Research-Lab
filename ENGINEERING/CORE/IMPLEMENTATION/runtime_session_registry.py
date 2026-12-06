@@ -85,6 +85,19 @@ class RuntimeSessionRegistry:
                     revocation_reason TEXT
                 )
             """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS runtime_session_events (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id TEXT NOT NULL,
+                    principal_id TEXT NOT NULL,
+                    event_type TEXT NOT NULL CHECK (
+                        event_type IN ('SESSION_REGISTERED', 'SESSION_EXPIRED', 'SESSION_REVOKED')
+                    ),
+                    event_time INTEGER NOT NULL,
+                    lease_digest TEXT,
+                    detail TEXT
+                )
+            """)
 
     def register(self, lease: RuntimeSessionLease, signature: bytes) -> None:
         payload = lease.canonical_bytes()
@@ -108,6 +121,11 @@ class RuntimeSessionRegistry:
                     "expires_at, lease_digest, state) VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE')",
                     (lease.session_id, lease.principal_id, lease.issuer, lease.issued_at,
                      lease.expires_at, digest),
+                )
+                connection.execute(
+                    "INSERT INTO runtime_session_events(session_id, principal_id, event_type, "
+                    "event_time, lease_digest, detail) VALUES (?, ?, 'SESSION_REGISTERED', ?, ?, NULL)",
+                    (lease.session_id, lease.principal_id, now, digest),
                 )
                 connection.commit()
             except sqlite3.IntegrityError:
@@ -133,10 +151,18 @@ class RuntimeSessionRegistry:
                 connection.rollback()
                 return False
             if int(row[1]) <= now:
-                connection.execute(
+                cursor = connection.execute(
                     "UPDATE runtime_sessions SET state='EXPIRED' WHERE session_id=? AND state='ACTIVE'",
                     (session_id,),
                 )
+                if cursor.rowcount == 1:
+                    connection.execute(
+                        "INSERT INTO runtime_session_events(session_id, principal_id, event_type, "
+                        "event_time, lease_digest, detail) "
+                        "SELECT session_id, principal_id, 'SESSION_EXPIRED', ?, lease_digest, NULL "
+                        "FROM runtime_sessions WHERE session_id=?",
+                        (now, session_id),
+                    )
                 connection.commit()
                 return False
             connection.commit()
@@ -159,5 +185,27 @@ class RuntimeSessionRegistry:
                 "WHERE session_id=? AND state='ACTIVE'",
                 (reason, session_id),
             )
+            if cursor.rowcount == 1:
+                connection.execute(
+                    "INSERT INTO runtime_session_events(session_id, principal_id, event_type, "
+                    "event_time, lease_digest, detail) "
+                    "SELECT session_id, principal_id, 'SESSION_REVOKED', ?, lease_digest, ? "
+                    "FROM runtime_sessions WHERE session_id=?",
+                    (int(self._clock()), reason, session_id),
+                )
             connection.commit()
             return cursor.rowcount == 1
+
+    def list_events(self, *, session_id: str) -> list[dict[str, object]]:
+        """Return the append-only local lifecycle audit trail for one session."""
+        if not isinstance(session_id, str) or not session_id.strip():
+            raise ValueError("session_id is required.")
+        with sqlite3.connect(self._database, timeout=10.0) as connection:
+            connection.row_factory = sqlite3.Row
+            rows = connection.execute(
+                "SELECT event_id, session_id, principal_id, event_type, event_time, "
+                "lease_digest, detail FROM runtime_session_events "
+                "WHERE session_id=? ORDER BY event_id",
+                (session_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
