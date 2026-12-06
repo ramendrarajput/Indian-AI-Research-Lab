@@ -60,7 +60,14 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
         ] if allow else []
         manager = SecurityManager(rules=rules)
         manager.initialize()
+        class ActiveSessionRegistry:
+            def assert_active(self, *, session_id, principal_id):
+                if session_id != runtime.metadata.session_id or principal_id != principal.principal_id:
+                    raise PermissionError("Runtime session identity mismatch")
+                return True
+
         runtime = RuntimeContext(security_manager=manager)
+        runtime.session_registry = ActiveSessionRegistry()
         return runtime, manager, principal
 
     def build_orchestrator(self, runtime, principal):
@@ -185,6 +192,10 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
         )
         manager.initialize()
         runtime = RuntimeContext(security_manager=manager)
+        runtime.session_registry = type(
+            "ActiveSessionRegistry", (),
+            {"assert_active": lambda self, *, session_id, principal_id: True},
+        )()
         agent = RecordingAgent()
         orchestrator = self.build_orchestrator(runtime, principal)
 
