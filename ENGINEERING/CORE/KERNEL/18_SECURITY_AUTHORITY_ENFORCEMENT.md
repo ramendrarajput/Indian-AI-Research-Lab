@@ -427,3 +427,27 @@ Run focused tests:
 python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_session_registry
 python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
 ```
+
+## 22. Runtime Session Registry enforcement at Orchestration boundaries (2026-12-06)
+
+`RuntimeContext` now exposes an optional `session_registry` dependency intended
+for trusted Runtime bootstrap. `OrchestrationCoordinator.from_runtime_context()`
+requires a registry implementing `assert_active(session_id, principal_id)` and
+checks the current Runtime session and authenticated Principal before returning
+a coordinator. The coordinator re-checks the same lease at each SAEL execution
+authorization checkpoint, including cooperative pre/post Agent checkpoints.
+Unknown, expired, revoked, or Principal-mismatched leases therefore deny the
+next execution checkpoint before further Agent work can proceed.
+
+The coordinator tests use a revocable registry test double to prove that a
+lease revoked after bootstrap is denied at execution time, and that Runtime
+bootstrap without a registry fails closed. The signed lease primitive remains
+separately tested in
+`ENGINEERING/CORE/IMPLEMENTATION/test_runtime_session_registry.py`.
+
+This enforcement applies to the `OrchestrationCoordinator` factory path only.
+Other Runtime execution surfaces must be audited and wired to the same trusted
+registry before claiming universal Runtime session enforcement. The registry
+still relies on a locally durable SQLite revocation store; distributed
+revocation propagation, remote lease refresh, and trust-root rotation remain
+separate production requirements.
