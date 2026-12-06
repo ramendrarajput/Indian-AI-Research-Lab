@@ -369,3 +369,17 @@ a cancelled result, persist the task as `CANCELLED`, and emit exactly one
 `STATE_CANCELLED` event. This verifies both execution suppression and the
 durable lifecycle outcome; it does not claim interruption of non-cooperative
 code or rollback of external effects from attempt one.
+### Crash recovery with prior Runtime Session identity
+
+A restart regression test now creates and claims a task bound to an explicit
+Runtime session ID and Principal ID, simulates revocation of that old session,
+then reopens the SQLite journal as a new Runtime instance. The interrupted
+RUNNING task must be quarantined as `RECONCILIATION_REQUIRED`; its original
+session and Principal bindings remain visible for audit, but even a claim
+using those same old identifiers must fail. A second recovery pass must not
+create duplicate quarantine events.
+
+This test verifies durable task-store behavior and preservation of identity
+metadata. The store does not independently consult the live Session Registry;
+Runtime startup and every recovery/reconciliation action must still validate
+the current session and fresh authorization through trusted Runtime wiring.
