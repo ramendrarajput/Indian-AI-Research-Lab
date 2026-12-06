@@ -344,3 +344,17 @@ The authoritative current CI result is the workflow run attached to the commit b
 Runtime bootstrap registers `SQLiteMemoryMutationAuditStore` alongside the read audit store. Mutation events follow a `pending` → `success` / `failed` lifecycle. If a final event cannot be written after storage has changed, the pending event remains for reconciliation; this is not an atomic cross-database transaction.
 
 Focused tests: `ENGINEERING.MEMORY.test_memory_access_facade` and `ENGINEERING.CORE.IMPLEMENTATION.test_runtime_memory_access`. The full workflow must pass before this increment is marked CI-verified.
+
+## Retry-time Runtime Session revocation
+
+The coordinator revalidates its Runtime Session Registry and SAEL authorizer
+through the task context's cancellation checkpoint after an agent attempt
+fails and before retry/backoff proceeds. A regression test now simulates a
+provider failure that revokes the active session during the first attempt.
+With an idempotent task configured for three attempts, the expected behavior
+is that only the first attempt reaches the agent; the post-failure checkpoint
+observes revocation, marks the task cancelled/denied, and suppresses retries.
+
+This test establishes retry suppression at the coordinator's cooperative
+checkpoint. It does not forcibly stop a non-cooperative agent or roll back
+external side effects already performed during the failed attempt.
