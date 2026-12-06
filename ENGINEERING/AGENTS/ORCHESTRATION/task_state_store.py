@@ -368,6 +368,78 @@ class SQLiteTaskStateStore:
             raise
         return self.get(task_id)
 
+
+    def reconcile_with_runtime_authority(
+        self, *, task_id: str, outcome: str, agent_name: str,
+        evidence_ref: str, approval_ref: str,
+        expected_attempts: int, expected_idempotency_key: str | None,
+        principal_id: str, session_id: str, expected_authority_epoch: int,
+        now: int,
+    ) -> dict[str, Any] | None:
+        """Commit recovery only while the same SQLite transaction sees live authority.
+
+        Principal revocation, session revocation, and this recovery commit all
+        serialize through BEGIN IMMEDIATE on this database file.
+        """
+        if (not task_id or not agent_name or not evidence_ref or not approval_ref
+                or outcome not in {"SUCCEEDED", "FAILED"}):
+            raise ValueError("A task, terminal outcome, agent, evidence and approval are required.")
+        if (not principal_id or not session_id or isinstance(expected_authority_epoch, bool)
+                or not isinstance(expected_authority_epoch, int) or expected_authority_epoch < 0
+                or isinstance(now, bool) or not isinstance(now, int)):
+            raise ValueError("A valid Principal, session, authority epoch and timestamp are required.")
+        connection = self._connect()
+        try:
+            connection.execute("PRAGMA busy_timeout = 10000")
+            connection.execute("BEGIN IMMEDIATE")
+            epoch = connection.execute(
+                "SELECT authority_epoch FROM principal_authority_epochs WHERE principal_id=?",
+                (principal_id,),
+            ).fetchone()
+            session = connection.execute(
+                "SELECT principal_id, expires_at, state, authority_epoch "
+                "FROM runtime_sessions WHERE session_id=?",
+                (session_id,),
+            ).fetchone()
+            if (epoch is None or int(epoch["authority_epoch"]) != expected_authority_epoch
+                    or session is None or session["principal_id"] != principal_id
+                    or session["state"] != "ACTIVE" or int(session["expires_at"]) <= now
+                    or int(session["authority_epoch"]) != expected_authority_epoch):
+                connection.rollback()
+                return None
+            cursor = connection.execute(
+                """
+                UPDATE task_state
+                SET state=?, error=?, updated_at=CURRENT_TIMESTAMP
+                WHERE task_id=? AND state='RECONCILIATION_REQUIRED'
+                  AND attempts=? AND idempotency_key IS ?
+                """,
+                (
+                    outcome,
+                    f"Reconciled from verified evidence; evidence_ref={evidence_ref}; approval_ref={approval_ref}",
+                    task_id, expected_attempts, expected_idempotency_key,
+                ),
+            )
+            if cursor.rowcount != 1:
+                connection.rollback()
+                return None
+            connection.execute(
+                """
+                INSERT INTO task_events(task_id, agent_name, event_type, detail)
+                VALUES (?, ?, 'TASK_RECONCILED', ?)
+                """,
+                (
+                    task_id, agent_name,
+                    f"outcome={outcome}; evidence_ref={evidence_ref}; approval_ref={approval_ref}; "
+                    f"principal_id={principal_id}; authority_epoch={expected_authority_epoch}",
+                ),
+            )
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        return self.get(task_id)
+
     def list_incomplete(self) -> list[dict[str, Any]]:
         """Return tasks needing reconciliation; do not imply safe automatic replay."""
         with self._connect() as connection:
