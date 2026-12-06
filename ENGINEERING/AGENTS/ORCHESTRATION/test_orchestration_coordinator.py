@@ -923,6 +923,40 @@ class CoordinatorDependencyTests(unittest.TestCase):
                     evidence_ref="ledger:tx-77", approval_ref="operator:approval-8",
                 )
 
+    def test_recovery_rechecks_session_after_verification_before_commit(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteTaskStateStore(Path(directory) / "recovery-race.sqlite3")
+            store.record(task_id="recovery-race", state="RECONCILIATION_REQUIRED", attempts=1)
+            class RevokedBetweenChecks:
+                checks = 0
+                def assert_active(self, *, session_id, principal_id):
+                    self.checks += 1
+                    if self.checks == 2:
+                        raise PermissionError("session revoked during recovery")
+            registry = RevokedBetweenChecks()
+            coordinator = OrchestrationCoordinator(
+                task_state_store=store,
+                recovery_evidence_verifier=lambda **_data: True,
+                recovery_approval_verifier=lambda **_data: True,
+                recovery_authorizer=lambda **_data: True,
+            )
+            coordinator.session_registry = registry
+            coordinator.runtime_session_id = "current-session"
+            coordinator.principal_id = "operator-principal"
+            with self.assertRaises(PermissionError):
+                coordinator.reconcile_interrupted_task(
+                    task_id="recovery-race", agent_name="worker", outcome="SUCCEEDED",
+                    evidence_ref="ledger:verified", approval_ref="operator:approved",
+                )
+            self.assertEqual(registry.checks, 2)
+            self.assertEqual(store.get("recovery-race")["state"], "RECONCILIATION_REQUIRED")
+            self.assertEqual(
+                store.list_events("recovery-race")[-1]["event_type"],
+                "TASK_RECONCILIATION_DENIED",
+            )
+
     def test_recovery_denial_is_audited_and_does_not_change_uncertain_state(self):
         import tempfile
         from pathlib import Path
