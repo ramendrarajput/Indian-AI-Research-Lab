@@ -767,4 +767,6 @@ Regression tests cover recreation of the audit table and immutability triggers
 when absent, and concurrent revocation attempts producing one successful state
 transition and one revocation event. These tests validate local SQLite
 behavior; they do not establish distributed coordination across independent
-database files or hosts.
+database files or hosts. Revocation explicitly rolls back its state transition
+if the corresponding audit insert fails; a regression test injects that failure
+and checks that the session remains ACTIVE and no revocation event is written.
