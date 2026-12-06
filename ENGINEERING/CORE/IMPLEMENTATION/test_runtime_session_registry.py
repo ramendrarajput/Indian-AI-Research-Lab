@@ -243,6 +243,31 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
         )
         self.assertIsInstance(upgraded, RuntimeSessionRegistry)
 
+    def test_failed_registration_audit_insert_rolls_back_session_record(self):
+        lease = self.lease()
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("""
+                CREATE TRIGGER reject_registration_audit
+                BEFORE INSERT ON runtime_session_events
+                WHEN NEW.event_type = 'SESSION_REGISTERED'
+                BEGIN
+                    SELECT RAISE(ABORT, 'simulated registration audit failure');
+                END
+            """)
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "simulated registration audit failure"):
+            self.register(lease)
+        with sqlite3.connect(self.database) as connection:
+            session = connection.execute(
+                "SELECT session_id FROM runtime_sessions WHERE session_id=?",
+                ("session-1",),
+            ).fetchone()
+            events = connection.execute(
+                "SELECT event_type FROM runtime_session_events WHERE session_id=?",
+                ("session-1",),
+            ).fetchall()
+        self.assertIsNone(session)
+        self.assertEqual(events, [])
+
     def test_duplicate_session_registration_is_rejected(self):
         lease = self.lease()
         self.register(lease)
