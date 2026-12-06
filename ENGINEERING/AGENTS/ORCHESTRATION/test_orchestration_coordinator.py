@@ -899,6 +899,12 @@ class CoordinatorDependencyTests(unittest.TestCase):
                 recovery_approval_verifier=lambda **data: calls.append(("approval", data["approval_ref"])) or True,
                 recovery_authorizer=lambda **data: calls.append(("sael", data["action"], data["resource"])) or True,
             )
+            class ActiveRecoverySession:
+                def assert_active(self, *, session_id, principal_id):
+                    calls.append(("session", session_id, principal_id))
+            coordinator.session_registry = ActiveRecoverySession()
+            coordinator.runtime_session_id = "fresh-runtime-session"
+            coordinator.principal_id = "operator-principal"
             quarantined = coordinator.quarantine_interrupted_tasks()
             self.assertEqual(quarantined[0]["state"], "RECONCILIATION_REQUIRED")
             result = coordinator.reconcile_interrupted_task(
@@ -906,8 +912,9 @@ class CoordinatorDependencyTests(unittest.TestCase):
                 evidence_ref="ledger:tx-77", approval_ref="operator:approval-8",
             )
             self.assertEqual(result["state"], "SUCCEEDED")
-            self.assertEqual([item[0] for item in calls], ["evidence", "approval", "sael"])
-            self.assertEqual(calls[2][1], "task.reconcile")
+            self.assertEqual([item[0] for item in calls], ["session", "evidence", "approval", "sael"])
+            self.assertEqual(calls[0][1:], ("fresh-runtime-session", "operator-principal"))
+            self.assertEqual(calls[3][1], "task.reconcile")
             self.assertEqual(store.list_reconciliation_required(), [])
             # Reconciliation only updates durable outcome; it never calls Agent.run().
             with self.assertRaises(PermissionError):
