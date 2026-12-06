@@ -57,6 +57,10 @@ jobs:
         run: |
           python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_runtime_sael_e2e
 
+      - name: Run durable Authority Revocation tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_authority_revocation
+
       - name: Run task decomposition tests
         run: |
           python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_decomposer
