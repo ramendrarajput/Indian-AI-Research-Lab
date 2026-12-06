@@ -1,0 +1,106 @@
+"""Tests for signed Runtime session leases and durable revocation."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import Ed25519SnapshotVerifier
+from ENGINEERING.CORE.IMPLEMENTATION.runtime_session_registry import (
+    RuntimeSessionLease, RuntimeSessionRegistry,
+)
+
+
+class RuntimeSessionRegistryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.database = Path(self.temp.name) / "runtime-sessions.sqlite3"
+        self.now = 1_800_000_000
+        self.private_key = Ed25519PrivateKey.generate()
+        public_key = self.private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        self.verifier = Ed25519SnapshotVerifier(public_key)
+        self.registry = self.make_registry()
+
+    def make_registry(self):
+        return RuntimeSessionRegistry(
+            issuer="brahma-runtime-control-plane",
+            database=self.database,
+            signature_verifier=self.verifier,
+            clock=lambda: self.now,
+            maximum_lifetime_seconds=600,
+        )
+
+    def lease(self, session_id="session-1", principal_id="operator-1",
+              issued_at=None, expires_at=None):
+        return RuntimeSessionLease(
+            issuer="brahma-runtime-control-plane",
+            session_id=session_id,
+            principal_id=principal_id,
+            issued_at=self.now - 5 if issued_at is None else issued_at,
+            expires_at=self.now + 300 if expires_at is None else expires_at,
+        )
+
+    def register(self, lease):
+        self.registry.register(lease, self.private_key.sign(lease.canonical_bytes()))
+
+    def test_signed_lease_is_bound_to_principal_and_survives_registry_restart(self):
+        lease = self.lease()
+        self.register(lease)
+        self.assertTrue(self.registry.is_active(session_id="session-1", principal_id="operator-1"))
+        self.assertFalse(self.registry.is_active(session_id="session-1", principal_id="operator-2"))
+        restarted = self.make_registry()
+        self.assertTrue(restarted.is_active(session_id="session-1", principal_id="operator-1"))
+
+    def test_forged_signature_wrong_issuer_and_expired_lease_are_rejected(self):
+        lease = self.lease()
+        with self.assertRaises(PermissionError):
+            self.registry.register(lease, b"forged")
+        wrong = RuntimeSessionLease(
+            "untrusted", lease.session_id, lease.principal_id, lease.issued_at, lease.expires_at
+        )
+        with self.assertRaises(PermissionError):
+            self.register(wrong)
+        expired = self.lease(session_id="expired", expires_at=self.now - 1)
+        with self.assertRaisesRegex(ValueError, "not currently valid"):
+            self.register(expired)
+
+    def test_lease_lifetime_is_bounded(self):
+        lease = self.lease(expires_at=self.now + 601)
+        with self.assertRaisesRegex(ValueError, "maximum lifetime"):
+            self.register(lease)
+
+    def test_expiry_is_persisted_and_session_cannot_be_resumed(self):
+        lease = self.lease(expires_at=self.now + 10)
+        self.register(lease)
+        self.now += 11
+        self.assertFalse(self.registry.is_active(session_id="session-1", principal_id="operator-1"))
+        self.now -= 20
+        self.assertFalse(self.registry.is_active(session_id="session-1", principal_id="operator-1"))
+
+    def test_revocation_is_durable_and_idempotent(self):
+        self.register(self.lease())
+        self.assertTrue(self.registry.revoke(session_id="session-1", reason="operator revoked"))
+        self.assertFalse(self.registry.revoke(session_id="session-1", reason="repeat"))
+        self.assertFalse(self.registry.is_active(session_id="session-1", principal_id="operator-1"))
+        self.assertFalse(self.make_registry().is_active(
+            session_id="session-1", principal_id="operator-1"
+        ))
+
+    def test_duplicate_session_registration_is_rejected(self):
+        lease = self.lease()
+        self.register(lease)
+        with self.assertRaisesRegex(ValueError, "already been registered"):
+            self.register(lease)
+
+    def test_assert_active_fails_closed_for_unknown_or_wrong_principal(self):
+        with self.assertRaises(PermissionError):
+            self.registry.assert_active(session_id="missing", principal_id="operator-1")
+
+
+if __name__ == "__main__":
+    unittest.main()
