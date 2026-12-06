@@ -148,6 +148,17 @@ class Orchestrator:
                 "explicitly approve this plan."
             )
 
+        def authorization_checkpoint():
+            current = authorizer(
+                agent=agent,
+                plan=self.context.planning,
+                objective=self.context.objective,
+                context=self.context,
+            )
+            return getattr(current, "allowed", current) is True
+
+        self.context.set_cancellation_check(authorization_checkpoint)
+
     def execute_pipeline(self, agent: Any):
         """Run enabled cognitive stages, gating execution through policy."""
         for step in self.pipeline:
@@ -189,10 +200,14 @@ class Orchestrator:
                     OrchestrationState.EXECUTING,
                     "Execution authorized; execution started.",
                 )
+                # Re-check immediately before entering the executor. Agents can
+                # call context.raise_if_cancelled() at additional safe points.
+                self.context.raise_if_cancelled()
                 self.context.execution = agent.execute(
                     plan=self.context.planning,
                     context=self.context,
                 )
+                self.context.raise_if_cancelled()
 
             elif stage.name == "REFLECTION":
                 self.transition(
