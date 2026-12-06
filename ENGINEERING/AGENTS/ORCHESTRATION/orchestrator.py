@@ -55,6 +55,9 @@ class Orchestrator:
         strategy: OrchestrationStrategy = DEFAULT_STRATEGY,
         pipeline: OrchestrationPipeline = DEFAULT_PIPELINE,
         execution_authorizer: ExecutionAuthorizer | None = None,
+        session_registry: Any = None,
+        runtime_session_id: str | None = None,
+        principal_id: str | None = None,
     ) -> None:
         self.state = OrchestrationStateMachine()
         self.context = OrchestrationContext()
@@ -63,6 +66,9 @@ class Orchestrator:
         # No authorizer means no permission to execute. The Runtime must
         # connect this hook to its Security & Authority Enforcement Layer.
         self.execution_authorizer = execution_authorizer
+        self.session_registry = session_registry
+        self.runtime_session_id = runtime_session_id
+        self.principal_id = principal_id
 
     @classmethod
     def from_runtime_context(
@@ -75,11 +81,23 @@ class Orchestrator:
         pipeline: OrchestrationPipeline = DEFAULT_PIPELINE,
     ) -> "Orchestrator":
         """Bind to the Runtime's SAEL; identity/resource are trusted bootstrap inputs."""
+        if not isinstance(principal, Principal) or not principal.authenticated:
+            raise PermissionError("Orchestration requires an authenticated trusted Principal.")
         security_manager = getattr(runtime_context, "security_manager", None)
         if security_manager is None:
             raise RuntimeError(
                 "Cannot bind Orchestrator: Runtime has no SecurityManager."
             )
+        session_id = getattr(getattr(runtime_context, "metadata", None), "session_id", "")
+        if not isinstance(session_id, str) or not session_id.strip():
+            raise RuntimeError("Runtime metadata must provide a non-empty session_id.")
+        session_registry = getattr(runtime_context, "session_registry", None)
+        if session_registry is None:
+            raise RuntimeError("Runtime session registry is required for authenticated orchestration.")
+        checker = getattr(session_registry, "assert_active", None)
+        if not callable(checker):
+            raise TypeError("Runtime session registry must provide assert_active().")
+        checker(session_id=session_id, principal_id=principal.principal_id)
 
         def authorize_execution(**_kwargs: Any):
             return security_manager.authorize(
@@ -94,6 +112,9 @@ class Orchestrator:
             strategy=strategy,
             pipeline=pipeline,
             execution_authorizer=authorize_execution,
+            session_registry=session_registry,
+            runtime_session_id=session_id,
+            principal_id=principal.principal_id,
         )
 
     def initialize(
@@ -127,6 +148,14 @@ class Orchestrator:
                 "authorizer is configured."
             )
 
+        if self.session_registry is not None:
+            if not self.runtime_session_id or not self.principal_id:
+                raise PermissionError("Execution denied: Runtime session identity is incomplete.")
+            self.session_registry.assert_active(
+                session_id=self.runtime_session_id,
+                principal_id=self.principal_id,
+            )
+
         try:
             allowed = authorizer(
                 agent=agent,
@@ -149,6 +178,11 @@ class Orchestrator:
             )
 
         def authorization_checkpoint():
+            if self.session_registry is not None:
+                self.session_registry.assert_active(
+                    session_id=self.runtime_session_id,
+                    principal_id=self.principal_id,
+                )
             current = authorizer(
                 agent=agent,
                 plan=self.context.planning,
