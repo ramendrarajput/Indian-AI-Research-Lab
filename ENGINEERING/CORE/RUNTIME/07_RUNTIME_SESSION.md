@@ -789,3 +789,11 @@ A duplicate session ID is translated to a domain-level `ValueError`. Other SQLit
 integrity failures—including an audit-trigger failure—are rolled back and re-raised
 without being mislabeled as duplicate registration. This preserves actionable
 failure information for callers while keeping the admission transaction atomic.
+
+### Clock input validation
+
+The injected Runtime Session clock is now required to return an integer Unix timestamp.
+Boolean and floating-point values are rejected rather than silently coerced, preventing
+ambiguous expiry comparisons and malformed audit timestamps. Registration, active-state
+checks, and revocation all use the same validated clock boundary; focused regression
+coverage exercises invalid clock outputs.
