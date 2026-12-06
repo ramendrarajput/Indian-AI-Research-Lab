@@ -84,6 +84,52 @@ class AuthenticatedRevocationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not currently valid"):
             self.controller.accept(future, self.signed(future))
 
+    def test_ed25519_public_key_verification_accepts_valid_signature(self):
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import Ed25519SnapshotVerifier
+
+        private_key = Ed25519PrivateKey.generate()
+        public_bytes = private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        verifier = Ed25519SnapshotVerifier(public_bytes)
+        controller = AuthenticatedRevocationController(
+            issuer="brahma-security-control-plane",
+            signature_verifier=verifier,
+            checkpoint_database=Path(self.tmp.name) / "ed25519.db",
+            clock=lambda: self.now,
+        )
+        item = self.snapshot(1, ["ed25519-compromised"])
+        signature = private_key.sign(item.canonical_bytes())
+        self.assertEqual(
+            controller.accept(item, signature),
+            frozenset({"ed25519-compromised"}),
+        )
+
+    def test_ed25519_rejects_forged_signature_and_has_no_signing_api(self):
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import Ed25519SnapshotVerifier
+
+        private_key = Ed25519PrivateKey.generate()
+        public_bytes = private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        controller = AuthenticatedRevocationController(
+            issuer="brahma-security-control-plane",
+            signature_verifier=Ed25519SnapshotVerifier(public_bytes),
+            checkpoint_database=Path(self.tmp.name) / "ed25519-forged.db",
+            clock=lambda: self.now,
+        )
+        item = self.snapshot(1, ["forged-key"])
+        with self.assertRaises(PermissionError):
+            controller.accept(item, b"not-a-valid-ed25519-signature")
+        with self.assertRaisesRegex(RuntimeError, "unavailable"):
+            controller.sign_for_testing_or_control_plane(item)
+
     def test_control_plane_key_is_independent_and_required(self):
         with self.assertRaises(ValueError):
             AuthenticatedRevocationController(
