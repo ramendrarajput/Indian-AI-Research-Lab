@@ -382,12 +382,25 @@ class OrchestrationCoordinator(EventPublisher):
                 task_context.metadata['idempotency_key'] = effective_task_id
                 task_context.metadata['attempt'] = attempt
                 task_context.activate_agent(agent_name)
+
+                def authority_checkpoint():
+                    decision = self.execution_authorizer(
+                        agent_name=agent_name,
+                        task_id=task_id,
+                        resource=authorization_resource,
+                    )
+                    return getattr(decision, "allowed", decision) is True
+
+                task_context.set_cancellation_check(authority_checkpoint)
                 task_context.raise_if_cancelled()
                 self._record_task_state(
                     task_id=effective_task_id, state="RUNNING", attempts=attempt,
                     idempotency_key=effective_task_id if idempotent else None,
                 )
                 output = agent.run(task_context)
+                # Catch a revocation that arrived during a non-cooperative agent
+                # call before reporting the task as successful.
+                task_context.raise_if_cancelled()
                 task_context.complete_agent(agent_name)
                 try:
                     self._record_task_state(
