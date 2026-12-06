@@ -72,13 +72,16 @@ class EnvironmentProvenanceSecretProvider:
     def __init__(
         self, *, keys_env: str = "BRAHMA_PROVENANCE_KEYS_JSON",
         active_key_id_env: str = "BRAHMA_PROVENANCE_ACTIVE_KEY_ID",
+        revoked_key_ids_env: str = "BRAHMA_PROVENANCE_REVOKED_KEY_IDS_JSON",
     ) -> None:
-        if not keys_env or not active_key_id_env or keys_env == active_key_id_env:
+        names = (keys_env, active_key_id_env, revoked_key_ids_env)
+        if any(not name for name in names) or len(set(names)) != len(names):
             raise ValueError("Distinct non-empty environment variable names are required.")
         self._keys_env = keys_env
         self._active_key_id_env = active_key_id_env
+        self._revoked_key_ids_env = revoked_key_ids_env
 
-    def load_provenance_keys(self) -> tuple[Mapping[str, bytes], str]:
+    def load_provenance_keys(self) -> tuple[Mapping[str, bytes], str, frozenset[str]]:
         encoded = os.environ.get(self._keys_env)
         active_key_id = os.environ.get(self._active_key_id_env)
         if not encoded or not active_key_id:
@@ -90,7 +93,14 @@ class EnvironmentProvenanceSecretProvider:
             keys = {key_id: bytes.fromhex(secret_hex) for key_id, secret_hex in raw_keys.items()}
         except (TypeError, ValueError, json.JSONDecodeError):
             raise RuntimeError("Provenance signing secret configuration is malformed.") from None
-        return keys, active_key_id
+        try:
+            revoked_raw = json.loads(os.environ.get(self._revoked_key_ids_env, "[]"))
+            if not isinstance(revoked_raw, list) or any(not isinstance(key_id, str) or not key_id.strip() for key_id in revoked_raw):
+                raise ValueError("invalid revoked key list")
+            revoked_key_ids = frozenset(revoked_raw)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            raise RuntimeError("Provenance revoked-key configuration is malformed.") from None
+        return keys, active_key_id, revoked_key_ids
 
 
 class HMACProvenanceKeyring:
@@ -101,10 +111,14 @@ class HMACProvenanceKeyring:
         loader = getattr(provider, "load_provenance_keys", None)
         if not callable(loader):
             raise TypeError("A provenance secret provider with load_provenance_keys() is required.")
-        keys, active_key_id = loader()
-        return cls(keys=keys, active_key_id=active_key_id)
+        loaded = loader()
+        if not isinstance(loaded, tuple) or len(loaded) not in (2, 3):
+            raise TypeError("Secret provider must return (keys, active_key_id[, revoked_key_ids]).")
+        keys, active_key_id = loaded[:2]
+        revoked_key_ids = loaded[2] if len(loaded) == 3 else frozenset()
+        return cls(keys=keys, active_key_id=active_key_id, revoked_key_ids=revoked_key_ids)
 
-    def __init__(self, *, keys: Mapping[str, bytes], active_key_id: str) -> None:
+    def __init__(self, *, keys: Mapping[str, bytes], active_key_id: str, revoked_key_ids: Any = ()) -> None:
         if not isinstance(keys, Mapping) or not keys:
             raise ValueError("At least one deployment-managed provenance key is required.")
         validated: dict[str, bytes] = {}
@@ -116,8 +130,14 @@ class HMACProvenanceKeyring:
             validated[key_id] = bytes(secret)
         if active_key_id not in validated:
             raise ValueError("The active provenance key ID must exist in the keyring.")
+        if isinstance(revoked_key_ids, (str, bytes)):
+            raise ValueError("revoked_key_ids must be a collection of key IDs.")
+        revoked = set(revoked_key_ids)
+        if any(not isinstance(key_id, str) or not key_id.strip() for key_id in revoked):
+            raise ValueError("Revoked provenance key IDs must be non-empty strings.")
         self._keys = validated
         self._active_key_id = active_key_id
+        self._revoked_key_ids = revoked
         self._lock = RLock()
 
     def active_key_id(self) -> str:
@@ -129,6 +149,8 @@ class HMACProvenanceKeyring:
             raise TypeError("HMAC payload must be bytes.")
         with self._lock:
             key_id = self._active_key_id
+            if key_id in self._revoked_key_ids:
+                raise RuntimeError("The active provenance signing key is revoked; rotate to a trusted key.")
             secret = self._keys[key_id]
         signature = hmac.new(secret, payload, hashlib.sha256).hexdigest()
         return key_id, signature
@@ -138,10 +160,37 @@ class HMACProvenanceKeyring:
             return False
         with self._lock:
             secret = self._keys.get(key_id)
+            if key_id in self._revoked_key_ids:
+                return False
         if secret is None:
             return False
         expected = hmac.new(secret, payload, hashlib.sha256).hexdigest()
         return hmac.compare_digest(expected, signature)
+
+    def revoked_key_ids(self) -> frozenset[str]:
+        with self._lock:
+            return frozenset(self._revoked_key_ids)
+
+    def revoke_key(self, key_id: str) -> None:
+        """Immediately deny signing and verification for a compromised key ID."""
+        if not isinstance(key_id, str) or not key_id.strip():
+            raise ValueError("A non-empty provenance key ID is required for revocation.")
+        with self._lock:
+            if key_id not in self._keys:
+                raise KeyError("Cannot revoke an unknown provenance key ID.")
+            self._revoked_key_ids.add(key_id)
+
+    def retire_key(self, key_id: str) -> None:
+        """Remove key material after retention review; retired IDs remain revoked."""
+        if not isinstance(key_id, str) or not key_id.strip():
+            raise ValueError("A non-empty provenance key ID is required for retirement.")
+        with self._lock:
+            if key_id == self._active_key_id:
+                raise ValueError("Rotate to another trusted key before retiring the active key.")
+            if key_id not in self._keys:
+                raise KeyError("Cannot retire an unknown provenance key ID.")
+            self._keys.pop(key_id)
+            self._revoked_key_ids.add(key_id)
 
     def rotate_key(self, *, new_key_id: str, new_secret: bytes) -> None:
         """Activate a never-before-used key ID; retain old keys for verification."""
