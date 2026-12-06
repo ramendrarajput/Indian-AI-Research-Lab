@@ -221,27 +221,28 @@ class HMACProvenanceKeyring:
     def sign(self, payload: bytes) -> tuple[str, str]:
         if not isinstance(payload, bytes):
             raise TypeError("HMAC payload must be bytes.")
-        self.refresh_revocations()
+        # Keep the same lock from checkpoint refresh through cryptographic use.
+        # Otherwise a revocation could commit after refresh but before signing.
         with self._lock:
+            self.refresh_revocations()
             key_id = self._active_key_id
             if key_id in self._revoked_key_ids:
                 raise RuntimeError("The active provenance signing key is revoked; rotate to a trusted key.")
-            secret = self._keys[key_id]
-        signature = hmac.new(secret, payload, hashlib.sha256).hexdigest()
-        return key_id, signature
+            signature = hmac.new(self._keys[key_id], payload, hashlib.sha256).hexdigest()
+            return key_id, signature
 
     def verify(self, key_id: str, payload: bytes, signature: str) -> bool:
         if not isinstance(key_id, str) or not isinstance(payload, bytes) or not isinstance(signature, str):
             return False
-        self.refresh_revocations()
+        # As with signing, refresh and verification form one atomic operation
+        # relative to snapshot acceptance within this Keyring instance.
         with self._lock:
+            self.refresh_revocations()
             secret = self._keys.get(key_id)
-            if key_id in self._revoked_key_ids:
+            if secret is None or key_id in self._revoked_key_ids:
                 return False
-        if secret is None:
-            return False
-        expected = hmac.new(secret, payload, hashlib.sha256).hexdigest()
-        return hmac.compare_digest(expected, signature)
+            expected = hmac.new(secret, payload, hashlib.sha256).hexdigest()
+            return hmac.compare_digest(expected, signature)
 
     def revoked_key_ids(self) -> frozenset[str]:
         with self._lock:
