@@ -154,6 +154,9 @@ class RuntimeContext:
         )
         self.memory_manager = facade
         self.register("memory_access_facade", facade)
+        self.register("provenance_keyring", provenance_keyring)
+        if authenticated_revocation_controller is not None:
+            self.register("authenticated_revocation_controller", authenticated_revocation_controller)
         self.register("memory_read_audit_store", audit_store)
         self.register("memory_mutation_audit_store", mutation_audit_store)
         self.register("memory_write_audit_store", write_audit_store)
