@@ -701,3 +701,45 @@ The Session preserves the journey."*
 
 **Project BRAHMA**
 **Core Runtime Session**
+
+---
+
+# Runtime Lease Authentication and Revocation (2026-12-06)
+
+The Runtime Session architecture now has a first implementation of a
+cryptographically verified session lease registry in
+`ENGINEERING/CORE/IMPLEMENTATION/runtime_session_registry.py`.
+
+A session UUID is an identifier, not authentication. Admission to the trusted
+session registry requires a `RuntimeSessionLease` signed by the configured
+trusted control-plane issuer. The Runtime verifies the signature with an
+injected public-key verifier; the signing private key must remain outside the
+Runtime process.
+
+The lease binds:
+- issuer,
+- immutable session ID,
+- authenticated Principal ID,
+- issue time,
+- expiry time.
+
+The registry rejects untrusted issuers, invalid signatures, future-issued or
+expired leases, leases exceeding the configured maximum lifetime, and duplicate
+session IDs. `assert_active()` checks exact session/Principal binding. Expiry
+is persisted as `EXPIRED`; explicit revocation is persisted as `REVOKED` and
+cannot be reversed through the registry API.
+
+The SQLite registry provides durable local state for processes sharing the
+same trusted database. It is not distributed consensus, and it does not yet
+provide remote lease renewal, control-plane availability monitoring, key
+rotation orchestration, or atomic enforcement at every Runtime execution
+boundary. The coordinator currently stores Runtime session and Principal
+ownership in the task journal, but full lease-registry injection and
+per-task execution checkpoint integration remain a follow-up integration
+step. Do not claim that every Runtime operation is already protected by this
+registry.
+
+Focused tests:
+```bash
+python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_session_registry
+```
