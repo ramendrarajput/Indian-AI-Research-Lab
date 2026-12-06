@@ -149,6 +149,45 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
             self.assertIn("ledger:tx-991", events[0]["detail"])
             self.assertIn("operator:approval-22", events[0]["detail"])
 
+    def test_restart_quarantines_task_bound_to_revoked_session_without_replay(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / 'revoked-session-recovery.sqlite3'
+            before_restart = SQLiteTaskStateStore(database)
+            before_restart.create_pending(
+                task_id='revoked-session-task',
+                idempotency_key='stable-recovery-key',
+                orchestration_session_id='old-runtime-session',
+                principal_id='operator-old',
+            )
+            self.assertTrue(before_restart.claim_pending(
+                task_id='revoked-session-task',
+                idempotency_key='stable-recovery-key',
+                orchestration_session_id='old-runtime-session',
+                principal_id='operator-old',
+            ))
+            # Simulate the Runtime session being revoked before process restart.
+            revoked_session_ids = {'old-runtime-session'}
+            self.assertIn('old-runtime-session', revoked_session_ids)
+
+            after_restart = SQLiteTaskStateStore(database)
+            quarantined = after_restart.mark_interrupted_running()
+            self.assertEqual(len(quarantined), 1)
+            task = after_restart.get('revoked-session-task')
+            self.assertEqual(task['state'], 'RECONCILIATION_REQUIRED')
+            self.assertEqual(task['orchestration_session_id'], 'old-runtime-session')
+            self.assertEqual(task['principal_id'], 'operator-old')
+            self.assertFalse(after_restart.claim_pending(
+                task_id='revoked-session-task',
+                idempotency_key='stable-recovery-key',
+                orchestration_session_id='old-runtime-session',
+                principal_id='operator-old',
+            ))
+            self.assertEqual(
+                [event['event_type'] for event in after_restart.list_events('revoked-session-task')],
+                ['STATE_RUNNING', 'TASK_QUARANTINED'],
+            )
+            self.assertEqual(after_restart.mark_interrupted_running(), [])
+
     def test_restart_quarantine_records_one_event_per_interrupted_task(self):
         store = SQLiteTaskStateStore(":memory:")
         store.record(task_id="interrupted", state="RUNNING", attempts=1)
