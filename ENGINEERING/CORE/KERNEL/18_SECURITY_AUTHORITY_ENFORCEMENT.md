@@ -249,3 +249,35 @@ idempotency tests remain in the same test module.
 This remains cooperative enforcement: it prevents subsequent retries and
 recognizes revocation at safe checkpoints, but it cannot undo external side
 effects already performed by an Agent.
+
+
+## 16. Durable task identity and atomic execution claims (2026-12-06)
+
+The SQLite task journal now supports atomic schedule registration and
+single-winner execution claims:
+
+- `create_pending_batch()` registers a complete schedule in one
+  `BEGIN IMMEDIATE` transaction. If any task ID already exists, the entire
+  batch is rolled back and the existing task is not modified.
+- `claim_pending()` transitions only a fresh `PENDING` task with zero
+  attempts to `RUNNING` and records the claim in the append-only task
+  timeline in the same SQLite transaction.
+- The coordinator registers all task identities before starting execution
+  and rejects any reused task ID. A stale or competing claim is denied
+  without overwriting the pre-existing task state.
+- Retries occur inside the already claimed task execution and do not attempt
+  to claim the original task identity a second time.
+
+This provides a local SQLite single-claim gate for one task identity. It is
+not a general exactly-once guarantee for external side effects: a process
+may crash after a side effect but before durable success is recorded. Such
+interrupted work remains `RECONCILIATION_REQUIRED` and must be resolved
+using trusted external evidence and a fresh SAEL decision before any
+operator-approved recovery action. The idempotency key is a correlation
+identifier; it does not itself make an external API idempotent.
+
+Focused tests:
+```bash
+python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_state_store
+python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
+```
