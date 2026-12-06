@@ -288,6 +288,44 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
         self.assertIn('SAEL authorizer', result.results[0].error)
 
+    def test_signed_session_registry_is_required_and_checked_at_execution(self):
+        principal = Principal('agent:session-test', frozenset({'agent.execute'}), authenticated=True)
+        manager = SecurityManager(rules=[
+            PolicyRule('agent:session-test', 'agent.execute', 'session-scope/worker/session-task')
+        ])
+        manager.initialize()
+        runtime = RuntimeContext(security_manager=manager)
+        with self.assertRaisesRegex(RuntimeError, "session registry is required"):
+            OrchestrationCoordinator.from_runtime_context(
+                runtime, principal=principal, resource='session-scope'
+            )
+
+        class RevocableRegistry:
+            def __init__(self):
+                self.active = True
+                self.checks = 0
+            def assert_active(self, *, session_id, principal_id):
+                self.checks += 1
+                if not self.active or not session_id or principal_id != principal.principal_id:
+                    raise PermissionError("Runtime session revoked or mismatched")
+
+        lease_registry = RevocableRegistry()
+        runtime.session_registry = lease_registry
+        coordinator = OrchestrationCoordinator.from_runtime_context(
+            runtime, principal=principal, resource='session-scope'
+        )
+        lease_registry.active = False
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask('worker', task_id='session-task')],
+        )
+        result = coordinator.execute(
+            schedule=schedule, registry=self.registry, context=OrchestrationContext()
+        )
+        self.assertFalse(result.success)
+        self.assertEqual(self.calls, [])
+        self.assertGreaterEqual(lease_registry.checks, 2)
+
     def test_runtime_sael_denial_blocks_coordinator_agent_run(self):
         principal = Principal('agent:coordinator', frozenset(), authenticated=True)
         manager = SecurityManager(rules=[])
