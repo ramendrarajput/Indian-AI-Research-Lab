@@ -468,3 +468,60 @@ checkpoint, and it cannot roll back external side effects already performed.
 The post-run checkpoint prevents a success result from being recorded after
 revocation, but it is not a substitute for tool-level authorization and
 idempotent/compensating side-effect design.
+
+## 18. Direct Agent execution boundary audit (2026-12-07)
+
+A source audit of the Agent package found that the coordinator's authenticated
+execution gate must not be treated as a universal Agent execution boundary.
+
+Observed paths:
+
+- `ENGINEERING/AGENTS/CORE/universal_agent.py` implements
+  `UniversalAgent.run()` as a direct cognitive pipeline:
+  observe → understand → plan → execute → reflect → learn. Its
+  `execute()` delegates to the configured `AgentExecutor`; this class
+  does not itself require a Runtime Session Registry or a Kernel SAEL
+  authorization decision.
+- `ENGINEERING/AGENTS/CORE/agent_executor.py` defines a generic abstract
+  `execute(plan, context=...)` interface. The interface alone does not
+  enforce session identity, authorization, or a pre-side-effect checkpoint.
+- `ENGINEERING/AGENTS/universal_agent.py` is a separate public façade
+  that delegates to the Orchestrator. Its security depends on the concrete
+  Orchestrator wiring and must be audited independently from the CORE
+  UniversalAgent implementation.
+- `ENGINEERING/AGENTS/ORCHESTRATION/orchestration_coordinator.py`
+  has an explicit Runtime-context binding path with authenticated Principal,
+  Session Registry validation and a SAEL authorizer. That protection applies
+  to executions routed through that configured coordinator, not automatically
+  to direct calls to other Agent/Executor interfaces.
+
+Required enforcement work:
+
+1. Define one Runtime-owned execution capability/context contract that
+   carries a trusted Principal, active session identity, exact action/resource
+   scope, and a callable authorization checkpoint. Agents must not construct
+   or replace this trusted context.
+2. Enforce the contract at the last trusted boundary before each Executor
+   side effect, not only in an Agent's public `run()` method. A wrapper or
+   Runtime-owned executor adapter should fail closed when the capability or
+   checkpoint is missing.
+3. Revalidate session activity and SAEL authority immediately before each
+   protected step; long-running executors must use cooperative checkpoints.
+4. Add tests for direct `UniversalAgent.run()`, direct
+   `AgentExecutor.execute()`, missing/mismatched Principal or session,
+   revocation between plan and execute, and revocation between executor
+   steps. Verify that no protected side effect occurs after denial.
+5. Audit the public façade's Orchestrator construction and every provider
+   executor implementation before claiming package-wide coverage.
+
+Current status: this is a documented integration gap, not a completed fix.
+The abstract Executor interface is extensible and provider-specific; changing
+it globally without inventorying implementations could break existing agents
+or create a false sense of security. Until the Runtime-owned enforcement
+adapter and bypass tests exist, direct Agent/Executor entry points must be
+treated as trusted-code-only interfaces and must not receive untrusted
+callers or raw protected capabilities.
+
+This audit does not establish a sandbox or forcibly interrupt non-cooperative
+code. External side effects already committed remain outside local rollback
+guarantees.
