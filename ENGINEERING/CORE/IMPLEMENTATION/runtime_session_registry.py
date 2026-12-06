@@ -76,6 +76,7 @@ class RuntimeSessionRegistry:
         self._maximum_lifetime = maximum_lifetime_seconds
         Path(self._database).parent.mkdir(parents=True, exist_ok=True)
         with sqlite3.connect(self._database, timeout=10.0) as connection:
+            connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA busy_timeout = 10000")
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS runtime_sessions (
