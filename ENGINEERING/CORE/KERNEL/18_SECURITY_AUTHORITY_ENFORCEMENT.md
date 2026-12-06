@@ -281,3 +281,46 @@ Focused tests:
 python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_state_store
 python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
 ```
+
+
+## 17. Evidence-based Runtime task recovery (2026-12-06)
+
+Runtime restart recovery is quarantine-first and never replays an interrupted
+Agent automatically.
+
+- `mark_interrupted_running()` uses a SQLite `BEGIN IMMEDIATE` transaction
+  to move every `RUNNING` task to `RECONCILIATION_REQUIRED` and append a
+  `TASK_QUARANTINED` event. Repeated recovery scans do not duplicate the
+  quarantine event or reclassify an already quarantined task.
+- `reconcile_interrupted_task()` is a separate privileged coordinator
+  operation. It requires a trusted external-evidence verifier, an independent
+  operator-approval verifier, and a fresh SAEL authorizer. All three are
+  mandatory; missing, false, or throwing verifiers fail closed.
+- Recovery authorization is requested for the exact task resource with
+  action `task.reconcile`. The prior `agent.execute` decision is not reused.
+- The SQLite store uses an atomic compare-and-swap transition from
+  `RECONCILIATION_REQUIRED` to a terminal `SUCCEEDED` or `FAILED` state.
+  Concurrent or repeated reconciliation attempts cannot finalize the same
+  task twice. Evidence and approval references are retained in the task
+  timeline and state record.
+- Recovery does not execute the Agent, reset attempts, or return the task to
+  `PENDING`/ `RUNNING`. A task may be marked `FAILED` only when trusted
+  evidence establishes that outcome; uncertainty remains quarantined.
+
+The verifier callbacks are trusted infrastructure dependencies and must be
+injected only by Runtime bootstrap, never by an Agent, model output, prompt,
+or task payload. The current implementation stores evidence/approval
+references and verifier decisions, not the underlying external documents.
+Production deployments must bind references to immutable records in their
+evidence and approval systems, retain operator identity, and monitor denied
+reconciliation attempts.
+
+Focused tests:
+```bash
+python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_state_store
+python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
+```
+
+The tests cover restart quarantine, duplicate recovery scans, terminal-only
+state changes, durable audit references, missing verifier denial, invalid
+evidence denial, fresh SAEL action/resource checks, and no Agent replay.
