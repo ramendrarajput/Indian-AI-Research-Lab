@@ -435,6 +435,83 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.assertIn('execution authority checkpoint failed', result.results[0].error.lower())
         self.assertGreaterEqual(lease_registry.checks, 3)
 
+    def test_session_revocation_retry_suppression_persists_one_cancelled_state(self):
+        import tempfile
+        from pathlib import Path
+
+        principal = Principal(
+            'agent:retry-session-persist',
+            frozenset({'agent.execute'}),
+            authenticated=True,
+        )
+        resource = 'retry-session/worker/persisted-task'
+        manager = SecurityManager(rules=[
+            PolicyRule(principal.principal_id, 'agent.execute', resource)
+        ])
+        manager.initialize()
+
+        class RevocableRegistry:
+            def __init__(self):
+                self.active = True
+
+            def assert_active(self, *, session_id, principal_id):
+                if not self.active or principal_id != principal.principal_id:
+                    raise PermissionError('Runtime session revoked')
+
+        session_registry = RevocableRegistry()
+        runtime = RuntimeContext(
+            security_manager=manager,
+            session_registry=session_registry,
+        )
+
+        class RevokingAgent:
+            def __init__(self):
+                self.calls = 0
+
+            def run(self, task_context):
+                self.calls += 1
+                session_registry.active = False
+                raise RuntimeError('transient failure')
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteTaskStateStore(Path(directory) / 'session-retry.sqlite3')
+            coordinator = OrchestrationCoordinator.from_runtime_context(
+                runtime,
+                principal=principal,
+                resource='retry-session',
+                task_state_store=store,
+            )
+            agent = RevokingAgent()
+            registry = OrchestrationRegistry()
+            registry.register('worker', agent)
+            schedule = ExecutionSchedule(
+                ExecutionMode.DEPENDENCY,
+                [ScheduledTask(
+                    'worker',
+                    task_id='persisted-task',
+                    max_attempts=3,
+                    idempotent=True,
+                    retry_backoff_seconds=0,
+                )],
+            )
+
+            result = coordinator.execute(
+                schedule=schedule,
+                registry=registry,
+                context=OrchestrationContext(),
+            )
+
+            self.assertFalse(result.success)
+            self.assertTrue(result.results[0].cancelled)
+            self.assertEqual(result.results[0].attempts, 1)
+            self.assertEqual(agent.calls, 1)
+            self.assertEqual(store.get('persisted-task')['state'], 'CANCELLED')
+            cancelled_events = [
+                event for event in store.list_events('persisted-task')
+                if event['event_type'] == 'STATE_CANCELLED'
+            ]
+            self.assertEqual(len(cancelled_events), 1)
+
     def test_runtime_sael_denial_blocks_coordinator_agent_run(self):
         principal = Principal('agent:coordinator', frozenset(), authenticated=True)
         manager = SecurityManager(rules=[])
