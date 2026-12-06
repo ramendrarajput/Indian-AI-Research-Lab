@@ -111,6 +111,30 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
         self.assertEqual(agent.execution_calls, 0)
         self.assertEqual(manager.audit_records()[-1].reason, "emergency_stop_active")
 
+
+    def test_authority_revocation_between_runs_blocks_second_agent_execution(self):
+        runtime, manager, principal = self.build_runtime()
+        agent = RecordingAgent()
+        orchestrator = self.build_orchestrator(runtime, principal)
+
+        first_result = orchestrator.execute_pipeline(agent)
+        self.assertEqual(first_result.execution, {"status": "executed"})
+        self.assertEqual(agent.execution_calls, 1)
+
+        manager.revoke_authority(
+            principal_id=self.PRINCIPAL_ID,
+            action="agent.execute",
+            resource=self.RESOURCE,
+            reason="runtime_sael_e2e_revocation",
+        )
+        orchestrator.reset()
+        orchestrator.initialize(observation="new observation", objective="new objective")
+        with self.assertRaises(PermissionError):
+            orchestrator.execute_pipeline(agent)
+
+        self.assertEqual(agent.execution_calls, 1)
+        self.assertEqual(manager.audit_records()[-1].reason, "authority_revoked")
+
     def test_runtime_without_sael_fails_closed_at_binding(self):
         runtime = RuntimeContext()
         principal = Principal(self.PRINCIPAL_ID, frozenset({"agent.execute"}), authenticated=True)
