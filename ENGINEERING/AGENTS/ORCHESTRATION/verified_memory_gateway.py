@@ -146,6 +146,8 @@ class HMACProvenanceKeyring:
         if isinstance(revoked_key_ids, (str, bytes)):
             raise ValueError("revoked_key_ids must be a collection of key IDs.")
         revoked = set(revoked_key_ids)
+        if authenticated_revocation_controller is not None and revoked:
+            raise ValueError("Unsigned initial revocations are forbidden with authenticated revocation enabled.")
         if any(not isinstance(key_id, str) or not key_id.strip() for key_id in revoked):
             raise ValueError("Revoked provenance key IDs must be non-empty strings.")
         self._keys = validated
