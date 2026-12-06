@@ -1,4 +1,5 @@
 """Tests for signed Runtime session leases and durable revocation."""
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -117,6 +118,24 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
                          ["SESSION_REGISTERED", "SESSION_REVOKED"])
         self.assertEqual(events[-1]["detail"], "operator request")
         self.assertEqual(events[0]["lease_digest"], events[-1]["lease_digest"])
+
+    def test_audit_events_reject_direct_update_and_delete(self):
+        self.register(self.lease())
+        with sqlite3.connect(self.database) as connection:
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "audit events are immutable"):
+                connection.execute(
+                    "UPDATE runtime_session_events SET detail='tampered' WHERE session_id=?",
+                    ("session-1",),
+                )
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "audit events are immutable"):
+                connection.execute(
+                    "DELETE FROM runtime_session_events WHERE session_id=?",
+                    ("session-1",),
+                )
+        self.assertEqual(
+            [event["event_type"] for event in self.registry.list_events(session_id="session-1")],
+            ["SESSION_REGISTERED"],
+        )
 
     def test_duplicate_session_registration_is_rejected(self):
         lease = self.lease()
