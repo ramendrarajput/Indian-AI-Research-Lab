@@ -223,6 +223,44 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 HMACProvenanceKeyring.from_secret_provider(provider)
 
+    def test_provider_revocation_refresh_blocks_existing_runtime_keyring(self):
+        import os
+        from unittest.mock import patch
+        from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import EnvironmentProvenanceSecretProvider
+        provider = EnvironmentProvenanceSecretProvider(
+            keys_env="BRAHMA_REFRESH_TEST_KEYS", active_key_id_env="BRAHMA_REFRESH_TEST_ACTIVE",
+            revoked_key_ids_env="BRAHMA_REFRESH_TEST_REVOKED",
+        )
+        base = {
+            "BRAHMA_REFRESH_TEST_KEYS": '{"key-v1":"' + ("EF" * 32) + '"}',
+            "BRAHMA_REFRESH_TEST_ACTIVE": "key-v1",
+            "BRAHMA_REFRESH_TEST_REVOKED": "[]",
+        }
+        with patch.dict(os.environ, base, clear=False):
+            keyring = HMACProvenanceKeyring.from_secret_provider(provider)
+            key_id, signature = keyring.sign(b"signed before revocation")
+            os.environ["BRAHMA_REFRESH_TEST_REVOKED"] = '["key-v1"]'
+            self.assertFalse(keyring.verify(key_id, b"signed before revocation", signature))
+            self.assertIn("key-v1", keyring.revoked_key_ids())
+            with self.assertRaises(RuntimeError):
+                keyring.sign(b"after revocation")
+
+    def test_provider_refresh_failure_fails_closed(self):
+        import os
+        from unittest.mock import patch
+        from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import EnvironmentProvenanceSecretProvider
+        provider = EnvironmentProvenanceSecretProvider(
+            keys_env="BRAHMA_REFRESH_FAIL_KEYS", active_key_id_env="BRAHMA_REFRESH_FAIL_ACTIVE",
+        )
+        with patch.dict(os.environ, {
+            "BRAHMA_REFRESH_FAIL_KEYS": '{"key-v1":"' + ("EF" * 32) + '"}',
+            "BRAHMA_REFRESH_FAIL_ACTIVE": "key-v1",
+        }, clear=False):
+            keyring = HMACProvenanceKeyring.from_secret_provider(provider)
+            os.environ.pop("BRAHMA_REFRESH_FAIL_KEYS")
+            with self.assertRaises(RuntimeError):
+                keyring.sign(b"must fail closed")
+
     def test_hmac_signature_verifies_and_detects_tampering(self):
         payload = b"canonical provenance"
         key_id, signature = self.keyring.sign(payload)
