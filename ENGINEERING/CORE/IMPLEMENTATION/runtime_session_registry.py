@@ -194,21 +194,25 @@ class RuntimeSessionRegistry:
         with sqlite3.connect(self._database, timeout=10.0, isolation_level=None) as connection:
             connection.execute("PRAGMA busy_timeout = 10000")
             connection.execute("BEGIN IMMEDIATE")
-            cursor = connection.execute(
-                "UPDATE runtime_sessions SET state='REVOKED', revocation_reason=? "
-                "WHERE session_id=? AND state='ACTIVE'",
-                (reason, session_id),
-            )
-            if cursor.rowcount == 1:
-                connection.execute(
-                    "INSERT INTO runtime_session_events(session_id, principal_id, event_type, "
-                    "event_time, lease_digest, detail) "
-                    "SELECT session_id, principal_id, 'SESSION_REVOKED', ?, lease_digest, ? "
-                    "FROM runtime_sessions WHERE session_id=?",
-                    (int(self._clock()), reason, session_id),
+            try:
+                cursor = connection.execute(
+                    "UPDATE runtime_sessions SET state='REVOKED', revocation_reason=? "
+                    "WHERE session_id=? AND state='ACTIVE'",
+                    (reason, session_id),
                 )
-            connection.commit()
-            return cursor.rowcount == 1
+                if cursor.rowcount == 1:
+                    connection.execute(
+                        "INSERT INTO runtime_session_events(session_id, principal_id, event_type, "
+                        "event_time, lease_digest, detail) "
+                        "SELECT session_id, principal_id, 'SESSION_REVOKED', ?, lease_digest, ? "
+                        "FROM runtime_sessions WHERE session_id=?",
+                        (int(self._clock()), reason, session_id),
+                    )
+                connection.commit()
+                return cursor.rowcount == 1
+            except Exception:
+                connection.rollback()
+                raise
 
     def list_events(self, *, session_id: str) -> list[dict[str, object]]:
         """Return the append-only local lifecycle audit trail for one session."""
