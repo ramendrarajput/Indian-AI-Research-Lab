@@ -53,6 +53,8 @@ class RuntimeContext:
     security_manager: Any = None
     # Signed Runtime session lease registry; injected by trusted bootstrap.
     session_registry: Any = None
+    # Durable task journal; shares the Session Registry database when bound.
+    task_state_store: Any = None
     storage_manager: Any = None
 
     state: dict[str, Any] = field(default_factory=dict)
