@@ -188,6 +188,24 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
             ["SESSION_REGISTERED"],
         )
 
+    def test_concurrent_expiry_checks_record_exactly_one_event(self):
+        lease = self.lease(expires_at=self.now + 10)
+        self.register(lease)
+        self.now += 11
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            results = list(executor.map(
+                lambda _: self.registry.is_active(
+                    session_id="session-1", principal_id="operator-1"
+                ),
+                range(8),
+            ))
+        self.assertEqual(results, [False] * 8)
+        events = self.registry.list_events(session_id="session-1")
+        self.assertEqual(
+            [event["event_type"] for event in events],
+            ["SESSION_REGISTERED", "SESSION_EXPIRED"],
+        )
+
     def test_concurrent_revocations_record_exactly_one_event(self):
         self.register(self.lease())
         with ThreadPoolExecutor(max_workers=2) as executor:
