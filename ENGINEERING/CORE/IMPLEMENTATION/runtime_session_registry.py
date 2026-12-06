@@ -113,6 +113,13 @@ class RuntimeSessionRegistry:
                 END
             """)
 
+    def _current_time(self) -> int:
+        """Return a validated integer Unix timestamp from the injected clock."""
+        value = self._clock()
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise TypeError("Runtime session clock must return an integer Unix timestamp.")
+        return value
+
     def register(self, lease: RuntimeSessionLease, signature: bytes) -> None:
         payload = lease.canonical_bytes()
         if lease.issuer != self._issuer:
@@ -120,7 +127,7 @@ class RuntimeSessionRegistry:
         if not isinstance(signature, bytes):
             raise PermissionError("Runtime session signature must be raw bytes.")
         self._verifier.verify(payload, signature)
-        now = int(self._clock())
+        now = self._current_time()
         if lease.issued_at > now or lease.expires_at <= now:
             raise ValueError("Runtime session lease is not currently valid.")
         if lease.expires_at - lease.issued_at > self._maximum_lifetime:
@@ -212,7 +219,7 @@ class RuntimeSessionRegistry:
                         "event_time, lease_digest, detail) "
                         "SELECT session_id, principal_id, 'SESSION_REVOKED', ?, lease_digest, ? "
                         "FROM runtime_sessions WHERE session_id=?",
-                        (int(self._clock()), reason, session_id),
+                        (self._current_time(), reason, session_id),
                     )
                 connection.commit()
                 return cursor.rowcount == 1
