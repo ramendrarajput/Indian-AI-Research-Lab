@@ -54,6 +54,46 @@ class ExecutionAuthorizationTests(unittest.TestCase):
         self.assertEqual(len(calls), 3)
         self.assertIsNotNone(result.execution)
 
+    def test_runtime_factory_requires_authenticated_principal_and_session_registry(self):
+        from types import SimpleNamespace
+        from ENGINEERING.CORE.IMPLEMENTATION.security_manager import Principal
+
+        principal = Principal("agent:standalone", frozenset({"agent.execute"}), authenticated=True)
+        runtime = SimpleNamespace(
+            security_manager=object(),
+            metadata=SimpleNamespace(session_id="session-standalone"),
+            session_registry=None,
+        )
+        with self.assertRaisesRegex(RuntimeError, "session registry is required"):
+            Orchestrator.from_runtime_context(
+                runtime, principal=principal, resource="standalone"
+            )
+
+    def test_runtime_factory_checks_session_before_binding(self):
+        from types import SimpleNamespace
+        from ENGINEERING.CORE.IMPLEMENTATION.security_manager import Principal
+
+        principal = Principal("agent:standalone", frozenset({"agent.execute"}), authenticated=True)
+
+        class RevokedRegistry:
+            def assert_active(self, *, session_id, principal_id):
+                self.arguments = (session_id, principal_id)
+                raise PermissionError("Runtime session revoked")
+
+        registry = RevokedRegistry()
+        runtime = SimpleNamespace(
+            security_manager=object(),
+            metadata=SimpleNamespace(session_id="session-standalone"),
+            session_registry=registry,
+        )
+        with self.assertRaisesRegex(PermissionError, "Runtime session revoked"):
+            Orchestrator.from_runtime_context(
+                runtime, principal=principal, resource="standalone"
+            )
+        self.assertEqual(
+            registry.arguments, ("session-standalone", "agent:standalone")
+        )
+
     def test_non_true_authorization_denies_execution(self):
         agent = FakeAgent()
         orchestrator = Orchestrator(
