@@ -282,6 +282,12 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, "integer Unix timestamp"):
             self.registry.revoke(session_id="session-1", reason="operator request")
 
+    def test_revocation_validates_clock_even_when_session_is_unknown(self):
+        self.registry._clock = lambda: False
+        with self.assertRaisesRegex(TypeError, "integer Unix timestamp"):
+            self.registry.revoke(session_id="unknown-session", reason="operator request")
+        self.assertEqual(self.registry.list_events(session_id="unknown-session"), [])
+
     def test_duplicate_session_registration_is_rejected(self):
         lease = self.lease()
         self.register(lease)
