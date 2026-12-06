@@ -95,6 +95,8 @@ class OrchestrationCoordinator(EventPublisher):
                 )
             )
 
+        if task_state_store is None:
+            task_state_store = getattr(runtime_context, "task_state_store", None)
         coordinator = cls(
             execution_authorizer=authorize_execution,
             approval_verifier=approval_verifier,
