@@ -743,3 +743,18 @@ Focused tests:
 ```bash
 python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_session_registry
 ```
+
+## Durable session lifecycle audit trail (2026-12-06)
+
+The signed Runtime Session Registry now records registration, expiry, and
+revocation in `runtime_session_events`. Lifecycle state mutation and its audit
+event are committed in the same SQLite transaction. Events retain the session
+and Principal IDs, event timestamp, lease digest, and revocation reason when
+applicable. `list_events(session_id=...)` returns the ordered local history.
+
+The event table is append-only through the registry API; it is not tamper-proof
+against a database administrator or direct file modification. Deployments that
+need stronger audit integrity must export events to a separately controlled,
+append-only audit sink and protect the SQLite file with appropriate OS access
+controls. Expiry is recorded on the first active-state check after the lease's
+expiry time, not by a background timer.
