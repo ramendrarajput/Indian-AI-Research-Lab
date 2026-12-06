@@ -12,6 +12,7 @@ from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import Ed25519Sna
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_session_registry import (
     RuntimeSessionLease, RuntimeSessionRegistry,
 )
+from ENGINEERING.CORE.IMPLEMENTATION.runtime_builder import RuntimeBuilder
 
 
 class RuntimeSessionRegistryTests(unittest.TestCase):
@@ -378,6 +379,25 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(sqlite3.IntegrityError, "simulated principal audit failure"):
             self.registry.revoke_principal(principal_id="epoch-operator", reason="must rollback")
         self.assertEqual(self.registry.authority_epoch(principal_id="epoch-operator"), 0)
+
+
+    def test_runtime_builder_binds_task_store_to_injected_registry_database(self):
+        context = RuntimeBuilder().build(session_registry=self.registry)
+        self.assertIs(context.session_registry, self.registry)
+        self.assertEqual(Path(context.task_state_store.database).resolve(), self.database.resolve())
+        self.assertTrue(context.task_state_store.get("not-created") is None)
+
+    def test_runtime_builder_rejects_different_authority_database(self):
+        other_database = Path(self.temp.name) / "other-authority.sqlite3"
+        with self.assertRaisesRegex(ValueError, "same SQLite database"):
+            RuntimeBuilder().build(
+                session_registry=self.registry,
+                authority_database=other_database,
+            )
+
+    def test_runtime_builder_rejects_database_without_trusted_registry(self):
+        with self.assertRaisesRegex(ValueError, "requires an injected trusted session_registry"):
+            RuntimeBuilder().build(authority_database=self.database)
 
 if __name__ == "__main__":
     unittest.main()
