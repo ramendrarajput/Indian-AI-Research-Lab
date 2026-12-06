@@ -117,12 +117,14 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
         self.assertIsNone(store.reconcile(
             task_id="done-task", outcome="FAILED", agent_name="worker",
             evidence_ref="evidence:1", approval_ref="approval:1",
+            expected_attempts=1, expected_idempotency_key=None,
         ))
         store.record(task_id="uncertain-task", state="RECONCILIATION_REQUIRED", attempts=2, idempotency_key="stable")
         with self.assertRaises(ValueError):
             store.reconcile(
                 task_id="uncertain-task", outcome="RUNNING", agent_name="worker",
                 evidence_ref="evidence:1", approval_ref="approval:1",
+                expected_attempts=2, expected_idempotency_key="stable",
             )
 
     def test_reconcile_atomically_finalizes_uncertain_task_and_never_requeues(self):
@@ -136,6 +138,7 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
             reconciled = store.reconcile(
                 task_id="uncertain-task", outcome="SUCCEEDED", agent_name="worker",
                 evidence_ref="ledger:tx-991", approval_ref="operator:approval-22",
+                expected_attempts=2, expected_idempotency_key="stable-key",
             )
             self.assertEqual(reconciled["state"], "SUCCEEDED")
             reopened = SQLiteTaskStateStore(database)
@@ -143,6 +146,7 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
             self.assertIsNone(reopened.reconcile(
                 task_id="uncertain-task", outcome="FAILED", agent_name="worker",
                 evidence_ref="ledger:tx-991", approval_ref="operator:approval-22",
+                expected_attempts=2, expected_idempotency_key="stable-key",
             ))
             events = reopened.list_events("uncertain-task")
             self.assertEqual([e["event_type"] for e in events], ["TASK_RECONCILED"])
