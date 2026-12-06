@@ -219,6 +219,66 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
         self.assertIs(facade, context.resolve("memory_access_facade"))
         self.assertIsNotNone(context.resolve("memory_write_reconciler"))
 
+    def test_runtime_bootstraps_ed25519_revocation_controller(self):
+        import os
+        from unittest.mock import patch
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import (
+            AuthenticatedRevocationController, Ed25519SnapshotVerifier,
+        )
+        from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import (
+            EnvironmentProvenanceSecretProvider,
+        )
+
+        private_key = Ed25519PrivateKey.generate()
+        public_bytes = private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        now = 1_800_000_000
+        with tempfile.TemporaryDirectory() as directory:
+            controller = AuthenticatedRevocationController(
+                issuer="brahma-security-control-plane",
+                signature_verifier=Ed25519SnapshotVerifier(public_bytes),
+                checkpoint_database=Path(directory) / "revocations.db",
+                clock=lambda: now,
+            )
+            provider = EnvironmentProvenanceSecretProvider(
+                keys_env="BRAHMA_RUNTIME_ED_KEYS",
+                active_key_id_env="BRAHMA_RUNTIME_ED_ACTIVE",
+            )
+            principal = Principal(
+                "agent:runtime-ed25519", frozenset({"memory.read"}), authenticated=True,
+            )
+            context = self.build_context()
+            with patch.dict(os.environ, {
+                "BRAHMA_RUNTIME_ED_KEYS": '{"runtime-ed-v1":"' + ("EF" * 32) + '"}',
+                "BRAHMA_RUNTIME_ED_ACTIVE": "runtime-ed-v1",
+            }, clear=False):
+                context.bind_memory_access(
+                    memory=FakeMemoryEngine(), principal=principal,
+                    provenance_secret_provider=provider,
+                    authenticated_revocation_controller=controller,
+                    audit_database=Path(directory) / "read.db",
+                    mutation_audit_database=Path(directory) / "mutation.db",
+                    write_audit_database=Path(directory) / "write.db",
+                )
+            keyring = context.resolve("provenance_keyring")
+            self.assertIsNotNone(keyring)
+            self.assertIs(context.resolve("authenticated_revocation_controller"), controller)
+
+            from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import RevocationSnapshot
+            snapshot = RevocationSnapshot(
+                issuer="brahma-security-control-plane", version=1,
+                revoked_key_ids=("runtime-ed-v1",), issued_at=now - 1, expires_at=now + 60,
+            )
+            keyring.apply_authenticated_revocation_snapshot(
+                snapshot, private_key.sign(snapshot.canonical_bytes()),
+            )
+            with self.assertRaisesRegex(RuntimeError, "revoked"):
+                keyring.sign(b"runtime-signing-attempt")
+
     def test_runtime_rejects_both_keyring_and_secret_provider(self):
         from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import EnvironmentProvenanceSecretProvider
         context = self.build_context()
