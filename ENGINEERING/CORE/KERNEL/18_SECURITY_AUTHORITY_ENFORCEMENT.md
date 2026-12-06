@@ -219,3 +219,33 @@ These changes strengthen the SAEL integration but do not constitute a
 production security certification. Production rollout still requires
 controlled key provisioning/rotation, deployment-specific SQLite durability
 validation, monitoring, and independent security review.
+
+
+## 15. Revocation-aware retry suppression and task outcomes (2026-12-06)
+
+The multi-agent coordinator now performs an authority checkpoint after every
+failed Agent attempt, before it considers retrying or entering retry backoff.
+If SAEL no longer authorizes the exact task resource, the retry is suppressed
+immediately, even when the failed attempt was configured as idempotent.
+
+`AgentExecutionResult` distinguishes cancellation from ordinary
+failure through its explicit `cancelled` flag. Coordinator task-state
+persistence maps that outcome to `CANCELLED`, while ordinary execution
+errors remain `FAILED` and dependency-blocked work remains `SKIPPED`.
+Pending tasks stopped by an orchestration cancellation are also recorded as
+cancelled. This avoids reporting an authority revocation as a normal retryable
+failure.
+
+Focused regression coverage:
+```bash
+python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
+```
+
+The new regression test revokes the exact SAEL authority during a failing
+Agent attempt and asserts that the Agent is invoked once, no retry occurs,
+and the durable task state is `CANCELLED`. Existing bounded-retry and
+idempotency tests remain in the same test module.
+
+This remains cooperative enforcement: it prevents subsequent retries and
+recognizes revocation at safe checkpoints, but it cannot undo external side
+effects already performed by an Agent.
