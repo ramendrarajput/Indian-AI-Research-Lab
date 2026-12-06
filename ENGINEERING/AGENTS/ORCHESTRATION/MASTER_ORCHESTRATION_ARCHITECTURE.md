@@ -551,3 +551,14 @@ This boundary does not imply that direct calls to agent implementations are
 protected, nor can it forcibly interrupt a non-cooperative agent or reverse
 external side effects. Runtime-wide security claims require every public
 execution entry point to be inventoried and tested.
+
+## Runtime session enforcement for both orchestration paths
+
+Both the task-oriented `OrchestrationCoordinator` and the standalone cognitive
+`Orchestrator` must bind to the trusted Runtime Session Registry when created
+through their authenticated Runtime factories. The standalone path validates
+an authenticated Principal and non-empty Runtime session ID, checks the lease
+at bootstrap, and repeats lease plus SAEL checks before execution and at
+cooperative checkpoints. Test fixtures must inject an explicit active-session
+registry; a missing registry is a configuration failure, not an implicit
+trusted session.
