@@ -765,7 +765,9 @@ check after the lease's expiry time, not by a background timer.
 
 Regression tests cover recreation of the audit table and immutability triggers
 when absent, and concurrent revocation attempts producing one successful state
-transition and one revocation event. These tests validate local SQLite
+transition and one revocation event. Concurrent expired-session checks are also
+covered: callers observe the session as inactive while exactly one expiry event
+is persisted. These tests validate local SQLite
 behavior; they do not establish distributed coordination across independent
 database files or hosts. Revocation explicitly rolls back its state transition
 if the corresponding audit insert fails; a regression test injects that failure
