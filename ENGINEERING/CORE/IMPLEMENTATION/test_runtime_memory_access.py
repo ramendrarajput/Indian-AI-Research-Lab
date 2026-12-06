@@ -264,20 +264,20 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
                     mutation_audit_database=Path(directory) / "mutation.db",
                     write_audit_database=Path(directory) / "write.db",
                 )
-            keyring = context.resolve("provenance_keyring")
-            self.assertIsNotNone(keyring)
-            self.assertIs(context.resolve("authenticated_revocation_controller"), controller)
+                keyring = context.resolve("provenance_keyring")
+                self.assertIsNotNone(keyring)
+                self.assertIs(context.resolve("authenticated_revocation_controller"), controller)
 
-            from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import RevocationSnapshot
-            snapshot = RevocationSnapshot(
-                issuer="brahma-security-control-plane", version=1,
-                revoked_key_ids=("runtime-ed-v1",), issued_at=now - 1, expires_at=now + 60,
-            )
-            keyring.apply_authenticated_revocation_snapshot(
-                snapshot, private_key.sign(snapshot.canonical_bytes()),
-            )
-            with self.assertRaisesRegex(RuntimeError, "revoked"):
-                keyring.sign(b"runtime-signing-attempt")
+                from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import RevocationSnapshot
+                snapshot = RevocationSnapshot(
+                    issuer="brahma-security-control-plane", version=1,
+                    revoked_key_ids=("runtime-ed-v1",), issued_at=now - 1, expires_at=now + 60,
+                )
+                keyring.apply_authenticated_revocation_snapshot(
+                    snapshot, private_key.sign(snapshot.canonical_bytes()),
+                )
+                with self.assertRaisesRegex(RuntimeError, "revoked"):
+                    keyring.sign(b"runtime-signing-attempt")
 
     def test_runtime_rejects_both_keyring_and_secret_provider(self):
         from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import EnvironmentProvenanceSecretProvider
