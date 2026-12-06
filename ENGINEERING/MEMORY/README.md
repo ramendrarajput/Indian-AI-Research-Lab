@@ -307,3 +307,17 @@ The verified-memory gateway test suite now includes two focused revocation-bound
 
 These are regression tests for the Keyring-to-Gateway boundary. They do not by themselves prove that a deployed SAEL authorization decision is revoked or that an already-running agent execution is cancelled. Those require separate authorization lifecycle and execution-interruption tests. The tests added in commit 7f1e82e have not yet been confirmed by a workflow run; do not describe them as CI-passing until the exact commit's Actions result is checked.
 
+### SAEL authority revocation gate (2026-12-06)
+
+SecurityManager now exposes a monotonic, process-local deny override for an exact (principal_id, action, resource) tuple through revoke_authority(). Subsequent authorize() calls for that tuple return a denied AuthorizationDecision with reason authority_revoked. The override is not removable through an agent-facing API and is checked before ordinary permission and policy matching.
+
+Regression coverage:
+- test_revoked_authority_denies_subsequent_authorization
+- test_revocation_is_exact_to_principal_action_and_resource
+- test_revocation_requires_non_empty_identity_tuple
+- test_authority_revocation_between_runs_blocks_second_agent_execution
+
+The Runtime-to-SAEL E2E test executes once, revokes the same principal/action/resource tuple, resets the orchestrator, and confirms the next execution is denied before agent.execute() is called.
+
+Important scope limitation: this is a process-local enforcement primitive, not a durable or distributed revocation service. It does not interrupt an agent already inside execute(), and does not invalidate a decision already consumed by an external system. Production rollout requires authenticated control-plane delivery, durable monotonic revocation state, cross-process consistency, and cooperative cancellation/checkpoints for in-flight work. Check CI against the exact implementation commit before treating these tests as passing.
+
