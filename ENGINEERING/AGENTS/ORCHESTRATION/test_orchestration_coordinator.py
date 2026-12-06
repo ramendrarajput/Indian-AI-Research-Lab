@@ -41,6 +41,42 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.coordinator = OrchestrationCoordinator(execution_authorizer=lambda **_kwargs: True)
         self.context = OrchestrationContext()
 
+    def test_completed_task_id_cannot_be_reused_for_second_execution(self):
+        store = SQLiteTaskStateStore(":memory:")
+        calls = []
+        class CountingAgent:
+            def run(self, task_context):
+                calls.append(task_context.task_id)
+                return "completed"
+        registry = OrchestrationRegistry()
+        registry.register("worker", CountingAgent())
+        coordinator = OrchestrationCoordinator(
+            execution_authorizer=lambda **_kwargs: True,
+            task_state_store=store,
+        )
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask("worker", task_id="immutable-task", idempotent=True)],
+        )
+        first = coordinator.execute(
+            schedule=schedule, registry=registry, context=OrchestrationContext()
+        )
+        second = coordinator.execute(
+            schedule=schedule, registry=registry, context=OrchestrationContext()
+        )
+        self.assertTrue(first.success)
+        self.assertFalse(second.success)
+        self.assertEqual(second.metadata["duplicate_task_id"], "immutable-task")
+        self.assertEqual(calls, ["immutable-task"])
+        self.assertEqual(store.get("immutable-task")["state"], "SUCCEEDED")
+
+    def test_concurrent_or_stale_claim_cannot_reexecute_task(self):
+        store = SQLiteTaskStateStore(":memory:")
+        self.assertIsNone(store.create_pending_batch([("claim-guard", "claim-guard")]))
+        self.assertTrue(store.claim_pending(task_id="claim-guard", idempotency_key="claim-guard"))
+        self.assertFalse(store.claim_pending(task_id="claim-guard", idempotency_key="claim-guard"))
+        self.assertEqual(store.get("claim-guard")["attempts"], 1)
+
     def test_success_journal_failure_does_not_retry_completed_side_effect(self):
         class FailingSuccessStore:
             def __init__(self):
