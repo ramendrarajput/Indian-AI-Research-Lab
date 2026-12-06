@@ -28,6 +28,7 @@ class RuntimeSessionLease:
     principal_id: str
     issued_at: int
     expires_at: int
+    authority_epoch: int = 0
 
     def canonical_bytes(self) -> bytes:
         values = (self.issuer, self.session_id, self.principal_id)
@@ -39,12 +40,15 @@ class RuntimeSessionLease:
                 raise ValueError(f"{name} must be an integer Unix timestamp.")
         if self.expires_at <= self.issued_at:
             raise ValueError("Session lease expiry must be later than issue time.")
+        if isinstance(self.authority_epoch, bool) or not isinstance(self.authority_epoch, int) or self.authority_epoch < 0:
+            raise ValueError("authority_epoch must be a non-negative integer.")
         payload = {
             "issuer": self.issuer,
             "session_id": self.session_id,
             "principal_id": self.principal_id,
             "issued_at": self.issued_at,
             "expires_at": self.expires_at,
+            "authority_epoch": self.authority_epoch,
         }
         return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
@@ -84,6 +88,42 @@ class RuntimeSessionRegistry:
                     state TEXT NOT NULL CHECK (state IN ('ACTIVE', 'REVOKED', 'EXPIRED')),
                     revocation_reason TEXT
                 )
+            """)
+            session_columns = {row["name"] for row in connection.execute("PRAGMA table_info(runtime_sessions)")}
+            if "authority_epoch" not in session_columns:
+                connection.execute("ALTER TABLE runtime_sessions ADD COLUMN authority_epoch INTEGER NOT NULL DEFAULT 0")
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS principal_authority_epochs (
+                    principal_id TEXT PRIMARY KEY,
+                    authority_epoch INTEGER NOT NULL CHECK (authority_epoch >= 0),
+                    updated_at INTEGER NOT NULL
+                )
+            """)
+            connection.execute("""
+                INSERT OR IGNORE INTO principal_authority_epochs(principal_id, authority_epoch, updated_at)
+                SELECT DISTINCT principal_id, 0, 0 FROM runtime_sessions
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS principal_authority_events (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    principal_id TEXT NOT NULL,
+                    previous_epoch INTEGER NOT NULL,
+                    new_epoch INTEGER NOT NULL,
+                    event_time INTEGER NOT NULL,
+                    reason TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
+                CREATE TRIGGER IF NOT EXISTS principal_authority_events_no_update
+                BEFORE UPDATE ON principal_authority_events BEGIN
+                    SELECT RAISE(ABORT, 'principal authority events are immutable');
+                END
+            """)
+            connection.execute("""
+                CREATE TRIGGER IF NOT EXISTS principal_authority_events_no_delete
+                BEFORE DELETE ON principal_authority_events BEGIN
+                    SELECT RAISE(ABORT, 'principal authority events are immutable');
+                END
             """)
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS runtime_session_events (
@@ -138,10 +178,20 @@ class RuntimeSessionRegistry:
             connection.execute("BEGIN IMMEDIATE")
             try:
                 connection.execute(
-                    "INSERT INTO runtime_sessions(session_id, principal_id, issuer, issued_at, "
-                    "expires_at, lease_digest, state) VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE')",
+                    "INSERT OR IGNORE INTO principal_authority_epochs(principal_id, authority_epoch, updated_at) VALUES (?, 0, ?)",
+                    (lease.principal_id, now),
+                )
+                epoch_row = connection.execute(
+                    "SELECT authority_epoch FROM principal_authority_epochs WHERE principal_id=?",
+                    (lease.principal_id,),
+                ).fetchone()
+                if epoch_row is None or int(epoch_row[0]) != lease.authority_epoch:
+                    raise PermissionError("Runtime session lease carries a stale Principal authority epoch.")
+                connection.execute(
+                    "INSERT INTO runtime_sessions(session_id, principal_id, issuer, issued_at, expires_at, lease_digest, state, authority_epoch) "
+                    "VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?)",
                     (lease.session_id, lease.principal_id, lease.issuer, lease.issued_at,
-                     lease.expires_at, digest),
+                     lease.expires_at, digest, lease.authority_epoch),
                 )
                 connection.execute(
                     "INSERT INTO runtime_session_events(session_id, principal_id, event_type, "
@@ -168,10 +218,17 @@ class RuntimeSessionRegistry:
             connection.execute("BEGIN IMMEDIATE")
             try:
                 row = connection.execute(
-                    "SELECT principal_id, expires_at, state FROM runtime_sessions WHERE session_id=?",
+                    "SELECT principal_id, expires_at, state, authority_epoch FROM runtime_sessions WHERE session_id=?",
                     (session_id,),
                 ).fetchone()
                 if row is None or row[0] != principal_id or row[2] != "ACTIVE":
+                    connection.rollback()
+                    return False
+                epoch_row = connection.execute(
+                    "SELECT authority_epoch FROM principal_authority_epochs WHERE principal_id=?",
+                    (principal_id,),
+                ).fetchone()
+                if epoch_row is None or int(row[3]) != int(epoch_row[0]):
                     connection.rollback()
                     return False
                 if int(row[1]) <= now:
@@ -227,6 +284,67 @@ class RuntimeSessionRegistry:
             except Exception:
                 connection.rollback()
                 raise
+
+
+    def authority_epoch(self, *, principal_id: str) -> int:
+        """Return the current durable Principal authority epoch."""
+        if not isinstance(principal_id, str) or not principal_id.strip():
+            raise ValueError("principal_id is required.")
+        with sqlite3.connect(self._database, timeout=10.0) as connection:
+            row = connection.execute("SELECT authority_epoch FROM principal_authority_epochs WHERE principal_id=?",
+                                     (principal_id,)).fetchone()
+        if row is None:
+            raise PermissionError("Principal authority epoch is not initialized.")
+        return int(row[0])
+
+    def revoke_principal(self, *, principal_id: str, reason: str) -> int:
+        """Atomically advance a Principal-wide epoch and append its immutable audit event."""
+        if not isinstance(principal_id, str) or not principal_id.strip():
+            raise ValueError("principal_id is required.")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError("A non-empty Principal revocation reason is required.")
+        now = self._current_time()
+        with sqlite3.connect(self._database, timeout=10.0, isolation_level=None) as connection:
+            connection.execute("PRAGMA busy_timeout = 10000")
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                connection.execute(
+                    "INSERT OR IGNORE INTO principal_authority_epochs(principal_id, authority_epoch, updated_at) VALUES (?, 0, ?)",
+                    (principal_id, now),
+                )
+                row = connection.execute("SELECT authority_epoch FROM principal_authority_epochs WHERE principal_id=?",
+                                         (principal_id,)).fetchone()
+                if row is None:
+                    raise RuntimeError("Principal authority epoch ledger is unavailable.")
+                previous = int(row[0])
+                current = previous + 1
+                cursor = connection.execute(
+                    "UPDATE principal_authority_epochs SET authority_epoch=?, updated_at=? WHERE principal_id=? AND authority_epoch=?",
+                    (current, now, principal_id, previous),
+                )
+                if cursor.rowcount != 1:
+                    raise RuntimeError("Principal authority epoch changed unexpectedly.")
+                connection.execute(
+                    "INSERT INTO principal_authority_events(principal_id, previous_epoch, new_epoch, event_time, reason) VALUES (?, ?, ?, ?, ?)",
+                    (principal_id, previous, current, now, reason),
+                )
+                connection.commit()
+                return current
+            except Exception:
+                connection.rollback()
+                raise
+
+    def list_principal_authority_events(self, *, principal_id: str) -> list[dict[str, object]]:
+        if not isinstance(principal_id, str) or not principal_id.strip():
+            raise ValueError("principal_id is required.")
+        with sqlite3.connect(self._database, timeout=10.0) as connection:
+            connection.row_factory = sqlite3.Row
+            rows = connection.execute(
+                "SELECT event_id, principal_id, previous_epoch, new_epoch, event_time, reason "
+                "FROM principal_authority_events WHERE principal_id=? ORDER BY event_id",
+                (principal_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def list_events(self, *, session_id: str) -> list[dict[str, object]]:
         """Return the append-only local lifecycle audit trail for one session."""
