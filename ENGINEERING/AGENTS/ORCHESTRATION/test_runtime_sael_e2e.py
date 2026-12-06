@@ -83,10 +83,11 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
         self.assertEqual(agent.execution_calls, 1)
         self.assertEqual(result.execution, {"status": "executed"})
         records = manager.audit_records()
-        self.assertEqual(len(records), 1)
-        self.assertTrue(records[0].allowed)
-        self.assertEqual(records[0].action, "agent.execute")
-        self.assertEqual(records[0].resource, self.RESOURCE)
+        # Initial gate plus pre/post execution checkpoint revalidation.
+        self.assertEqual(len(records), 3)
+        self.assertTrue(all(record.allowed for record in records))
+        self.assertTrue(all(record.action == "agent.execute" for record in records))
+        self.assertTrue(all(record.resource == self.RESOURCE for record in records))
 
     def test_runtime_sael_denial_blocks_agent_execution_and_is_audited(self):
         runtime, manager, principal = self.build_runtime(allow=False)
