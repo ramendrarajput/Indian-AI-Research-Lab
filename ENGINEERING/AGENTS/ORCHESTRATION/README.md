@@ -422,3 +422,61 @@ newer task attempt or a task with a different idempotency identity.
 This compare-and-set does not make the Session Registry and Task State Store
 one atomic system. A strict revocation fence still requires a shared
 transactional authority or a fencing token checked by the durable commit path.
+
+### Monotonic Principal Revocation Epoch — design gate
+
+The current recovery path has two independent SQLite transaction boundaries:
+the Runtime Session Registry and the durable Task State Store. A final
+`assert_active()` immediately before reconciliation narrows the race window,
+but it cannot prevent a Principal revocation from committing between that
+check and the task-store commit.
+
+A Principal-scoped monotonic revocation epoch is the intended fencing token,
+but adding an epoch read to the coordinator alone would **not** close this
+race. The durable task transition must compare the expected epoch against the
+authoritative current epoch inside the same database transaction that writes
+`TASK_RECONCILED`.
+
+The implementation must therefore satisfy these requirements before this
+milestone is considered complete:
+
+1. **Versioned signed lease contract.** The signed Runtime lease must carry the
+   Principal authority epoch at issuance. The epoch must be covered by the
+   canonical signed payload; it must not be inferred from caller input or
+   silently assigned to an old signed lease at registration time.
+2. **Principal epoch ledger.** Maintain a durable, non-negative integer epoch
+   per Principal. A Principal-wide authority revocation increments it
+   monotonically and records its audit event in the same transaction.
+   Session-only revocation remains a separate operation and must not
+   accidentally invalidate every session for that Principal.
+3. **Admission and liveness.** Registration and every active-session check
+   must reject a lease whose signed epoch differs from the current Principal
+   epoch. Existing database migration must preserve current session state and
+   fail closed if epoch state is missing or inconsistent.
+4. **Atomic recovery fence.** The Session Registry epoch ledger and Task State
+   Store must share one SQLite database file and one transaction boundary for
+   the final recovery commit. The transaction must compare the captured
+   Principal epoch, task state, attempt count, and idempotency key before
+   updating the task and appending `TASK_RECONCILED`. A separate-database
+   callback or a second pre-commit read is not an atomic fence.
+5. **Trusted bootstrap wiring.** Runtime construction must ensure both stores
+   use the same authoritative database path. If a deployment cannot provide
+   that shared transaction boundary, strict revocation-fenced recovery must
+   remain disabled rather than claim a guarantee it cannot enforce.
+6. **Regression coverage.** Test signed-epoch tampering, stale-lease admission,
+   monotonic Principal-wide revocation, session-only revocation semantics,
+   migration of existing databases, and a concurrent revocation-versus-recovery
+   commit race. The race test must prove that either revocation commits first
+   and recovery is denied, or recovery commits first and revocation follows;
+   no stale-epoch recovery may commit after the revocation transaction.
+
+The existing `AuthorityRevocationStore` is a separate signed snapshot
+checkpoint for exact `(principal, action, resource)` tuples. Its global
+snapshot version is not a substitute for a Principal-scoped session epoch,
+and it is not currently part of the Task State Store transaction.
+
+**Current status:** design requirements recorded; no epoch code is claimed
+implemented. The existing two-check recovery flow and task-snapshot
+compare-and-set remain in place, with the cross-store race explicitly
+unresolved until shared-database bootstrap and transaction integration are
+implemented and tested.
