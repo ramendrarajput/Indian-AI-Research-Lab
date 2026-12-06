@@ -273,6 +273,9 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
         self.registry._clock = lambda: True
         with self.assertRaisesRegex(TypeError, "integer Unix timestamp"):
             self.register(lease)
+        self.registry._clock = lambda: True
+        with self.assertRaisesRegex(TypeError, "integer Unix timestamp"):
+            self.registry.is_active(session_id="session-1", principal_id="operator-1")
         self.registry._clock = lambda: 1_800_000_000.5
         with self.assertRaisesRegex(TypeError, "integer Unix timestamp"):
             self.registry.is_active(session_id="session-1", principal_id="operator-1")
