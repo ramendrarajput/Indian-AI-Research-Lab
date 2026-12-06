@@ -81,6 +81,18 @@ class CoordinatorDependencyTests(unittest.TestCase):
         class FailingSuccessStore:
             def __init__(self):
                 self.states = []
+                self.pending = set()
+            def create_pending_batch(self, tasks):
+                for task_id, _key in tasks:
+                    if task_id in self.pending:
+                        return task_id
+                self.pending.update(task_id for task_id, _key in tasks)
+                return None
+            def claim_pending(self, *, task_id, idempotency_key=None):
+                if task_id not in self.pending:
+                    return False
+                self.pending.remove(task_id)
+                return True
             def append_event(self, **_event):
                 return None
             def record(self, **record):
