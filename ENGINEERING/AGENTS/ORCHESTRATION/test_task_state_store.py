@@ -84,6 +84,32 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
             self.assertEqual(len(events), 1)
             self.assertEqual(events[0]["event_type"], "AUTHORIZATION_ALLOWED")
 
+    def test_create_pending_batch_is_atomic_and_never_resets_existing_task(self):
+        store = SQLiteTaskStateStore(":memory:")
+        self.assertIsNone(store.create_pending_batch([
+            ("fresh-a", "key-a"), ("fresh-b", None),
+        ]))
+        store.record(task_id="fresh-a", state="SUCCEEDED", attempts=1, idempotency_key="key-a")
+        conflict = store.create_pending_batch([
+            ("fresh-c", None), ("fresh-a", "key-a"),
+        ])
+        self.assertEqual(conflict, "fresh-a")
+        self.assertIsNone(store.get("fresh-c"))
+        self.assertEqual(store.get("fresh-a")["state"], "SUCCEEDED")
+
+    def test_claim_pending_is_single_winner_and_journaled(self):
+        store = SQLiteTaskStateStore(":memory:")
+        self.assertTrue(store.create_pending("claim-once", idempotency_key="stable"))
+        self.assertTrue(store.claim_pending(task_id="claim-once", idempotency_key="stable"))
+        self.assertFalse(store.claim_pending(task_id="claim-once", idempotency_key="stable"))
+        state = store.get("claim-once")
+        self.assertEqual(state["state"], "RUNNING")
+        self.assertEqual(state["attempts"], 1)
+        self.assertEqual(
+            [event["event_type"] for event in store.list_events("claim-once")],
+            ["STATE_RUNNING"],
+        )
+
     def test_invalid_state_record_is_rejected(self):
         store = SQLiteTaskStateStore(":memory:")
         with self.assertRaises(ValueError):
