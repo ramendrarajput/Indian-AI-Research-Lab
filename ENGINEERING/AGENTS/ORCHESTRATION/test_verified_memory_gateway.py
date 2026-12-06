@@ -819,6 +819,71 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "revoked"):
                 keyring.sign(b"must-not-sign")
 
+    def test_snapshot_acceptance_serializes_with_concurrent_signing(self):
+        import tempfile
+        import threading
+        import time
+        from pathlib import Path
+        from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import (
+            AuthenticatedRevocationController, RevocationSnapshot,
+        )
+
+        now = 1_800_000_000
+        with tempfile.TemporaryDirectory() as directory:
+            controller = AuthenticatedRevocationController(
+                issuer="brahma-security-control-plane",
+                verification_key=b"C" * 32,
+                checkpoint_database=Path(directory) / "revocations.db",
+                clock=lambda: now,
+            )
+            keyring = HMACProvenanceKeyring(
+                keys={"test-v1": b"T" * 32}, active_key_id="test-v1",
+                authenticated_revocation_controller=controller,
+            )
+            refresh_entered = threading.Event()
+            allow_refresh = threading.Event()
+            original_read = controller.revoked_key_ids
+            first_call = {"value": True}
+
+            def blocked_read():
+                if first_call["value"]:
+                    first_call["value"] = False
+                    refresh_entered.set()
+                    if not allow_refresh.wait(timeout=5):
+                        raise TimeoutError("test did not release blocked refresh")
+                return original_read()
+
+            controller.revoked_key_ids = blocked_read
+            signing_result = []
+            revocation_result = []
+            snapshot = RevocationSnapshot(
+                issuer="brahma-security-control-plane", version=1,
+                revoked_key_ids=("test-v1",), issued_at=now - 1, expires_at=now + 60,
+            )
+            signature = controller.sign_for_testing_or_control_plane(snapshot)
+
+            signer = threading.Thread(target=lambda: signing_result.append(keyring.sign(b"race")))
+            signer.start()
+            self.assertTrue(refresh_entered.wait(timeout=3))
+
+            revoker = threading.Thread(
+                target=lambda: revocation_result.append(
+                    keyring.apply_authenticated_revocation_snapshot(snapshot, signature)
+                )
+            )
+            revoker.start()
+            time.sleep(0.05)
+            self.assertTrue(revoker.is_alive(), "revocation must wait for the in-flight atomic signing operation")
+            allow_refresh.set()
+            signer.join(timeout=3)
+            revoker.join(timeout=3)
+            self.assertFalse(signer.is_alive())
+            self.assertFalse(revoker.is_alive())
+            self.assertEqual(len(signing_result), 1)
+            self.assertEqual(revocation_result, [frozenset({"test-v1"})])
+            with self.assertRaisesRegex(RuntimeError, "revoked"):
+                keyring.sign(b"after-revocation")
+
     def test_authenticated_revocation_rejects_unsigned_provider_updates(self):
         from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import (
             AuthenticatedRevocationController,
