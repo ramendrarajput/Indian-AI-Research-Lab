@@ -88,7 +88,7 @@ class CoordinatorDependencyTests(unittest.TestCase):
                         return task_id
                 self.pending.update(task_id for task_id, _key in tasks)
                 return None
-            def claim_pending(self, *, task_id, idempotency_key=None):
+            def claim_pending(self, *, task_id, idempotency_key=None, orchestration_session_id=None, principal_id=None):
                 if task_id not in self.pending:
                     return False
                 self.pending.remove(task_id)
