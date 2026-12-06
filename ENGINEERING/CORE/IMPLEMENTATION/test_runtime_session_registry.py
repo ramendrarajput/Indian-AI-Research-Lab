@@ -91,6 +91,33 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
             session_id="session-1", principal_id="operator-1"
         ))
 
+    def test_lifecycle_events_are_append_only_and_include_register_expiry(self):
+        lease = self.lease(expires_at=self.now + 10)
+        self.register(lease)
+        self.assertEqual(
+            [event["event_type"] for event in self.registry.list_events(session_id="session-1")],
+            ["SESSION_REGISTERED"],
+        )
+        self.now += 11
+        self.assertFalse(self.registry.is_active(session_id="session-1", principal_id="operator-1"))
+        self.assertEqual(
+            [event["event_type"] for event in self.registry.list_events(session_id="session-1")],
+            ["SESSION_REGISTERED", "SESSION_EXPIRED"],
+        )
+        self.assertEqual(
+            len(self.make_registry().list_events(session_id="session-1")), 2
+        )
+
+    def test_revocation_event_contains_reason_and_does_not_duplicate(self):
+        self.register(self.lease())
+        self.assertTrue(self.registry.revoke(session_id="session-1", reason="operator request"))
+        self.assertFalse(self.registry.revoke(session_id="session-1", reason="repeat"))
+        events = self.registry.list_events(session_id="session-1")
+        self.assertEqual([event["event_type"] for event in events],
+                         ["SESSION_REGISTERED", "SESSION_REVOKED"])
+        self.assertEqual(events[-1]["detail"], "operator request")
+        self.assertEqual(events[0]["lease_digest"], events[-1]["lease_digest"])
+
     def test_duplicate_session_registration_is_rejected(self):
         lease = self.lease()
         self.register(lease)
