@@ -64,6 +64,10 @@ jobs:
         run: |
           python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
 
+      - name: Run authenticated revocation snapshot tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_authenticated_revocation
+
       - name: Run verified memory gateway security tests
         run: |
           python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_verified_memory_gateway
