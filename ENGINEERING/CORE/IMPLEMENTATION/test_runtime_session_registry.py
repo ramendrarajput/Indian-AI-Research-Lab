@@ -328,5 +328,56 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
             self.registry.assert_active(session_id="missing", principal_id="operator-1")
 
 
+
+    def test_principal_epoch_revocation_is_monotonic_and_invalidates_old_signed_leases(self):
+        lease = self.lease(session_id="epoch-session-1", principal_id="epoch-operator")
+        self.register(lease)
+        self.assertEqual(self.registry.authority_epoch(principal_id="epoch-operator"), 0)
+        self.assertEqual(self.registry.revoke_principal(
+            principal_id="epoch-operator", reason="security incident"
+        ), 1)
+        self.assertFalse(self.registry.is_active(session_id="epoch-session-1", principal_id="epoch-operator"))
+        stale = self.lease(session_id="epoch-session-2", principal_id="epoch-operator")
+        with self.assertRaisesRegex(PermissionError, "stale Principal authority epoch"):
+            self.register(stale)
+        fresh = RuntimeSessionLease(
+            "brahma-runtime-control-plane", "epoch-session-3", "epoch-operator",
+            self.now - 5, self.now + 300, authority_epoch=1,
+        )
+        self.registry.register(fresh, self.private_key.sign(fresh.canonical_bytes()))
+        self.assertTrue(self.registry.is_active(session_id="epoch-session-3", principal_id="epoch-operator"))
+        self.assertEqual(self.registry.revoke_principal(
+            principal_id="epoch-operator", reason="second rotation"
+        ), 2)
+        self.assertEqual(
+            [event["new_epoch"] for event in self.registry.list_principal_authority_events(
+                principal_id="epoch-operator"
+            )], [1, 2]
+        )
+
+    def test_authority_epoch_is_part_of_signed_lease_payload(self):
+        lease = self.lease()
+        changed = RuntimeSessionLease(
+            lease.issuer, lease.session_id, lease.principal_id,
+            lease.issued_at, lease.expires_at, authority_epoch=1,
+        )
+        self.assertNotEqual(lease.canonical_bytes(), changed.canonical_bytes())
+        with self.assertRaisesRegex(ValueError, "non-negative integer"):
+            RuntimeSessionLease(lease.issuer, "bad", lease.principal_id,
+                                lease.issued_at, lease.expires_at, authority_epoch=-1).canonical_bytes()
+
+    def test_failed_principal_revocation_audit_rolls_back_epoch_increment(self):
+        self.registry.authority_epoch(principal_id="epoch-operator")
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("""
+                CREATE TRIGGER reject_principal_authority_audit
+                BEFORE INSERT ON principal_authority_events BEGIN
+                    SELECT RAISE(ABORT, 'simulated principal audit failure');
+                END
+            """)
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "simulated principal audit failure"):
+            self.registry.revoke_principal(principal_id="epoch-operator", reason="must rollback")
+        self.assertEqual(self.registry.authority_epoch(principal_id="epoch-operator"), 0)
+
 if __name__ == "__main__":
     unittest.main()
