@@ -114,8 +114,11 @@ class AuthorityRevocationStoreTests(unittest.TestCase):
         request = AuthorizationRequest(principal, authority[1], authority[2])
         self.assertTrue(manager.authorize(request).allowed)
         self.database.unlink()
-        with self.assertRaises(Exception):
-            manager.authorize(request)
+        denied = manager.authorize(request)
+        self.assertFalse(denied.allowed)
+        self.assertEqual(
+            denied.reason, "authority_revocation_store_unavailable_fail_closed"
+        )
 
 
 if __name__ == "__main__":
