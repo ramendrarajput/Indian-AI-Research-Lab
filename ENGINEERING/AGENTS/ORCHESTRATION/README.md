@@ -383,3 +383,14 @@ This test verifies durable task-store behavior and preservation of identity
 metadata. The store does not independently consult the live Session Registry;
 Runtime startup and every recovery/reconciliation action must still validate
 the current session and fresh authorization through trusted Runtime wiring.
+
+
+### Recovery requires a fresh Runtime session
+
+Task reconciliation is a privileged Runtime operation. A coordinator must
+revalidate its currently authenticated Runtime session and Principal through
+the live Session Registry before accepting external outcome evidence, operator
+approval, or a fresh SAEL decision. The interrupted task's historical session
+and Principal bindings are retained for audit only; they are not credentials
+for recovery. Missing or inactive current-session context fails closed and the
+uncertain task remains in `RECONCILIATION_REQUIRED`.
