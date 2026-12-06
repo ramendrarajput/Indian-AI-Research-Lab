@@ -8,7 +8,7 @@ from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_registry import Orchestratio
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_context import RuntimeContext
 from ENGINEERING.CORE.EVENTBUS.event_bus import EventBus
 from ENGINEERING.CORE.EVENTBUS.event_type import EventType
-from ENGINEERING.CORE.IMPLEMENTATION.security_manager import PolicyRule, Principal, SecurityManager
+from ENGINEERING.CORE.IMPLEMENTATION.security_manager import AuthorizationRequest, PolicyRule, Principal, SecurityManager
 
 from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_scheduler import (
     ExecutionMode,
@@ -546,6 +546,46 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.assertTrue(result.results[0].skipped)
         self.assertEqual(result.results[0].attempts, 1)
         self.assertEqual(agent.calls, 1)
+
+    def test_revoked_authority_on_failed_attempt_suppresses_retry_and_persists_cancelled(self):
+        import tempfile
+        from pathlib import Path
+        principal = Principal('agent:worker', frozenset({'agent.execute'}), authenticated=True)
+        resource = 'brahma/worker/retry-revoked'
+        manager = SecurityManager(rules=[PolicyRule(principal.principal_id, 'agent.execute', resource)])
+        manager.initialize()
+
+        def authorize(**_kwargs):
+            return manager.authorize(AuthorizationRequest(principal, 'agent.execute', resource))
+
+        class RevokingFlakyAgent:
+            def __init__(self):
+                self.calls = 0
+            def run(self, task_context):
+                self.calls += 1
+                manager.revoke_authority(
+                    principal_id=principal.principal_id, action='agent.execute',
+                    resource=resource, reason='retry_must_be_suppressed',
+                )
+                raise RuntimeError('transient error after authority revocation')
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteTaskStateStore(Path(directory) / 'retry-revocation.sqlite3')
+            coordinator = OrchestrationCoordinator(execution_authorizer=authorize, task_state_store=store)
+            agent = RevokingFlakyAgent()
+            registry = OrchestrationRegistry()
+            registry.register('worker', agent)
+            schedule = ExecutionSchedule(
+                ExecutionMode.DEPENDENCY,
+                [ScheduledTask('worker', task_id='retry-revoked', max_attempts=3, idempotent=True, retry_backoff_seconds=0)],
+            )
+            result = coordinator.execute(schedule=schedule, registry=registry, context=OrchestrationContext())
+            self.assertFalse(result.success)
+            self.assertTrue(result.results[0].cancelled)
+            self.assertEqual(result.results[0].attempts, 1)
+            self.assertEqual(agent.calls, 1)
+            self.assertEqual(store.get('retry-revoked')['state'], 'CANCELLED')
+            self.assertIn('authority', result.results[0].error.lower())
 
     def test_retry_configuration_rejected_for_non_idempotent_task(self):
         schedule = ExecutionSchedule(
