@@ -827,3 +827,13 @@ non-integer timestamps therefore cannot be silently bypassed merely because
 the target session does not transition. The validated timestamp is reused for
 the revocation audit event, keeping the decision and event time consistent.
 A regression test covers an unknown-session no-op with an invalid clock.
+
+### Concurrent expiry and operator revocation
+
+A regression test now races an expiry check against an operator revocation
+after the lease has expired. SQLite's immediate write transaction serializes
+the competing state transitions. The invariant is that the session ends in
+one terminal state (`EXPIRED` or `REVOKED`) and the lifecycle audit contains
+exactly one terminal event; it must never record both transitions for the
+same active lease. Which transition wins is intentionally determined by
+transaction order and is not promised to be deterministic.
