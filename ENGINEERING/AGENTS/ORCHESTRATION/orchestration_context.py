@@ -26,7 +26,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from copy import deepcopy
 from threading import Event
-from typing import Any
+from typing import Any, Callable
 from uuid import uuid4
 
 
@@ -67,6 +67,8 @@ class OrchestrationContext:
     task_id: str | None = None
 
     cancellation_token: TaskCancellationToken = field(default_factory=TaskCancellationToken, repr=False)
+
+    cancellation_check: Callable[[], Any] | None = field(default=None, repr=False)
 
     # -------------------------------------------------------------------------
     # Observation
@@ -134,6 +136,7 @@ class OrchestrationContext:
             orchestration_id=self.orchestration_id,
             task_id=task_id,
             cancellation_token=self.cancellation_token,
+            cancellation_check=self.cancellation_check,
             observation=deepcopy(self.observation),
             objective=deepcopy(self.objective),
             reasoning=deepcopy(self.reasoning),
@@ -158,10 +161,31 @@ class OrchestrationContext:
     def cancellation_requested(self) -> bool:
         return self.cancellation_token.is_cancelled
 
+    def set_cancellation_check(self, check: Callable[[], Any] | None) -> None:
+        """Attach a trusted authorization/revocation check for cooperative checkpoints."""
+        if check is not None and not callable(check):
+            raise TypeError("cancellation check must be callable")
+        self.cancellation_check = check
+
     def raise_if_cancelled(self) -> None:
-        """Let cooperative agents stop at safe checkpoints."""
+        """Check cancellation and current authority at a cooperative safe point."""
         if self.cancellation_requested:
             raise InterruptedError('Orchestration cancellation requested.')
+        if self.cancellation_check is not None:
+            try:
+                decision = self.cancellation_check()
+                allowed = getattr(decision, "allowed", decision)
+                if allowed is not True:
+                    self.cancellation_token.cancel()
+                    raise InterruptedError("Execution authority was revoked at a checkpoint.")
+            except InterruptedError:
+                self.cancellation_token.cancel()
+                raise
+            except Exception as exc:
+                self.cancellation_token.cancel()
+                raise InterruptedError(
+                    "Execution authority checkpoint failed; execution cancelled."
+                ) from exc
 
     # Agent Tracking
     # =========================================================================
