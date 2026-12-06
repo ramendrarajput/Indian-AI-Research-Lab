@@ -557,3 +557,26 @@ the Runtime session before authenticated orchestration is bound.
 
 Tests cover same-file binding, mismatched database rejection, and rejection
 of a database path without an injected Registry.
+
+
+### Signed lease contract v2 and Runtime bootstrap
+
+The trusted control plane can use `RuntimeSessionLeaseIssuer` with its
+deployment-owned signer to issue a v2 lease. The canonical signed payload
+contains the Principal authority epoch and explicit contract version. The
+issuer uses the Registry's current epoch and enforces its maximum lifetime.
+The private signing key is injected and remains outside RuntimeBuilder.
+
+When a Session Registry is injected into `RuntimeBuilder.build()`, the
+builder requires the signed lease and raw signature, checks that the lease's
+session ID equals the Runtime metadata session ID, and registers it before
+exposing the Runtime-bound task store. This prevents a random Runtime UUID
+from being mistaken for a registered authenticated session. The caller of
+`OrchestrationCoordinator.from_runtime_context()` must still provide the
+trusted authenticated Principal; the coordinator's session check enforces
+that its Principal ID matches the signed lease.
+
+Lease contract version 1 is not accepted by the v2 canonicalizer. Existing
+SQLite rows are retained for audit/migration, but they are not silently
+upgraded into authenticated v2 leases. Deployments must explicitly reissue
+leases through the trusted control plane.
