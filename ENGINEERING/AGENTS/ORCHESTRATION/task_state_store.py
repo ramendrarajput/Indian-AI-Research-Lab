@@ -38,6 +38,12 @@ class SQLiteTaskStateStore:
                 )
                 """
             )
+            columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(task_state)")
+            }
+            for name in ("orchestration_session_id", "principal_id"):
+                if name not in columns:
+                    connection.execute(f"ALTER TABLE task_state ADD COLUMN {name} TEXT")
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS task_events (
@@ -58,6 +64,7 @@ class SQLiteTaskStateStore:
 
     def create_pending(
         self, *, task_id: str, idempotency_key: str | None = None,
+        orchestration_session_id: str | None = None, principal_id: str | None = None,
     ) -> bool:
         """Create a task identity once; never reset or overwrite an existing task."""
         if not task_id:
@@ -66,15 +73,18 @@ class SQLiteTaskStateStore:
             cursor = connection.execute(
                 """
                 INSERT OR IGNORE INTO task_state(
-                    task_id, state, attempts, idempotency_key, error, updated_at
-                ) VALUES (?, 'PENDING', 0, ?, NULL, CURRENT_TIMESTAMP)
+                    task_id, state, attempts, idempotency_key, error,
+                    orchestration_session_id, principal_id, updated_at
+                ) VALUES (?, 'PENDING', 0, ?, NULL, ?, ?, CURRENT_TIMESTAMP)
                 """,
-                (task_id, idempotency_key),
+                (task_id, idempotency_key, orchestration_session_id, principal_id),
             )
         return cursor.rowcount == 1
 
     def create_pending_batch(
-        self, tasks: list[tuple[str, str | None]],
+        self, tasks: list[tuple[str, str | None]], *,
+        orchestration_session_id: str | None = None,
+        principal_id: str | None = None,
     ) -> str | None:
         """Atomically register a fresh schedule; return the conflicting task ID."""
         if not tasks or any(not task_id for task_id, _ in tasks):
@@ -95,10 +105,11 @@ class SQLiteTaskStateStore:
             connection.executemany(
                 """
                 INSERT INTO task_state(
-                    task_id, state, attempts, idempotency_key, error, updated_at
-                ) VALUES (?, 'PENDING', 0, ?, NULL, CURRENT_TIMESTAMP)
+                    task_id, state, attempts, idempotency_key, error,
+                    orchestration_session_id, principal_id, updated_at
+                ) VALUES (?, 'PENDING', 0, ?, NULL, ?, ?, CURRENT_TIMESTAMP)
                 """,
-                tasks,
+                [(task_id, key, orchestration_session_id, principal_id) for task_id, key in tasks],
             )
             connection.executemany(
                 """
@@ -113,7 +124,10 @@ class SQLiteTaskStateStore:
             connection.rollback()
             raise
 
-    def claim_pending(self, *, task_id: str, idempotency_key: str | None = None) -> bool:
+    def claim_pending(
+        self, *, task_id: str, idempotency_key: str | None = None,
+        orchestration_session_id: str | None = None, principal_id: str | None = None,
+    ) -> bool:
         """Atomically claim a never-started task for its first execution attempt."""
         if not task_id:
             raise ValueError("task_id is required.")
@@ -121,10 +135,15 @@ class SQLiteTaskStateStore:
         try:
             connection.execute("BEGIN IMMEDIATE")
             existing = connection.execute(
-                "SELECT idempotency_key FROM task_state WHERE task_id=? AND state='PENDING' AND attempts=0",
+                "SELECT idempotency_key, orchestration_session_id, principal_id "
+                "FROM task_state WHERE task_id=? AND state='PENDING' AND attempts=0",
                 (task_id,),
             ).fetchone()
             if existing is None:
+                connection.rollback()
+                return False
+            if (existing["orchestration_session_id"] != orchestration_session_id
+                    or existing["principal_id"] != principal_id):
                 connection.rollback()
                 return False
             old_key = existing["idempotency_key"]
@@ -216,7 +235,8 @@ class SQLiteTaskStateStore:
     def get(self, task_id: str) -> dict[str, Any] | None:
         with self._connect() as connection:
             row = connection.execute(
-                "SELECT task_id, state, attempts, idempotency_key, error, updated_at "
+                "SELECT task_id, state, attempts, idempotency_key, error, "
+                "orchestration_session_id, principal_id, updated_at "
                 "FROM task_state WHERE task_id = ?",
                 (task_id,),
             ).fetchone()
@@ -257,7 +277,8 @@ class SQLiteTaskStateStore:
         """Return uncertain tasks awaiting an explicit reconciliation decision."""
         with self._connect() as connection:
             rows = connection.execute(
-                "SELECT task_id, state, attempts, idempotency_key, error, updated_at "
+                "SELECT task_id, state, attempts, idempotency_key, error, "
+                "orchestration_session_id, principal_id, updated_at "
                 "FROM task_state WHERE state='RECONCILIATION_REQUIRED' "
                 "ORDER BY updated_at, task_id"
             ).fetchall()
@@ -348,7 +369,8 @@ class SQLiteTaskStateStore:
         """Return tasks needing reconciliation; do not imply safe automatic replay."""
         with self._connect() as connection:
             rows = connection.execute(
-                "SELECT task_id, state, attempts, idempotency_key, error, updated_at "
+                "SELECT task_id, state, attempts, idempotency_key, error, "
+                "orchestration_session_id, principal_id, updated_at "
                 "FROM task_state WHERE state IN ('PENDING', 'RUNNING', 'FAILED', 'CANCELLED', 'SKIPPED', 'RECONCILIATION_REQUIRED') "
                 "ORDER BY updated_at, task_id"
             ).fetchall()
