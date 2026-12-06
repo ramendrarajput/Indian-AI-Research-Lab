@@ -61,6 +61,7 @@ class OrchestrationCoordinator(EventPublisher):
         self.runtime_session_id: str | None = None
         self.principal_id: str | None = None
         self.session_registry: Any = None
+        self._runtime_bound = False
 
     @classmethod
     def from_runtime_context(
@@ -117,14 +118,7 @@ class OrchestrationCoordinator(EventPublisher):
             raise TypeError("Runtime session registry must provide assert_active().")
         checker(session_id=session_id, principal_id=principal.principal_id)
         coordinator.session_registry = registry
-        if task_state_store is not None:
-            registry_database = getattr(registry, "database", None)
-            if not isinstance(registry_database, str) or registry_database == ":memory:":
-                raise RuntimeError("Atomic recovery requires a file-backed Runtime Session Registry database.")
-            if task_state_store.database == ":memory:" or Path(task_state_store.database).resolve() != Path(registry_database).resolve():
-                raise RuntimeError("Atomic recovery requires Task State Store and Session Registry to share one SQLite database file.")
-            if not callable(getattr(registry, "session_authority_epoch", None)):
-                raise RuntimeError("Atomic recovery requires a Registry with Principal epoch fencing support.")
+        coordinator._runtime_bound = True
         return coordinator
 
     def _record_task_state(
@@ -360,11 +354,22 @@ class OrchestrationCoordinator(EventPublisher):
             )
             raise
 
-        # Trusted Runtime-bound recovery uses a single SQLite transaction for
-        # the authority fence, task compare-and-set, and TASK_RECONCILED event.
+        # Trusted Runtime-bound recovery must enforce a single shared SQLite
+        # database; ordinary task execution need not configure durable recovery.
+        registry_database = getattr(self.session_registry, "database", None)
+        if self._runtime_bound and (
+            not isinstance(registry_database, str) or registry_database == ":memory:"
+            or self.task_state_store.database == ":memory:"
+            or Path(self.task_state_store.database).resolve() != Path(registry_database).resolve()
+        ):
+            raise PermissionError("Atomic recovery denied: Runtime Session Registry and Task State Store must share one file-backed SQLite database.")
         fenced_commit = getattr(self.task_state_store, "reconcile_with_runtime_authority", None)
         epoch_reader = getattr(self.session_registry, "session_authority_epoch", None)
         clock = getattr(self.session_registry, "current_time", None)
+        if self._runtime_bound and not (
+            callable(fenced_commit) and callable(epoch_reader) and callable(clock)
+        ):
+            raise PermissionError("Atomic recovery denied: Runtime authority fencing primitives are unavailable.")
         if callable(fenced_commit) and callable(epoch_reader) and callable(clock):
             expected_epoch = epoch_reader(
                 session_id=self.runtime_session_id, principal_id=self.principal_id,
