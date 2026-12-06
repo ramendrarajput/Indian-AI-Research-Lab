@@ -760,3 +760,11 @@ Deployments that need stronger audit integrity must export events to a
 separately controlled, append-only audit sink and protect the SQLite file with
 appropriate OS access controls. Expiry is recorded on the first active-state
 check after the lease's expiry time, not by a background timer.
+
+### Audit concurrency and schema-upgrade checks
+
+Regression tests cover recreation of the audit table and immutability triggers
+when absent, and concurrent revocation attempts producing one successful state
+transition and one revocation event. These tests validate local SQLite
+behavior; they do not establish distributed coordination across independent
+database files or hosts.
