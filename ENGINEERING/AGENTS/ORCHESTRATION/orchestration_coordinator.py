@@ -94,16 +94,24 @@ class OrchestrationCoordinator(EventPublisher):
     ) -> None:
         """Persist task lifecycle metadata; persistence errors fail closed."""
         if self.task_state_store is not None:
-            self.task_state_store.record(
+            previous = self.task_state_store.get(task_id)
+            current = self.task_state_store.record(
                 task_id=task_id, state=state, attempts=attempts,
                 idempotency_key=idempotency_key, error=error,
             )
-            self.task_state_store.append_event(
-                event_type=f"STATE_{state}",
-                agent_name="orchestration-coordinator",
-                task_id=task_id,
-                detail=error,
+            # State summaries can revisit an already finalized task. Persist a
+            # timeline event only when its durable lifecycle record changes.
+            changed = previous is None or any(
+                previous.get(field) != current.get(field)
+                for field in ("state", "attempts", "idempotency_key", "error")
             )
+            if changed:
+                self.task_state_store.append_event(
+                    event_type=f"STATE_{state}",
+                    agent_name="orchestration-coordinator",
+                    task_id=task_id,
+                    detail=error,
+                )
 
     def _publish_task_event(self, event_type: EventType, *, agent_name: str, task_id: str | None, detail: str | None = None) -> None:
         if self._event_bus is None:
