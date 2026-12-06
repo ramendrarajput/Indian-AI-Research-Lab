@@ -24,6 +24,7 @@ class RuntimeBuilder:
     def build(
         self, *, session_registry=None, authority_database: str | Path | None = None,
         session_lease=None, session_signature: bytes | None = None,
+        session_id: str | None = None,
     ) -> RuntimeContext:
         """Build Runtime services and optionally bind a shared authority journal.
 
@@ -33,6 +34,10 @@ class RuntimeBuilder:
         """
         context = RuntimeContext()
         self._initialize_metadata(context)
+        if session_id is not None:
+            if not isinstance(session_id, str) or not session_id.strip() or session_id != session_id.strip():
+                raise ValueError("session_id must be a normalized non-empty string.")
+            context.metadata.session_id = session_id
         self._bind_authority_storage(
             context, session_registry=session_registry,
             authority_database=authority_database,
