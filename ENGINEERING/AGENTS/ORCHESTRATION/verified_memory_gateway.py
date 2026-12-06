@@ -167,8 +167,11 @@ class HMACProvenanceKeyring:
         controller = self._authenticated_revocation_controller
         if controller is None:
             raise RuntimeError("Authenticated revocation controller is not configured.")
-        accepted = controller.accept(snapshot, signature)
+        # Serialize snapshot acceptance with sign/verify operations. A signing
+        # operation that acquires this lock after acceptance must observe the
+        # newly persisted revocation before it can use key material.
         with self._lock:
+            accepted = controller.accept(snapshot, signature)
             self._revoked_key_ids.update(accepted)
             return frozenset(self._revoked_key_ids)
 
