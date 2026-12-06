@@ -287,9 +287,50 @@ class CoordinatorDependencyTests(unittest.TestCase):
             [(record.resource, record.allowed) for record in records],
             [
                 ('scope/worker/approved-task', True),
+                ('scope/worker/approved-task', True),
+                ('scope/worker/approved-task', True),
                 ('scope/worker/unapproved-task', False),
             ],
         )
+
+    def test_coordinator_cancels_in_flight_agent_after_sael_authority_revocation(self):
+        principal = Principal('agent:coordinator', frozenset({'agent.execute'}), authenticated=True)
+        resource = 'task:protected/worker/revoked-during-run'
+        manager = SecurityManager(rules=[
+            PolicyRule('agent:coordinator', 'agent.execute', resource)
+        ])
+        manager.initialize()
+        coordinator = OrchestrationCoordinator.from_runtime_context(
+            RuntimeContext(security_manager=manager),
+            principal=principal,
+            resource='task:protected',
+        )
+
+        class RevokingCooperativeAgent:
+            def run(self, task_context):
+                task_context.raise_if_cancelled()
+                manager.revoke_authority(
+                    principal_id='agent:coordinator',
+                    action='agent.execute',
+                    resource=resource,
+                    reason='coordinator_mid_execution_test',
+                )
+                task_context.raise_if_cancelled()
+                return 'must-not-complete'
+
+        registry = OrchestrationRegistry()
+        registry.register('worker', RevokingCooperativeAgent())
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask('worker', task_id='revoked-during-run')],
+        )
+        result = coordinator.execute(
+            schedule=schedule, registry=registry, context=OrchestrationContext()
+        )
+        self.assertFalse(result.success)
+        self.assertTrue(result.results[0].skipped)
+        self.assertIn('authority', result.results[0].error.lower())
+        self.assertEqual(manager.audit_records()[-1].reason, 'authority_revoked')
 
     def test_task_lifecycle_events_are_published_in_order(self):
         bus = EventBus()
