@@ -220,6 +220,35 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
             ["SESSION_REGISTERED", "SESSION_REVOKED"],
         )
 
+    def test_concurrent_expiry_and_revocation_record_one_terminal_transition(self):
+        lease = self.lease(expires_at=self.now + 10)
+        self.register(lease)
+        self.now += 11
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            expiry = executor.submit(
+                self.registry.is_active,
+                session_id="session-1",
+                principal_id="operator-1",
+            )
+            revocation = executor.submit(
+                self.registry.revoke,
+                session_id="session-1",
+                reason="concurrent operator revocation",
+            )
+            self.assertFalse(expiry.result())
+            revocation.result()
+        events = self.registry.list_events(session_id="session-1")
+        event_types = [event["event_type"] for event in events]
+        self.assertEqual(event_types[0], "SESSION_REGISTERED")
+        self.assertEqual(len(event_types), 2)
+        self.assertIn(event_types[1], {"SESSION_EXPIRED", "SESSION_REVOKED"})
+        with sqlite3.connect(self.database) as connection:
+            state = connection.execute(
+                "SELECT state FROM runtime_sessions WHERE session_id=?",
+                ("session-1",),
+            ).fetchone()
+        self.assertIn(state, [("EXPIRED",), ("REVOKED",)])
+
     def test_existing_registry_database_gets_audit_schema_on_upgrade(self):
         with sqlite3.connect(self.database) as connection:
             connection.execute("DROP TRIGGER IF EXISTS runtime_session_events_no_update")
