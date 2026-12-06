@@ -595,3 +595,37 @@ Agents become increasingly capable manifestations of the Universal Transformatio
 *It is created to participate in the continuous evolution of intelligence."*
 
 **Project BRAHMA**
+
+---
+
+# EXECUTION SECURITY CONTRACT
+
+Agent Context is an execution environment, not an authentication credential.
+In particular, `AgentContext.session_id`, `user_id`, mutable metadata, and
+references stored on the context must not be treated as proof of identity or
+authority.
+
+The Kernel SAEL and Runtime Session Registry are the trusted enforcement
+sources. A protected action must be authorized for the authenticated
+Principal, active session, exact action, and exact resource immediately before
+the side effect.
+
+The current CORE `UniversalAgent.run()` pipeline delegates directly to its
+configured `AgentExecutor`. The abstract `AgentExecutor` contract does not
+itself enforce SAEL or session checks. Therefore:
+
+- Direct Agent and Executor calls are trusted-code-only until routed through
+  a Runtime-owned enforcement adapter.
+- Do not construct a trusted Principal or authorization callback from Agent
+  metadata, prompts, model output, retrieved content, or tool output.
+- Do not expose raw protected clients, device handles, storage handles, or
+  provider credentials to an Agent that can bypass the enforcement adapter.
+- A wrapper at Agent entry is insufficient if an Executor can perform
+  multiple side effects without per-step authorization checkpoints.
+- Long-running execution must cooperate with cancellation checkpoints;
+  local cancellation cannot undo already committed external effects.
+
+The required next implementation is a Runtime-owned execution capability and
+Executor adapter, followed by a complete inventory of concrete Executor
+implementations and bypass tests. Package-wide enforcement must not be claimed
+until direct Agent, direct Executor, and per-step revocation tests pass.
