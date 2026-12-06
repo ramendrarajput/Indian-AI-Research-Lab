@@ -532,3 +532,22 @@ but to coordinate intelligence itself.
 but to the greatest harmony among many minds."*
 
 **Project BRAHMA**
+
+# RUNTIME SESSION AUTHORITY BOUNDARY
+
+When an Orchestrator is created through `from_runtime_context()`, it must be
+bound to an authenticated `Principal`, a non-empty Runtime metadata session ID,
+a Runtime Session Registry, and the Runtime SecurityManager. Construction
+fails closed when the Principal is unauthenticated, the session identity is
+missing, or the registry cannot confirm that the session is active.
+
+The standalone orchestration path revalidates the session lease and SAEL
+permission immediately before execution and at cooperative context checkpoints.
+A revoked or mismatched session therefore blocks entry into the executor or
+causes cooperative execution to cancel. This is an additional enforcement
+path alongside the task-oriented `OrchestrationCoordinator`.
+
+This boundary does not imply that direct calls to agent implementations are
+protected, nor can it forcibly interrupt a non-cooperative agent or reverse
+external side effects. Runtime-wide security claims require every public
+execution entry point to be inventoried and tested.
