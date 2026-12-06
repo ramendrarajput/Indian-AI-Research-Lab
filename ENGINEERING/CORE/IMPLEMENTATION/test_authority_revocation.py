@@ -1,6 +1,7 @@
 """Tests for durable, signed Authority Revocation snapshots."""
 import tempfile
 import unittest
+import multiprocessing
 from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization
@@ -14,6 +15,17 @@ from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
     AuthorizationRequest, PolicyRule, Principal, SecurityManager,
 )
 
+
+def _cross_process_revocation_reader(database, public_key, authority, output):
+    verifier = Ed25519SnapshotVerifier(public_key)
+    store = AuthorityRevocationStore(
+        issuer="brahma-authority-control-plane",
+        checkpoint_database=database,
+        signature_verifier=verifier,
+    )
+    output.put(store.is_revoked(
+        principal_id=authority[0], action=authority[1], resource=authority[2],
+    ))
 
 class AuthorityRevocationStoreTests(unittest.TestCase):
     def setUp(self):
@@ -86,6 +98,26 @@ class AuthorityRevocationStoreTests(unittest.TestCase):
             ("agent:a", "read", "resource:a"),
             ("agent:b", "read", "resource:b"),
         }))
+
+    def test_second_process_observes_revocation_from_shared_sqlite_checkpoint(self):
+        authority = ("agent:cross-process", "agent.execute", "task:shared")
+        item = self.snapshot(1, [authority])
+        self.store.accept(item, self.sign(item))
+        public_key = self.private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        context = multiprocessing.get_context("spawn")
+        output = context.Queue()
+        process = context.Process(
+            target=_cross_process_revocation_reader,
+            args=(str(self.database), public_key, authority, output),
+        )
+        process.start()
+        process.join(timeout=15)
+        self.assertFalse(process.is_alive(), "cross-process reader timed out")
+        self.assertEqual(process.exitcode, 0)
+        self.assertTrue(output.get(timeout=2))
 
     def test_security_manager_refreshes_durable_revocation_on_each_authorize(self):
         principal = Principal("agent:alpha", frozenset({"agent.execute"}), authenticated=True)
