@@ -451,3 +451,20 @@ registry before claiming universal Runtime session enforcement. The registry
 still relies on a locally durable SQLite revocation store; distributed
 revocation propagation, remote lease refresh, and trust-root rotation remain
 separate production requirements.
+
+## 23. Preserve session lease checks at cooperative checkpoints (2026-12-06)
+
+The Orchestration task cancellation callback now calls the common
+`_authorize_execution()` gate instead of invoking SAEL directly. This ensures
+each cooperative pre/post Agent checkpoint revalidates both the signed Runtime
+session lease and the current SAEL decision. A session revoked while an Agent
+is running is therefore denied when that Agent reaches its next cooperative
+checkpoint; the result is not reported as successful.
+
+A regression test now revokes the test lease from inside an Agent and verifies
+that the next checkpoint prevents successful completion. This is cooperative
+cancellation: it cannot forcibly stop an Agent that never yields to a
+checkpoint, and it cannot roll back external side effects already performed.
+The post-run checkpoint prevents a success result from being recorded after
+revocation, but it is not a substitute for tool-level authorization and
+idempotent/compensating side-effect design.
