@@ -1017,5 +1017,29 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.assertTrue(child.skipped)
 
 
+
+    def test_runtime_factory_defers_shared_database_requirement_until_recovery(self):
+        import tempfile
+        from pathlib import Path
+        principal = Principal("agent:execution-only", frozenset({"agent.execute"}), authenticated=True)
+        manager = SecurityManager(rules=[
+            PolicyRule(principal.principal_id, "agent.execute", "execution-only/worker/task")
+        ])
+        manager.initialize()
+
+        class Registry:
+            database = ":memory:"
+            def assert_active(self, *, session_id, principal_id):
+                return None
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteTaskStateStore(Path(directory) / "tasks.sqlite3")
+            coordinator = OrchestrationCoordinator.from_runtime_context(
+                RuntimeContext(security_manager=manager, session_registry=Registry()),
+                principal=principal, resource="execution-only", task_state_store=store,
+            )
+            self.assertTrue(coordinator._runtime_bound)
+            self.assertIs(coordinator.task_state_store, store)
+
 if __name__ == "__main__":
     unittest.main()
