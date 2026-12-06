@@ -13,7 +13,7 @@ import hmac
 import json
 import sqlite3
 from pathlib import Path
-from typing import Iterable
+from typing import Protocol
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,19 +52,57 @@ class RevocationSnapshot:
         return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
+class RevocationSignatureVerifier(Protocol):
+    """Public-key verification boundary for the revocation control plane."""
+
+    def verify(self, payload: bytes, signature: bytes) -> None:
+        """Return normally only when the signature is valid."""
+
+
+class Ed25519SnapshotVerifier:
+    """Verify Ed25519 snapshots using public key bytes only.
+
+    The private signing key must remain in a separate control-plane service.
+    """
+
+    def __init__(self, public_key: bytes) -> None:
+        if not isinstance(public_key, bytes) or len(public_key) != 32:
+            raise ValueError("Ed25519 public key must be exactly 32 raw bytes.")
+        try:
+            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        except ImportError as exc:
+            raise RuntimeError("Ed25519 verification requires the 'cryptography' package.") from exc
+        self._public_key = Ed25519PublicKey.from_public_bytes(public_key)
+
+    def verify(self, payload: bytes, signature: bytes) -> None:
+        from cryptography.exceptions import InvalidSignature
+        try:
+            self._public_key.verify(signature, payload)
+        except InvalidSignature:
+            raise PermissionError("Revocation snapshot authentication failed.") from None
+
+
 class AuthenticatedRevocationController:
     """Verifies snapshots and persists a monotonic anti-rollback checkpoint."""
 
     def __init__(
-        self, *, issuer: str, verification_key: bytes,
-        checkpoint_database: str | Path, clock=None,
+        self, *, issuer: str, checkpoint_database: str | Path, clock=None,
+        signature_verifier: RevocationSignatureVerifier | None = None,
+        verification_key: bytes | None = None,
     ) -> None:
         if not isinstance(issuer, str) or not issuer.strip():
             raise ValueError("A trusted issuer is required.")
-        if not isinstance(verification_key, bytes) or len(verification_key) < 32:
-            raise ValueError("Independent revocation verification key must be at least 32 bytes.")
+        if signature_verifier is not None and verification_key is not None:
+            raise ValueError("Supply either a signature verifier or legacy HMAC key, not both.")
+        if signature_verifier is None and (
+            not isinstance(verification_key, bytes) or len(verification_key) < 32
+        ):
+            raise ValueError("An Ed25519 verifier or legacy HMAC verification key is required.")
+        if signature_verifier is not None and not callable(getattr(signature_verifier, "verify", None)):
+            raise TypeError("signature_verifier must implement verify(payload, signature).")
         self._issuer = issuer
-        self._verification_key = bytes(verification_key)
+        self._signature_verifier = signature_verifier
+        self._verification_key = bytes(verification_key) if verification_key is not None else None
         self._database = str(checkpoint_database)
         self._clock = clock or (lambda: int(datetime.now(timezone.utc).timestamp()))
         with sqlite3.connect(self._database, timeout=10.0) as connection:
@@ -88,16 +126,23 @@ class AuthenticatedRevocationController:
 
         Production publishers should hold this key outside the Runtime process.
         """
+        if self._verification_key is None:
+            raise RuntimeError("Snapshot signing is unavailable in public-key verification mode.")
         return hmac.new(self._verification_key, snapshot.canonical_bytes(), hashlib.sha256).hexdigest()
 
-    def accept(self, snapshot: RevocationSnapshot, signature: str) -> frozenset[str]:
+    def accept(self, snapshot: RevocationSnapshot, signature: str | bytes) -> frozenset[str]:
         payload = snapshot.canonical_bytes()
         if snapshot.issuer != self._issuer:
             raise PermissionError("Revocation snapshot issuer is not trusted.")
-        if not isinstance(signature, str) or not hmac.compare_digest(
-            hmac.new(self._verification_key, payload, hashlib.sha256).hexdigest(), signature
-        ):
-            raise PermissionError("Revocation snapshot authentication failed.")
+        if self._signature_verifier is not None:
+            if not isinstance(signature, bytes):
+                raise PermissionError("Ed25519 snapshot signature must be raw bytes.")
+            self._signature_verifier.verify(payload, signature)
+        else:
+            if not isinstance(signature, str) or not hmac.compare_digest(
+                hmac.new(self._verification_key, payload, hashlib.sha256).hexdigest(), signature
+            ):
+                raise PermissionError("Revocation snapshot authentication failed.")
         now = int(self._clock())
         if snapshot.issued_at > now or snapshot.expires_at <= now:
             raise ValueError("Revocation snapshot is not currently valid.")
