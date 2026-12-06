@@ -110,7 +110,9 @@ class HMACProvenanceKeyring:
     """In-memory view of deployment-managed HMAC keys; never persists key material."""
 
     @classmethod
-    def from_secret_provider(cls, provider: ProvenanceSecretProvider) -> "HMACProvenanceKeyring":
+    def from_secret_provider(
+        cls, provider: ProvenanceSecretProvider, *, authenticated_revocation_controller: Any = None,
+    ) -> "HMACProvenanceKeyring":
         loader = getattr(provider, "load_provenance_keys", None)
         if not callable(loader):
             raise TypeError("A provenance secret provider with load_provenance_keys() is required.")
@@ -119,7 +121,10 @@ class HMACProvenanceKeyring:
             raise TypeError("Secret provider must return (keys, active_key_id[, revoked_key_ids]).")
         keys, active_key_id = loaded[:2]
         revoked_key_ids = loaded[2] if len(loaded) == 3 else frozenset()
-        keyring = cls(keys=keys, active_key_id=active_key_id, revoked_key_ids=revoked_key_ids)
+        keyring = cls(
+            keys=keys, active_key_id=active_key_id, revoked_key_ids=revoked_key_ids,
+            authenticated_revocation_controller=authenticated_revocation_controller,
+        )
         keyring._revocation_provider = provider
         return keyring
 
