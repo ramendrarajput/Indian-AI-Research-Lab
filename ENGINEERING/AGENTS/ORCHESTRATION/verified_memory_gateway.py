@@ -119,7 +119,9 @@ class HMACProvenanceKeyring:
             raise TypeError("Secret provider must return (keys, active_key_id[, revoked_key_ids]).")
         keys, active_key_id = loaded[:2]
         revoked_key_ids = loaded[2] if len(loaded) == 3 else frozenset()
-        return cls(keys=keys, active_key_id=active_key_id, revoked_key_ids=revoked_key_ids)
+        keyring = cls(keys=keys, active_key_id=active_key_id, revoked_key_ids=revoked_key_ids)
+        keyring._revocation_provider = provider
+        return keyring
 
     def __init__(self, *, keys: Mapping[str, bytes], active_key_id: str, revoked_key_ids: Any = ()) -> None:
         if not isinstance(keys, Mapping) or not keys:
@@ -142,6 +144,31 @@ class HMACProvenanceKeyring:
         self._active_key_id = active_key_id
         self._revoked_key_ids = revoked
         self._lock = RLock()
+        self._revocation_provider: ProvenanceSecretProvider | None = None
+
+    def refresh_revocations(self) -> frozenset[str]:
+        """Merge provider revocations; revoked IDs cannot be removed by refresh.
+
+        Key material and active-key changes require explicit Runtime re-bootstrap.
+        """
+        provider = self._revocation_provider
+        if provider is None:
+            return self.revoked_key_ids()
+        try:
+            loaded = provider.load_provenance_keys()
+            if not isinstance(loaded, tuple) or len(loaded) not in (2, 3):
+                raise TypeError("invalid provider result")
+            keys, active_key_id = loaded[:2]
+            revoked = loaded[2] if len(loaded) == 3 else frozenset()
+        except Exception:
+            raise RuntimeError("Could not refresh trusted provenance revocation state.") from None
+        with self._lock:
+            if active_key_id != self._active_key_id or dict(keys) != self._keys:
+                raise RuntimeError("Provenance key configuration changed; Runtime re-bootstrap is required.")
+            if isinstance(revoked, (str, bytes)) or any(not isinstance(item, str) or not item.strip() for item in revoked):
+                raise RuntimeError("Trusted provenance revocation state is malformed.")
+            self._revoked_key_ids.update(revoked)
+            return frozenset(self._revoked_key_ids)
 
     def active_key_id(self) -> str:
         with self._lock:
@@ -150,6 +177,7 @@ class HMACProvenanceKeyring:
     def sign(self, payload: bytes) -> tuple[str, str]:
         if not isinstance(payload, bytes):
             raise TypeError("HMAC payload must be bytes.")
+        self.refresh_revocations()
         with self._lock:
             key_id = self._active_key_id
             if key_id in self._revoked_key_ids:
@@ -161,6 +189,7 @@ class HMACProvenanceKeyring:
     def verify(self, key_id: str, payload: bytes, signature: str) -> bool:
         if not isinstance(key_id, str) or not isinstance(payload, bytes) or not isinstance(signature, str):
             return False
+        self.refresh_revocations()
         with self._lock:
             secret = self._keys.get(key_id)
             if key_id in self._revoked_key_ids:
