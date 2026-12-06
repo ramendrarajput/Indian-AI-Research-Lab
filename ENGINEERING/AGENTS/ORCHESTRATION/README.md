@@ -475,11 +475,12 @@ checkpoint for exact `(principal, action, resource)` tuples. Its global
 snapshot version is not a substitute for a Principal-scoped session epoch,
 and it is not currently part of the Task State Store transaction.
 
-**Current status:** design requirements recorded; no epoch code is claimed
-implemented. The existing two-check recovery flow and task-snapshot
-compare-and-set remain in place, with the cross-store race explicitly
-unresolved until shared-database bootstrap and transaction integration are
-implemented and tested.
+**Status update:** the original design gate above has been superseded by the
+Registry epoch implementation and the atomic recovery transaction described
+below. RuntimeBuilder now accepts a trusted, preconstructed Session Registry
+and binds the Task State Store to that exact file-backed SQLite database.
+This does not create signing keys, issue leases, or authenticate Principals;
+those remain deployment-owned trust-boundary responsibilities.
 
 
 ### Principal authority epoch — Registry primitives implemented
@@ -495,11 +496,10 @@ databases are migrated additively, with pre-existing Principals initialized at
 epoch zero.
 
 Session-scoped `revoke(session_id=...)` remains distinct and does not advance
-the Principal epoch. These changes establish Registry-side monotonicity only.
-They do **not** yet provide atomic recovery fencing: the Task State Store must
-use the same database file and compare the captured epoch in the same
-transaction as its task-state update and `TASK_RECONCILED` event. Until that
-integration and its race test land, the cross-store recovery race remains open.
+the Principal epoch. The Task State Store now compares the captured epoch and
+session state in the same SQLite write transaction as the task transition and
+`TASK_RECONCILED` event. RuntimeBuilder supplies the shared file-backed
+database binding when a trusted Registry is injected.
 
 
 ### Atomic Runtime authority-fenced recovery — implementation increment
@@ -534,3 +534,26 @@ components configured against the same database file. It is not distributed
 consensus across machines or independent databases. Trusted Runtime deployment
 wiring must actually inject the shared file-backed store; deployments that do
 not meet this requirement cannot claim atomic authority-fenced recovery.
+
+
+### RuntimeBuilder shared authority database binding
+
+`RuntimeBuilder.build(session_registry=...)` is now the supported composition
+point for the trusted session registry and durable task journal. It accepts an
+already constructed Session Registry from the deployment trust boundary,
+validates the Registry's database path and fencing primitives, and creates
+`SQLiteTaskStateStore` against that exact database file. An optional
+`authority_database` argument is an assertion of the expected path, not a
+second database selector; a mismatch is rejected. Supplying a database
+without a trusted Registry is also rejected.
+
+`RuntimeContext` exposes both `session_registry` and `task_state_store`.
+`OrchestrationCoordinator.from_runtime_context()` automatically adopts the
+Runtime-bound task store when the caller does not explicitly provide one.
+The builder deliberately does not generate signing keys, verify identities,
+issue leases, or manufacture authenticated Principals. A deployment must
+construct and inject a real trusted Registry and register a signed lease for
+the Runtime session before authenticated orchestration is bound.
+
+Tests cover same-file binding, mismatched database rejection, and rejection
+of a database path without an injected Registry.
