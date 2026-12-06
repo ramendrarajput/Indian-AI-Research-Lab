@@ -791,6 +791,60 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
             self.assertEqual(reconciler.reconcile_task("task-review"), "manual_review_required")
             self.assertTrue(store.has_unresolved_pending("task-review"))
 
+    def test_authenticated_revocation_snapshot_updates_keyring_and_blocks_signing(self):
+        import tempfile
+        from pathlib import Path
+        from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import (
+            AuthenticatedRevocationController, RevocationSnapshot,
+        )
+        now = 1_800_000_000
+        with tempfile.TemporaryDirectory() as directory:
+            controller = AuthenticatedRevocationController(
+                issuer="brahma-security-control-plane",
+                verification_key=b"C" * 32,
+                checkpoint_database=Path(directory) / "revocations.db",
+                clock=lambda: now,
+            )
+            keyring = HMACProvenanceKeyring(
+                keys={"test-v1": b"T" * 32}, active_key_id="test-v1",
+                authenticated_revocation_controller=controller,
+            )
+            snapshot = RevocationSnapshot(
+                issuer="brahma-security-control-plane", version=1,
+                revoked_key_ids=("test-v1",), issued_at=now - 1, expires_at=now + 60,
+            )
+            signature = controller.sign_for_testing_or_control_plane(snapshot)
+            self.assertEqual(keyring.apply_authenticated_revocation_snapshot(snapshot, signature),
+                             frozenset({"test-v1"}))
+            with self.assertRaisesRegex(RuntimeError, "revoked"):
+                keyring.sign(b"must-not-sign")
+
+    def test_authenticated_revocation_rejects_unsigned_provider_updates(self):
+        from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import (
+            AuthenticatedRevocationController,
+        )
+        import tempfile
+        from pathlib import Path
+
+        class UnsignedProvider:
+            def load_provenance_keys(self):
+                return {"test-v1": b"T" * 32}, "test-v1", frozenset({"test-v1"})
+
+        with tempfile.TemporaryDirectory() as directory:
+            controller = AuthenticatedRevocationController(
+                issuer="brahma-security-control-plane",
+                verification_key=b"C" * 32,
+                checkpoint_database=Path(directory) / "revocations.db",
+            )
+            keyring = HMACProvenanceKeyring(
+                keys={"test-v1": b"T" * 32}, active_key_id="test-v1",
+                authenticated_revocation_controller=controller,
+            )
+            keyring._revocation_provider = UnsignedProvider()
+            with self.assertRaisesRegex(RuntimeError, "refresh"):
+                keyring.refresh_revocations()
+            self.assertEqual(keyring.revoked_key_ids(), frozenset())
+
     def test_memory_adapter_failure_is_reported_without_false_success(self):
         class BrokenMemory:
             def store(self, content, *, metadata):
