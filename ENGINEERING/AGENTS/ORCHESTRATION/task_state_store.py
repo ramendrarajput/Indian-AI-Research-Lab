@@ -56,6 +56,40 @@ class SQLiteTaskStateStore:
         connection.row_factory = sqlite3.Row
         return connection
 
+    def create_pending(
+        self, *, task_id: str, idempotency_key: str | None = None,
+    ) -> bool:
+        """Create a task identity once; never reset or overwrite an existing task."""
+        if not task_id:
+            raise ValueError("task_id is required.")
+        with self._connect() as connection:
+            cursor = connection.execute(
+                """
+                INSERT OR IGNORE INTO task_state(
+                    task_id, state, attempts, idempotency_key, error, updated_at
+                ) VALUES (?, 'PENDING', 0, ?, NULL, CURRENT_TIMESTAMP)
+                """,
+                (task_id, idempotency_key),
+            )
+        return cursor.rowcount == 1
+
+    def claim_pending(self, *, task_id: str, idempotency_key: str | None = None) -> bool:
+        """Atomically claim a never-started task for its first execution attempt."""
+        if not task_id:
+            raise ValueError("task_id is required.")
+        with self._connect() as connection:
+            cursor = connection.execute(
+                """
+                UPDATE task_state
+                SET state='RUNNING', attempts=1,
+                    idempotency_key=COALESCE(idempotency_key, ?),
+                    error=NULL, updated_at=CURRENT_TIMESTAMP
+                WHERE task_id=? AND state='PENDING' AND attempts=0
+                """,
+                (idempotency_key, task_id),
+            )
+        return cursor.rowcount == 1
+
     def record(
         self,
         *,
