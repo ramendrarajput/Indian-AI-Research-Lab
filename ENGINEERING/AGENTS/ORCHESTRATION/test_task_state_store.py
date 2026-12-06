@@ -194,6 +194,52 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
             store.record(task_id="attempts", state="RUNNING", attempts=1, idempotency_key="stable")
         self.assertEqual(store.get("attempts")["attempts"], 3)
 
+    def test_task_claim_requires_matching_session_and_principal(self):
+        store = SQLiteTaskStateStore(":memory:")
+        store.create_pending(
+            task_id="owned-task",
+            orchestration_session_id="runtime-session-a",
+            principal_id="operator-a",
+        )
+        self.assertFalse(store.claim_pending(
+            task_id="owned-task",
+            orchestration_session_id="runtime-session-b",
+            principal_id="operator-a",
+        ))
+        self.assertFalse(store.claim_pending(
+            task_id="owned-task",
+            orchestration_session_id="runtime-session-a",
+            principal_id="operator-b",
+        ))
+        self.assertTrue(store.claim_pending(
+            task_id="owned-task",
+            orchestration_session_id="runtime-session-a",
+            principal_id="operator-a",
+        ))
+
+    def test_legacy_task_database_migrates_with_unowned_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "legacy.sqlite3"
+            import sqlite3
+            with sqlite3.connect(database) as connection:
+                connection.execute(
+                    "CREATE TABLE task_state (task_id TEXT PRIMARY KEY, state TEXT NOT NULL, "
+                    "attempts INTEGER NOT NULL DEFAULT 0, idempotency_key TEXT, error TEXT, "
+                    "updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+                )
+                connection.execute(
+                    "INSERT INTO task_state(task_id, state, attempts) VALUES ('legacy', 'PENDING', 0)"
+                )
+            store = SQLiteTaskStateStore(database)
+            record = store.get("legacy")
+            self.assertIsNone(record["orchestration_session_id"])
+            self.assertIsNone(record["principal_id"])
+            self.assertFalse(store.claim_pending(
+                task_id="legacy",
+                orchestration_session_id="new-session",
+                principal_id="new-principal",
+            ))
+
     def test_invalid_state_record_is_rejected(self):
         store = SQLiteTaskStateStore(":memory:")
         with self.assertRaises(ValueError):
