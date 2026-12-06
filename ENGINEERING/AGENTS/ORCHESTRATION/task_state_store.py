@@ -216,13 +216,10 @@ class SQLiteTaskStateStore:
         return [dict(row) for row in rows]
 
     def mark_interrupted_running(self) -> list[dict[str, Any]]:
-        """Mark newly interrupted RUNNING tasks as uncertain; never auto-replay them.
-
-        Return only rows transitioned by this invocation. Previously queued
-        reconciliation records remain available through
-        list_reconciliation_required() and are not reported as newly changed.
-        """
-        with self._connect() as connection:
+        """Atomically quarantine all RUNNING tasks after a Runtime restart."""
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
             rows = connection.execute(
                 "SELECT task_id FROM task_state WHERE state='RUNNING' ORDER BY task_id"
             ).fetchall()
@@ -240,7 +237,64 @@ class SQLiteTaskStateStore:
                     WHERE state='RUNNING'
                     """
                 )
+                connection.executemany(
+                    """
+                    INSERT INTO task_events(task_id, agent_name, event_type, detail)
+                    VALUES (?, 'runtime-recovery', 'TASK_QUARANTINED', 'Restart interrupted RUNNING task; replay prohibited')
+                    """,
+                    [(task_id,) for task_id in task_ids],
+                )
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
         return [self.get(task_id) for task_id in task_ids]
+
+    def reconcile(
+        self, *, task_id: str, outcome: str, agent_name: str,
+        evidence_ref: str, approval_ref: str,
+    ) -> dict[str, Any] | None:
+        """Atomically finalize an uncertain task from verified external evidence.
+
+        Only terminal outcomes are accepted. This method never makes a task
+        executable again and only transitions RECONCILIATION_REQUIRED rows.
+        """
+        if (not task_id or not agent_name or not evidence_ref or not approval_ref
+                or outcome not in {"SUCCEEDED", "FAILED"}):
+            raise ValueError("A task, terminal outcome, agent, evidence and approval are required.")
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            cursor = connection.execute(
+                """
+                UPDATE task_state
+                SET state=?, error=?, updated_at=CURRENT_TIMESTAMP
+                WHERE task_id=? AND state='RECONCILIATION_REQUIRED'
+                """,
+                (
+                    outcome,
+                    f"Reconciled from verified evidence; evidence_ref={evidence_ref}; approval_ref={approval_ref}",
+                    task_id,
+                ),
+            )
+            if cursor.rowcount != 1:
+                connection.rollback()
+                return None
+            connection.execute(
+                """
+                INSERT INTO task_events(task_id, agent_name, event_type, detail)
+                VALUES (?, ?, 'TASK_RECONCILED', ?)
+                """,
+                (
+                    task_id, agent_name,
+                    f"outcome={outcome}; evidence_ref={evidence_ref}; approval_ref={approval_ref}",
+                ),
+            )
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        return self.get(task_id)
 
     def list_incomplete(self) -> list[dict[str, Any]]:
         """Return tasks needing reconciliation; do not imply safe automatic replay."""
