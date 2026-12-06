@@ -990,6 +990,73 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
                     runtime_b.join(timeout=5)
             self.assertEqual(runtime_b.exitcode, 0)
 
+
+    def test_revoked_key_blocks_verified_memory_write(self):
+        import tempfile
+        from pathlib import Path
+        from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import (
+            AuthenticatedRevocationController, RevocationSnapshot,
+        )
+
+        now = 1_800_000_000
+        with tempfile.TemporaryDirectory() as directory:
+            controller = AuthenticatedRevocationController(
+                issuer="brahma-security-control-plane",
+                verification_key=b"C" * 32,
+                checkpoint_database=Path(directory) / "revocations.db",
+                clock=lambda: now,
+            )
+            keyring = HMACProvenanceKeyring(
+                keys={"test-v1": b"T" * 32}, active_key_id="test-v1",
+                authenticated_revocation_controller=controller,
+            )
+            snapshot = RevocationSnapshot(
+                issuer="brahma-security-control-plane", version=1,
+                revoked_key_ids=("test-v1",), issued_at=now - 1, expires_at=now + 60,
+            )
+            signature = controller.sign_for_testing_or_control_plane(snapshot)
+            keyring.apply_authenticated_revocation_snapshot(snapshot, signature)
+            memory = FakeMemory()
+            gateway = VerifiedMemoryGateway(
+                memory=memory, write_authorizer=lambda **_: True,
+                write_audit_sink=self.audit.append, principal_id="agent:test",
+                provenance_keyring=keyring,
+            )
+            result = gateway.store_verified(self.make_record())
+            self.assertFalse(result.stored)
+            self.assertIn("signature", result.reason.lower())
+            self.assertEqual(memory.writes, [])
+
+    def test_revoked_key_cannot_verify_previously_signed_memory_provenance(self):
+        import tempfile
+        from pathlib import Path
+        from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import (
+            AuthenticatedRevocationController, RevocationSnapshot,
+        )
+
+        now = 1_800_000_000
+        with tempfile.TemporaryDirectory() as directory:
+            controller = AuthenticatedRevocationController(
+                issuer="brahma-security-control-plane",
+                verification_key=b"C" * 32,
+                checkpoint_database=Path(directory) / "revocations.db",
+                clock=lambda: now,
+            )
+            keyring = HMACProvenanceKeyring(
+                keys={"test-v1": b"T" * 32}, active_key_id="test-v1",
+                authenticated_revocation_controller=controller,
+            )
+            payload = b"previously-signed-memory-provenance"
+            key_id, signature = keyring.sign(payload)
+            self.assertTrue(keyring.verify(key_id, payload, signature))
+            snapshot = RevocationSnapshot(
+                issuer="brahma-security-control-plane", version=1,
+                revoked_key_ids=("test-v1",), issued_at=now - 1, expires_at=now + 60,
+            )
+            control_signature = controller.sign_for_testing_or_control_plane(snapshot)
+            keyring.apply_authenticated_revocation_snapshot(snapshot, control_signature)
+            self.assertFalse(keyring.verify(key_id, payload, signature))
+
     def test_memory_adapter_failure_is_reported_without_false_success(self):
         class BrokenMemory:
             def store(self, content, *, metadata):
