@@ -1,0 +1,105 @@
+"""Tests for authenticated and rollback-resistant revocation snapshots."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import (
+    AuthenticatedRevocationController, RevocationSnapshot,
+)
+
+
+class AuthenticatedRevocationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / "revocations.db"
+        self.now = 1_800_000_000
+        self.controller = AuthenticatedRevocationController(
+            issuer="brahma-security-control-plane",
+            verification_key=b"R" * 32,
+            checkpoint_database=self.path,
+            clock=lambda: self.now,
+        )
+
+    def snapshot(self, version, ids, *, issuer="brahma-security-control-plane"):
+        return RevocationSnapshot(
+            issuer=issuer, version=version, revoked_key_ids=tuple(ids),
+            issued_at=self.now - 10, expires_at=self.now + 300,
+        )
+
+    def signed(self, snapshot):
+        return self.controller.sign_for_testing_or_control_plane(snapshot)
+
+    def test_valid_snapshot_is_authenticated_and_persisted(self):
+        item = self.snapshot(1, ["compromised-v1"])
+        accepted = self.controller.accept(item, self.signed(item))
+        self.assertEqual(accepted, frozenset({"compromised-v1"}))
+        self.assertEqual(self.controller.high_water_mark()[0], 1)
+
+    def test_invalid_signature_and_wrong_issuer_are_rejected(self):
+        item = self.snapshot(1, ["key-v1"])
+        with self.assertRaises(PermissionError):
+            self.controller.accept(item, "0" * 64)
+        wrong = self.snapshot(1, ["key-v1"], issuer="attacker")
+        with self.assertRaises(PermissionError):
+            self.controller.accept(wrong, self.signed(wrong))
+
+    def test_lower_version_and_same_version_equivocation_are_rejected(self):
+        first = self.snapshot(2, ["key-a"])
+        self.controller.accept(first, self.signed(first))
+        stale = self.snapshot(1, ["key-b"])
+        with self.assertRaisesRegex(ValueError, "rollback"):
+            self.controller.accept(stale, self.signed(stale))
+        equivocation = self.snapshot(2, ["key-b"])
+        with self.assertRaisesRegex(ValueError, "equivocation"):
+            self.controller.accept(equivocation, self.signed(equivocation))
+
+    def test_identical_same_version_snapshot_is_idempotent(self):
+        item = self.snapshot(3, ["key-a"])
+        signature = self.signed(item)
+        self.controller.accept(item, signature)
+        self.assertEqual(self.controller.accept(item, signature), frozenset({"key-a"}))
+
+    def test_revocations_merge_monotonically_and_survive_restart(self):
+        first = self.snapshot(1, ["key-a", "key-b"])
+        self.controller.accept(first, self.signed(first))
+        second = self.snapshot(2, ["key-b", "key-c"])
+        self.controller.accept(second, self.signed(second))
+        restarted = AuthenticatedRevocationController(
+            issuer="brahma-security-control-plane",
+            verification_key=b"R" * 32,
+            checkpoint_database=self.path,
+            clock=lambda: self.now,
+        )
+        self.assertEqual(restarted.revoked_key_ids(), frozenset({"key-a", "key-b", "key-c"}))
+        self.assertEqual(restarted.high_water_mark()[0], 2)
+
+    def test_expired_and_future_snapshots_are_rejected(self):
+        expired = RevocationSnapshot("brahma-security-control-plane", 1, ("key-a",),
+                                     self.now - 500, self.now - 1)
+        with self.assertRaisesRegex(ValueError, "not currently valid"):
+            self.controller.accept(expired, self.signed(expired))
+        future = RevocationSnapshot("brahma-security-control-plane", 1, ("key-a",),
+                                    self.now + 10, self.now + 100)
+        with self.assertRaisesRegex(ValueError, "not currently valid"):
+            self.controller.accept(future, self.signed(future))
+
+    def test_control_plane_key_is_independent_and_required(self):
+        with self.assertRaises(ValueError):
+            AuthenticatedRevocationController(
+                issuer="trusted", verification_key=b"short",
+                checkpoint_database=self.path,
+            )
+        item = self.snapshot(1, ["key-a"])
+        wrong_key_controller = AuthenticatedRevocationController(
+            issuer="brahma-security-control-plane",
+            verification_key=b"X" * 32,
+            checkpoint_database=Path(self.tmp.name) / "other.db",
+            clock=lambda: self.now,
+        )
+        with self.assertRaises(PermissionError):
+            wrong_key_controller.accept(item, self.signed(item))
+
+
+if __name__ == "__main__":
+    unittest.main()
