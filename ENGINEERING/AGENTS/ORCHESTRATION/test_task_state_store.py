@@ -436,5 +436,78 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
             self.assertEqual([event["event_type"] for event in events], ["TASK_RECONCILED"])
             self.assertIn("authority_epoch=0", events[0]["detail"])
 
+
+    def test_concurrent_principal_revocation_and_recovery_are_serialized(self):
+        import threading
+        from ENGINEERING.CORE.IMPLEMENTATION.runtime_session_registry import (
+            RuntimeSessionLease, RuntimeSessionRegistry,
+        )
+
+        class AcceptTestSignature:
+            def verify(self, payload, signature):
+                if signature != b"test-signature":
+                    raise PermissionError("invalid test signature")
+
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "shared-race.sqlite3"
+            registry = RuntimeSessionRegistry(
+                issuer="trusted-test-issuer", database=database,
+                signature_verifier=AcceptTestSignature(), clock=lambda: 200,
+            )
+            lease = RuntimeSessionLease(
+                issuer="trusted-test-issuer", session_id="race-session",
+                principal_id="race-principal", issued_at=100, expires_at=500,
+                authority_epoch=0,
+            )
+            registry.register(lease, b"test-signature")
+            store = SQLiteTaskStateStore(database)
+            store.record(
+                task_id="race-task", state="RECONCILIATION_REQUIRED",
+                attempts=1, idempotency_key="race-key",
+            )
+            start = threading.Barrier(3)
+            outcomes = {}
+
+            def recover():
+                start.wait()
+                outcomes["recovery"] = store.reconcile_with_runtime_authority(
+                    task_id="race-task", outcome="SUCCEEDED", agent_name="worker",
+                    evidence_ref="ledger:race", approval_ref="approval:race",
+                    expected_attempts=1, expected_idempotency_key="race-key",
+                    principal_id="race-principal", session_id="race-session",
+                    expected_authority_epoch=0, now=200,
+                )
+
+            def revoke():
+                start.wait()
+                outcomes["revocation"] = registry.revoke_principal(
+                    principal_id="race-principal", reason="concurrent race test",
+                )
+
+            recovery_thread = threading.Thread(target=recover)
+            revocation_thread = threading.Thread(target=revoke)
+            recovery_thread.start()
+            revocation_thread.start()
+            start.wait()
+            recovery_thread.join(timeout=5)
+            revocation_thread.join(timeout=5)
+            self.assertFalse(recovery_thread.is_alive(), "recovery thread did not finish")
+            self.assertFalse(revocation_thread.is_alive(), "revocation thread did not finish")
+            self.assertEqual(outcomes["revocation"], 1)
+            state = store.get("race-task")
+            if outcomes["recovery"] is None:
+                # Revocation acquired the SQLite write transaction first.
+                self.assertEqual(state["state"], "RECONCILIATION_REQUIRED")
+                self.assertEqual(store.list_events("race-task"), [])
+            else:
+                # Recovery acquired the transaction first; revocation followed.
+                self.assertEqual(outcomes["recovery"]["state"], "SUCCEEDED")
+                self.assertEqual(state["state"], "SUCCEEDED")
+                self.assertEqual(
+                    [event["event_type"] for event in store.list_events("race-task")],
+                    ["TASK_RECONCILED"],
+                )
+            self.assertEqual(registry.authority_epoch(principal_id="race-principal"), 1)
+
 if __name__ == "__main__":
     unittest.main()
