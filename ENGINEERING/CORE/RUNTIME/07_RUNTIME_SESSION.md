@@ -817,3 +817,13 @@ floating-point clock values are rejected rather than coerced or silently
 accepted. This keeps lease-expiry decisions consistent at the session
 checkpoint. Regression coverage verifies invalid clock values are rejected
 by registration, active-session checks, and revocation.
+
+### Revocation clock validation
+
+`revoke()` now validates the injected clock once at the beginning of every
+revocation attempt, before opening the transaction. This includes no-op
+attempts for unknown or already-finalized sessions. Invalid boolean or
+non-integer timestamps therefore cannot be silently bypassed merely because
+the target session does not transition. The validated timestamp is reused for
+the revocation audit event, keeping the decision and event time consistent.
+A regression test covers an unknown-session no-op with an invalid clock.
