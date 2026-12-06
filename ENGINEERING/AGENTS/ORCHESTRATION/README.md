@@ -515,11 +515,14 @@ Principal-wide revocation and session revocation already use
 `BEGIN IMMEDIATE` through the Runtime Session Registry. When both stores
 share the same SQLite file, these write transactions serialize: if revocation
 commits first, stale recovery is denied; if recovery commits first, revocation
-follows it. The coordinator's trusted `from_runtime_context()` construction
-now rejects in-memory or different database paths when a Task State Store is
-provided. Runtime-bound reconciliation reads the signed session's epoch and
-uses the fenced commit API; lightweight isolated test doubles remain outside
-this production trust boundary.
+follows it. The coordinator's trusted `from_runtime_context()` construction marks the
+coordinator as Runtime-bound. Normal execution setup remains usable even when
+the durable recovery database has not yet been configured. At the recovery
+boundary, Runtime-bound reconciliation fails closed unless both stores use the
+same file-backed database and the Registry exposes the required epoch-fencing
+primitives. It then reads the signed session's epoch and uses the fenced
+commit API; lightweight isolated test doubles remain outside this production
+trust boundary.
 
 Regression coverage now includes stale Principal epoch rejection, session
 revocation rejection, successful same-transaction task/audit finalization, and
