@@ -89,6 +89,7 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
         self.assertIsNone(store.create_pending_batch([
             ("fresh-a", "key-a"), ("fresh-b", None),
         ]))
+        self.assertTrue(store.claim_pending(task_id="fresh-a", idempotency_key="key-a"))
         store.record(task_id="fresh-a", state="SUCCEEDED", attempts=1, idempotency_key="key-a")
         conflict = store.create_pending_batch([
             ("fresh-c", None), ("fresh-a", "key-a"),
