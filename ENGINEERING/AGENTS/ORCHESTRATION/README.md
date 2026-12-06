@@ -407,3 +407,18 @@ make Session Registry state and the SQLite task transition one atomic
 transaction: a revocation can still race after the final check. A strict
 cross-store guarantee requires a shared transaction boundary or a monotonic
 revocation fencing token enforced by the durable commit path.
+
+
+### Recovery commit uses a verified task snapshot
+
+The coordinator passes the attempt count and idempotency key from the task
+snapshot used during evidence, approval, and SAEL verification. The SQLite
+reconciliation update compares both values together with the
+`RECONCILIATION_REQUIRED` state inside its write transaction. If the task
+snapshot changed, the compare-and-set affects no row and no terminal audit
+event is written. This prevents stale recovery evidence from finalizing a
+newer task attempt or a task with a different idempotency identity.
+
+This compare-and-set does not make the Session Registry and Task State Store
+one atomic system. A strict revocation fence still requires a shared
+transactional authority or a fencing token checked by the durable commit path.
