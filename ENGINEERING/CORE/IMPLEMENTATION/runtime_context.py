@@ -76,6 +76,7 @@ class RuntimeContext:
         write_audit_database: str | Path = "memory_write_audit.db",
         provenance_keyring: Any = None,
         provenance_secret_provider: Any = None,
+        authenticated_revocation_controller: Any = None,
     ) -> Any:
         """Bind the Memory facade using a trusted principal and Kernel SAEL.
 
@@ -110,8 +111,15 @@ class RuntimeContext:
 
         if provenance_keyring is not None and provenance_secret_provider is not None:
             raise ValueError("Supply either provenance_keyring or provenance_secret_provider, not both.")
+        if authenticated_revocation_controller is not None and provenance_secret_provider is None:
+            raise ValueError("Authenticated revocation bootstrap requires a provenance secret provider.")
         if provenance_secret_provider is not None:
-            provenance_keyring = HMACProvenanceKeyring.from_secret_provider(provenance_secret_provider)
+            provenance_keyring = HMACProvenanceKeyring.from_secret_provider(
+                provenance_secret_provider,
+                authenticated_revocation_controller=authenticated_revocation_controller,
+            )
+        elif authenticated_revocation_controller is not None:
+            raise ValueError("Authenticated revocation controller cannot be used without a secret provider.")
         if not isinstance(provenance_keyring, HMACProvenanceKeyring):
             raise TypeError("Runtime Memory binding requires a deployment-injected HMAC keyring or secret provider.")
 
