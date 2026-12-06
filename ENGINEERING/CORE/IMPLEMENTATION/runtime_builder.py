@@ -10,6 +10,7 @@ it never executes the Runtime.
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
 
 from .runtime_context import RuntimeContext
 from .security_manager import SecurityManager
@@ -20,8 +21,20 @@ from .runtime_kernel import RuntimeKernel
 class RuntimeBuilder:
     """Builds the RuntimeContext and its core dependencies."""
 
-    def build(self) -> RuntimeContext:
+    def build(
+        self, *, session_registry=None, authority_database: str | Path | None = None,
+    ) -> RuntimeContext:
+        """Build Runtime services and optionally bind a shared authority journal.
+
+        The signed-session issuer/verifier is deployment-owned and must be
+        injected as an already constructed registry. RuntimeBuilder never
+        creates signing keys or invents an authenticated Principal.
+        """
         context = RuntimeContext()
+        self._bind_authority_storage(
+            context, session_registry=session_registry,
+            authority_database=authority_database,
+        )
         self._initialize_metadata(context)
         self._build_configuration(context)
         self._build_registries(context)
@@ -33,6 +46,33 @@ class RuntimeBuilder:
         self._build_lifecycle(context)
         self._build_runtime_kernel(context)
         return context
+
+    def _bind_authority_storage(
+        self, context: RuntimeContext, *, session_registry,
+        authority_database: str | Path | None,
+    ) -> None:
+        """Bind Session Registry and Task State Store to one SQLite file."""
+        if session_registry is None:
+            if authority_database is not None:
+                raise ValueError("authority_database requires an injected trusted session_registry.")
+            return
+        database = getattr(session_registry, "database", None)
+        if not isinstance(database, str) or not database.strip() or database == ":memory:":
+            raise ValueError("Atomic Runtime recovery requires a file-backed Session Registry.")
+        if not callable(getattr(session_registry, "assert_active", None)):
+            raise TypeError("session_registry must implement assert_active().")
+        if not callable(getattr(session_registry, "session_authority_epoch", None)):
+            raise TypeError("session_registry must implement Principal epoch fencing.")
+        if not callable(getattr(session_registry, "current_time", None)):
+            raise TypeError("session_registry must expose its validated clock.")
+        configured_database = str(authority_database) if authority_database is not None else database
+        if configured_database == ":memory:":
+            raise ValueError("Atomic Runtime recovery cannot use an in-memory database.")
+        if Path(configured_database).resolve() != Path(database).resolve():
+            raise ValueError("Session Registry and Task State Store must use the same SQLite database file.")
+        from ENGINEERING.AGENTS.ORCHESTRATION.task_state_store import SQLiteTaskStateStore
+        context.session_registry = session_registry
+        context.task_state_store = SQLiteTaskStateStore(database)
 
     def _initialize_metadata(self, context: RuntimeContext) -> None:
         context.metadata.session_id = str(uuid.uuid4())
