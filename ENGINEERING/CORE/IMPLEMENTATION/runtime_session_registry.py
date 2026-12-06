@@ -347,6 +347,28 @@ class RuntimeSessionRegistry:
             ).fetchall()
         return [dict(row) for row in rows]
 
+
+    @property
+    def database(self) -> str:
+        """Return the authoritative SQLite database path used by this registry."""
+        return self._database
+
+    def current_time(self) -> int:
+        """Expose the registry's validated clock for same-transaction liveness checks."""
+        return self._current_time()
+
+    def session_authority_epoch(self, *, session_id: str, principal_id: str) -> int:
+        """Return the epoch embedded in a registered session after verifying its binding."""
+        self.assert_active(session_id=session_id, principal_id=principal_id)
+        with sqlite3.connect(self._database, timeout=10.0) as connection:
+            row = connection.execute(
+                "SELECT authority_epoch FROM runtime_sessions WHERE session_id=? AND principal_id=?",
+                (session_id, principal_id),
+            ).fetchone()
+        if row is None:
+            raise PermissionError("Runtime session authority binding is unavailable.")
+        return int(row[0])
+
     def list_events(self, *, session_id: str) -> list[dict[str, object]]:
         """Return the append-only local lifecycle audit trail for one session."""
         if not isinstance(session_id, str) or not session_id.strip():
