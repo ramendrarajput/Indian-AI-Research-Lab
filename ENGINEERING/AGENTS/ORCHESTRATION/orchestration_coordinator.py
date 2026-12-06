@@ -312,6 +312,18 @@ class OrchestrationCoordinator(EventPublisher):
             "idempotency_key": state.get("idempotency_key"),
         }
         try:
+            # Recovery is a privileged operation: it must run under the
+            # currently authenticated Runtime session, never the interrupted
+            # task's historical session identity.
+            if (self.session_registry is None or not self.runtime_session_id
+                    or not self.principal_id):
+                raise PermissionError(
+                    "Recovery denied: an active authenticated Runtime session is required."
+                )
+            self.session_registry.assert_active(
+                session_id=self.runtime_session_id,
+                principal_id=self.principal_id,
+            )
             if evidence_verifier(**verification) is not True:
                 raise PermissionError("Recovery denied: external outcome evidence was not verified.")
             if approval_verifier(**verification) is not True:
