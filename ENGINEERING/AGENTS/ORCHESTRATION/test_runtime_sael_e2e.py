@@ -138,15 +138,17 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
 
     def test_in_flight_agent_can_stop_at_checkpoint_after_authority_revocation(self):
         runtime, manager, principal = self.build_runtime()
+        principal_id = self.PRINCIPAL_ID
+        resource = self.RESOURCE
 
         class CooperativeAgent(RecordingAgent):
             def execute(self, **kwargs):
                 context = kwargs["context"]
                 context.raise_if_cancelled()
                 manager.revoke_authority(
-                    principal_id=self.PRINCIPAL_ID,
+                    principal_id=principal_id,
                     action="agent.execute",
-                    resource=self.RESOURCE,
+                    resource=resource,
                     reason="mid_execution_revocation",
                 )
                 context.raise_if_cancelled()
