@@ -367,6 +367,74 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.assertIn('checkpoint', (result.results[0].error or '').lower())
         self.assertEqual(result.results[0].output, None)
 
+    def test_session_revocation_after_failed_attempt_suppresses_retry(self):
+        principal = Principal(
+            'agent:retry-revocation',
+            frozenset({'agent.execute'}),
+            authenticated=True,
+        )
+        resource = 'retry-scope/worker/retry-task'
+        manager = SecurityManager(rules=[
+            PolicyRule('agent:retry-revocation', 'agent.execute', resource)
+        ])
+        manager.initialize()
+
+        class RevocableRegistry:
+            def __init__(self):
+                self.active = True
+                self.checks = 0
+
+            def assert_active(self, *, session_id, principal_id):
+                self.checks += 1
+                if not self.active or principal_id != principal.principal_id:
+                    raise PermissionError('Runtime session revoked')
+
+        lease_registry = RevocableRegistry()
+        runtime = RuntimeContext(
+            security_manager=manager,
+            session_registry=lease_registry,
+        )
+        coordinator = OrchestrationCoordinator.from_runtime_context(
+            runtime,
+            principal=principal,
+            resource='retry-scope',
+        )
+
+        class RevokingFailingAgent:
+            def __init__(self):
+                self.calls = 0
+
+            def run(self, task_context):
+                self.calls += 1
+                lease_registry.active = False
+                raise RuntimeError('transient provider failure')
+
+        agent = RevokingFailingAgent()
+        registry = OrchestrationRegistry()
+        registry.register('worker', agent)
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask(
+                'worker',
+                task_id='retry-task',
+                max_attempts=3,
+                idempotent=True,
+                retry_backoff_seconds=0,
+            )],
+        )
+        result = coordinator.execute(
+            schedule=schedule,
+            registry=registry,
+            context=OrchestrationContext(),
+        )
+
+        self.assertFalse(result.success)
+        self.assertEqual(agent.calls, 1)
+        self.assertEqual(result.results[0].attempts, 1)
+        self.assertTrue(result.results[0].skipped)
+        self.assertIn('session revoked', result.results[0].error.lower())
+        self.assertGreaterEqual(lease_registry.checks, 3)
+
     def test_runtime_sael_denial_blocks_coordinator_agent_run(self):
         principal = Principal('agent:coordinator', frozenset(), authenticated=True)
         manager = SecurityManager(rules=[])
