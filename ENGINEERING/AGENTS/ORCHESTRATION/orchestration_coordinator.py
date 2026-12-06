@@ -335,6 +335,14 @@ class OrchestrationCoordinator(EventPublisher):
             )
             if getattr(decision, "allowed", decision) is not True:
                 raise PermissionError("Recovery denied: fresh SAEL authorization was not explicitly allowed.")
+            # Close the avoidable gap between potentially slow evidence/approval
+            # verification and the durable state transition. This is a final
+            # liveness check; cross-database atomicity still requires a shared
+            # transaction or revocation fencing token.
+            self.session_registry.assert_active(
+                session_id=self.runtime_session_id,
+                principal_id=self.principal_id,
+            )
         except Exception as exc:
             self.task_state_store.append_event(
                 task_id=task_id, agent_name="runtime-recovery",
