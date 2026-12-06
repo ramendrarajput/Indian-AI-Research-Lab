@@ -162,7 +162,7 @@ class HMACProvenanceKeyring:
                 raise TypeError("Authenticated revocation controller does not implement the required contract.")
             self._revoked_key_ids.update(authenticated_revocation_controller.revoked_key_ids())
 
-    def apply_authenticated_revocation_snapshot(self, snapshot: Any, signature: str) -> frozenset[str]:
+    def apply_authenticated_revocation_snapshot(self, snapshot: Any, signature: str | bytes) -> frozenset[str]:
         """Verify and persist a signed snapshot before applying its revocations."""
         controller = self._authenticated_revocation_controller
         if controller is None:
