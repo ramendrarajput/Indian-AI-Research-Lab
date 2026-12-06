@@ -58,7 +58,10 @@ class MemoryWriteAuditRecord:
 class ProvenanceSecretProvider(Protocol):
     """Deployment boundary that supplies key bytes without exposing them to audit storage."""
 
-    def load_provenance_keys(self) -> tuple[Mapping[str, bytes], str]:
+    def load_provenance_keys(
+        self,
+    ) -> tuple[Mapping[str, bytes], str] | tuple[Mapping[str, bytes], str, frozenset[str]]:
+        """Return key bytes, active ID, and optionally operator-managed revoked IDs."""
         ...
 
 
