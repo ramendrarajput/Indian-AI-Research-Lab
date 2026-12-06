@@ -506,12 +506,14 @@ class OrchestrationCoordinator(EventPublisher):
                 task_context.activate_agent(agent_name)
 
                 def authority_checkpoint():
-                    decision = self.execution_authorizer(
+                    # Re-check both signed Runtime session lease and SAEL at
+                    # every cooperative checkpoint; do not bypass the session gate.
+                    self._authorize_execution(
                         agent_name=agent_name,
                         task_id=task_id,
                         resource=authorization_resource,
                     )
-                    return getattr(decision, "allowed", decision) is True
+                    return True
 
                 task_context.set_cancellation_check(authority_checkpoint)
                 task_context.raise_if_cancelled()
