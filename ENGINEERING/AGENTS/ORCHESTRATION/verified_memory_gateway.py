@@ -221,10 +221,19 @@ class HMACProvenanceKeyring:
     def sign(self, payload: bytes) -> tuple[str, str]:
         if not isinstance(payload, bytes):
             raise TypeError("HMAC payload must be bytes.")
-        # Keep the same lock from checkpoint refresh through cryptographic use.
-        # Otherwise a revocation could commit after refresh but before signing.
         with self._lock:
             self.refresh_revocations()
+            controller = self._authenticated_revocation_controller
+            if controller is not None:
+                # SQLite BEGIN IMMEDIATE coordinates key use with revocation
+                # acceptance across distinct processes sharing this checkpoint.
+                with controller.key_use_transaction() as durable_revoked:
+                    self._revoked_key_ids.update(durable_revoked)
+                    key_id = self._active_key_id
+                    if key_id in self._revoked_key_ids:
+                        raise RuntimeError("The active provenance signing key is revoked; rotate to a trusted key.")
+                    signature = hmac.new(self._keys[key_id], payload, hashlib.sha256).hexdigest()
+                    return key_id, signature
             key_id = self._active_key_id
             if key_id in self._revoked_key_ids:
                 raise RuntimeError("The active provenance signing key is revoked; rotate to a trusted key.")
@@ -234,10 +243,17 @@ class HMACProvenanceKeyring:
     def verify(self, key_id: str, payload: bytes, signature: str) -> bool:
         if not isinstance(key_id, str) or not isinstance(payload, bytes) or not isinstance(signature, str):
             return False
-        # As with signing, refresh and verification form one atomic operation
-        # relative to snapshot acceptance within this Keyring instance.
         with self._lock:
             self.refresh_revocations()
+            controller = self._authenticated_revocation_controller
+            if controller is not None:
+                with controller.key_use_transaction() as durable_revoked:
+                    self._revoked_key_ids.update(durable_revoked)
+                    secret = self._keys.get(key_id)
+                    if secret is None or key_id in self._revoked_key_ids:
+                        return False
+                    expected = hmac.new(secret, payload, hashlib.sha256).hexdigest()
+                    return hmac.compare_digest(expected, signature)
             secret = self._keys.get(key_id)
             if secret is None or key_id in self._revoked_key_ids:
                 return False
