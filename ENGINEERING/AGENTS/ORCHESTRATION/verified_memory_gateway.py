@@ -173,31 +173,38 @@ class HMACProvenanceKeyring:
             return frozenset(self._revoked_key_ids)
 
     def refresh_revocations(self) -> frozenset[str]:
-        """Merge provider revocations; revoked IDs cannot be removed by refresh.
+        """Refresh the configured trust source before every sign/verify operation.
 
         Key material and active-key changes require explicit Runtime re-bootstrap.
         """
         provider = self._revocation_provider
-        if provider is None:
-            return self.revoked_key_ids()
-        try:
-            loaded = provider.load_provenance_keys()
-            if not isinstance(loaded, tuple) or len(loaded) not in (2, 3):
-                raise TypeError("invalid provider result")
-            keys, active_key_id = loaded[:2]
-            revoked = loaded[2] if len(loaded) == 3 else frozenset()
-            if self._authenticated_revocation_controller is not None and revoked:
-                raise RuntimeError("Unsigned provider revocations are disabled when authenticated revocation is configured.")
-        except Exception:
-            raise RuntimeError("Could not refresh trusted provenance revocation state.") from None
+        controller = self._authenticated_revocation_controller
+        revoked = frozenset()
+        if provider is not None:
+            try:
+                loaded = provider.load_provenance_keys()
+                if not isinstance(loaded, tuple) or len(loaded) not in (2, 3):
+                    raise TypeError("invalid provider result")
+                keys, active_key_id = loaded[:2]
+                revoked = loaded[2] if len(loaded) == 3 else frozenset()
+                if controller is not None and revoked:
+                    raise RuntimeError("Unsigned provider revocations are disabled when authenticated revocation is configured.")
+                if isinstance(revoked, (str, bytes)) or any(
+                    not isinstance(item, str) or not item.strip() for item in revoked
+                ):
+                    raise RuntimeError("Trusted provenance revocation state is malformed.")
+            except Exception:
+                raise RuntimeError("Could not refresh trusted provenance revocation state.") from None
         with self._lock:
-            if active_key_id != self._active_key_id or dict(keys) != self._keys:
+            if provider is not None and (
+                active_key_id != self._active_key_id or dict(keys) != self._keys
+            ):
                 raise RuntimeError("Provenance key configuration changed; Runtime re-bootstrap is required.")
-            if isinstance(revoked, (str, bytes)) or any(not isinstance(item, str) or not item.strip() for item in revoked):
-                raise RuntimeError("Trusted provenance revocation state is malformed.")
-            if self._authenticated_revocation_controller is not None:
+            if controller is not None:
                 try:
-                    self._revoked_key_ids.update(self._authenticated_revocation_controller.revoked_key_ids())
+                    # Always read the durable controller, even without a secret
+                    # provider, so another Runtime/process can publish revocations.
+                    self._revoked_key_ids.update(controller.revoked_key_ids())
                 except Exception:
                     raise RuntimeError("Authenticated revocation checkpoint is unavailable.") from None
             else:
