@@ -752,9 +752,11 @@ event are committed in the same SQLite transaction. Events retain the session
 and Principal IDs, event timestamp, lease digest, and revocation reason when
 applicable. `list_events(session_id=...)` returns the ordered local history.
 
-The event table is append-only through the registry API; it is not tamper-proof
-against a database administrator or direct file modification. Deployments that
-need stronger audit integrity must export events to a separately controlled,
-append-only audit sink and protect the SQLite file with appropriate OS access
-controls. Expiry is recorded on the first active-state check after the lease's
-expiry time, not by a background timer.
+SQLite triggers reject UPDATE and DELETE statements against the event
+table, including ordinary writes made outside the registry API. This is
+defense-in-depth against accidental mutation, not tamper-proof storage: a
+database administrator can remove triggers or modify the database file.
+Deployments that need stronger audit integrity must export events to a
+separately controlled, append-only audit sink and protect the SQLite file with
+appropriate OS access controls. Expiry is recorded on the first active-state
+check after the lease's expiry time, not by a background timer.
