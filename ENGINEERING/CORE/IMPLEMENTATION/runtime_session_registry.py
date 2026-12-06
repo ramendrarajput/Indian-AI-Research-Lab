@@ -162,7 +162,7 @@ class RuntimeSessionRegistry:
         if any(not isinstance(value, str) or not value.strip()
                for value in (session_id, principal_id)):
             return False
-        now = int(self._clock())
+        now = self._current_time()
         with sqlite3.connect(self._database, timeout=10.0, isolation_level=None) as connection:
             connection.execute("PRAGMA busy_timeout = 10000")
             connection.execute("BEGIN IMMEDIATE")
