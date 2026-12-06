@@ -808,3 +808,12 @@ Boolean and floating-point values are rejected rather than silently coerced, pre
 ambiguous expiry comparisons and malformed audit timestamps. Registration, active-state
 checks, and revocation all use the same validated clock boundary; focused regression
 coverage exercises invalid clock outputs.
+
+### Validated clock at the active-session checkpoint
+
+The Runtime Session Registry routes `is_active()` through the same
+`_current_time()` validator used by registration and revocation. Boolean and
+floating-point clock values are rejected rather than coerced or silently
+accepted. This keeps lease-expiry decisions consistent at the session
+checkpoint. Regression coverage verifies invalid clock values are rejected
+by registration, active-session checks, and revocation.
