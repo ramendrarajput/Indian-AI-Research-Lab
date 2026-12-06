@@ -8,6 +8,19 @@ from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import (
 )
 
 
+def _hold_cross_process_key_use(database, entered, release):
+    controller = AuthenticatedRevocationController(
+        issuer="brahma-security-control-plane",
+        verification_key=b"R" * 32,
+        checkpoint_database=database,
+    )
+    with controller.key_use_transaction():
+        entered.set()
+        if not release.wait(timeout=10):
+            raise TimeoutError("parent did not release cross-process key-use transaction")
+
+
+
 class AuthenticatedRevocationTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -129,6 +142,50 @@ class AuthenticatedRevocationTests(unittest.TestCase):
             controller.accept(item, b"not-a-valid-ed25519-signature")
         with self.assertRaisesRegex(RuntimeError, "unavailable"):
             controller.sign_for_testing_or_control_plane(item)
+
+    def test_key_use_transaction_serializes_revocation_across_processes(self):
+        import multiprocessing
+        import threading
+        import time
+
+        context = multiprocessing.get_context("spawn")
+        entered = context.Event()
+        release = context.Event()
+        process = context.Process(
+            target=_hold_cross_process_key_use,
+            args=(str(self.path), entered, release),
+        )
+        process.start()
+        self.assertTrue(entered.wait(timeout=8), "child did not acquire SQLite key-use transaction")
+
+        snapshot = self.snapshot(1, ["cross-process-compromised"])
+        signature = self.signed(snapshot)
+        accepted = []
+        errors = []
+
+        def accept_snapshot():
+            try:
+                accepted.append(self.controller.accept(snapshot, signature))
+            except Exception as exc:
+                errors.append(exc)
+
+        revoker = threading.Thread(target=accept_snapshot)
+        revoker.start()
+        time.sleep(0.15)
+        self.assertTrue(
+            revoker.is_alive(),
+            "snapshot acceptance must wait while another process is using a key",
+        )
+        release.set()
+        process.join(timeout=8)
+        revoker.join(timeout=8)
+        if process.is_alive():
+            process.terminate()
+            process.join(timeout=3)
+        self.assertEqual(process.exitcode, 0)
+        self.assertFalse(revoker.is_alive())
+        self.assertEqual(errors, [])
+        self.assertEqual(accepted, [frozenset({"cross-process-compromised"})])
 
     def test_control_plane_key_is_independent_and_required(self):
         with self.assertRaises(ValueError):
