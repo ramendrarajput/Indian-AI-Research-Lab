@@ -117,7 +117,20 @@ class SQLiteTaskStateStore:
         """Atomically claim a never-started task for its first execution attempt."""
         if not task_id:
             raise ValueError("task_id is required.")
-        with self._connect() as connection:
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            existing = connection.execute(
+                "SELECT idempotency_key FROM task_state WHERE task_id=? AND state='PENDING' AND attempts=0",
+                (task_id,),
+            ).fetchone()
+            if existing is None:
+                connection.rollback()
+                return False
+            old_key = existing["idempotency_key"]
+            if old_key is not None and idempotency_key not in (None, old_key):
+                connection.rollback()
+                raise ValueError("Task idempotency_key does not match the registered identity.")
             cursor = connection.execute(
                 """
                 UPDATE task_state
@@ -136,7 +149,11 @@ class SQLiteTaskStateStore:
                     """,
                     (task_id,),
                 )
-        return cursor.rowcount == 1
+            connection.commit()
+            return cursor.rowcount == 1
+        except Exception:
+            connection.rollback()
+            raise
 
     def record(
         self,
@@ -174,6 +191,12 @@ class SQLiteTaskStateStore:
                 if old_key is not None and idempotency_key not in (None, old_key):
                     connection.rollback()
                     raise ValueError("Task idempotency_key is immutable once assigned.")
+                old_attempts = connection.execute(
+                    "SELECT attempts FROM task_state WHERE task_id=?", (task_id,)
+                ).fetchone()["attempts"]
+                if attempts < old_attempts:
+                    connection.rollback()
+                    raise ValueError("Task attempt count cannot decrease.")
             connection.execute(
                 """
                 INSERT INTO task_state(task_id, state, attempts, idempotency_key, error, updated_at)
