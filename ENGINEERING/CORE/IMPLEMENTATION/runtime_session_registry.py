@@ -98,6 +98,20 @@ class RuntimeSessionRegistry:
                     detail TEXT
                 )
             """)
+            connection.execute("""
+                CREATE TRIGGER IF NOT EXISTS runtime_session_events_no_update
+                BEFORE UPDATE ON runtime_session_events
+                BEGIN
+                    SELECT RAISE(ABORT, 'runtime session audit events are immutable');
+                END
+            """)
+            connection.execute("""
+                CREATE TRIGGER IF NOT EXISTS runtime_session_events_no_delete
+                BEFORE DELETE ON runtime_session_events
+                BEGIN
+                    SELECT RAISE(ABORT, 'runtime session audit events are immutable');
+                END
+            """)
 
     def register(self, lease: RuntimeSessionLease, signature: bytes) -> None:
         payload = lease.canonical_bytes()
