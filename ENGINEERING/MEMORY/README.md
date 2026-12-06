@@ -247,30 +247,34 @@ The verified-write gateway now supports keyed provenance authenticity in additio
 The implementation provides HMAC authentication only when a trusted keyring is supplied. A SHA-256 digest alone is not an authenticity guarantee. Tests cover valid signatures, tampering, unknown and revoked key IDs, rotation (including mid-write rotation), key retirement, environment-provider parsing and fail-closed behavior, live provider revocation refresh and refresh-error denial, Runtime secret-provider bootstrap, and legacy unsigned SQLite migration.
 
 
-## 18. Revocation-provider authenticity and rollback boundary
+## 18. Authenticated revocation and trust boundary
 
-**Update (2026-12-06):** a standalone prototype now exists in `ENGINEERING/AGENTS/ORCHESTRATION/authenticated_revocation.py`, with focused tests in `test_authenticated_revocation.py`. It implements canonical snapshots, HMAC authentication, issuer and validity checks, SQLite-persisted high-water version/digest, rollback and same-version equivocation rejection, and irreversible revocation merging across restarts. The workflow now includes the focused test module.
+The revocation prototype is implemented in `ENGINEERING/AGENTS/ORCHESTRATION/authenticated_revocation.py` and is wired into `HMACProvenanceKeyring` and `RuntimeContext.bind_memory_access()`.
 
-**Integration update (2026-12-06):** `HMACProvenanceKeyring` now accepts an optional authenticated revocation controller, exposes `apply_authenticated_revocation_snapshot(snapshot, signature)`, and merges only the controller's persisted revoked-ID set when that mode is enabled. The unsigned provider revocation list is rejected in authenticated mode. `RuntimeContext.bind_memory_access()` accepts `authenticated_revocation_controller` together with `provenance_secret_provider` and passes the controller into keyring bootstrap. Focused gateway tests cover applying an authenticated revocation and rejecting unsigned provider updates.
+### Snapshot contract
 
-**Integration boundary:** the controller remains optional; legacy deployments without it still use the older provider-fed process-local revocation path. Runtime authenticated-controller injection is available only through secret-provider bootstrap, not alongside a prebuilt keyring. The current controller uses symmetric HMAC; the Runtime-side verification secret can also mint snapshots, so this is an integration prototype, not a production asymmetric trust boundary. Its SQLite checkpoint must be protected against privileged modification/deletion. A follow-up should replace the verifier seam with a public-key signature verifier and add Runtime-level integration tests plus full CI evidence.
+`RevocationSnapshot` canonicalizes issuer, strictly positive version, sorted revoked key IDs, issue time, and expiry. The controller validates the trusted issuer and validity window, rejects rollback and same-version/different-payload equivocation, permits identical same-version replay as an idempotent operation, and merges accepted key IDs irreversibly. A SQLite transaction serializes version acceptance and persists the high-water mark, digest, and cumulative revoked IDs.
 
-**Previous prototype status:** the controller implements canonical snapshots, HMAC authentication, issuer and validity checks, SQLite-persisted high-water version/digest, rollback and same-version equivocation rejection, and irreversible revocation merging across restarts.
+### Signature modes
 
- The existing provider-fed revocation path remains unchanged. The prototype uses symmetric HMAC for the snapshot-authentication seam; any runtime process holding that verification secret can also mint snapshots. Production deployment should prefer an asymmetric signature verifier whose private signing key stays in a separate control plane, or a narrowly scoped external verification service. The checkpoint database must also be protected against unauthorized writes/deletion and backed up; SQLite persistence alone does not defend against a privileged attacker who can rewrite the database.
+- **Preferred production mode:** `Ed25519SnapshotVerifier` accepts only a 32-byte public key and verifies raw Ed25519 signatures. The Runtime does not receive a signing private key. The private key must remain in a separate control-plane publisher or HSM-backed service.
+- **Legacy compatibility mode:** the controller can still be initialized with a symmetric HMAC verification key. In this mode, any process holding that key can also mint snapshots. Do not use this mode where Runtime compromise must not grant revocation-publisher authority.
+- Public-key mode intentionally has no signing method. Snapshot signatures must be produced outside Runtime.
 
-**Verified limitation (2026-12-06):** the current `ProvenanceSecretProvider.load_provenance_keys()` contract returns key material, an active key ID, and optionally a set of revoked IDs. `HMACProvenanceKeyring.refresh_revocations()` checks that key material and the active key have not changed, validates the revoked-ID collection, merges IDs monotonically in the current process, and fails closed when refresh raises. However, the provider response itself has no authenticated signature/MAC, issuer identity, monotonic version, expiry/lease, or durable anti-rollback checkpoint.
+The `cryptography` package is declared in the root `requirements.txt` and installed by the BRAHMA Agentic AI workflow before tests.
 
-Consequently, monotonic merging protects only the lifetime of one in-memory keyring after it has observed a revocation. It does **not** prove that a response came from an authorized revocation authority, detect a replayed older provider snapshot before this process has observed the newer one, or preserve a high-water mark across process restart. The environment-variable provider is configuration injection, not an authenticated revocation control plane. Do not claim distributed, tamper-resistant, or rollback-proof revocation based on this implementation.
+### Runtime and Keyring behavior
 
-### Required follow-up before making that claim
+`RuntimeContext.bind_memory_access(..., provenance_secret_provider=..., authenticated_revocation_controller=...)` injects the controller into the Keyring. Runtime registers both `provenance_keyring` and `authenticated_revocation_controller` for trusted internal resolution. The Keyring reads the durable revocation checkpoint before signing or verifying, including when no secret provider is configured on that Keyring. In authenticated mode, unsigned provider revocation IDs and unsigned initial revocation IDs are rejected. A missing/unreadable checkpoint fails closed. Applying a signed snapshot persists it through the controller before the Keyring merges the returned revoked IDs.
 
-1. Define a typed revocation snapshot containing an authority/issuer identifier, strictly increasing version, canonical revoked-key-ID set, issue time, and any required expiry/lease metadata.
-2. Authenticate the snapshot using a separately provisioned control-plane verification key or asymmetric trust root. Do not authenticate revocation state with a provenance key that the same revocation mechanism is intended to revoke.
-3. Verify signature, issuer, schema, timestamps, and canonical payload before applying any revocation. Reject malformed, unauthenticated, expired, lower-version, and same-version/different-payload snapshots; permit an identical same-version snapshot as an idempotent refresh.
-4. Persist the accepted version and snapshot digest in a durable, access-controlled high-water-mark store. A process-local counter is insufficient because restart would reset rollback protection. Define fail-closed behavior when this store is unavailable or inconsistent.
-5. Preserve irreversible revocation semantics: accepted snapshots may add revoked IDs but must never silently remove them. Define key-ID reuse as forbidden across the authority's lifetime.
-6. Add tests for invalid signatures, wrong issuers, stale versions, rollback, same-version equivocation, expiry, durable restart behavior, monotonic additions, provider outages, and independent revocation-authentication keys.
-7. Wire the verifier and durable checkpoint through Runtime bootstrap and document deployment key custody, rotation, recovery, and multi-instance consistency.
+Legacy deployments that omit the controller retain the previous provider-fed, process-local revocation behavior. That compatibility mode is not authenticated or rollback-proof.
 
-Until these changes are implemented and tested, describe the existing feature narrowly as **provider-fed, process-local monotonic revocation merging with fail-closed refresh errors**. This section records a known gap; it does not claim the follow-up is implemented.
+### Remaining security boundaries
+
+1. The SQLite checkpoint is durable across normal process restarts and serializes concurrent writers, but it is not protected from a privileged attacker who can modify or delete the database. Production deployments need filesystem/database access controls, backup, integrity monitoring, and preferably a separately protected monotonic checkpoint service.
+2. The Runtime currently receives the Ed25519 public key through an injected verifier object. Secure provisioning, pinning, key rotation, multi-issuer policy, and emergency trust-root replacement remain deployment/bootstrap responsibilities.
+3. The snapshot is a complete cumulative revocation set in this prototype. The controller unions each accepted set with prior IDs, so a later signed snapshot cannot silently un-revoke a key.
+4. Runtime-level integration tests cover public-key bootstrap, cross-layer snapshot application, and denial of signing with a revoked key. Full CI results must be checked on the exact commit before describing this as verified.
+5. The Ed25519 verifier is the recommended trust boundary; the HMAC path remains only for compatibility and controlled tests.
+
+Do not describe this subsystem as distributed push revocation or fully tamper-proof. It provides authenticated Ed25519 snapshot verification, durable local anti-rollback state, and fail-closed Keyring enforcement when configured with the public-key verifier and a protected checkpoint.
