@@ -195,7 +195,7 @@ class OrchestrationCoordinator(EventPublisher):
                 ]
                 conflict = self.task_state_store.create_pending_batch(
                     registrations,
-                    orchestration_session_id=context.session_id,
+                    orchestration_session_id=self.runtime_session_id or context.session_id,
                     principal_id=self.principal_id,
                 )
                 if conflict is not None:
@@ -502,7 +502,7 @@ class OrchestrationCoordinator(EventPublisher):
                     if not self.task_state_store.claim_pending(
                         task_id=effective_task_id,
                         idempotency_key=effective_task_id if idempotent else None,
-                        orchestration_session_id=context.session_id,
+                        orchestration_session_id=self.runtime_session_id or context.session_id,
                         principal_id=self.principal_id,
                     ):
                         context.fail_agent(agent_name)
