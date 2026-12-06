@@ -586,6 +586,13 @@ class CoordinatorDependencyTests(unittest.TestCase):
             self.assertEqual(agent.calls, 1)
             self.assertEqual(store.get('retry-revoked')['state'], 'CANCELLED')
             self.assertIn('authority', result.results[0].error.lower())
+            # The task's final persisted state must remain CANCELLED rather than
+            # being overwritten as FAILED by execute()'s result summarizer.
+            self.assertEqual(
+                [event['event_type'] for event in store.list_events('retry-revoked')
+                 if event['event_type'] == 'STATE_CANCELLED'],
+                ['STATE_CANCELLED'],
+            )
 
     def test_retry_configuration_rejected_for_non_idempotent_task(self):
         schedule = ExecutionSchedule(
