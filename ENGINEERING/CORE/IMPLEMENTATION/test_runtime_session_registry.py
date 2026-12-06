@@ -268,6 +268,17 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
         self.assertIsNone(session)
         self.assertEqual(events, [])
 
+    def test_clock_rejects_boolean_and_non_integer_timestamps(self):
+        lease = self.lease()
+        self.registry._clock = lambda: True
+        with self.assertRaisesRegex(TypeError, "integer Unix timestamp"):
+            self.register(lease)
+        self.registry._clock = lambda: 1_800_000_000.5
+        with self.assertRaisesRegex(TypeError, "integer Unix timestamp"):
+            self.registry.is_active(session_id="session-1", principal_id="operator-1")
+        with self.assertRaisesRegex(TypeError, "integer Unix timestamp"):
+            self.registry.revoke(session_id="session-1", reason="operator request")
+
     def test_duplicate_session_registration_is_rejected(self):
         lease = self.lease()
         self.register(lease)
