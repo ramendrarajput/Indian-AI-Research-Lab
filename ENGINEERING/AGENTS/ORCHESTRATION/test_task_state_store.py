@@ -156,6 +156,29 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
         events = store.list_events("interrupted")
         self.assertEqual([event["event_type"] for event in events], ["TASK_QUARANTINED"])
 
+    def test_terminal_task_state_cannot_be_reopened_or_replayed(self):
+        store = SQLiteTaskStateStore(":memory:")
+        store.record(task_id="terminal", state="RUNNING", attempts=1, idempotency_key="stable")
+        store.record(task_id="terminal", state="SUCCEEDED", attempts=1, idempotency_key="stable")
+        with self.assertRaises(ValueError):
+            store.record(task_id="terminal", state="RUNNING", attempts=2, idempotency_key="stable")
+        self.assertEqual(store.get("terminal")["state"], "SUCCEEDED")
+
+    def test_task_idempotency_key_cannot_be_rebound(self):
+        store = SQLiteTaskStateStore(":memory:")
+        store.record(task_id="bound", state="PENDING", idempotency_key="original")
+        with self.assertRaises(ValueError):
+            store.record(task_id="bound", state="PENDING", idempotency_key="replacement")
+        self.assertEqual(store.get("bound")["idempotency_key"], "original")
+
+    def test_quarantined_task_cannot_be_reopened_by_generic_record(self):
+        store = SQLiteTaskStateStore(":memory:")
+        store.record(task_id="quarantined", state="RUNNING", attempts=1, idempotency_key="stable")
+        store.mark_interrupted_running()
+        with self.assertRaises(ValueError):
+            store.record(task_id="quarantined", state="PENDING", attempts=0, idempotency_key="stable")
+        self.assertEqual(store.get("quarantined")["state"], "RECONCILIATION_REQUIRED")
+
     def test_invalid_state_record_is_rejected(self):
         store = SQLiteTaskStateStore(":memory:")
         with self.assertRaises(ValueError):
