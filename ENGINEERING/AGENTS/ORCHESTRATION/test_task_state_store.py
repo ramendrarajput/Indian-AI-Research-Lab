@@ -110,6 +110,52 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
             ["STATE_RUNNING"],
         )
 
+    def test_reconcile_requires_uncertain_state_and_only_terminal_outcomes(self):
+        store = SQLiteTaskStateStore(":memory:")
+        store.record(task_id="done-task", state="SUCCEEDED", attempts=1)
+        self.assertIsNone(store.reconcile(
+            task_id="done-task", outcome="FAILED", agent_name="worker",
+            evidence_ref="evidence:1", approval_ref="approval:1",
+        ))
+        store.record(task_id="uncertain-task", state="RECONCILIATION_REQUIRED", attempts=2, idempotency_key="stable")
+        with self.assertRaises(ValueError):
+            store.reconcile(
+                task_id="uncertain-task", outcome="RUNNING", agent_name="worker",
+                evidence_ref="evidence:1", approval_ref="approval:1",
+            )
+
+    def test_reconcile_atomically_finalizes_uncertain_task_and_never_requeues(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "recovery.sqlite3"
+            store = SQLiteTaskStateStore(database)
+            store.record(
+                task_id="uncertain-task", state="RECONCILIATION_REQUIRED",
+                attempts=2, idempotency_key="stable-key",
+            )
+            reconciled = store.reconcile(
+                task_id="uncertain-task", outcome="SUCCEEDED", agent_name="worker",
+                evidence_ref="ledger:tx-991", approval_ref="operator:approval-22",
+            )
+            self.assertEqual(reconciled["state"], "SUCCEEDED")
+            reopened = SQLiteTaskStateStore(database)
+            self.assertEqual(reopened.get("uncertain-task")["state"], "SUCCEEDED")
+            self.assertIsNone(reopened.reconcile(
+                task_id="uncertain-task", outcome="FAILED", agent_name="worker",
+                evidence_ref="ledger:tx-991", approval_ref="operator:approval-22",
+            ))
+            events = reopened.list_events("uncertain-task")
+            self.assertEqual([e["event_type"] for e in events], ["TASK_RECONCILED"])
+            self.assertIn("ledger:tx-991", events[0]["detail"])
+            self.assertIn("operator:approval-22", events[0]["detail"])
+
+    def test_restart_quarantine_records_one_event_per_interrupted_task(self):
+        store = SQLiteTaskStateStore(":memory:")
+        store.record(task_id="interrupted", state="RUNNING", attempts=1)
+        self.assertEqual(store.mark_interrupted_running()[0]["state"], "RECONCILIATION_REQUIRED")
+        self.assertEqual(store.mark_interrupted_running(), [])
+        events = store.list_events("interrupted")
+        self.assertEqual([event["event_type"] for event in events], ["TASK_QUARANTINED"])
+
     def test_invalid_state_record_is_rejected(self):
         store = SQLiteTaskStateStore(":memory:")
         with self.assertRaises(ValueError):
