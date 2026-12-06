@@ -245,3 +245,22 @@ The verified-write gateway now supports keyed provenance authenticity in additio
 - The environment adapter is a deployment-injection fallback, not a full secret manager: environment variables may be exposed to privileged process inspection, crash dumps, diagnostics, or misconfigured deployment logs. Prefer a managed secret store or HSM-backed provider with workload identity, least-privilege access, audit trails, and rotation controls. Do not commit secrets, paste them into chat, or store them in repository configuration or the audit database. Key distribution, access control, backup, and retirement remain deployment responsibilities.
 
 The implementation provides HMAC authentication only when a trusted keyring is supplied. A SHA-256 digest alone is not an authenticity guarantee. Tests cover valid signatures, tampering, unknown and revoked key IDs, rotation (including mid-write rotation), key retirement, environment-provider parsing and fail-closed behavior, live provider revocation refresh and refresh-error denial, Runtime secret-provider bootstrap, and legacy unsigned SQLite migration.
+
+
+## 18. Revocation-provider authenticity and rollback boundary
+
+**Verified limitation (2026-12-06):** the current `ProvenanceSecretProvider.load_provenance_keys()` contract returns key material, an active key ID, and optionally a set of revoked IDs. `HMACProvenanceKeyring.refresh_revocations()` checks that key material and the active key have not changed, validates the revoked-ID collection, merges IDs monotonically in the current process, and fails closed when refresh raises. However, the provider response itself has no authenticated signature/MAC, issuer identity, monotonic version, expiry/lease, or durable anti-rollback checkpoint.
+
+Consequently, monotonic merging protects only the lifetime of one in-memory keyring after it has observed a revocation. It does **not** prove that a response came from an authorized revocation authority, detect a replayed older provider snapshot before this process has observed the newer one, or preserve a high-water mark across process restart. The environment-variable provider is configuration injection, not an authenticated revocation control plane. Do not claim distributed, tamper-resistant, or rollback-proof revocation based on this implementation.
+
+### Required follow-up before making that claim
+
+1. Define a typed revocation snapshot containing an authority/issuer identifier, strictly increasing version, canonical revoked-key-ID set, issue time, and any required expiry/lease metadata.
+2. Authenticate the snapshot using a separately provisioned control-plane verification key or asymmetric trust root. Do not authenticate revocation state with a provenance key that the same revocation mechanism is intended to revoke.
+3. Verify signature, issuer, schema, timestamps, and canonical payload before applying any revocation. Reject malformed, unauthenticated, expired, lower-version, and same-version/different-payload snapshots; permit an identical same-version snapshot as an idempotent refresh.
+4. Persist the accepted version and snapshot digest in a durable, access-controlled high-water-mark store. A process-local counter is insufficient because restart would reset rollback protection. Define fail-closed behavior when this store is unavailable or inconsistent.
+5. Preserve irreversible revocation semantics: accepted snapshots may add revoked IDs but must never silently remove them. Define key-ID reuse as forbidden across the authority's lifetime.
+6. Add tests for invalid signatures, wrong issuers, stale versions, rollback, same-version equivocation, expiry, durable restart behavior, monotonic additions, provider outages, and independent revocation-authentication keys.
+7. Wire the verifier and durable checkpoint through Runtime bootstrap and document deployment key custody, rotation, recovery, and multi-instance consistency.
+
+Until these changes are implemented and tested, describe the existing feature narrowly as **provider-fed, process-local monotonic revocation merging with fail-closed refresh errors**. This section records a known gap; it does not claim the follow-up is implemented.
