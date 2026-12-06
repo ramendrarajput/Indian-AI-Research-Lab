@@ -21,6 +21,30 @@ def _hold_cross_process_key_use(database, entered, release):
 
 
 
+def _attempt_keyring_sign_after_release(database, ready, release, results):
+    from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import HMACProvenanceKeyring
+    controller = AuthenticatedRevocationController(
+        issuer="brahma-security-control-plane",
+        verification_key=b"R" * 32,
+        checkpoint_database=database,
+    )
+    keyring = HMACProvenanceKeyring(
+        keys={"shared-runtime-key-v1": b"K" * 32},
+        active_key_id="shared-runtime-key-v1",
+        authenticated_revocation_controller=controller,
+    )
+    ready.set()
+    if not release.wait(timeout=10):
+        results.put(("error", "parent release timeout"))
+        return
+    try:
+        keyring.sign(b"cross-runtime-memory-write")
+        results.put(("signed", "unexpected"))
+    except RuntimeError as exc:
+        results.put(("denied", str(exc)))
+
+
+
 class AuthenticatedRevocationTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -186,6 +210,32 @@ class AuthenticatedRevocationTests(unittest.TestCase):
         self.assertFalse(revoker.is_alive())
         self.assertEqual(errors, [])
         self.assertEqual(accepted, [frozenset({"cross-process-compromised"})])
+
+    def test_second_runtime_process_cannot_sign_after_shared_revocation(self):
+        import multiprocessing
+
+        context = multiprocessing.get_context("spawn")
+        ready = context.Event()
+        release = context.Event()
+        results = context.Queue()
+        process = context.Process(
+            target=_attempt_keyring_sign_after_release,
+            args=(str(self.path), ready, release, results),
+        )
+        process.start()
+        self.assertTrue(ready.wait(timeout=8), "second Runtime did not initialize its Keyring")
+
+        snapshot = self.snapshot(1, ["shared-runtime-key-v1"])
+        self.controller.accept(snapshot, self.signed(snapshot))
+        release.set()
+        process.join(timeout=10)
+        if process.is_alive():
+            process.terminate()
+            process.join(timeout=3)
+        self.assertEqual(process.exitcode, 0)
+        outcome = results.get(timeout=3)
+        self.assertEqual(outcome[0], "denied", outcome)
+        self.assertIn("revoked", outcome[1])
 
     def test_control_plane_key_is_independent_and_required(self):
         with self.assertRaises(ValueError):
