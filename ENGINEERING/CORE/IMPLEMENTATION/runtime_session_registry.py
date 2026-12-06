@@ -29,6 +29,7 @@ class RuntimeSessionLease:
     issued_at: int
     expires_at: int
     authority_epoch: int = 0
+    contract_version: int = 2
 
     def canonical_bytes(self) -> bytes:
         values = (self.issuer, self.session_id, self.principal_id)
@@ -42,6 +43,8 @@ class RuntimeSessionLease:
             raise ValueError("Session lease expiry must be later than issue time.")
         if isinstance(self.authority_epoch, bool) or not isinstance(self.authority_epoch, int) or self.authority_epoch < 0:
             raise ValueError("authority_epoch must be a non-negative integer.")
+        if self.contract_version != 2 or isinstance(self.contract_version, bool):
+            raise ValueError("Only Runtime session lease contract version 2 is accepted.")
         payload = {
             "issuer": self.issuer,
             "session_id": self.session_id,
@@ -49,8 +52,64 @@ class RuntimeSessionLease:
             "issued_at": self.issued_at,
             "expires_at": self.expires_at,
             "authority_epoch": self.authority_epoch,
+            "contract_version": self.contract_version,
         }
         return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+class SessionLeaseSigner(Protocol):
+    def sign(self, payload: bytes) -> bytes:
+        """Return a signature produced by the trusted control-plane key."""
+
+
+class RuntimeSessionLeaseIssuer:
+    """Issue v2 leases using a deployment-owned signing key and trusted Registry.
+
+    This class never creates or stores private keys. Its signer must be injected
+    by the deployment's control plane after Principal authentication.
+    """
+
+    def __init__(self, *, issuer: str, registry: "RuntimeSessionRegistry",
+                 signer: SessionLeaseSigner, clock=None,
+                 maximum_lifetime_seconds: int = 3600) -> None:
+        if not isinstance(issuer, str) or not issuer.strip():
+            raise ValueError("A trusted lease issuer is required.")
+        if not callable(getattr(signer, "sign", None)):
+            raise TypeError("signer must implement sign(payload).")
+        if not callable(getattr(registry, "initialize_principal", None)):
+            raise TypeError("registry must support Principal epoch initialization.")
+        if (isinstance(maximum_lifetime_seconds, bool)
+                or not isinstance(maximum_lifetime_seconds, int)
+                or maximum_lifetime_seconds < 1):
+            raise ValueError("maximum_lifetime_seconds must be positive.")
+        self._issuer = issuer
+        self._registry = registry
+        self._signer = signer
+        self._clock = clock or registry.current_time
+        self._maximum_lifetime = maximum_lifetime_seconds
+
+    def issue(self, *, session_id: str, principal_id: str,
+              lifetime_seconds: int = 900) -> tuple[RuntimeSessionLease, bytes]:
+        """Create a signed lease for a Principal already authenticated upstream."""
+        for name, value in (("session_id", session_id), ("principal_id", principal_id)):
+            if not isinstance(value, str) or not value.strip() or value != value.strip():
+                raise ValueError(f"{name} must be a normalized non-empty string.")
+        if (isinstance(lifetime_seconds, bool) or not isinstance(lifetime_seconds, int)
+                or lifetime_seconds < 1 or lifetime_seconds > self._maximum_lifetime):
+            raise ValueError("Requested lease lifetime is outside the issuer policy.")
+        now = self._clock()
+        if isinstance(now, bool) or not isinstance(now, int):
+            raise TypeError("Lease issuer clock must return an integer Unix timestamp.")
+        epoch = self._registry.initialize_principal(principal_id=principal_id)
+        lease = RuntimeSessionLease(
+            issuer=self._issuer, session_id=session_id, principal_id=principal_id,
+            issued_at=now, expires_at=now + lifetime_seconds,
+            authority_epoch=epoch, contract_version=2,
+        )
+        signature = self._signer.sign(lease.canonical_bytes())
+        if not isinstance(signature, bytes) or not signature:
+            raise TypeError("Lease signer must return non-empty signature bytes.")
+        return lease, signature
 
 
 class RuntimeSessionRegistry:
@@ -286,6 +345,32 @@ class RuntimeSessionRegistry:
                 connection.rollback()
                 raise
 
+
+
+    def initialize_principal(self, *, principal_id: str) -> int:
+        """Create an epoch-zero ledger entry if absent; return its current epoch."""
+        if not isinstance(principal_id, str) or not principal_id.strip() or principal_id != principal_id.strip():
+            raise ValueError("principal_id must be a normalized non-empty string.")
+        now = self._current_time()
+        with sqlite3.connect(self._database, timeout=10.0, isolation_level=None) as connection:
+            connection.execute("PRAGMA busy_timeout = 10000")
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                connection.execute(
+                    "INSERT OR IGNORE INTO principal_authority_epochs(principal_id, authority_epoch, updated_at) VALUES (?, 0, ?)",
+                    (principal_id, now),
+                )
+                row = connection.execute(
+                    "SELECT authority_epoch FROM principal_authority_epochs WHERE principal_id=?",
+                    (principal_id,),
+                ).fetchone()
+                if row is None:
+                    raise RuntimeError("Principal authority epoch initialization failed.")
+                connection.commit()
+                return int(row[0])
+            except Exception:
+                connection.rollback()
+                raise
 
     def authority_epoch(self, *, principal_id: str) -> int:
         """Return the current durable Principal authority epoch."""
