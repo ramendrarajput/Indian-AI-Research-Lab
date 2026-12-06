@@ -59,6 +59,7 @@ class OrchestrationCoordinator(EventPublisher):
         self.task_state_store = task_state_store
         self.runtime_session_id: str | None = None
         self.principal_id: str | None = None
+        self.session_registry: Any = None
 
     @classmethod
     def from_runtime_context(
@@ -72,6 +73,7 @@ class OrchestrationCoordinator(EventPublisher):
         recovery_approval_verifier: Callable[..., Any] | None = None,
         recovery_authorizer: Callable[..., Any] | None = None,
         task_state_store: SQLiteTaskStateStore | None = None,
+        session_registry: Any = None,
     ) -> "OrchestrationCoordinator":
         """Bind task execution to the Runtime's trusted SAEL context."""
         if not isinstance(principal, Principal) or not principal.authenticated:
@@ -106,6 +108,14 @@ class OrchestrationCoordinator(EventPublisher):
             raise RuntimeError("Runtime metadata must provide a non-empty session_id.")
         coordinator.runtime_session_id = session_id
         coordinator.principal_id = principal.principal_id
+        registry = session_registry or getattr(runtime_context, "session_registry", None)
+        if registry is None:
+            raise RuntimeError("Runtime session registry is required for authenticated orchestration.")
+        checker = getattr(registry, "assert_active", None)
+        if not callable(checker):
+            raise TypeError("Runtime session registry must provide assert_active().")
+        checker(session_id=session_id, principal_id=principal.principal_id)
+        coordinator.session_registry = registry
         return coordinator
 
     def _record_task_state(
@@ -164,6 +174,13 @@ class OrchestrationCoordinator(EventPublisher):
             )
 
     def _authorize_execution(self, *, agent_name: str, task_id: str | None, resource: str) -> None:
+        if self.session_registry is not None:
+            if not self.runtime_session_id or not self.principal_id:
+                raise PermissionError("Execution denied: Runtime session identity is incomplete.")
+            self.session_registry.assert_active(
+                session_id=self.runtime_session_id,
+                principal_id=self.principal_id,
+            )
         authorizer = self.execution_authorizer
         if authorizer is None:
             raise PermissionError("Execution denied: no SAEL authorizer is configured.")
