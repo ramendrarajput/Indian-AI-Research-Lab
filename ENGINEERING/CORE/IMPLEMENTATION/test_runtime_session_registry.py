@@ -154,18 +154,9 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
 
     def test_existing_registry_database_gets_audit_schema_on_upgrade(self):
         with sqlite3.connect(self.database) as connection:
-            connection.execute("""
-                CREATE TABLE runtime_sessions (
-                    session_id TEXT PRIMARY KEY,
-                    principal_id TEXT NOT NULL,
-                    issuer TEXT NOT NULL,
-                    issued_at INTEGER NOT NULL,
-                    expires_at INTEGER NOT NULL,
-                    lease_digest TEXT NOT NULL,
-                    state TEXT NOT NULL CHECK (state IN ('ACTIVE', 'REVOKED', 'EXPIRED')),
-                    revocation_reason TEXT
-                )
-            """)
+            connection.execute("DROP TRIGGER IF EXISTS runtime_session_events_no_update")
+            connection.execute("DROP TRIGGER IF EXISTS runtime_session_events_no_delete")
+            connection.execute("DROP TABLE runtime_session_events")
         upgraded = self.make_registry()
         with sqlite3.connect(self.database) as connection:
             event_table = connection.execute(
