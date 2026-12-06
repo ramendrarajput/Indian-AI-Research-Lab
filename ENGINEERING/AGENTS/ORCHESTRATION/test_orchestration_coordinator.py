@@ -82,7 +82,7 @@ class CoordinatorDependencyTests(unittest.TestCase):
             def __init__(self):
                 self.states = []
                 self.pending = set()
-            def create_pending_batch(self, tasks):
+            def create_pending_batch(self, tasks, *, orchestration_session_id=None, principal_id=None):
                 for task_id, _key in tasks:
                     if task_id in self.pending:
                         return task_id
