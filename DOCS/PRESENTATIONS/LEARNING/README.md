@@ -13,6 +13,13 @@ Each course should provide:
 - Official references and further reading
 
 ## Current course series
-- LangGraph — From Beginner to Advanced Agentic AI (Hindi course deck)
+
+### LangGraph — From Beginner to Advanced Agentic AI (Hindi)
+
+A Hindi self-learning course designed to build understanding of LangGraph from beginner to advanced concepts.
+
+**Course files:**
+- [PowerPoint course deck](./LangGraph_Complete_Hindi_Course_Beginner_to_Advanced%20(2).pptx)
+- [PDF course document](./LangGraph_Complete_Hindi_Course_Beginner_to_Advanced.pdf)
 
 **Attribution:** PROJECT BRAHMA | FOUNDER & ARCHITECT: RAMENDRA SINGH RAJPUT
