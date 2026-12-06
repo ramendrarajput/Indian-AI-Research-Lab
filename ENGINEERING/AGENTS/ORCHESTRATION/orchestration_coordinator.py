@@ -419,8 +419,18 @@ class OrchestrationCoordinator(EventPublisher):
                         task_id=effective_task_id,
                         idempotency_key=effective_task_id if idempotent else None,
                     ):
-                        raise PermissionError(
-                            f"Task '{effective_task_id}' is not a fresh PENDING task; duplicate or stale execution denied."
+                        context.fail_agent(agent_name)
+                        detail = (
+                            f"Task '{effective_task_id}' is not a fresh PENDING task; "
+                            "duplicate or stale execution denied."
+                        )
+                        self._publish_task_event(
+                            EventType.TASK_FAILED, agent_name=agent_name,
+                            task_id=task_id, detail=detail,
+                        )
+                        return AgentExecutionResult(
+                            agent_name=agent_name, task_id=task_id,
+                            success=False, error=detail, attempts=0,
                         )
                 elif attempt > 1:
                     self._record_task_state(
