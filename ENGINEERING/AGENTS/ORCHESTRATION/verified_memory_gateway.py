@@ -123,7 +123,10 @@ class HMACProvenanceKeyring:
         keyring._revocation_provider = provider
         return keyring
 
-    def __init__(self, *, keys: Mapping[str, bytes], active_key_id: str, revoked_key_ids: Any = ()) -> None:
+    def __init__(
+        self, *, keys: Mapping[str, bytes], active_key_id: str,
+        revoked_key_ids: Any = (), authenticated_revocation_controller: Any = None,
+    ) -> None:
         if not isinstance(keys, Mapping) or not keys:
             raise ValueError("At least one deployment-managed provenance key is required.")
         validated: dict[str, bytes] = {}
@@ -145,6 +148,22 @@ class HMACProvenanceKeyring:
         self._revoked_key_ids = revoked
         self._lock = RLock()
         self._revocation_provider: ProvenanceSecretProvider | None = None
+        self._authenticated_revocation_controller = authenticated_revocation_controller
+        if authenticated_revocation_controller is not None:
+            required = ("accept", "revoked_key_ids", "high_water_mark")
+            if any(not callable(getattr(authenticated_revocation_controller, name, None)) for name in required):
+                raise TypeError("Authenticated revocation controller does not implement the required contract.")
+            self._revoked_key_ids.update(authenticated_revocation_controller.revoked_key_ids())
+
+    def apply_authenticated_revocation_snapshot(self, snapshot: Any, signature: str) -> frozenset[str]:
+        """Verify and persist a signed snapshot before applying its revocations."""
+        controller = self._authenticated_revocation_controller
+        if controller is None:
+            raise RuntimeError("Authenticated revocation controller is not configured.")
+        accepted = controller.accept(snapshot, signature)
+        with self._lock:
+            self._revoked_key_ids.update(accepted)
+            return frozenset(self._revoked_key_ids)
 
     def refresh_revocations(self) -> frozenset[str]:
         """Merge provider revocations; revoked IDs cannot be removed by refresh.
@@ -160,6 +179,8 @@ class HMACProvenanceKeyring:
                 raise TypeError("invalid provider result")
             keys, active_key_id = loaded[:2]
             revoked = loaded[2] if len(loaded) == 3 else frozenset()
+            if self._authenticated_revocation_controller is not None and revoked:
+                raise RuntimeError("Unsigned provider revocations are disabled when authenticated revocation is configured.")
         except Exception:
             raise RuntimeError("Could not refresh trusted provenance revocation state.") from None
         with self._lock:
@@ -167,7 +188,13 @@ class HMACProvenanceKeyring:
                 raise RuntimeError("Provenance key configuration changed; Runtime re-bootstrap is required.")
             if isinstance(revoked, (str, bytes)) or any(not isinstance(item, str) or not item.strip() for item in revoked):
                 raise RuntimeError("Trusted provenance revocation state is malformed.")
-            self._revoked_key_ids.update(revoked)
+            if self._authenticated_revocation_controller is not None:
+                try:
+                    self._revoked_key_ids.update(self._authenticated_revocation_controller.revoked_key_ids())
+                except Exception:
+                    raise RuntimeError("Authenticated revocation checkpoint is unavailable.") from None
+            else:
+                self._revoked_key_ids.update(revoked)
             return frozenset(self._revoked_key_ids)
 
     def active_key_id(self) -> str:
