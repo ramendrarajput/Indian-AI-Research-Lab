@@ -326,6 +326,47 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
         self.assertGreaterEqual(lease_registry.checks, 2)
 
+    def test_session_revocation_during_agent_run_blocks_completion_at_checkpoint(self):
+        principal = Principal('agent:session-midrun', frozenset({'agent.execute'}), authenticated=True)
+        resource = 'session-midrun/worker/task-midrun'
+        manager = SecurityManager(rules=[
+            PolicyRule('agent:session-midrun', 'agent.execute', resource)
+        ])
+        manager.initialize()
+
+        class RevocableRegistry:
+            def __init__(self):
+                self.active = True
+            def assert_active(self, *, session_id, principal_id):
+                if not self.active or principal_id != principal.principal_id:
+                    raise PermissionError("Runtime session revoked")
+
+        lease_registry = RevocableRegistry()
+        runtime = RuntimeContext(security_manager=manager, session_registry=lease_registry)
+        coordinator = OrchestrationCoordinator.from_runtime_context(
+            runtime, principal=principal, resource='session-midrun'
+        )
+
+        class RevokingAgent:
+            def run(self, task_context):
+                lease_registry.active = False
+                task_context.raise_if_cancelled()
+                return 'must-not-complete'
+
+        registry = OrchestrationRegistry()
+        registry.register('worker', RevokingAgent())
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask('worker', task_id='task-midrun')],
+        )
+        result = coordinator.execute(
+            schedule=schedule, registry=registry, context=OrchestrationContext()
+        )
+        self.assertFalse(result.success)
+        self.assertFalse(result.results[0].success)
+        self.assertIn('checkpoint', (result.results[0].error or '').lower())
+        self.assertEqual(result.results[0].output, None)
+
     def test_runtime_sael_denial_blocks_coordinator_agent_run(self):
         principal = Principal('agent:coordinator', frozenset(), authenticated=True)
         manager = SecurityManager(rules=[])
