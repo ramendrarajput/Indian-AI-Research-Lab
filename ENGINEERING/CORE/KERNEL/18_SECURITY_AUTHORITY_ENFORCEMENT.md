@@ -389,3 +389,41 @@ Focused tests:
 python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_state_store
 python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
 ```
+
+## 21. Signed Runtime session leases, expiry and revocation (2026-12-06)
+
+A new `ENGINEERING/CORE/IMPLEMENTATION/runtime_session_registry.py` module
+implements a signed lease admission and local lifecycle registry. A lease
+binds a trusted issuer, session ID, Principal ID, issue time and expiry time.
+The Runtime verifies the canonical lease payload with an injected public-key
+signature verifier; the signing private key must remain in a separate trusted
+control plane.
+
+The registry enforces issuer and signature validation, current validity
+window, maximum lease lifetime, unique session registration, exact
+session/Principal matching, durable expiry state and irreversible explicit
+revocation state. Unknown, expired, revoked or Principal-mismatched sessions
+fail closed. SQLite transactions serialize lifecycle mutations for processes
+sharing the same trusted local database.
+
+Focused regression tests are in
+`ENGINEERING/CORE/IMPLEMENTATION/test_runtime_session_registry.py` and cover
+forged signatures, issuer mismatch, expired and overlong leases, Principal
+binding, durable expiry/revocation and duplicate registration.
+
+**Integration boundary:** this is a registry primitive, not yet a universal
+Runtime execution gate. `RuntimeMetadata.session_id` remains an identifier;
+`OrchestrationCoordinator.from_runtime_context()` currently binds task journal
+ownership to the Runtime session and authenticated Principal, but it does not
+yet require this signed lease registry on every task claim/checkpoint. Lease
+renewal, signing-key rotation, remote control-plane outage policy, audit/event
+integration, and enforcement across all Runtime subsystems remain open work.
+The local SQLite database is not distributed consensus. Production must not
+claim complete session authentication until those integration paths and
+failure modes are implemented and tested.
+
+Run focused tests:
+```bash
+python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_session_registry
+python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
+```
