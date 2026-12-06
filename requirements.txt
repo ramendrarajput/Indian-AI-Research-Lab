@@ -1,0 +1,2 @@
+# Security verification dependency for Ed25519 revocation snapshots
+cryptography>=42.0.0
