@@ -912,9 +912,10 @@ class CoordinatorDependencyTests(unittest.TestCase):
                 evidence_ref="ledger:tx-77", approval_ref="operator:approval-8",
             )
             self.assertEqual(result["state"], "SUCCEEDED")
-            self.assertEqual([item[0] for item in calls], ["session", "evidence", "approval", "sael"])
+            self.assertEqual([item[0] for item in calls], ["session", "evidence", "approval", "sael", "session"])
             self.assertEqual(calls[0][1:], ("fresh-runtime-session", "operator-principal"))
             self.assertEqual(calls[3][1], "task.reconcile")
+            self.assertEqual(calls[4][1:], ("fresh-runtime-session", "operator-principal"))
             self.assertEqual(store.list_reconciliation_required(), [])
             # Reconciliation only updates durable outcome; it never calls Agent.run().
             with self.assertRaises(PermissionError):
