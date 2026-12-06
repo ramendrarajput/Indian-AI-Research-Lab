@@ -500,3 +500,34 @@ They do **not** yet provide atomic recovery fencing: the Task State Store must
 use the same database file and compare the captured epoch in the same
 transaction as its task-state update and `TASK_RECONCILED` event. Until that
 integration and its race test land, the cross-store recovery race remains open.
+
+
+### Atomic Runtime authority-fenced recovery — implementation increment
+
+The Task State Store now exposes `reconcile_with_runtime_authority()`. It
+opens `BEGIN IMMEDIATE` on its SQLite database and, inside that same write
+transaction, checks the current Principal epoch, the Runtime session's
+Principal binding, ACTIVE state, expiry, and session epoch. Only then does it
+compare-and-set the task's `RECONCILIATION_REQUIRED` state, attempt count, and
+idempotency key, update the terminal outcome, and append `TASK_RECONCILED`.
+
+Principal-wide revocation and session revocation already use
+`BEGIN IMMEDIATE` through the Runtime Session Registry. When both stores
+share the same SQLite file, these write transactions serialize: if revocation
+commits first, stale recovery is denied; if recovery commits first, revocation
+follows it. The coordinator's trusted `from_runtime_context()` construction
+now rejects in-memory or different database paths when a Task State Store is
+provided. Runtime-bound reconciliation reads the signed session's epoch and
+uses the fenced commit API; lightweight isolated test doubles remain outside
+this production trust boundary.
+
+Regression coverage now includes stale Principal epoch rejection, session
+revocation rejection, successful same-transaction task/audit finalization, and
+a concurrent Principal revocation-versus-recovery race. The concurrency test
+accepts only the two serialized outcomes described above.
+
+**Verification boundary:** this is a local SQLite transactional guarantee for
+components configured against the same database file. It is not distributed
+consensus across machines or independent databases. Trusted Runtime deployment
+wiring must actually inject the shared file-backed store; deployments that do
+not meet this requirement cannot claim atomic authority-fenced recovery.
