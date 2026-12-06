@@ -394,3 +394,16 @@ approval, or a fresh SAEL decision. The interrupted task's historical session
 and Principal bindings are retained for audit only; they are not credentials
 for recovery. Missing or inactive current-session context fails closed and the
 uncertain task remains in `RECONCILIATION_REQUIRED`.
+
+
+### Recovery session revalidation boundary
+
+The coordinator checks the currently authenticated Runtime session before
+trusted recovery verification and checks it again immediately before asking
+the durable Task State Store to reconcile the uncertain task. If the second
+check fails, reconciliation is denied and the task remains
+`RECONCILIATION_REQUIRED`. This narrows the revocation window but does not
+make Session Registry state and the SQLite task transition one atomic
+transaction: a revocation can still race after the final check. A strict
+cross-store guarantee requires a shared transaction boundary or a monotonic
+revocation fencing token enforced by the durable commit path.
