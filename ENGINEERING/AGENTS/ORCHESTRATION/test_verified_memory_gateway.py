@@ -202,9 +202,9 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
             "BRAHMA_TEST_ACTIVE": "env-v1",
         }, clear=False):
             keyring = HMACProvenanceKeyring.from_secret_provider(provider)
-        key_id, signature = keyring.sign(b"provider-test")
-        self.assertEqual(key_id, "env-v1")
-        self.assertTrue(keyring.verify(key_id, b"provider-test", signature))
+            key_id, signature = keyring.sign(b"provider-test")
+            self.assertEqual(key_id, "env-v1")
+            self.assertTrue(keyring.verify(key_id, b"provider-test", signature))
 
     def test_environment_secret_provider_fails_closed_when_missing_or_malformed(self):
         import os
@@ -321,8 +321,8 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
             "BRAHMA_REVOKE_TEST_REVOKED": '["bad"]',
         }, clear=False):
             keyring = HMACProvenanceKeyring.from_secret_provider(provider)
-        self.assertIn("bad", keyring.revoked_key_ids())
-        self.assertFalse(keyring.verify("bad", b"payload", "0" * 64))
+            self.assertIn("bad", keyring.revoked_key_ids())
+            self.assertFalse(keyring.verify("bad", b"payload", "0" * 64))
 
     def test_key_rotation_rejects_reusing_an_existing_key_id(self):
         with self.assertRaises(ValueError):
