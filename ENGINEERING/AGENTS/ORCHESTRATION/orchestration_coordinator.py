@@ -26,6 +26,7 @@ class AgentExecutionResult:
     error: str | None = None
     task_id: str | None = None
     skipped: bool = False
+    cancelled: bool = False
     attempts: int = 1
 
 
@@ -173,7 +174,7 @@ class OrchestrationCoordinator(EventPublisher):
                 if context.cancellation_requested:
                     result.results.append(AgentExecutionResult(
                         agent_name=task.agent_name, task_id=task_id,
-                        success=False, skipped=True, error='Orchestration cancellation requested.'
+                        success=False, skipped=True, cancelled=True, error='Orchestration cancellation requested.'
                     ))
                     self._publish_task_event(EventType.TASK_CANCELLED, agent_name=task.agent_name, task_id=task_id)
                     result.success = False
@@ -194,7 +195,7 @@ class OrchestrationCoordinator(EventPublisher):
                 for item in result.results:
                     state = (
                         "SUCCEEDED" if item.success else
-                        "SKIPPED" if item.skipped else "FAILED"
+                        "CANCELLED" if item.cancelled else "SKIPPED" if item.skipped else "FAILED"
                     )
                     self._record_task_state(
                         task_id=item.task_id or item.agent_name,
@@ -427,21 +428,54 @@ class OrchestrationCoordinator(EventPublisher):
                 return AgentExecutionResult(agent_name=agent_name, task_id=task_id, success=False, skipped=True, error=str(exc), attempts=attempt)
             except Exception as exc:
                 last_error = exc
+                # Revalidate authority after every failed attempt, including the
+                # terminal attempt, before retry/backoff or ordinary failure.
+                try:
+                    task_context.raise_if_cancelled()
+                except InterruptedError as cancel_exc:
+                    context.fail_agent(agent_name)
+                    detail = str(cancel_exc)
+                    try:
+                        self._record_task_state(
+                            task_id=effective_task_id, state="CANCELLED",
+                            attempts=attempt,
+                            idempotency_key=effective_task_id if idempotent else None,
+                            error=detail,
+                        )
+                    except Exception as store_exc:
+                        detail = f"{detail}; cancellation state persistence failed: {store_exc}"
+                    self._publish_task_event(EventType.TASK_CANCELLED, agent_name=agent_name, task_id=task_id, detail=detail)
+                    return AgentExecutionResult(
+                        agent_name=agent_name, task_id=task_id, success=False,
+                        skipped=True, cancelled=True, error=detail, attempts=attempt,
+                    )
                 if context.cancellation_requested:
                     context.fail_agent(agent_name)
+                    detail = "Cancellation requested; retry suppressed."
                     try:
-                        self._record_task_state(task_id=effective_task_id, state="CANCELLED", attempts=attempt, idempotency_key=effective_task_id if idempotent else None, error="Cancellation requested; retry suppressed.")
+                        self._record_task_state(task_id=effective_task_id, state="CANCELLED", attempts=attempt, idempotency_key=effective_task_id if idempotent else None, error=detail)
                     except Exception as store_exc:
-                        exc = RuntimeError(f"{exc}; cancellation state persistence failed: {store_exc}")
-                    self._publish_task_event(EventType.TASK_CANCELLED, agent_name=agent_name, task_id=task_id, detail='Cancellation requested during failed attempt; retry suppressed.')
-                    return AgentExecutionResult(agent_name=agent_name, task_id=task_id, success=False, skipped=True, error='Cancellation requested; retry suppressed.', attempts=attempt)
+                        detail = f"{detail}; cancellation state persistence failed: {store_exc}"
+                    self._publish_task_event(EventType.TASK_CANCELLED, agent_name=agent_name, task_id=task_id, detail=detail)
+                    return AgentExecutionResult(
+                        agent_name=agent_name, task_id=task_id, success=False,
+                        skipped=True, cancelled=True, error=detail, attempts=attempt,
+                    )
                 if attempt >= max_attempts:
                     break
                 delay = min(retry_backoff_seconds * (2 ** (attempt - 1)), 10.0)
                 if context.cancellation_token.wait(delay):
                     context.fail_agent(agent_name)
-                    self._publish_task_event(EventType.TASK_CANCELLED, agent_name=agent_name, task_id=task_id, detail='Cancellation requested during retry backoff.')
-                    return AgentExecutionResult(agent_name=agent_name, task_id=task_id, success=False, skipped=True, error='Cancellation requested during retry backoff.', attempts=attempt)
+                    detail = "Cancellation requested during retry backoff."
+                    try:
+                        self._record_task_state(task_id=effective_task_id, state="CANCELLED", attempts=attempt, idempotency_key=effective_task_id if idempotent else None, error=detail)
+                    except Exception as store_exc:
+                        detail = f"{detail}; cancellation state persistence failed: {store_exc}"
+                    self._publish_task_event(EventType.TASK_CANCELLED, agent_name=agent_name, task_id=task_id, detail=detail)
+                    return AgentExecutionResult(
+                        agent_name=agent_name, task_id=task_id, success=False,
+                        skipped=True, cancelled=True, error=detail, attempts=attempt,
+                    )
         context.fail_agent(agent_name)
         detail = f'Execution failed after {max_attempts} attempt(s): {last_error}'
         try:
