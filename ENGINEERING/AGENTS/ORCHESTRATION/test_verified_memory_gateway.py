@@ -240,6 +240,52 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
         self.assertTrue(self.keyring.verify(old_id, payload, old_signature))
         self.assertTrue(self.keyring.verify(new_id, payload, new_signature))
 
+    def test_revoked_key_cannot_sign_or_verify(self):
+        payload = b"compromised provenance"
+        key_id, signature = self.keyring.sign(payload)
+        self.keyring.revoke_key(key_id)
+        self.assertIn(key_id, self.keyring.revoked_key_ids())
+        self.assertFalse(self.keyring.verify(key_id, payload, signature))
+        with self.assertRaises(RuntimeError):
+            self.keyring.sign(payload)
+
+    def test_rotation_after_revocation_uses_new_key_but_revoked_key_stays_blocked(self):
+        old_id, old_signature = self.keyring.sign(b"old signed data")
+        self.keyring.revoke_key(old_id)
+        self.keyring.rotate_key(new_key_id="test-v2", new_secret=b"N" * 32)
+        new_id, new_signature = self.keyring.sign(b"new data")
+        self.assertEqual(new_id, "test-v2")
+        self.assertTrue(self.keyring.verify(new_id, b"new data", new_signature))
+        self.assertFalse(self.keyring.verify(old_id, b"old signed data", old_signature))
+
+    def test_retirement_requires_inactive_key_and_removes_verification_material(self):
+        old_id, old_signature = self.keyring.sign(b"retirement payload")
+        with self.assertRaises(ValueError):
+            self.keyring.retire_key(old_id)
+        self.keyring.rotate_key(new_key_id="test-v2", new_secret=b"N" * 32)
+        self.keyring.retire_key(old_id)
+        self.assertIn(old_id, self.keyring.revoked_key_ids())
+        self.assertFalse(self.keyring.verify(old_id, b"retirement payload", old_signature))
+        with self.assertRaises(KeyError):
+            self.keyring.retire_key("unknown-key")
+
+    def test_environment_provider_loads_revoked_key_ids(self):
+        import os
+        from unittest.mock import patch
+        from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import EnvironmentProvenanceSecretProvider
+        provider = EnvironmentProvenanceSecretProvider(
+            keys_env="BRAHMA_REVOKE_TEST_KEYS", active_key_id_env="BRAHMA_REVOKE_TEST_ACTIVE",
+            revoked_key_ids_env="BRAHMA_REVOKE_TEST_REVOKED",
+        )
+        with patch.dict(os.environ, {
+            "BRAHMA_REVOKE_TEST_KEYS": '{"active":"' + ("AB" * 32) + '","bad":"' + ("CD" * 32) + '"}',
+            "BRAHMA_REVOKE_TEST_ACTIVE": "active",
+            "BRAHMA_REVOKE_TEST_REVOKED": '["bad"]',
+        }, clear=False):
+            keyring = HMACProvenanceKeyring.from_secret_provider(provider)
+        self.assertIn("bad", keyring.revoked_key_ids())
+        self.assertFalse(keyring.verify("bad", b"payload", "0" * 64))
+
     def test_key_rotation_rejects_reusing_an_existing_key_id(self):
         with self.assertRaises(ValueError):
             self.keyring.rotate_key(new_key_id="test-v1", new_secret=b"X" * 32)
