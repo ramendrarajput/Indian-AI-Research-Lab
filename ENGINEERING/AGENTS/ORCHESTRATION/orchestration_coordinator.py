@@ -40,7 +40,7 @@ class CoordinationResult:
 class OrchestrationCoordinator(EventPublisher):
     """Coordinates registered agents; every execution is gated by SAEL."""
 
-    def __init__(self, *, execution_authorizer: Callable[..., Any] | None = None, approval_verifier: Callable[..., Any] | None = None, event_bus: Any = None, task_state_store: SQLiteTaskStateStore | None = None) -> None:
+    def __init__(self, *, execution_authorizer: Callable[..., Any] | None = None, approval_verifier: Callable[..., Any] | None = None, recovery_evidence_verifier: Callable[..., Any] | None = None, recovery_approval_verifier: Callable[..., Any] | None = None, recovery_authorizer: Callable[..., Any] | None = None, event_bus: Any = None, task_state_store: SQLiteTaskStateStore | None = None) -> None:
         super().__init__(source='universal-agent.coordinator')
         if event_bus is not None:
             self.attach_bus(event_bus)
@@ -49,6 +49,11 @@ class OrchestrationCoordinator(EventPublisher):
         self.execution_authorizer = execution_authorizer
         # Approval is deny-by-default and must come from a trusted verifier.
         self.approval_verifier = approval_verifier
+        # Recovery has a separate, explicit trust boundary; normal task approval
+        # cannot be reused as proof that an interrupted side effect is resolved.
+        self.recovery_evidence_verifier = recovery_evidence_verifier
+        self.recovery_approval_verifier = recovery_approval_verifier
+        self.recovery_authorizer = recovery_authorizer
         self.authorization_resource_prefix = 'brahma'
         self.event_delivery_errors: list[str] = []
         self.task_state_store = task_state_store
@@ -61,6 +66,9 @@ class OrchestrationCoordinator(EventPublisher):
         principal: Principal,
         resource: str,
         approval_verifier: Callable[..., Any] | None = None,
+        recovery_evidence_verifier: Callable[..., Any] | None = None,
+        recovery_approval_verifier: Callable[..., Any] | None = None,
+        recovery_authorizer: Callable[..., Any] | None = None,
         task_state_store: SQLiteTaskStateStore | None = None,
     ) -> "OrchestrationCoordinator":
         """Bind task execution to the Runtime's trusted SAEL context."""
@@ -82,6 +90,9 @@ class OrchestrationCoordinator(EventPublisher):
         coordinator = cls(
             execution_authorizer=authorize_execution,
             approval_verifier=approval_verifier,
+            recovery_evidence_verifier=recovery_evidence_verifier,
+            recovery_approval_verifier=recovery_approval_verifier,
+            recovery_authorizer=recovery_authorizer,
             event_bus=getattr(runtime_context, 'event_bus', None),
             task_state_store=task_state_store,
         )
@@ -237,6 +248,66 @@ class OrchestrationCoordinator(EventPublisher):
         )
         result.metadata["skipped"] = sum(item.skipped for item in result.results)
         return result
+
+    def quarantine_interrupted_tasks(self) -> list[dict[str, Any]]:
+        """Quarantine RUNNING tasks after a confirmed Runtime restart."""
+        if self.task_state_store is None:
+            raise RuntimeError("Task recovery requires a durable task state store.")
+        return self.task_state_store.mark_interrupted_running()
+
+    def reconcile_interrupted_task(
+        self, *, task_id: str, agent_name: str, outcome: str,
+        evidence_ref: str, approval_ref: str,
+    ) -> dict[str, Any]:
+        """Reconcile an uncertain task only after evidence, approval and fresh SAEL checks."""
+        if self.task_state_store is None:
+            raise RuntimeError("Task recovery requires a durable task state store.")
+        state = self.task_state_store.get(task_id)
+        if state is None or state.get("state") != "RECONCILIATION_REQUIRED":
+            raise PermissionError("Recovery denied: task is not awaiting reconciliation.")
+        if outcome not in {"SUCCEEDED", "FAILED"}:
+            raise ValueError("Recovery outcome must be terminal: SUCCEEDED or FAILED.")
+        if not evidence_ref or not approval_ref:
+            raise PermissionError("Recovery denied: evidence and approval references are required.")
+
+        evidence_verifier = self.recovery_evidence_verifier
+        approval_verifier = self.recovery_approval_verifier
+        recovery_authorizer = self.recovery_authorizer
+        if evidence_verifier is None or approval_verifier is None or recovery_authorizer is None:
+            raise PermissionError("Recovery denied: trusted evidence, approval and SAEL recovery verifiers must all be configured.")
+
+        verification = {
+            "task_id": task_id, "agent_name": agent_name, "outcome": outcome,
+            "evidence_ref": evidence_ref, "approval_ref": approval_ref,
+            "idempotency_key": state.get("idempotency_key"),
+        }
+        try:
+            if evidence_verifier(**verification) is not True:
+                raise PermissionError("Recovery denied: external outcome evidence was not verified.")
+            if approval_verifier(**verification) is not True:
+                raise PermissionError("Recovery denied: operator approval was not verified.")
+            resource = f"{self.authorization_resource_prefix}/{agent_name}/{task_id}"
+            decision = recovery_authorizer(
+                agent_name=agent_name, task_id=task_id, resource=resource,
+                action="task.reconcile",
+            )
+            if getattr(decision, "allowed", decision) is not True:
+                raise PermissionError("Recovery denied: fresh SAEL authorization was not explicitly allowed.")
+        except Exception as exc:
+            self.task_state_store.append_event(
+                task_id=task_id, agent_name="runtime-recovery",
+                event_type="TASK_RECONCILIATION_DENIED",
+                detail=f"Recovery verification failed: {exc}",
+            )
+            raise
+
+        reconciled = self.task_state_store.reconcile(
+            task_id=task_id, outcome=outcome, agent_name=agent_name,
+            evidence_ref=evidence_ref, approval_ref=approval_ref,
+        )
+        if reconciled is None:
+            raise PermissionError("Recovery denied: task state changed concurrently; refresh and re-evaluate.")
+        return reconciled
 
     def _valid_schedule(self, schedule: ExecutionSchedule) -> bool:
         ids = [
