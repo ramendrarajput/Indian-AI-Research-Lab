@@ -274,7 +274,8 @@ class OrchestrationCoordinator(EventPublisher):
                 if context.cancellation_requested:
                     execution = AgentExecutionResult(
                         agent_name=task.agent_name, task_id=task_id,
-                        success=False, skipped=True, error='Orchestration cancellation requested.'
+                        success=False, skipped=True, cancelled=True,
+                        error='Orchestration cancellation requested.'
                     )
                     result.results.append(execution)
                     self._publish_task_event(EventType.TASK_CANCELLED, agent_name=task.agent_name, task_id=task_id)
