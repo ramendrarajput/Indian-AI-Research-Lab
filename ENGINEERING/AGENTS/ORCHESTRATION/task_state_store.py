@@ -100,6 +100,13 @@ class SQLiteTaskStateStore:
                 """,
                 tasks,
             )
+            connection.executemany(
+                """
+                INSERT INTO task_events(task_id, agent_name, event_type, detail)
+                VALUES (?, 'orchestration-coordinator', 'STATE_PENDING', 'Schedule registered')
+                """,
+                [(task_id,) for task_id, _ in tasks],
+            )
             connection.commit()
             return None
         except Exception:
@@ -121,6 +128,14 @@ class SQLiteTaskStateStore:
                 """,
                 (idempotency_key, task_id),
             )
+            if cursor.rowcount == 1:
+                connection.execute(
+                    """
+                    INSERT INTO task_events(task_id, agent_name, event_type, detail)
+                    VALUES (?, 'orchestration-coordinator', 'STATE_RUNNING', 'Execution claimed')
+                    """,
+                    (task_id,),
+                )
         return cursor.rowcount == 1
 
     def record(
