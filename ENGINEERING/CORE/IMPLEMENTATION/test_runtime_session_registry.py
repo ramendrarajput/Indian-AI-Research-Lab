@@ -76,6 +76,32 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "maximum lifetime"):
             self.register(lease)
 
+    def test_failed_expiry_audit_insert_rolls_back_state_change(self):
+        lease = self.lease(expires_at=self.now + 10)
+        self.register(lease)
+        self.now += 11
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("""
+                CREATE TRIGGER reject_expiry_audit
+                BEFORE INSERT ON runtime_session_events
+                WHEN NEW.event_type = 'SESSION_EXPIRED'
+                BEGIN
+                    SELECT RAISE(ABORT, 'simulated expiry audit failure');
+                END
+            """)
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "simulated expiry audit failure"):
+            self.registry.is_active(session_id="session-1", principal_id="operator-1")
+        with sqlite3.connect(self.database) as connection:
+            state = connection.execute(
+                "SELECT state FROM runtime_sessions WHERE session_id=?",
+                ("session-1",),
+            ).fetchone()
+        self.assertEqual(state, ("ACTIVE",))
+        self.assertEqual(
+            [event["event_type"] for event in self.registry.list_events(session_id="session-1")],
+            ["SESSION_REGISTERED"],
+        )
+
     def test_expiry_is_persisted_and_session_cannot_be_resumed(self):
         lease = self.lease(expires_at=self.now + 10)
         self.register(lease)
