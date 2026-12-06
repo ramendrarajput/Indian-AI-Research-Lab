@@ -354,6 +354,8 @@ class OrchestrationCoordinator(EventPublisher):
         reconciled = self.task_state_store.reconcile(
             task_id=task_id, outcome=outcome, agent_name=agent_name,
             evidence_ref=evidence_ref, approval_ref=approval_ref,
+            expected_attempts=state.get("attempts", 0),
+            expected_idempotency_key=state.get("idempotency_key"),
         )
         if reconciled is None:
             raise PermissionError("Recovery denied: task state changed concurrently; refresh and re-evaluate.")
