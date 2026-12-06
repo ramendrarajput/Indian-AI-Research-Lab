@@ -269,6 +269,17 @@ The `cryptography` package is declared in the root `requirements.txt` and instal
 
 Legacy deployments that omit the controller retain the previous provider-fed, process-local revocation behavior. That compatibility mode is not authenticated or rollback-proof.
 
+### Implementation follow-up (2026-12-06)
+
+The Ed25519 verifier is now implemented and connected to the Runtime bootstrap path:
+
+- `Ed25519SnapshotVerifier` accepts a raw 32-byte public key and verifies raw Ed25519 signatures using `cryptography`. In public-key mode, `sign_for_testing_or_control_plane()` explicitly refuses to sign; the Runtime holds no private signing key through this interface.
+- The Runtime integration test generates a test-only private key outside the controller, injects only the public verifier, applies a signed revocation through the Runtime-registered Keyring, and asserts that the revoked active key cannot sign.
+- The Keyring serializes snapshot acceptance with signing/verification under its re-entrant lock. It also reads the controller's durable checkpoint before key use even when no secret provider is configured, allowing separate Keyring instances sharing the trusted checkpoint to observe accepted revocations.
+- The workflow installs the declared root `requirements.txt` dependency before running tests. The focused Ed25519 and Runtime tests are included in the existing workflow test modules.
+
+The control-plane private key is not generated, stored, or managed by this repository Runtime. Production must provision it to a separate publisher/HSM and provision only the pinned public key to Runtime. The included tests generate ephemeral private keys solely for test signing.
+
 ### Remaining security boundaries
 
 1. The SQLite checkpoint is durable across normal process restarts and serializes concurrent writers, but it is not protected from a privileged attacker who can modify or delete the database. Production deployments need filesystem/database access controls, backup, integrity monitoring, and preferably a separately protected monotonic checkpoint service.
