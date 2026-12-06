@@ -6,6 +6,7 @@ revocation merging across process restarts on the same trusted database.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
@@ -173,6 +174,35 @@ class AuthenticatedRevocationController:
             )
             connection.commit()
             return frozenset(merged)
+
+    @contextmanager
+    def key_use_transaction(self):
+        """Hold a cross-process SQLite write reservation while a key is used.
+
+        BEGIN IMMEDIATE serializes this operation with snapshot acceptance from
+        every controller instance sharing this database. The caller must perform
+        its cryptographic operation inside the context and must not do slow I/O.
+        """
+        connection = sqlite3.connect(
+            self._database, timeout=10.0, isolation_level=None,
+        )
+        try:
+            connection.execute("PRAGMA busy_timeout = 10000")
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT revoked_key_ids_json FROM provenance_revocation_checkpoint "
+                "WHERE singleton = 1"
+            ).fetchone()
+            if row is None:
+                raise RuntimeError("Revocation checkpoint is unavailable.")
+            revoked = frozenset(json.loads(row[0]))
+            yield revoked
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
 
     def revoked_key_ids(self) -> frozenset[str]:
         with sqlite3.connect(self._database, timeout=10.0) as connection:
