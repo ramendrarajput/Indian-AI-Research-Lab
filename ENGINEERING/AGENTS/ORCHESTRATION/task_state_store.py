@@ -73,6 +73,39 @@ class SQLiteTaskStateStore:
             )
         return cursor.rowcount == 1
 
+    def create_pending_batch(
+        self, tasks: list[tuple[str, str | None]],
+    ) -> str | None:
+        """Atomically register a fresh schedule; return the conflicting task ID."""
+        if not tasks or any(not task_id for task_id, _ in tasks):
+            raise ValueError("A non-empty batch of task IDs is required.")
+        task_ids = [task_id for task_id, _ in tasks]
+        if len(task_ids) != len(set(task_ids)):
+            raise ValueError("Task IDs in a batch must be unique.")
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            for task_id in task_ids:
+                exists = connection.execute(
+                    "SELECT 1 FROM task_state WHERE task_id=?", (task_id,)
+                ).fetchone()
+                if exists is not None:
+                    connection.rollback()
+                    return task_id
+            connection.executemany(
+                """
+                INSERT INTO task_state(
+                    task_id, state, attempts, idempotency_key, error, updated_at
+                ) VALUES (?, 'PENDING', 0, ?, NULL, CURRENT_TIMESTAMP)
+                """,
+                tasks,
+            )
+            connection.commit()
+            return None
+        except Exception:
+            connection.rollback()
+            raise
+
     def claim_pending(self, *, task_id: str, idempotency_key: str | None = None) -> bool:
         """Atomically claim a never-started task for its first execution attempt."""
         if not task_id:
