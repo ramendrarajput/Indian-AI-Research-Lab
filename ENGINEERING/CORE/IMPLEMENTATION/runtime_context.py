@@ -51,6 +51,8 @@ class RuntimeContext:
 
     # Single Kernel security enforcement point.
     security_manager: Any = None
+    # Signed Runtime session lease registry; injected by trusted bootstrap.
+    session_registry: Any = None
     storage_manager: Any = None
 
     state: dict[str, Any] = field(default_factory=dict)
