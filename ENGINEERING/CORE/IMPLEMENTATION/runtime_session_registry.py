@@ -204,6 +204,7 @@ class RuntimeSessionRegistry:
             raise ValueError("session_id is required.")
         if not isinstance(reason, str) or not reason.strip():
             raise ValueError("A non-empty revocation reason is required.")
+        now = self._current_time()
         with sqlite3.connect(self._database, timeout=10.0, isolation_level=None) as connection:
             connection.execute("PRAGMA busy_timeout = 10000")
             connection.execute("BEGIN IMMEDIATE")
@@ -219,7 +220,7 @@ class RuntimeSessionRegistry:
                         "event_time, lease_digest, detail) "
                         "SELECT session_id, principal_id, 'SESSION_REVOKED', ?, lease_digest, ? "
                         "FROM runtime_sessions WHERE session_id=?",
-                        (self._current_time(), reason, session_id),
+                        (now, reason, session_id),
                     )
                 connection.commit()
                 return cursor.rowcount == 1
