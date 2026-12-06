@@ -340,3 +340,11 @@ python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordi
 ```
 
 Regression coverage includes terminal-state replay rejection, immutable idempotency-key binding, and quarantine reopening rejection.
+
+## 19. Task claim identity and monotonic attempts (2026-12-06)
+
+The single-claim path now validates the registered idempotency key inside the same SQLite write transaction used to claim a PENDING task. A caller cannot claim a task using a different key from the one already registered. Task attempt counters are also monotonic: generic state updates cannot decrease the persisted attempt count.
+
+These checks close two mutation-path gaps beyond the generic state transition policy. They remain local journal guarantees; they do not make external side effects exactly-once and do not replace idempotency enforcement by downstream services.
+
+Regression tests cover claim-key mismatch rejection and attempt-counter rollback rejection.
