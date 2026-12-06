@@ -733,11 +733,22 @@ The SQLite registry provides durable local state for processes sharing the
 same trusted database. It is not distributed consensus, and it does not yet
 provide remote lease renewal, control-plane availability monitoring, key
 rotation orchestration, or atomic enforcement at every Runtime execution
-boundary. The coordinator currently stores Runtime session and Principal
-ownership in the task journal, but full lease-registry injection and
-per-task execution checkpoint integration remain a follow-up integration
-step. Do not claim that every Runtime operation is already protected by this
-registry.
+boundary. The authenticated OrchestrationCoordinator currently requires a session
+registry when created through `from_runtime_context()`. It validates the
+session/Principal binding during coordinator construction, revalidates the
+lease and SAEL authorization before each agent task, and installs a
+cooperative authority check into the task context. The task context checks
+authority before agent execution and again after the agent returns; agents
+that call cooperative checkpoints can detect revocation while running.
+The coordinator also binds durable task records to the Runtime session and
+Principal when a task state store is configured.
+
+This integration protects the coordinator-managed agent execution path; it
+does not prove that every Runtime subsystem, direct agent invocation, device
+side effect, or non-cooperative long-running operation is protected. A
+post-return check can prevent a revoked task from being reported successful,
+but cannot undo side effects already performed. Keep these boundaries explicit
+until the remaining Runtime entry points are audited and integrated.
 
 Focused tests:
 ```bash
