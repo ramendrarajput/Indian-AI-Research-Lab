@@ -54,6 +54,10 @@ class RotatingOIDCKeySet:
                 return None
             return public_key
 
+    def get(self, key_id: str, now: int):
+        """Compatibility lookup; returns only keys valid at the supplied time."""
+        return self.resolve(key_id, now)
+
     def key_ids(self) -> tuple[str, ...]:
         with self._lock:
             return tuple(sorted(self._keys))
