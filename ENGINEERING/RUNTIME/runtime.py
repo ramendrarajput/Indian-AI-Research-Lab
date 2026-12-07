@@ -198,6 +198,10 @@ class Runtime:
         if self._protected_boot_manager is not None:
             if not self._protected_booted:
                 raise RuntimeError("Protected Runtime must be booted before execution.")
+            identity = getattr(agent, "identity", None)
+            agent_uid = getattr(identity, "uid", None)
+            if self._registered_agents.get(agent_uid) is not agent:
+                raise PermissionError("Protected Runtime can execute only the exact registered Agent instance.")
             return self._protected_boot_manager.execute_agent(
                 agent=agent, observation=observation, objective=objective,
             )
@@ -225,21 +229,32 @@ class Runtime:
 
     @property
     def statistics(self):
-
+        if self._protected_boot_manager is not None and self.context is not None:
+            return {
+                "state": getattr(getattr(self.context, "runtime_kernel", None), "state", None).name
+                if getattr(getattr(self.context, "runtime_kernel", None), "state", None) is not None
+                else "unknown",
+                "runtime": self.context.statistics(),
+            }
         return self.kernel.statistics()
 
     # -------------------------------------------------------------------------
 
     @property
     def is_ready(self):
-
+        if self._protected_boot_manager is not None:
+            kernel = getattr(self.context, "runtime_kernel", None)
+            state = getattr(kernel, "state", None)
+            return getattr(state, "name", None) in {"INITIALIZED", "RUNNING"}
         return self.kernel.is_ready
 
     # -------------------------------------------------------------------------
 
     @property
     def is_running(self):
-
+        if self._protected_boot_manager is not None:
+            kernel = getattr(self.context, "runtime_kernel", None)
+            return bool(getattr(kernel, "is_running", False))
         return self.kernel.is_running
 
     # =========================================================================
