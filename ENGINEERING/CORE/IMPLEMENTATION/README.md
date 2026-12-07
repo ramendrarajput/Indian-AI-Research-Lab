@@ -759,3 +759,29 @@ The helper does not persist or cache assertions and never logs them.
 Focused tests: `test_deployment_bootstrap.py` cover exact BootManager
 contract composition, invalid session IDs, invalid authenticated session
 bindings, and assertion-provider failure.
+
+
+## Pinned-key OIDC JWT authenticator
+
+`oidc_jwt_authenticator.py` adds `PinnedKeyOIDCAuthenticator`, a compact
+JWT assertion verifier that accepts only RS256, ES256, or EdDSA and only
+explicitly configured key IDs/public keys. It verifies the cryptographic
+signature before trusting claims, then enforces exact issuer, configured
+audience, expiry/not-before/issued-at bounds, required `jti`, and a
+deployment-supplied nonce validator. A replay guard consumes each
+(issuer, jti) pair once.
+
+The included `OIDCReplayGuard` is intentionally process-local and
+thread-safe for deterministic development/testing only. Production deployments
+MUST inject a shared durable replay store with atomic consume semantics, and a
+nonce validator backed by the application's trusted authorization transaction.
+This adapter does not perform OIDC discovery, JWKS retrieval/rotation,
+authorization-code exchange, TLS transport, or token introspection. Key
+distribution and rotation remain deployment responsibilities. Do not use
+untrusted remote key URLs or dynamically trust a token-provided key.
+
+Focused tests cover valid EdDSA signatures, replay rejection, wrong audience,
+expired tokens, invalid nonce, and malformed assertions. The tests do not
+constitute a complete provider certification suite; RSA/EC key rotation,
+clock-skew policy, durable replay infrastructure, and production OIDC flows
+require deployment integration tests.
