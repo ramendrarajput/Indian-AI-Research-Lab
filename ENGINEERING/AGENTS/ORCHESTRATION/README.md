@@ -710,3 +710,40 @@ bootstrap contract. This is an integration gap, not a completed security
 guarantee. The next code change must implement the designated composition
 root and prove it with end-to-end tests rather than merely adding another
 authorization callback.
+
+
+### Scoped Agent capability verification at the Orchestrator boundary
+
+The Core Implementation `Orchestrator` now accepts an optional
+Runtime-bound `AgentCapabilityService` when constructed through
+`Orchestrator.from_runtime_context()`. When that service is present, the
+execution stage requires a capability token and verifies it against:
+
+- the canonical `agent.identity.uid` (not the display name);
+- the fixed Kernel action `agent.execute`; and
+- the exact resource supplied to the trusted Runtime Orchestrator factory.
+
+Capability verification occurs before the agent executor is entered. The
+Orchestrator's cooperative cancellation checkpoint also re-verifies the same
+token, live Runtime session, and current SAEL decision. A missing token,
+malformed/expired token, scope mismatch, session revocation, or policy denial
+blocks the protected execution path. The capability signing authority remains
+deployment-owned and is not passed to Agents.
+
+The existing SAEL authorizer remains active as a separate check. A capability
+does not replace policy evaluation, and the capability service is not
+automatically created by RuntimeBuilder: trusted deployment bootstrap must
+bind it explicitly with `RuntimeContext.bind_agent_capabilities(authority=...)`.
+
+The capability argument is currently an explicit
+`execute_pipeline(agent, capability_token=...)` input. The public
+`ENGINEERING/RUNTIME/Runtime` entry point has **not** yet been migrated to
+the Core Implementation Runtime composition root and does not yet issue or
+forward this token. Therefore this increment protects only Core Orchestrator
+instances whose Runtime context has the capability service bound; it does not
+establish universal enforcement across every BRAHMA execution path.
+
+Regression coverage has been added for missing capability, successful scoped
+use, Agent identity mismatch, and current-policy revocation after token
+issuance. CI status must be checked against the workflow run for the exact
+test commit before this increment is marked verified.
