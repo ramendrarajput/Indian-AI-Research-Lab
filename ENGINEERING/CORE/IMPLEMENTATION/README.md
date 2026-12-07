@@ -1028,3 +1028,21 @@ operation dispatch. Those remain separate integration milestones.
 Tests:
 - `test_oidc_runtime_auth.py`
 - `test_oidc_jwt_authenticator.py` (SQLite persistence and expiry)
+
+
+## OIDC authentication to protected Runtime bootstrap integration
+
+`test_protected_bootstrap_oidc_integration.py` covers the composition seam
+from the configured OIDC authentication stack through
+`TrustedPrincipalBoundary.authenticate_and_issue_lease()` and
+`ProtectedRuntimeBootstrapProvider`. It checks that the authenticated
+Principal ID is bound to the issued Runtime lease, that permissions come from
+the trusted resolver, and that replayed or malformed assertions do not yield
+bootstrap inputs.
+
+This test stops at the exact bootstrap input contract. It does **not** boot
+`Runtime.from_protected_bootstrap()`, register a live session, dispatch an
+Agent operation, or exercise shutdown/revocation. Those require the repository's
+deployment-owned signing and registry fixtures and remain a separate end-to-end
+test. Do not treat a valid bootstrap dictionary as proof that a protected
+Runtime has started.
