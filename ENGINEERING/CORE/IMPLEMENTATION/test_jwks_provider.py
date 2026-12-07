@@ -2,6 +2,7 @@
 import base64
 import unittest
 from cryptography.hazmat.primitives.asymmetric import ed25519
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from ENGINEERING.CORE.IMPLEMENTATION.jwks_provider import (
     JWKSProviderError, TrustedJWKSProvider,
@@ -15,7 +16,7 @@ def enc(raw):
 class TrustedJWKSTests(unittest.TestCase):
     def setUp(self):
         self.private = ed25519.Ed25519PrivateKey.generate()
-        self.raw = self.private.public_key().public_bytes_raw()
+        self.raw = self.private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
         self.calls = []
         self.now = 100
         self.document = {"keys": [{
