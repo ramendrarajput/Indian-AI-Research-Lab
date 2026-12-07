@@ -628,3 +628,35 @@ The end-to-end test is now committed, but its CI workflow has not yet returned a
 result. Passing this test would validate the protected Core BootManager path
 only; the separate public `ENGINEERING/RUNTIME/Runtime` facade remains outside
 this integration and still requires a compatibility migration.
+
+
+## Public Runtime protected-facade migration
+
+The public `ENGINEERING/RUNTIME/Runtime` facade now supports an explicit
+protected construction path:
+
+```python
+runtime = Runtime.from_protected_bootstrap(
+    session_registry=trusted_registry,
+    session_lease=signed_lease,
+    session_signature=lease_signature,
+    authenticated_principal=trusted_principal,
+    capability_authority=deployment_capability_authority,
+    security_manager=kernel_security_manager,
+    execution_resource="resource:brahma-agent-execution",
+)
+```
+
+The protected facade delegates boot, Agent dispatch, and shutdown to the Core
+`BootManager`. The Core RuntimeContext and its Runtime Kernel remain the
+source of truth for this path. Public `Runtime.execute()` requires the exact
+Agent instance to have been registered through the facade, then delegates to
+`BootManager.execute_agent()`; it does not invoke the legacy Orchestrator
+directly. Existing `Runtime()` construction remains the legacy compatibility
+path and is not implicitly upgraded to protected mode.
+
+Focused facade tests cover delegation, unbooted dispatch rejection, registered
+Agent enforcement, shutdown delegation, and preservation of the default legacy
+constructor. The public facade still owns a separate legacy Kernel and global
+legacy context in its default mode; callers must opt into
+`Runtime.from_protected_bootstrap()` to use the protected Core lifecycle.
