@@ -15,6 +15,24 @@ except ImportError:  # Direct execution from this directory.
     from security_manager import Principal
 
 
+
+
+@dataclass(frozen=True, slots=True)
+class AuthenticatedRuntimeSession:
+    """Trusted Principal and its matching signed lease for Runtime bootstrap."""
+
+    principal: Principal
+    lease: object
+    signature: bytes
+
+
+class RuntimeLeaseIssuer(Protocol):
+    """Trusted control-plane lease issuer."""
+
+    def issue(self, *, session_id: str, principal_id: str,
+              lifetime_seconds: int = 900) -> tuple[object, bytes]: ...
+
+
 class AuthenticationError(RuntimeError):
     """Raised when identity verification or trusted mapping fails."""
 
@@ -115,3 +133,40 @@ class TrustedPrincipalBoundary:
             if isinstance(exc, AuthenticationError):
                 raise
             raise AuthenticationError("Trusted identity verification failed") from exc
+
+
+    def authenticate_and_issue_lease(
+        self,
+        assertion: object,
+        *,
+        session_id: str,
+        lease_issuer: RuntimeLeaseIssuer,
+        lifetime_seconds: int = 900,
+    ) -> AuthenticatedRuntimeSession:
+        """Authenticate then issue a lease bound to that exact Principal/session."""
+        if (not isinstance(session_id, str) or not session_id.strip()
+                or session_id != session_id.strip()):
+            raise AuthenticationError("Runtime session ID must be normalized and non-empty")
+        if not callable(getattr(lease_issuer, "issue", None)):
+            raise TypeError("lease_issuer must implement issue()")
+        principal = self.authenticate(assertion)
+        try:
+            lease, signature = lease_issuer.issue(
+                session_id=session_id,
+                principal_id=principal.principal_id,
+                lifetime_seconds=lifetime_seconds,
+            )
+            if (getattr(lease, "session_id", None) != session_id
+                    or getattr(lease, "principal_id", None) != principal.principal_id
+                    or not isinstance(signature, bytes) or not signature):
+                raise AuthenticationError("Issued lease does not match authenticated Runtime identity")
+            return AuthenticatedRuntimeSession(principal, lease, signature)
+        except Exception as exc:
+            try:
+                self._audit_sink(principal.principal_id, "runtime-lease", False,
+                                 type(exc).__name__)
+            except Exception:
+                pass
+            if isinstance(exc, AuthenticationError):
+                raise
+            raise AuthenticationError("Trusted Runtime lease issuance failed") from exc
