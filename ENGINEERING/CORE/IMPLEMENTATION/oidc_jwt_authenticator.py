@@ -81,7 +81,7 @@ class PinnedKeyOIDCAuthenticator:
         if isinstance(leeway_seconds, bool) or not isinstance(leeway_seconds, int) or not 0 <= leeway_seconds <= 300:
             raise ValueError("leeway_seconds must be between 0 and 300")
         self._issuer, self._audience = issuer, audience
-        self._keys = dict(public_keys)
+        self._keys = public_keys  # May be a deployment-managed rotating key set with get(kid, now).
         self._clock, self._replay_guard = clock, replay_guard
         self._nonce_validator = nonce_validator
         self._leeway = leeway_seconds
@@ -124,7 +124,7 @@ class PinnedKeyOIDCAuthenticator:
         algorithm, key_id = header.get("alg"), header.get("kid")
         if algorithm not in {"RS256", "ES256", "EdDSA"} or not isinstance(key_id, str):
             raise AuthenticationError("JWT algorithm or key identifier is unsupported")
-        key = self._keys.get(key_id)
+        try:\n            key = self._keys.get(key_id, now)\n        except TypeError:\n            key = self._keys.get(key_id)
         if key is None:
             raise AuthenticationError("JWT key identifier is not trusted")
         self._verify_signature(key, algorithm, (parts[0] + "." + parts[1]).encode("ascii"), _decode_segment(parts[2]))
