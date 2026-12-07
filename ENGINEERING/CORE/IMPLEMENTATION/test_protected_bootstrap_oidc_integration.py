@@ -1,0 +1,125 @@
+"""Integration test: OIDC Principal boundary into protected bootstrap contract."""
+import base64
+import json
+import os
+import tempfile
+import unittest
+from types import SimpleNamespace
+
+from cryptography.hazmat.primitives.asymmetric import ed25519
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+from ENGINEERING.CORE.IMPLEMENTATION.deployment_bootstrap import ProtectedRuntimeBootstrapProvider
+from ENGINEERING.CORE.IMPLEMENTATION.oidc_runtime_auth import create_oidc_authentication_stack
+
+
+def b64(raw):
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+def segment(value):
+    return b64(json.dumps(value, separators=(",", ":")).encode())
+
+
+class LeaseIssuer:
+    def issue(self, *, session_id, principal_id, lifetime_seconds=900):
+        return SimpleNamespace(session_id=session_id, principal_id=principal_id), b"test-signature"
+
+
+class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        self.now = 1000
+        self.private = ed25519.Ed25519PrivateKey.generate()
+        public_raw = self.private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        self.jwks = {"keys": [{
+            "kty": "OKP", "crv": "Ed25519", "kid": "bootstrap-key",
+            "alg": "EdDSA", "use": "sig", "key_ops": ["verify"], "x": b64(public_raw),
+        }]}
+        self.metadata = {
+            "issuer": "https://issuer.example",
+            "jwks_uri": "https://keys.example/jwks",
+            "id_token_signing_alg_values_supported": ["EdDSA"],
+        }
+        self.temp = tempfile.TemporaryDirectory()
+        self.db = os.path.join(self.temp.name, "replay.sqlite3")
+        self.audit = []
+        def fetch(uri):
+            if uri.endswith("/.well-known/openid-configuration"):
+                return self.metadata
+            if uri == "https://keys.example/jwks":
+                return self.jwks
+            raise AssertionError("Unexpected outbound URL: " + uri)
+        self.stack = create_oidc_authentication_stack(
+            issuer="https://issuer.example",
+            audience="brahma-runtime",
+            discovery_uri="https://issuer.example/.well-known/openid-configuration",
+            allowed_hosts={"issuer.example", "keys.example"},
+            replay_database=self.db,
+            fetch_json=fetch,
+            clock=lambda: self.now,
+            nonce_validator=lambda value: value == "expected-nonce",
+            map_principal_id=lambda identity: "principal:" + identity.subject,
+            resolve_permissions=lambda principal_id: frozenset({"runtime.execute"}),
+            audit_sink=lambda *entry: self.audit.append(entry),
+            leeway_seconds=0,
+        )
+        claims = {
+            "iss": "https://issuer.example", "sub": "subject-7",
+            "aud": "brahma-runtime", "iat": 990, "nbf": 990, "exp": 1100,
+            "jti": "assertion-unique", "nonce": "expected-nonce",
+        }
+        signing = segment({"alg": "EdDSA", "kid": "bootstrap-key", "typ": "JWT"}) + "." + segment(claims)
+        self.assertion = signing + "." + b64(self.private.sign(signing.encode("ascii")))
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def provider(self, assertion=None):
+        class Registry:
+            def register(self, *args, **kwargs):
+                pass
+        class CapabilityAuthority:
+            def sign(self, payload):
+                return b"capability-signature"
+        class SecurityManager:
+            def initialize(self):
+                pass
+            def health(self):
+                return "healthy"
+            def authorize(self, request):
+                return True
+        return ProtectedRuntimeBootstrapProvider(
+            assertion_supplier=lambda: self.assertion if assertion is None else assertion,
+            principal_boundary=self.stack.principal_boundary,
+            lease_issuer=LeaseIssuer(),
+            session_registry=Registry(),
+            capability_authority=CapabilityAuthority(),
+            execution_resource="brahma:runtime:primary",
+            security_manager=SecurityManager(),
+            session_id_factory=lambda: "session-oidc-test",
+        )
+
+    def test_valid_oidc_assertion_builds_matching_protected_bootstrap_contract(self):
+        result = self.provider()()
+        principal = result["authenticated_principal"]
+        lease = result["session_lease"]
+        self.assertEqual(principal.principal_id, "principal:subject-7")
+        self.assertEqual(principal.permissions, frozenset({"runtime.execute"}))
+        self.assertEqual(lease.principal_id, principal.principal_id)
+        self.assertEqual(lease.session_id, "session-oidc-test")
+        self.assertEqual(result["session_signature"], b"test-signature")
+
+    def test_replayed_assertion_never_returns_second_bootstrap_contract(self):
+        provider = self.provider()
+        provider()
+        with self.assertRaises(Exception):
+            provider()
+
+    def test_invalid_assertion_fails_before_bootstrap_contract_is_returned(self):
+        provider = self.provider("not-a-jwt")
+        with self.assertRaises(Exception):
+            provider()
+
+
+if __name__ == "__main__":
+    unittest.main()
