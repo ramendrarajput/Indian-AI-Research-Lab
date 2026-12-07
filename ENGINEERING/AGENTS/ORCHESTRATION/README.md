@@ -580,3 +580,18 @@ Lease contract version 1 is not accepted by the v2 canonicalizer. Existing
 SQLite rows are retained for audit/migration, but they are not silently
 upgraded into authenticated v2 leases. Deployments must explicitly reissue
 leases through the trusted control plane.
+
+### Coordinator Principal binding to trusted Runtime
+
+`OrchestrationCoordinator.from_runtime_context()` now treats its `principal`
+argument as a consistency assertion only. The authoritative Principal must
+already be present as `runtime_context.authenticated_principal`, populated by
+trusted Runtime bootstrap. Both canonical Principal ID and permissions must
+match; otherwise coordinator binding fails closed. The authorization closure
+captures the Runtime-owned Principal, preventing a caller from substituting a
+different authenticated Principal at coordinator construction.
+
+This change applies to `OrchestrationCoordinator`; other orchestration entry
+points (including the higher-level `Orchestrator`) require their own equivalent
+Runtime Principal binding review before being considered covered. Regression
+coverage and CI verification for this change are pending.
