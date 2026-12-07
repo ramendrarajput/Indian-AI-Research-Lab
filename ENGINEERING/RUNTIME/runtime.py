@@ -39,6 +39,7 @@ from ENGINEERING.MEMORY.memory_type import MemoryType
 from .runtime_kernel import RuntimeKernel
 from ..AGENTS.ORCHESTRATION.orchestrator import Orchestrator
 from ENGINEERING.CORE.RUNTIME.runtime_metadata import runtime_metadata
+from ENGINEERING.CORE.IMPLEMENTATION.boot_manager import BootManager
 
 
 # =============================================================================
@@ -54,13 +55,21 @@ class Runtime:
 
     # -------------------------------------------------------------------------
 
-    def __init__(self) -> None:
+    def __init__(self, *, protected_boot_manager: BootManager | None = None) -> None:
+        self._protected_boot_manager = protected_boot_manager
+        self._protected_booted = False
+        self._registered_agents: dict[str, Any] = {}
 
         self.kernel = RuntimeKernel()
 
-        self.context = runtime_context 
+        self.context = runtime_context
 
         self.context.memory = runtime_memory
+
+    @classmethod
+    def from_protected_bootstrap(cls, **bootstrap_inputs) -> "Runtime":
+        """Create the public facade over a deployment-configured protected BootManager."""
+        return cls(protected_boot_manager=BootManager(**bootstrap_inputs))
 
     # =========================================================================
     # Boot
@@ -70,6 +79,15 @@ class Runtime:
         """
         Boot Project BRAHMA.
         """
+
+        if self._protected_boot_manager is not None:
+            self._protected_boot_manager.boot()
+            context = self._protected_boot_manager.runtime
+            if context is None:
+                raise RuntimeError("Protected BootManager completed without a RuntimeContext.")
+            self.context = context
+            self._protected_booted = True
+            return context
 
         context = self.kernel.boot()
 
@@ -88,6 +106,15 @@ class Runtime:
         Start runtime execution.
         """
 
+        if self._protected_boot_manager is not None:
+            if not self._protected_booted:
+                raise RuntimeError("Protected Runtime must be booted before start().")
+            # BootManager starts its Kernel only after security bindings succeed.
+            # Preserve the public start() call as an idempotent compatibility step.
+            if not self.context.runtime_kernel.is_running:
+                self.context.runtime_kernel.start()
+            return
+
         self.kernel.start()
 
     # =========================================================================
@@ -98,6 +125,13 @@ class Runtime:
         """
         Shutdown Runtime.
         """
+        if self._protected_boot_manager is not None:
+            self._protected_boot_manager.shutdown()
+            self._protected_booted = False
+            runtime_metadata.record_shutdown()
+            runtime("Project BRAHMA Protected Runtime Shutdown Complete.")
+            return
+
         self.kernel.stop()
 
         runtime_metadata.record_shutdown()
@@ -124,11 +158,25 @@ class Runtime:
         Register an Agent with the Runtime.
         """
 
+        if self._protected_boot_manager is not None:
+            identity = getattr(agent, "identity", None)
+            agent_uid = getattr(identity, "uid", None)
+            if not isinstance(agent_uid, str) or not agent_uid.strip():
+                raise ValueError("Protected Runtime requires AgentIdentity.uid.")
+            if agent_uid in self._registered_agents:
+                raise ValueError("Agent UID is already registered.")
+            self._registered_agents[agent_uid] = agent
+            return
+
         self.kernel.register_agent(agent)
 
     # -------------------------------------------------------------------------
 
     def unregister_agent(self, agent_uid: str):
+
+        if self._protected_boot_manager is not None:
+            self._registered_agents.pop(agent_uid, None)
+            return
 
         self.kernel.unregister_agent(agent_uid)
 
@@ -146,6 +194,13 @@ class Runtime:
         """
         Execute one complete cognitive cycle.
         """
+
+        if self._protected_boot_manager is not None:
+            if not self._protected_booted:
+                raise RuntimeError("Protected Runtime must be booted before execution.")
+            return self._protected_boot_manager.execute_agent(
+                agent=agent, observation=observation, objective=objective,
+            )
 
         if not self.kernel.is_running:
 
