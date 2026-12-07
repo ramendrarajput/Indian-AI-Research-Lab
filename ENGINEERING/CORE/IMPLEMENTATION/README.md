@@ -785,3 +785,40 @@ expired tokens, invalid nonce, and malformed assertions. The tests do not
 constitute a complete provider certification suite; RSA/EC key rotation,
 clock-skew policy, durable replay infrastructure, and production OIDC flows
 require deployment integration tests.
+
+
+## Durable OIDC replay protection and verification-key rotation
+
+`sqlite_oidc_replay_guard.py` provides `SQLiteOIDCReplayGuard`, a
+file-backed replay guard. It uses a composite primary key on (issuer, jti),
+`BEGIN IMMEDIATE`, expiry cleanup, and atomic insert to ensure only one
+consumer succeeds across separate guard instances sharing the same SQLite
+database. In-memory SQLite is rejected. Production deployments must use a
+shared database on storage with reliable SQLite locking; a distributed
+deployment spanning hosts should use a database/service with documented
+cross-host transaction semantics rather than assuming a local SQLite file is
+shared.
+
+`rotating_oidc_key_set.py` provides an atomic, thread-safe configured key
+snapshot with per-key not-before/not-after bounds. Planned rotation installs
+old and new keys together for an overlap window, then atomically removes the
+retired key after all corresponding assertions have expired. No JWKS fetch,
+discovery, or trust-on-first-use behavior is implemented. Key material and
+rotation schedule remain deployment-owned.
+
+`PinnedKeyOIDCAuthenticator` now accepts either a static mapping of key IDs
+to public keys or a key-set object exposing `get(key_id, now)`. The key set
+must be provisioned through a trusted deployment channel. The authenticator
+uses its trusted clock to resolve the key's validity window before signature
+verification.
+
+Focused tests:
+- `test_sqlite_oidc_replay_guard.py`: shared guard instances, concurrent
+  single-winner consumption, expiry cleanup, and memory-database rejection.
+- `test_rotating_oidc_key_set.py`: overlap, validity bounds, atomic retirement,
+  invalid replacement rollback, and unknown key rejection.
+
+The SQLite replay guard is durable within its configured database but is not
+a substitute for a managed distributed replay service in multi-host
+production. Backups, retention, database permissions, high availability,
+and cross-region consistency remain deployment responsibilities.
