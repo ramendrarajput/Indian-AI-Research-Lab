@@ -60,12 +60,9 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
         )
 
     def test_startup_failure_revokes_registered_session_and_never_starts_kernel(self):
-        def fail_startup(context):
-            raise RuntimeError("simulated startup sequence failure")
-
         with patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.StartupSequence") as startup, \
              patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.ShutdownSequence") as shutdown:
-            startup.return_value.execute.side_effect = fail_startup
+            startup.return_value.execute.side_effect = RuntimeError("simulated startup sequence failure")
             with self.assertRaisesRegex(RuntimeError, "simulated startup sequence failure"):
                 self.manager.boot()
             shutdown.return_value.execute.assert_called_once()
@@ -81,7 +78,9 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
         with patch(
             "ENGINEERING.CORE.IMPLEMENTATION.boot_manager.Orchestrator.from_runtime_context",
             side_effect=RuntimeError("simulated security binding failure"),
-        ), patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.ShutdownSequence"):
+        ), patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.StartupSequence") as startup, \\
+             patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.ShutdownSequence"):
+            startup.return_value.execute.side_effect = lambda: self.manager.context.security_manager.initialize()
             with self.assertRaisesRegex(RuntimeError, "simulated security binding failure"):
                 self.manager.boot()
 
