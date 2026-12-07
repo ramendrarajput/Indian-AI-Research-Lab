@@ -38,10 +38,15 @@ class CoordinationResult:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
+_TRUSTED_RUNTIME_BINDING = object()
+
+
 class OrchestrationCoordinator(EventPublisher):
     """Coordinates registered agents; every execution is gated by SAEL."""
 
-    def __init__(self, *, execution_authorizer: Callable[..., Any] | None = None, approval_verifier: Callable[..., Any] | None = None, recovery_evidence_verifier: Callable[..., Any] | None = None, recovery_approval_verifier: Callable[..., Any] | None = None, recovery_authorizer: Callable[..., Any] | None = None, event_bus: Any = None, task_state_store: SQLiteTaskStateStore | None = None) -> None:
+    def __init__(self, *, execution_authorizer: Callable[..., Any] | None = None, approval_verifier: Callable[..., Any] | None = None, recovery_evidence_verifier: Callable[..., Any] | None = None, recovery_approval_verifier: Callable[..., Any] | None = None, recovery_authorizer: Callable[..., Any] | None = None, event_bus: Any = None, task_state_store: SQLiteTaskStateStore | None = None, _runtime_binding_token: object | None = None) -> None:
+        if execution_authorizer is not None and _runtime_binding_token is not _TRUSTED_RUNTIME_BINDING:
+            raise PermissionError("Execution authorizers may only be installed by trusted Runtime bootstrap.")
         super().__init__(source='universal-agent.coordinator')
         if event_bus is not None:
             self.attach_bus(event_bus)
@@ -114,6 +119,7 @@ class OrchestrationCoordinator(EventPublisher):
             recovery_authorizer=recovery_authorizer,
             event_bus=getattr(runtime_context, 'event_bus', None),
             task_state_store=task_state_store,
+            _runtime_binding_token=_TRUSTED_RUNTIME_BINDING,
         )
         coordinator.authorization_resource_prefix = resource.rstrip('/')
         session_id = getattr(getattr(runtime_context, "metadata", None), "session_id", "")
