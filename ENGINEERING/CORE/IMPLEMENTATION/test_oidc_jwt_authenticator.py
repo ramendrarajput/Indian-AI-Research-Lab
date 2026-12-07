@@ -3,7 +3,10 @@ import base64
 import json
 import unittest
 
-from cryptography.hazmat.primitives.asymmetric import ed25519
+from cryptography.hazmat.primitives.asymmetric import ed25519, rsa, ec
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding
+from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
 from ENGINEERING.CORE.IMPLEMENTATION.oidc_jwt_authenticator import (
     OIDCReplayGuard, PinnedKeyOIDCAuthenticator,
@@ -68,6 +71,36 @@ class PinnedKeyOIDCTests(unittest.TestCase):
             self.auth.authenticate(self.token(nonce="wrong"))
 
     def test_unknown_key_id_is_rejected(self):
+        with self.assertRaises(AuthenticationError):
+            self.auth.authenticate(self.token())
+
+
+    def test_rs256_signed_assertion_is_accepted(self):
+        private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.auth._keys = {"key-1": private.public_key()}
+        claims = {"iss":"https://issuer.example","sub":"rsa-user","aud":"brahma-runtime","iat":990,"nbf":990,"exp":1100,"jti":"rsa-1","nonce":"nonce-ok"}
+        header = {"alg":"RS256","kid":"key-1","typ":"JWT"}
+        signing = b64(header)+"."+b64(claims)
+        sig = private.sign(signing.encode(), padding.PKCS1v15(), hashes.SHA256())
+        token = signing+"."+base64.urlsafe_b64encode(sig).rstrip(b"=").decode()
+        self.assertEqual(self.auth.authenticate(token).subject,"rsa-user")
+
+    def test_es256_signed_assertion_is_accepted(self):
+        private = ec.generate_private_key(ec.SECP256R1())
+        self.auth._keys = {"key-1": private.public_key()}
+        claims = {"iss":"https://issuer.example","sub":"ec-user","aud":"brahma-runtime","iat":990,"nbf":990,"exp":1100,"jti":"ec-1","nonce":"nonce-ok"}
+        header = {"alg":"ES256","kid":"key-1","typ":"JWT"}
+        signing = b64(header)+"."+b64(claims)
+        der = private.sign(signing.encode(), ec.ECDSA(hashes.SHA256()))
+        r, s = decode_dss_signature(der)
+        sig = r.to_bytes(32,"big")+s.to_bytes(32,"big")
+        token = signing+"."+base64.urlsafe_b64encode(sig).rstrip(b"=").decode()
+        self.assertEqual(self.auth.authenticate(token).subject,"ec-user")
+
+    def test_rotating_key_set_rejects_key_outside_validity_window(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.rotating_oidc_key_set import RotatingOIDCKeySet
+        keys = RotatingOIDCKeySet({"key-1": (self.public, 1100, 1200)})
+        self.auth._keys = keys
         with self.assertRaises(AuthenticationError):
             self.auth.authenticate(self.token())
 
