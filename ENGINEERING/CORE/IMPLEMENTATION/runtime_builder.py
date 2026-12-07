@@ -24,7 +24,7 @@ class RuntimeBuilder:
     def build(
         self, *, session_registry=None, authority_database: str | Path | None = None,
         session_lease=None, session_signature: bytes | None = None,
-        session_id: str | None = None,
+        authenticated_principal=None, session_id: str | None = None,
     ) -> RuntimeContext:
         """Build Runtime services and optionally bind a shared authority journal.
 
@@ -42,6 +42,7 @@ class RuntimeBuilder:
             context, session_registry=session_registry,
             authority_database=authority_database,
             session_lease=session_lease, session_signature=session_signature,
+            authenticated_principal=authenticated_principal,
         )
         self._build_configuration(context)
         self._build_registries(context)
@@ -57,11 +58,12 @@ class RuntimeBuilder:
     def _bind_authority_storage(
         self, context: RuntimeContext, *, session_registry,
         authority_database: str | Path | None,
-        session_lease, session_signature: bytes | None,
+        session_lease, session_signature: bytes | None, authenticated_principal,
     ) -> None:
         """Bind Session Registry and Task State Store to one SQLite file."""
         if session_registry is None:
-            if authority_database is not None or session_lease is not None or session_signature is not None:
+            if (authority_database is not None or session_lease is not None or session_signature is not None
+                    or authenticated_principal is not None):
                 raise ValueError("Authority database and signed lease require an injected trusted session_registry.")
             return
         database = getattr(session_registry, "database", None)
@@ -80,11 +82,17 @@ class RuntimeBuilder:
             raise ValueError("Session Registry and Task State Store must use the same SQLite database file.")
         from ENGINEERING.AGENTS.ORCHESTRATION.task_state_store import SQLiteTaskStateStore
         from ENGINEERING.CORE.IMPLEMENTATION.runtime_session_registry import RuntimeSessionLease
+        from ENGINEERING.CORE.IMPLEMENTATION.security_manager import Principal
         if not isinstance(session_lease, RuntimeSessionLease) or not isinstance(session_signature, bytes):
             raise PermissionError("Runtime bootstrap requires a signed RuntimeSessionLease from the trusted control plane.")
+        if not isinstance(authenticated_principal, Principal) or not authenticated_principal.authenticated:
+            raise PermissionError("Runtime bootstrap requires a trusted authenticated Principal.")
+        if authenticated_principal.principal_id != session_lease.principal_id:
+            raise PermissionError("Authenticated Principal must match the signed Runtime lease Principal.")
         if session_lease.session_id != context.metadata.session_id:
             raise PermissionError("Signed Runtime lease session_id must match the Runtime instance session_id.")
         session_registry.register(session_lease, session_signature)
+        context.authenticated_principal = authenticated_principal
         context.session_registry = session_registry
         context.task_state_store = SQLiteTaskStateStore(database)
 
