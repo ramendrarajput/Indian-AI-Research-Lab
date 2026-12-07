@@ -70,6 +70,7 @@ class BootManager:
         if self._secure_bootstrap and not all(value is not None for value in (
             session_registry, session_lease, session_signature,
             authenticated_principal, capability_authority, execution_resource,
+            security_manager,
         )):
             raise ValueError(
                 "Protected Runtime bootstrap requires a signed session registry, "
@@ -227,8 +228,6 @@ class BootManager:
         )
         orchestrator.initialize(observation=observation, objective=objective)
         return orchestrator.execute_pipeline(agent, capability_token=token)
-
-    # =========================================================================
 
     # =========================================================================
 
