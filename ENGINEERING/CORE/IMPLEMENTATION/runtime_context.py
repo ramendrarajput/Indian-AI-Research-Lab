@@ -51,6 +51,8 @@ class RuntimeContext:
 
     # Single Kernel security enforcement point.
     security_manager: Any = None
+    # Principal returned by the trusted authentication boundary; never inferred from Runtime input.
+    authenticated_principal: Any = None
     # Signed Runtime session lease registry; injected by trusted bootstrap.
     session_registry: Any = None
     # Durable task journal; shares the Session Registry database when bound.
