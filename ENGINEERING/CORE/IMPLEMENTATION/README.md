@@ -875,3 +875,34 @@ cannot enforce behavior hidden inside that callback.
 Regression tests: `test_jwks_provider.py`. Tests use a fake transport and do
 not make live identity-provider requests. Passing these tests is not an
 OIDC provider certification.
+
+
+## OIDC Discovery metadata and JWKS trust binding
+
+`TrustedOIDCDiscovery` in `jwks_provider.py` adds a deployment-configured
+Discovery metadata boundary. The discovery URL, expected issuer and allowed
+host set are fixed by trusted deployment configuration. The metadata issuer
+must exactly equal the configured issuer; its `jwks_uri` must use HTTPS and
+its hostname must belong to the explicit allow-list. The resulting provider
+is compatible with `PinnedKeyOIDCAuthenticator` through the
+`resolve(key_id, now)` contract.
+
+This prevents a metadata document from silently changing the issuer identity
+or redirecting key trust to an arbitrary host at the application-policy layer.
+The injected transport remains responsible for TLS certificate verification,
+redirect restrictions (including cross-origin redirects), response-size
+limits, timeouts and safe JSON parsing. It must not automatically follow a
+redirect to an unapproved host. The module does not perform DNS/IP-range
+validation or defend against a malicious deployment-supplied allow-list.
+
+Discovery metadata is refreshed using a configured bounded TTL. This initial
+implementation does not parse HTTP Cache-Control/ETag headers, validate every
+optional OIDC metadata field, or implement provider revocation feeds. Keep the
+configured issuer independently pinned in the JWT authenticator; do not derive
+it from token claims or untrusted metadata. A provider compromise response
+must be handled by deployment policy, including explicit removal/disablement
+of the configured provider or keys.
+
+Tests: `test_jwks_provider.py` covers issuer mismatch, unapproved JWKS host,
+HTTP JWKS URI rejection and successful metadata-to-JWKS resolution using a
+fake transport. These tests do not certify a live provider or its HTTP stack.
