@@ -1046,3 +1046,17 @@ Agent operation, or exercise shutdown/revocation. Those require the repository's
 deployment-owned signing and registry fixtures and remain a separate end-to-end
 test. Do not treat a valid bootstrap dictionary as proof that a protected
 Runtime has started.
+
+
+## Protected Runtime facade lifecycle and dispatch tests
+
+`test_protected_runtime_facade_integration.py` exercises the public
+`Runtime.from_protected_bootstrap()` facade against a controlled BootManager
+test double. It verifies boot-before-start, protected dispatch delegation,
+exact registered Agent instance enforcement, and shutdown delegation.
+
+This test validates the facade contract only. It does not prove that the real
+BootManager, signed lease verifier, session registry, capability authority,
+SecurityManager, and live Agent pipeline work together in a deployed system.
+That full-system test remains pending and must use real test implementations
+of those trust components rather than permissive mocks.
