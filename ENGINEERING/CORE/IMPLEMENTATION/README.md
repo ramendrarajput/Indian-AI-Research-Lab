@@ -705,3 +705,29 @@ configuration seam, route one supported entry point through
 shutdown, and failure cleanup. Legacy CLI commands must operate on that same
 Runtime instance. Until then, the default constructor and global singleton are
 compatibility-only paths and must not be represented as protected.
+
+
+## Application bootloader protected bootstrap seam
+
+`ENGINEERING/main.py` now exposes
+`initialize_protected_runtime(bootstrap_provider=...)`. The provider is an
+explicit dependency-injection seam for a trusted deployment/control-plane
+adapter. It must return the complete Core `BootManager` bootstrap contract:
+signed Session Registry/lease/signature, authenticated Principal, capability
+authority, SecurityManager, and trusted execution resource.
+
+The bootloader validates the provider and required keys before constructing
+the public `Runtime.from_protected_bootstrap()` facade. It never creates
+signing keys, fabricates an authenticated Principal, or treats environment
+variables/Agent claims as authentication. If protected boot fails, it attempts
+Runtime cleanup and preserves the original boot exception.
+
+Tests in `ENGINEERING/test_protected_bootloader.py` cover missing or malformed
+providers, incomplete contracts, successful delegation to the protected
+facade, and cleanup after boot failure.
+
+This is an integration seam, not a production identity-provider adapter. The
+existing `initialize_runtime()` and legacy `main()` remain compatibility
+entry points until a deployment supplies the trusted provider and the primary
+application startup is explicitly switched. No default `Runtime()` or global
+singleton has been silently promoted to protected mode.
