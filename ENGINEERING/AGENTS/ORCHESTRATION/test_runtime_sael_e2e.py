@@ -9,6 +9,8 @@ from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_pipeline import (
     PipelineStep,
 )
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_context import RuntimeContext
+from ENGINEERING.CORE.IMPLEMENTATION.agent_capability import AgentCapabilityAuthority
+from ENGINEERING.CORE.IMPLEMENTATION.agent_capability_service import AgentCapabilityService
 from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
     PolicyRule,
     Principal,
@@ -25,8 +27,9 @@ EXECUTION_PIPELINE = OrchestrationPipeline(steps=[
 
 
 class RecordingAgent:
-    def __init__(self):
+    def __init__(self, agent_id="agent:recording"):
         self.execution_calls = 0
+        self.identity = type("Identity", (), {"uid": agent_id})()
 
     def reason(self, **kwargs):
         return {"understanding": "test"}
@@ -70,6 +73,17 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
         runtime.authenticated_principal = principal
         runtime.session_registry = ActiveSessionRegistry()
         return runtime, manager, principal
+
+    def bind_capability_service(self, runtime, principal, manager):
+        authority = AgentCapabilityAuthority(secret=b"c" * 32)
+        service = AgentCapabilityService(
+            authority=authority, principal=principal,
+            security_manager=manager,
+            session_registry=runtime.session_registry,
+            session_id=runtime.metadata.session_id,
+        )
+        runtime.agent_capability_service = service
+        return service
 
     def build_orchestrator(self, runtime, principal):
         orchestrator = Orchestrator.from_runtime_context(
@@ -169,6 +183,61 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
             orchestrator.execute_pipeline(agent)
         self.assertEqual(agent.execution_calls, 0)
         self.assertEqual(manager.audit_records()[-1].reason, "authority_revoked")
+
+    def test_runtime_capability_is_required_and_verified_before_execution(self):
+        runtime, manager, principal = self.build_runtime()
+        service = self.bind_capability_service(runtime, principal, manager)
+        agent = RecordingAgent("agent:recording")
+        orchestrator = self.build_orchestrator(runtime, principal)
+
+        with self.assertRaisesRegex(PermissionError, "capability is required"):
+            orchestrator.execute_pipeline(agent)
+        self.assertEqual(agent.execution_calls, 0)
+
+        token = service.issue(
+            agent_id=agent.identity.uid,
+            action="agent.execute",
+            resource=self.RESOURCE,
+        )
+        result = orchestrator.execute_pipeline(agent, capability_token=token)
+        self.assertEqual(agent.execution_calls, 1)
+        self.assertEqual(result.execution, {"status": "executed"})
+
+    def test_runtime_capability_rejects_agent_scope_mismatch(self):
+        runtime, manager, principal = self.build_runtime()
+        service = self.bind_capability_service(runtime, principal, manager)
+        agent = RecordingAgent("agent:recording")
+        token = service.issue(
+            agent_id="agent:another",
+            action="agent.execute",
+            resource=self.RESOURCE,
+        )
+        orchestrator = self.build_orchestrator(runtime, principal)
+
+        with self.assertRaisesRegex(PermissionError, "capability verification failed"):
+            orchestrator.execute_pipeline(agent, capability_token=token)
+        self.assertEqual(agent.execution_calls, 0)
+
+    def test_runtime_capability_rechecks_policy_at_use_time(self):
+        runtime, manager, principal = self.build_runtime()
+        service = self.bind_capability_service(runtime, principal, manager)
+        agent = RecordingAgent("agent:recording")
+        token = service.issue(
+            agent_id=agent.identity.uid,
+            action="agent.execute",
+            resource=self.RESOURCE,
+        )
+        manager.revoke_authority(
+            principal_id=self.PRINCIPAL_ID,
+            action="agent.execute",
+            resource=self.RESOURCE,
+            reason="capability_use_revocation",
+        )
+        orchestrator = self.build_orchestrator(runtime, principal)
+
+        with self.assertRaisesRegex(PermissionError, "capability verification failed"):
+            orchestrator.execute_pipeline(agent, capability_token=token)
+        self.assertEqual(agent.execution_calls, 0)
 
     def test_runtime_without_sael_fails_closed_at_binding(self):
         principal = Principal(self.PRINCIPAL_ID, frozenset({"agent.execute"}), authenticated=True)
