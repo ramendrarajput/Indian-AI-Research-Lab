@@ -80,6 +80,15 @@ class OrchestrationCoordinator(EventPublisher):
         """Bind task execution to the Runtime's trusted SAEL context."""
         if not isinstance(principal, Principal) or not principal.authenticated:
             raise PermissionError("Orchestration requires an authenticated trusted Principal.")
+        # The caller-supplied argument is only a consistency assertion. The
+        # authority source is the Principal bound by trusted Runtime bootstrap.
+        runtime_principal = getattr(runtime_context, "authenticated_principal", None)
+        if not isinstance(runtime_principal, Principal) or not runtime_principal.authenticated:
+            raise PermissionError("Runtime context has no trusted authenticated Principal.")
+        if (runtime_principal.principal_id != principal.principal_id
+                or runtime_principal.permissions != principal.permissions):
+            raise PermissionError("Coordinator Principal must match the trusted Runtime Principal.")
+        principal = runtime_principal
         security_manager = getattr(runtime_context, "security_manager", None)
         if security_manager is None:
             raise RuntimeError(
