@@ -33,6 +33,7 @@ class ProtectedRuntimeFacadeTests(unittest.TestCase):
     def test_execute_routes_only_through_boot_manager_security_gate(self):
         self.runtime.boot()
         agent = SimpleNamespace(identity=SimpleNamespace(uid="agent:facade"))
+        self.runtime.register_agent(agent)
         expected = {"result": "delegated"}
         self.manager.execute_agent.return_value = expected
 
@@ -44,6 +45,14 @@ class ProtectedRuntimeFacadeTests(unittest.TestCase):
             agent=agent, observation={"x": 1}, objective="test",
         )
         self.assertIs(result, expected)
+
+    def test_unregistered_agent_is_rejected_before_security_dispatch(self):
+        self.runtime.boot()
+        agent = SimpleNamespace(identity=SimpleNamespace(uid="agent:unregistered"))
+
+        with self.assertRaisesRegex(PermissionError, "exact registered Agent instance"):
+            self.runtime.execute(agent=agent, observation=None, objective="test")
+        self.manager.execute_agent.assert_not_called()
 
     def test_execute_before_protected_boot_is_rejected(self):
         with self.assertRaisesRegex(RuntimeError, "must be booted"):
