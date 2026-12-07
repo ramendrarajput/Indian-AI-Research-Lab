@@ -916,3 +916,51 @@ reduces attacker-controlled refresh amplification when an untrusted token
 supplies arbitrary key identifiers. Unknown identifiers still fail closed.
 The window is process-local; multi-worker deployments should also enforce
 provider request budgets at the shared transport or egress layer.
+
+
+## OIDC HTTPS JSON transport
+
+`oidc_http_transport.py` provides `HTTPSJSONFetcher`, a bounded standard-library
+transport suitable for injection into `TrustedOIDCDiscovery` and
+`TrustedJWKSProvider`.
+
+Controls implemented:
+
+- HTTPS-only URL validation against an exact deployment allow-list of hostnames.
+- Platform TLS certificate verification through the default SSL context.
+- Redirects are restricted to the same HTTPS hostname and port; cross-origin
+  and downgrade redirects are rejected.
+- Configurable connect/read timeout, maximum response bytes and a minimum
+  request interval per fetcher instance.
+- JSON media type validation (including registered `application/*+json`
+  types), bounded body reads, UTF-8 and JSON parsing checks.
+- Transport failures are normalized to `OIDCTransportError`; callers must
+  fail closed rather than use untrusted/stale material after a required fetch.
+
+Example composition:
+
+```python
+from ENGINEERING.CORE.IMPLEMENTATION.oidc_http_transport import HTTPSJSONFetcher
+from ENGINEERING.CORE.IMPLEMENTATION.jwks_provider import TrustedOIDCDiscovery
+
+fetch_json = HTTPSJSONFetcher(allowed_hosts={"login.example", "keys.example"})
+resolver = TrustedOIDCDiscovery(
+    issuer="https://login.example",
+    discovery_uri="https://login.example/.well-known/openid-configuration",
+    allowed_hosts={"login.example", "keys.example"},
+    fetch_json=fetch_json,
+    clock=trusted_clock,
+)
+```
+
+The transport does not perform DNS/IP-range pinning, proxy policy, certificate
+pinning, shared multi-process rate limiting, HTTP Cache-Control/ETag handling,
+or provider compromise/revocation management. The deployment must control
+DNS and outbound network policy, configure only trusted hosts, and use a
+shared egress/request budget when multiple workers are deployed. Python's
+standard URL opener does not provide a hard total wall-clock deadline across
+all DNS/TLS/read phases; the configured timeout applies to its underlying
+network operations. Tests use a fake opener and do not establish live
+certificate, DNS, firewall or provider correctness.
+
+Regression tests: `test_oidc_http_transport.py`.
