@@ -127,10 +127,8 @@ class PinnedKeyOIDCAuthenticator:
         now = self._clock()
         if isinstance(now, bool) or not isinstance(now, int):
             raise AuthenticationError("Trusted clock returned an invalid timestamp")
-        try:
-            key = self._keys.get(key_id, now)
-        except TypeError:
-            key = self._keys.get(key_id)
+        resolver = getattr(self._keys, "resolve", None)
+        key = resolver(key_id, now) if callable(resolver) else self._keys.get(key_id)
         if key is None:
             raise AuthenticationError("JWT key identifier is not trusted")
         self._verify_signature(key, algorithm, (parts[0] + "." + parts[1]).encode("ascii"), _decode_segment(parts[2]))
