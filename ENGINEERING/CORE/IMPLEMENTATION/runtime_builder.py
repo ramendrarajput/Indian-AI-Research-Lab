@@ -25,6 +25,7 @@ class RuntimeBuilder:
         self, *, session_registry=None, authority_database: str | Path | None = None,
         session_lease=None, session_signature: bytes | None = None,
         authenticated_principal=None, session_id: str | None = None,
+        security_manager=None,
     ) -> RuntimeContext:
         """Build Runtime services and optionally bind a shared authority journal.
 
@@ -49,7 +50,7 @@ class RuntimeBuilder:
         self._build_event_bus(context)
         self._build_memory(context)
         self._build_storage(context)
-        self._build_security(context)
+        self._build_security(context, security_manager=security_manager)
         self._build_observability(context)
         self._build_lifecycle(context)
         self._build_runtime_kernel(context)
@@ -119,9 +120,19 @@ class RuntimeBuilder:
     def _build_storage(self, context: RuntimeContext) -> None:
         context.storage_manager = None
 
-    def _build_security(self, context: RuntimeContext) -> None:
-        # Safe baseline: no grants are configured, so authorization denies by default.
-        context.security_manager = SecurityManager()
+    def _build_security(self, context: RuntimeContext, *, security_manager=None) -> None:
+        # A configured manager is injected only by trusted bootstrap. Otherwise
+        # retain the deny-by-default baseline.
+        if security_manager is not None:
+            if not callable(getattr(security_manager, "initialize", None)):
+                raise TypeError("Injected SecurityManager must implement initialize().")
+            if not callable(getattr(security_manager, "authorize", None)):
+                raise TypeError("Injected SecurityManager must implement authorize().")
+            if not callable(getattr(security_manager, "health", None)):
+                raise TypeError("Injected SecurityManager must implement health().")
+            context.security_manager = security_manager
+        else:
+            context.security_manager = SecurityManager()
 
     def _build_observability(self, context: RuntimeContext) -> None:
         context.logger = None
