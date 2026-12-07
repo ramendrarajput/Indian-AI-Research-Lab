@@ -530,3 +530,34 @@ and tests. Runtime issuance/revocation registry, capability consumption by
 Agent execution adapters, nonce/replay controls, and process isolation for
 untrusted plugins are not yet integrated. Do not claim those controls are
 implemented until their enforcement paths and tests exist.
+
+## Runtime-bound Agent capability service
+
+`agent_capability_service.py` connects the HMAC capability primitive to the
+trusted Runtime. `AgentCapabilityService.issue()` first checks the live signed
+Runtime session and asks the current Kernel SecurityManager for an explicit
+allow decision on the exact action/resource. Only then does it mint a token
+bound to the Runtime-authenticated Principal and requested Agent ID.
+
+`verify_for_use()` verifies signature, expiry, Principal, Agent, action, and
+resource scope, then re-checks the live session and current Kernel policy.
+Consequently a session revocation or policy denial after issuance blocks later
+use. The service does not expose the signing secret.
+
+`RuntimeContext.bind_agent_capabilities(authority=...)` is the trusted
+composition point. It requires an authenticated Principal, a signed Session
+Registry, a healthy SecurityManager, and a deployment-injected
+`AgentCapabilityAuthority`. It registers the service in RuntimeContext for
+trusted execution adapters; it does not hand the authority or secret to Agents.
+
+Tests:
+- `test_agent_capability_service.py`: live session, current policy, deny-on-issue,
+  deny-after-revocation, and exact-scope checks.
+- `test_runtime_agent_capability_binding.py`: trusted Runtime binding and
+  missing-session fail-closed behavior.
+
+Remaining integration work: wire `verify_for_use()` into every concrete Agent
+execution adapter immediately before dispatch; define revocation/nonce
+consumption for one-time operations; isolate untrusted plugins out-of-process.
+Until those steps are complete, this service is a Runtime capability boundary,
+not proof that all Agent execution paths enforce it.
