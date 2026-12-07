@@ -83,6 +83,13 @@ class Orchestrator:
         """Bind to the Runtime's SAEL; identity/resource are trusted bootstrap inputs."""
         if not isinstance(principal, Principal) or not principal.authenticated:
             raise PermissionError("Orchestration requires an authenticated trusted Principal.")
+        runtime_principal = getattr(runtime_context, "authenticated_principal", None)
+        if not isinstance(runtime_principal, Principal) or not runtime_principal.authenticated:
+            raise PermissionError("Runtime context has no trusted authenticated Principal.")
+        if (runtime_principal.principal_id != principal.principal_id
+                or runtime_principal.permissions != principal.permissions):
+            raise PermissionError("Orchestrator Principal must match the trusted Runtime Principal.")
+        principal = runtime_principal
         security_manager = getattr(runtime_context, "security_manager", None)
         if security_manager is None:
             raise RuntimeError(
