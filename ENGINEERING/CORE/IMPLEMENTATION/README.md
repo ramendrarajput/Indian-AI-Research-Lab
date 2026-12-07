@@ -485,3 +485,22 @@ audience, nonce/state, and provider trust validation.
 
 Regression tests: `test_authentication_boundary.py`. This provider-neutral
 contract is not a production identity-provider integration.
+
+## Authenticated Principal to Runtime lease binding
+
+`TrustedPrincipalBoundary.authenticate_and_issue_lease()` composes the
+provider-neutral authentication boundary with an injected trusted lease issuer.
+It passes only the authenticated Principal ID and the deployment-selected
+Runtime session ID to the issuer, then verifies that the returned lease binds
+both exact values and carries non-empty signature bytes. Any mismatch fails
+closed. The private signing key and cryptographic verification remain outside
+this boundary.
+
+The returned `AuthenticatedRuntimeSession` bundles the Principal, lease, and
+signature for the trusted bootstrap caller. RuntimeBuilder must still verify
+the signature through its injected Session Registry; this helper does not
+register a lease or claim Runtime startup has completed.
+
+Tests: `test_authentication_boundary.py` covers matching Principal/session
+binding and lease mismatch rejection. A concrete provider adapter and a full
+RuntimeBuilder-to-Coordinator end-to-end test remain outstanding.
