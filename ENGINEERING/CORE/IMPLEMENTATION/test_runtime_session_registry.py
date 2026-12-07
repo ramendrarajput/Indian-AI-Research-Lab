@@ -2,6 +2,7 @@
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from ENGINEERING.CORE.IMPLEMENTATION.runtime_session_registry import (
     RuntimeSessionLease, RuntimeSessionRegistry, RuntimeSessionLeaseIssuer,
 )
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_builder import RuntimeBuilder
+from ENGINEERING.CORE.IMPLEMENTATION.security_manager import Principal
 
 
 class RuntimeSessionRegistryTests(unittest.TestCase):
@@ -399,6 +401,27 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
         self.assertIs(context.session_registry, self.registry)
         self.assertEqual(Path(context.task_state_store.database).resolve(), self.database.resolve())
         self.assertTrue(context.task_state_store.get("not-created") is None)
+
+
+    def test_runtime_builder_failure_before_completion_does_not_register_lease(self):
+        lease = self.lease(session_id="late-build-failure")
+        signature = self.private_key.sign(lease.canonical_bytes())
+        principal = Principal(lease.principal_id, frozenset({"runtime.execute"}), True)
+        with patch.object(
+            RuntimeBuilder, "_build_runtime_kernel",
+            side_effect=RuntimeError("simulated late Runtime construction failure"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "simulated late Runtime"):
+                RuntimeBuilder().build(
+                    session_registry=self.registry,
+                    session_lease=lease,
+                    session_signature=signature,
+                    authenticated_principal=principal,
+                    session_id=lease.session_id,
+                )
+        self.assertFalse(self.registry.is_active(
+            session_id=lease.session_id, principal_id=lease.principal_id
+        ))
 
     def test_lease_issuer_uses_current_principal_epoch_and_bounded_lifetime(self):
         issuer = RuntimeSessionLeaseIssuer(
