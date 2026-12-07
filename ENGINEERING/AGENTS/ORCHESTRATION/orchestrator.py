@@ -44,7 +44,6 @@ from .orchestration_pipeline import (
 
 
 ExecutionAuthorizer = Callable[..., Any]
-_TRUSTED_RUNTIME_BINDING = object()
 
 
 class Orchestrator:
@@ -59,10 +58,7 @@ class Orchestrator:
         session_registry: Any = None,
         runtime_session_id: str | None = None,
         principal_id: str | None = None,
-        _runtime_binding_token: object | None = None,
     ) -> None:
-        if execution_authorizer is not None and _runtime_binding_token is not _TRUSTED_RUNTIME_BINDING:
-            raise PermissionError("Execution authorizers may only be installed by trusted Runtime bootstrap.")
         self.state = OrchestrationStateMachine()
         self.context = OrchestrationContext()
         self.strategy = strategy
@@ -126,7 +122,6 @@ class Orchestrator:
             session_registry=session_registry,
             runtime_session_id=session_id,
             principal_id=principal.principal_id,
-            _runtime_binding_token=_TRUSTED_RUNTIME_BINDING,
         )
 
     def initialize(
