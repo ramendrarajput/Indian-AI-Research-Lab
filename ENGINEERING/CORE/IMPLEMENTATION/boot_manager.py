@@ -65,6 +65,7 @@ class BootManager:
         self._secure_bootstrap = any(value is not None for value in (
             session_registry, session_lease, session_signature,
             authenticated_principal, capability_authority, execution_resource,
+            security_manager,
         ))
         if self._secure_bootstrap and not all(value is not None for value in (
             session_registry, session_lease, session_signature,
@@ -135,6 +136,11 @@ class BootManager:
         except Exception:
             logger.exception('BRAHMA Runtime boot failed; attempting rollback.')
             try:
+                if self._secure_bootstrap:
+                    self._revoke_runtime_session("runtime_boot_rollback")
+            except Exception:
+                logger.exception("Runtime session revocation failed during boot rollback.")
+            try:
                 ShutdownSequence(self.context).execute()
             except Exception:
                 logger.exception('Runtime rollback encountered an additional failure.')
@@ -159,9 +165,37 @@ class BootManager:
         logger.info("PROJECT BRAHMA Runtime Shutdown")
         logger.info("=" * 80)
 
+        revocation_error = None
+        if self._secure_bootstrap:
+            kernel = getattr(self.context, "runtime_kernel", None)
+            if kernel is not None:
+                kernel.shutdown()
+            try:
+                self._revoke_runtime_session("runtime_shutdown")
+            except Exception as exc:
+                revocation_error = exc
+
         ShutdownSequence(self.context).execute()
 
+        if revocation_error is not None:
+            raise RuntimeError(
+                "Runtime shutdown completed, but signed session revocation failed."
+            ) from revocation_error
+
         logger.info("BRAHMA Runtime stopped successfully.")
+
+    def _revoke_runtime_session(self, reason: str) -> None:
+        """Revoke the signed Runtime session through the trusted registry."""
+        context = self.context
+        if context is None:
+            return
+        registry = getattr(context, "session_registry", None)
+        session_id = getattr(getattr(context, "metadata", None), "session_id", None)
+        if registry is None or not callable(getattr(registry, "revoke", None)):
+            raise RuntimeError("Protected Runtime session registry cannot revoke sessions.")
+        if not isinstance(session_id, str) or not session_id.strip():
+            raise RuntimeError("Protected Runtime has no valid session identifier.")
+        registry.revoke(session_id=session_id, reason=reason)
 
     def execute_agent(self, *, agent, observation, objective):
         """Execute an Agent through the trusted Runtime capability boundary.
