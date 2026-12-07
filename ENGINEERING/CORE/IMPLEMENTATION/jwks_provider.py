@@ -78,11 +78,14 @@ class TrustedJWKSProvider:
         self._lock = threading.RLock()
         self._keys = {}
         self._expires_at = 0
+        self._last_unknown_refresh = -1
 
     @staticmethod
     def _parse_key(jwk):
         if not isinstance(jwk, dict):
             raise JWKSProviderError("JWKS key entry must be an object")
+        if any(name in jwk for name in ("d", "p", "q", "dp", "dq", "qi", "oth")):
+            raise JWKSProviderError("JWKS response must not contain private key material")
         if jwk.get("use", "sig") != "sig":
             return None
         key_ops = jwk.get("key_ops")
@@ -139,6 +142,8 @@ class TrustedJWKSProvider:
             if key is None:
                 # One forced refresh for unknown kid supports rotation without
                 # allowing arbitrary repeated network fetches for known keys.
-                self._refresh_locked(now)
+                if self._last_unknown_refresh != now:
+                    self._refresh_locked(now)
+                    self._last_unknown_refresh = now
                 key = self._keys.get(key_id)
             return key
