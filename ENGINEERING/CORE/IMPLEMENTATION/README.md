@@ -731,3 +731,31 @@ existing `initialize_runtime()` and legacy `main()` remain compatibility
 entry points until a deployment supplies the trusted provider and the primary
 application startup is explicitly switched. No default `Runtime()` or global
 singleton has been silently promoted to protected mode.
+
+
+## Deployment-owned protected Runtime bootstrap composition
+
+`deployment_bootstrap.py` provides `ProtectedRuntimeBootstrapProvider`, a
+composition helper for the existing provider-neutral
+`TrustedPrincipalBoundary`. A deployment injects an opaque assertion supplier,
+a configured identity authenticator and trusted permission policy through that
+boundary, a lease issuer, signature-verifying Session Registry, capability
+signing authority, SAEL SecurityManager, and an exact execution resource.
+
+Calling the provider obtains an opaque assertion, creates a fresh Runtime
+session identifier, authenticates and maps the identity through the existing
+boundary, issues a matching signed lease, validates the returned identity/
+session binding, and returns the exact keyword contract consumed by
+`initialize_protected_runtime()` / `Runtime.from_protected_bootstrap()`.
+No identity provider protocol, signing key, permission grant, or credential is
+created by this helper.
+
+This is **deployment composition, not a production OIDC/OAuth adapter**.
+The deployment must still supply an authenticator that validates issuer,
+audience, signature/introspection, expiry and replay protections, and must
+supply durable trusted audit, signing, policy, and revocation infrastructure.
+The helper does not persist or cache assertions and never logs them.
+
+Focused tests: `test_deployment_bootstrap.py` cover exact BootManager
+contract composition, invalid session IDs, invalid authenticated session
+bindings, and assertion-provider failure.
