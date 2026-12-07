@@ -1,0 +1,109 @@
+"""Short-lived, resource-scoped Agent capability tokens.
+
+Tokens are HMAC authenticated and must be issued/verified only by trusted
+Runtime code. This module does not replace live SAEL authorization: every
+capability issuance is expected to follow an allowed Kernel decision, and
+execution should re-check the live session and policy.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import re
+import time
+from dataclasses import dataclass
+from typing import Callable
+
+
+_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$")
+
+
+class CapabilityError(PermissionError):
+    """Raised when a capability is malformed, expired, or mismatched."""
+
+
+@dataclass(frozen=True, slots=True)
+class AgentCapability:
+    principal_id: str
+    agent_id: str
+    action: str
+    resource: str
+    issued_at: int
+    expires_at: int
+
+
+class AgentCapabilityAuthority:
+    """Trusted issuer/verifier for narrowly scoped, expiring Agent capabilities."""
+
+    def __init__(self, *, secret: bytes, clock: Callable[[], int] = None,
+                 max_lifetime_seconds: int = 300) -> None:
+        if not isinstance(secret, bytes) or len(secret) < 32:
+            raise ValueError("Capability signing secret must contain at least 32 bytes")
+        if isinstance(max_lifetime_seconds, bool) or not isinstance(max_lifetime_seconds, int) or max_lifetime_seconds <= 0:
+            raise ValueError("max_lifetime_seconds must be a positive integer")
+        self._secret = secret
+        self._clock = clock or (lambda: int(time.time()))
+        self._max_lifetime = max_lifetime_seconds
+
+    @staticmethod
+    def _b64(data: bytes) -> str:
+        return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+    @staticmethod
+    def _unb64(value: str) -> bytes:
+        return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+    def issue(self, *, principal_id: str, agent_id: str, action: str,
+              resource: str, lifetime_seconds: int = 60) -> str:
+        fields = (principal_id, agent_id, action, resource)
+        if any(not isinstance(v, str) or not v.strip() or v != v.strip() for v in fields):
+            raise ValueError("Capability identity, action, and resource must be normalized non-empty strings")
+        if isinstance(lifetime_seconds, bool) or not isinstance(lifetime_seconds, int) or not 0 < lifetime_seconds <= self._max_lifetime:
+            raise ValueError("Capability lifetime is outside the configured bound")
+        now = self._clock()
+        if isinstance(now, bool) or not isinstance(now, int) or now < 0:
+            raise ValueError("Trusted clock returned an invalid timestamp")
+        payload = {
+            "v": 1, "principal_id": principal_id, "agent_id": agent_id,
+            "action": action, "resource": resource, "issued_at": now,
+            "expires_at": now + lifetime_seconds,
+        }
+        raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+        encoded = self._b64(raw)
+        signature = self._b64(hmac.new(self._secret, encoded.encode("ascii"), hashlib.sha256).digest())
+        return encoded + "." + signature
+
+    def verify(self, token: str, *, principal_id: str, agent_id: str,
+               action: str, resource: str) -> AgentCapability:
+        if not isinstance(token, str) or not _TOKEN_RE.fullmatch(token):
+            raise CapabilityError("Malformed Agent capability")
+        encoded, supplied = token.split(".", 1)
+        expected = self._b64(hmac.new(self._secret, encoded.encode("ascii"), hashlib.sha256).digest())
+        if not hmac.compare_digest(supplied, expected):
+            raise CapabilityError("Agent capability signature is invalid")
+        try:
+            payload = json.loads(self._unb64(encoded))
+            capability = AgentCapability(**{key: payload[key] for key in (
+                "principal_id", "agent_id", "action", "resource", "issued_at", "expires_at"
+            )})
+            if payload.get("v") != 1 or set(payload) != {
+                "v", "principal_id", "agent_id", "action", "resource", "issued_at", "expires_at"
+            }:
+                raise ValueError("unsupported payload")
+        except (ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
+            raise CapabilityError("Agent capability payload is invalid") from exc
+        now = self._clock()
+        if (isinstance(now, bool) or not isinstance(now, int)
+                or isinstance(capability.issued_at, bool) or not isinstance(capability.issued_at, int)
+                or isinstance(capability.expires_at, bool) or not isinstance(capability.expires_at, int)
+                or capability.issued_at > now or capability.expires_at <= now
+                or capability.expires_at <= capability.issued_at
+                or capability.expires_at - capability.issued_at > self._max_lifetime):
+            raise CapabilityError("Agent capability is expired or has invalid time bounds")
+        expected_scope = (principal_id, agent_id, action, resource)
+        actual_scope = (capability.principal_id, capability.agent_id, capability.action, capability.resource)
+        if actual_scope != expected_scope:
+            raise CapabilityError("Agent capability scope does not match this operation")
+        return capability
