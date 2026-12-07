@@ -124,7 +124,13 @@ class PinnedKeyOIDCAuthenticator:
         algorithm, key_id = header.get("alg"), header.get("kid")
         if algorithm not in {"RS256", "ES256", "EdDSA"} or not isinstance(key_id, str):
             raise AuthenticationError("JWT algorithm or key identifier is unsupported")
-        try:\n            now = self._clock()\n        if isinstance(now, bool) or not isinstance(now, int):\n            raise AuthenticationError("Trusted clock returned an invalid timestamp")\n        key = self._keys.get(key_id, now)\n        except TypeError:\n            key = self._keys.get(key_id)
+        now = self._clock()
+        if isinstance(now, bool) or not isinstance(now, int):
+            raise AuthenticationError("Trusted clock returned an invalid timestamp")
+        try:
+            key = self._keys.get(key_id, now)
+        except TypeError:
+            key = self._keys.get(key_id)
         if key is None:
             raise AuthenticationError("JWT key identifier is not trusted")
         self._verify_signature(key, algorithm, (parts[0] + "." + parts[1]).encode("ascii"), _decode_segment(parts[2]))
