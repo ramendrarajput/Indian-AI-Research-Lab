@@ -36,6 +36,7 @@ import logging
 from .runtime_builder import RuntimeBuilder
 from .startup_sequence import StartupSequence
 from .shutdown_sequence import ShutdownSequence
+from ENGINEERING.AGENTS.ORCHESTRATION.orchestrator import Orchestrator
 
 logger = logging.getLogger(__name__)
 
@@ -47,9 +48,37 @@ class BootManager:
     Coordinates the complete runtime lifecycle.
     """
 
-    def __init__(self) -> None:
-
+    def __init__(
+        self, *, session_registry=None, session_lease=None,
+        session_signature: bytes | None = None, authenticated_principal=None,
+        capability_authority=None, execution_resource: str | None = None,
+    ) -> None:
         self.context = None
+        self._session_registry = session_registry
+        self._session_lease = session_lease
+        self._session_signature = session_signature
+        self._authenticated_principal = authenticated_principal
+        self._capability_authority = capability_authority
+        self._execution_resource = execution_resource
+        self._secure_bootstrap = any(value is not None for value in (
+            session_registry, session_lease, session_signature,
+            authenticated_principal, capability_authority, execution_resource,
+        ))
+        if self._secure_bootstrap and not all(value is not None for value in (
+            session_registry, session_lease, session_signature,
+            authenticated_principal, capability_authority, execution_resource,
+        )):
+            raise ValueError(
+                "Protected Runtime bootstrap requires a signed session registry, "
+                "lease, signature, authenticated Principal, capability authority, "
+                "and trusted execution resource."
+            )
+        if execution_resource is not None and (
+            not isinstance(execution_resource, str)
+            or not execution_resource.strip()
+            or execution_resource != execution_resource.strip()
+        ):
+            raise ValueError("execution_resource must be a normalized non-empty string.")
 
     # =========================================================================
     # Public API
@@ -68,7 +97,17 @@ class BootManager:
         # Build Runtime
         # ---------------------------------------------------------------------
 
-        self.context = RuntimeBuilder().build()
+        if self._secure_bootstrap:
+            session_id = getattr(self._session_lease, "session_id", None)
+            self.context = RuntimeBuilder().build(
+                session_registry=self._session_registry,
+                session_lease=self._session_lease,
+                session_signature=self._session_signature,
+                authenticated_principal=self._authenticated_principal,
+                session_id=session_id,
+            )
+        else:
+            self.context = RuntimeBuilder().build()
 
         # ---------------------------------------------------------------------
         # Startup
@@ -77,7 +116,18 @@ class BootManager:
         try:
             StartupSequence(self.context).execute()
 
-            # Start only after every startup component has initialized.
+            # Security dependencies are bound only after the Kernel SAEL is healthy.
+            if self._secure_bootstrap:
+                self.context.bind_agent_capabilities(
+                    authority=self._capability_authority
+                )
+                self.context.orchestrator = Orchestrator.from_runtime_context(
+                    self.context,
+                    principal=self._authenticated_principal,
+                    resource=self._execution_resource,
+                )
+
+            # Start only after every startup component and security binding succeeds.
             self._start_runtime()
         except Exception:
             logger.exception('BRAHMA Runtime boot failed; attempting rollback.')
@@ -109,6 +159,39 @@ class BootManager:
         ShutdownSequence(self.context).execute()
 
         logger.info("BRAHMA Runtime stopped successfully.")
+
+    def execute_agent(self, *, agent, observation, objective):
+        """Execute an Agent through the trusted Runtime capability boundary.
+
+        This API is available only when BootManager completed protected
+        bootstrap. Agent identity is derived from immutable AgentIdentity.uid.
+        """
+        context = self.context
+        if context is None or not self._secure_bootstrap:
+            raise PermissionError(
+                "Agent execution denied: protected Runtime bootstrap is not configured."
+            )
+        kernel = context.runtime_kernel
+        if kernel is None or not kernel.is_running:
+            raise RuntimeError("Runtime Kernel must be running before Agent execution.")
+        identity = getattr(agent, "identity", None)
+        agent_id = getattr(identity, "uid", None)
+        if not isinstance(agent_id, str) or not agent_id.strip() or agent_id != agent_id.strip():
+            raise PermissionError("Agent execution denied: canonical AgentIdentity.uid is required.")
+        service = getattr(context, "agent_capability_service", None)
+        orchestrator = getattr(context, "orchestrator", None)
+        if service is None or orchestrator is None:
+            raise PermissionError("Agent execution denied: Runtime security bindings are incomplete.")
+
+        token = service.issue(
+            agent_id=agent_id,
+            action="agent.execute",
+            resource=self._execution_resource,
+        )
+        orchestrator.initialize(observation=observation, objective=objective)
+        return orchestrator.execute_pipeline(agent, capability_token=token)
+
+    # =========================================================================
 
     # =========================================================================
 
