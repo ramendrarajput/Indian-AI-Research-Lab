@@ -504,3 +504,29 @@ register a lease or claim Runtime startup has completed.
 Tests: `test_authentication_boundary.py` covers matching Principal/session
 binding and lease mismatch rejection. A concrete provider adapter and a full
 RuntimeBuilder-to-Coordinator end-to-end test remain outstanding.
+
+## Agent-scoped capability authority
+
+`agent_capability.py` introduces short-lived, HMAC-SHA256 authenticated
+capability tokens scoped to one Principal, one Agent ID, one action, and one
+resource. The verifier enforces exact scope matching, signature integrity,
+strict payload shape/version, trusted-clock validity, expiry, and a configured
+maximum lifetime. Signing secrets must be at least 256 bits and remain inside
+trusted Runtime/control-plane code.
+
+This token is a constrained delegation artifact, not an authorization decision
+by itself. Issuance must follow an explicit allowed Kernel SAEL decision.
+Protected operations must continue to check the live Runtime session and
+current policy/revocation state; a valid token does not override emergency
+stop, Principal revocation, or a later policy denial. Tokens must not be
+accepted from arbitrary Agent-generated claims or logged in plaintext.
+
+Focused tests: `test_agent_capability.py` cover exact-scope success, expiry,
+cross-Agent and cross-resource replay rejection, tampering, wrong signing key,
+and input/lifetime validation.
+
+Current limitation: this first increment supplies the capability primitive
+and tests. Runtime issuance/revocation registry, capability consumption by
+Agent execution adapters, nonce/replay controls, and process isolation for
+untrusted plugins are not yet integrated. Do not claim those controls are
+implemented until their enforcement paths and tests exist.
