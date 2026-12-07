@@ -964,3 +964,67 @@ network operations. Tests use a fake opener and do not establish live
 certificate, DNS, firewall or provider correctness.
 
 Regression tests: `test_oidc_http_transport.py`.
+
+
+## Integrated OIDC-to-Principal authentication composition
+
+`oidc_runtime_auth.py` provides `create_oidc_authentication_stack()`, an
+explicit deployment composition helper connecting:
+
+1. `HTTPSJSONFetcher` (injected as `fetch_json`) or another deployment-approved
+   bounded HTTPS transport;
+2. `TrustedOIDCDiscovery` with pinned issuer, Discovery URL and host allow-list;
+3. `TrustedJWKSProvider` through the Discovery resolver;
+4. `PinnedKeyOIDCAuthenticator` for signature, issuer, audience, time, nonce
+   and `jti` validation;
+5. `SQLiteOIDCReplayGuard` for durable assertion replay prevention;
+6. `TrustedPrincipalBoundary` for canonical Principal mapping, policy-resolved
+   permissions and fail-closed audit.
+
+The returned `OIDCAuthenticationStack.principal_boundary` is compatible with
+`ProtectedRuntimeBootstrapProvider`'s Principal boundary dependency. A
+deployment may pass that boundary to the bootstrap provider, then let the
+existing RuntimeBuilder/BootManager validate and register the signed session
+lease. This helper itself does not issue leases, register sessions, start a
+Runtime, or grant permissions.
+
+Example:
+
+```python
+from ENGINEERING.CORE.IMPLEMENTATION.oidc_http_transport import HTTPSJSONFetcher
+from ENGINEERING.CORE.IMPLEMENTATION.oidc_runtime_auth import create_oidc_authentication_stack
+
+fetch_json = HTTPSJSONFetcher(allowed_hosts={"login.example", "keys.example"})
+oidc = create_oidc_authentication_stack(
+    issuer="https://login.example",
+    audience="brahma-runtime",
+    discovery_uri="https://login.example/.well-known/openid-configuration",
+    allowed_hosts={"login.example", "keys.example"},
+    replay_database="/var/lib/brahma/oidc-replay.sqlite3",
+    fetch_json=fetch_json,
+    clock=trusted_clock,
+    nonce_validator=deployment_nonce_validator,
+    map_principal_id=trusted_subject_mapper,
+    resolve_permissions=policy_permission_resolver,
+    audit_sink=security_audit_sink,
+)
+# Pass oidc.principal_boundary into the existing protected bootstrap provider.
+```
+
+`SQLiteOIDCReplayGuard` uses a file-backed SQLite database and a unique
+(issuer, jti) primary key inside `BEGIN IMMEDIATE`; the same assertion cannot
+be accepted twice by concurrent workers sharing that database. Production
+workers must use the same durable database on storage with correct SQLite
+locking semantics, or replace it with a shared transactional replay store.
+Do not use `:memory:` or a per-worker local file for a multi-worker deployment.
+
+The composition test uses a fake transport and generated Ed25519 test key. It
+proves Discovery-to-JWKS-to-JWT-to-Principal composition, duplicate assertion
+rejection, policy-only permission assignment, nonce rejection and exact
+configured outbound URLs. It does not test a live provider, real TLS/DNS,
+signed lease issuance, RuntimeBuilder startup, session revocation or protected
+operation dispatch. Those remain separate integration milestones.
+
+Tests:
+- `test_oidc_runtime_auth.py`
+- `test_oidc_jwt_authenticator.py` (SQLite persistence and expiry)
