@@ -644,3 +644,69 @@ The two Runtime factories are the supported production path. The direct
 constructor path remains an embedding API whose callback provenance is the
 responsibility of the trusted host. Further hardening should focus on
 untrusted extension isolation and inventory of alternate public execution APIs.
+
+
+## Runtime execution-path integration audit — capability gate pending
+
+The Runtime security work currently has two distinct composition paths that must
+not be treated as interchangeable:
+
+- `ENGINEERING/CORE/IMPLEMENTATION/runtime_builder.py` constructs the
+  security-aware `ENGINEERING/CORE/IMPLEMENTATION/runtime_context.py`.
+  This context owns the trusted authenticated Principal, Kernel
+  `SecurityManager`, signed `Session Registry`, and optional
+  `AgentCapabilityService`. Its `bind_agent_capabilities(authority=...)`
+  method requires deployment-injected signing authority and trusted Runtime
+  identity.
+- The public `ENGINEERING/RUNTIME/runtime.py` imports
+  `ENGINEERING/RUNTIME/runtime_kernel.py`, whose context is the separate
+  `ENGINEERING/RUNTIME/runtime_context.py`. That context has legacy runtime
+  services and metadata, but does not expose the trusted Principal, signed
+  Session Registry, Kernel SecurityManager, or Agent capability service
+  contract.
+
+The higher-level `Orchestrator.from_runtime_context()` currently binds to the
+security-aware Core Implementation context. Its existing end-to-end tests
+exercise that context directly; they do not establish that the public
+`ENGINEERING/RUNTIME/Runtime` entry point builds and supplies the same trusted
+security dependencies.
+
+The public Runtime execution method also calls `self.orchestrator`, while
+the inspected `Runtime.__init__` and `boot` methods do not construct or bind
+that attribute. `RuntimeServices` exposes
+`context.orchestrator`, but service exposure alone is not an orchestrator
+construction or trusted security binding.
+
+### Required integration sequence
+
+1. Identify and designate the canonical Runtime composition root. Do not add
+   another parallel RuntimeContext or copy security state into the legacy
+   context as an ad-hoc bridge.
+2. Define one explicit bootstrap contract for authenticated Principal,
+   signed Runtime session, SecurityManager, capability signer/service, and
+   resource identity. These must be deployment-owned or Runtime-owned trusted
+   inputs, never Agent-controlled values.
+3. Construct the Orchestrator through the trusted Runtime factory and bind it
+   to the same context and lifecycle used by the public execution entry point.
+4. At the execution boundary, derive the canonical Agent identifier from
+   `AgentIdentity.uid`, use the exact Runtime-approved action/resource scope,
+   and verify the short-lived capability immediately before protected
+   execution. Missing service, identity, token, session, or policy approval
+   must deny execution in the protected mode.
+5. Add end-to-end tests that boot the designated public Runtime path and prove
+   allow, deny, expired/mismatched capability, session revocation, policy
+   revocation, and missing-bootstrap fail-closed behavior.
+6. Keep the legacy path explicitly unsupported for protected production
+   execution until it satisfies the same contract. Do not describe the
+   capability service as globally enforced before these tests pass.
+
+### Current status
+
+The capability primitive and Runtime-bound service exist, and the Core
+Implementation Orchestrator has a Runtime-bound SAEL gate. The capability
+service is not yet wired into the Orchestrator execution boundary, and the
+public Runtime composition path has not yet been shown to satisfy the trusted
+bootstrap contract. This is an integration gap, not a completed security
+guarantee. The next code change must implement the designated composition
+root and prove it with end-to-end tests rather than merely adding another
+authorization callback.
