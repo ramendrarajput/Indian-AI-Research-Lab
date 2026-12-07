@@ -906,3 +906,13 @@ of the configured provider or keys.
 Tests: `test_jwks_provider.py` covers issuer mismatch, unapproved JWKS host,
 HTTP JWKS URI rejection and successful metadata-to-JWKS resolution using a
 fake transport. These tests do not certify a live provider or its HTTP stack.
+
+
+### JWKS refresh-abuse control
+
+Unknown-`kid` refreshes are now rate-limited to one forced refresh per
+30-second window, in addition to the normal cache-expiry refresh. This
+reduces attacker-controlled refresh amplification when an untrusted token
+supplies arbitrary key identifiers. Unknown identifiers still fail closed.
+The window is process-local; multi-worker deployments should also enforce
+provider request budgets at the shared transport or egress layer.
