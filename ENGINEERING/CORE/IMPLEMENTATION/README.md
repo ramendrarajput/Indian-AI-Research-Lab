@@ -608,3 +608,23 @@ deny-by-default behavior, and RuntimeBuilder SecurityManager injection. A
 full signed-lease BootManager-to-Agent integration test and end-to-end public
 Runtime migration remain required before claiming complete Runtime-wide
 enforcement.
+
+
+## BootManager-to-Agent protected execution integration test
+
+`test_boot_manager_security_bootstrap.py` now includes an end-to-end protected
+lifecycle test using a real Ed25519-signed Runtime session lease and a file-backed
+Session Registry. The test boots the Runtime with a trusted Principal and
+explicit SAEL rule, executes a test Agent through `BootManager.execute_agent()`,
+then shuts down and verifies that the signed session is no longer active.
+
+A paired denial test boots with no matching execution policy and verifies that
+the Agent executor is never entered. These tests exercise the actual
+BootManager → RuntimeBuilder → StartupSequence → capability binding →
+Runtime-bound Orchestrator → Agent execution path, rather than only testing
+individual constructors.
+
+The end-to-end test is now committed, but its CI workflow has not yet returned a
+result. Passing this test would validate the protected Core BootManager path
+only; the separate public `ENGINEERING/RUNTIME/Runtime` facade remains outside
+this integration and still requires a compatibility migration.
