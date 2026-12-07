@@ -176,3 +176,32 @@ class RuntimeContext:
     def clear(self) -> None:
         self.state.clear()
         self.shared_objects.clear()
+
+    def bind_agent_capabilities(self, *, authority: Any) -> Any:
+        """Bind a deployment-owned capability signer to trusted Runtime identity.
+
+        The signing authority is injected by trusted bootstrap. It is never
+        registered in the Agent registry or exposed as an Agent dependency.
+        """
+        from .agent_capability import AgentCapabilityAuthority
+        from .agent_capability_service import AgentCapabilityService
+        from .security_manager import Principal
+
+        principal = self.authenticated_principal
+        if not isinstance(principal, Principal) or not principal.authenticated:
+            raise PermissionError("Agent capability binding requires the trusted Runtime Principal.")
+        if self.session_registry is None:
+            raise PermissionError("Agent capability binding requires a signed Runtime Session Registry.")
+        if self.security_manager is None or self.security_manager.health() != "healthy":
+            raise RuntimeError("Kernel SecurityManager must be healthy before capability binding.")
+        if not isinstance(authority, AgentCapabilityAuthority):
+            raise TypeError("A deployment-owned AgentCapabilityAuthority is required.")
+        service = AgentCapabilityService(
+            authority=authority, principal=principal,
+            security_manager=self.security_manager,
+            session_registry=self.session_registry,
+            session_id=self.metadata.session_id,
+        )
+        self.agent_capability_service = service
+        self.register("agent_capability_service", service)
+        return service
