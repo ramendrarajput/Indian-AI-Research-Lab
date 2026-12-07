@@ -616,3 +616,31 @@ This closes the Principal-substitution gap at these two factory entry points;
 it does not yet establish that every direct constructor or alternate
 orchestration API is protected. Those surfaces require separate inventory and
 review. CI for these latest changes is pending.
+
+### Direct-construction authorization surface audit
+
+The direct constructors of `Orchestrator` and `OrchestrationCoordinator`
+remain available for trusted host embedding and tests. They do not establish a
+Runtime identity by themselves. A caller that supplies an execution-authorizer
+callback is therefore part of the trusted host boundary; such callbacks must
+never be sourced from an Agent, request payload, plugin, or other untrusted
+input. Direct instances without an explicit authorizer remain deny-by-default.
+
+For production Runtime-bound orchestration, use the corresponding
+`from_runtime_context()` factory. Those factories require the authenticated
+Principal stored by trusted Runtime bootstrap, verify its match with the
+consistency argument, validate the live Runtime session, and construct the
+SAEL callback from the Runtime SecurityManager.
+
+This audit found no basis to claim that arbitrary direct construction is
+cryptographically restricted: Python module-private conventions are not a
+security boundary against hostile in-process code. The trust model is therefore
+explicitly documented rather than relying on an unforgeable-looking module
+sentinel. Applications that load untrusted in-process extensions must isolate
+them at a process or service boundary and must not expose constructor access
+or authorizer injection.
+
+The two Runtime factories are the supported production path. The direct
+constructor path remains an embedding API whose callback provenance is the
+responsibility of the trusted host. Further hardening should focus on
+untrusted extension isolation and inventory of alternate public execution APIs.
