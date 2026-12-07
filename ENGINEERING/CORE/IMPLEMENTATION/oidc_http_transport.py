@@ -125,7 +125,10 @@ class HTTPSJSONFetcher:
                     if status != 200:
                         raise OIDCTransportError("OIDC endpoint returned a non-success status")
                     content_type = response.headers.get("Content-Type", "")
-                    if "application/json" not in content_type.lower():
+                    media_type = content_type.split(";", 1)[0].strip().lower()
+                    if media_type != "application/json" and not (
+                        media_type.startswith("application/") and media_type.endswith("+json")
+                    ):
                         raise OIDCTransportError("OIDC endpoint did not return JSON")
                     declared = response.headers.get("Content-Length")
                     if declared is not None:
