@@ -5,7 +5,7 @@ from cryptography.hazmat.primitives.asymmetric import ed25519
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from ENGINEERING.CORE.IMPLEMENTATION.jwks_provider import (
-    JWKSProviderError, TrustedJWKSProvider,
+    JWKSProviderError, TrustedJWKSProvider, TrustedOIDCDiscovery,
 )
 
 
@@ -65,6 +65,34 @@ class TrustedJWKSTests(unittest.TestCase):
                 jwks_uri="http://id.example/jwks", fetch_json=self.fetch,
                 clock=lambda: self.now,
             )
+
+    def test_discovery_binds_exact_issuer_and_allowlisted_jwks_host(self):
+        metadata = {'issuer': 'https://id.example', 'jwks_uri': 'https://keys.example/jwks', 'id_token_signing_alg_values_supported': ['EdDSA']}
+        def transport(uri):
+            self.calls.append(uri)
+            return metadata if uri.endswith('openid-configuration') else self.document
+        discovery = TrustedOIDCDiscovery(issuer='https://id.example', discovery_uri='https://id.example/.well-known/openid-configuration', allowed_hosts={'id.example', 'keys.example'}, fetch_json=transport, clock=lambda: self.now)
+        self.assertIsNotNone(discovery.resolve('key-a', self.now))
+        self.assertEqual(self.calls, ['https://id.example/.well-known/openid-configuration', 'https://keys.example/jwks'])
+
+    def test_discovery_rejects_issuer_mismatch(self):
+        discovery = TrustedOIDCDiscovery(issuer='https://id.example', discovery_uri='https://id.example/.well-known/openid-configuration', allowed_hosts={'id.example'}, fetch_json=lambda uri: {'issuer': 'https://attacker.example', 'jwks_uri': 'https://id.example/keys'}, clock=lambda: self.now)
+        with self.assertRaises(JWKSProviderError):
+            discovery.resolve('key-a', self.now)
+
+    def test_discovery_rejects_jwks_host_outside_allowlist(self):
+        discovery = TrustedOIDCDiscovery(issuer='https://id.example', discovery_uri='https://id.example/.well-known/openid-configuration', allowed_hosts={'id.example'}, fetch_json=lambda uri: {'issuer': 'https://id.example', 'jwks_uri': 'https://evil.example/keys'}, clock=lambda: self.now)
+        with self.assertRaises(JWKSProviderError):
+            discovery.resolve('key-a', self.now)
+
+    def test_discovery_rejects_http_jwks_uri(self):
+        discovery = TrustedOIDCDiscovery(issuer='https://id.example', discovery_uri='https://id.example/.well-known/openid-configuration', allowed_hosts={'id.example'}, fetch_json=lambda uri: {'issuer': 'https://id.example', 'jwks_uri': 'http://id.example/keys'}, clock=lambda: self.now)
+        with self.assertRaises(JWKSProviderError):
+            discovery.resolve('key-a', self.now)
+
+    def test_discovery_host_must_be_allowlisted_at_configuration(self):
+        with self.assertRaises(ValueError):
+            TrustedOIDCDiscovery(issuer='https://id.example', discovery_uri='https://other.example/.well-known/openid-configuration', allowed_hosts={'id.example'}, fetch_json=self.fetch, clock=lambda: self.now)
 
     def test_private_or_unsupported_key_is_not_loaded(self):
         self.document = {"keys": [{
