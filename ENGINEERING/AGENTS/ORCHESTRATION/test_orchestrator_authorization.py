@@ -62,6 +62,7 @@ class ExecutionAuthorizationTests(unittest.TestCase):
         runtime = SimpleNamespace(
             security_manager=object(),
             metadata=SimpleNamespace(session_id="session-standalone"),
+            authenticated_principal=principal,
             session_registry=None,
         )
         with self.assertRaisesRegex(RuntimeError, "session registry is required"):
@@ -84,6 +85,7 @@ class ExecutionAuthorizationTests(unittest.TestCase):
         runtime = SimpleNamespace(
             security_manager=object(),
             metadata=SimpleNamespace(session_id="session-standalone"),
+            authenticated_principal=principal,
             session_registry=registry,
         )
         with self.assertRaisesRegex(PermissionError, "Runtime session revoked"):
