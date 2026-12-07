@@ -837,3 +837,41 @@ alongside EdDSA. Rotating key lookup uses the explicit `resolve(key_id, now)`
 contract so validity checks cannot be silently bypassed by catching a
 `TypeError` from an arbitrary key store. `get(key_id, now)` remains available
 on `RotatingOIDCKeySet` for direct compatibility and tests.
+
+
+## Trusted HTTPS JWKS provider
+
+`jwks_provider.py` adds a deployment-pinned `TrustedJWKSProvider` that can
+be supplied directly as the key resolver to `PinnedKeyOIDCAuthenticator`.
+The JWT authenticator resolves `kid` through the provider's explicit
+`resolve(key_id, now)` contract; it does not accept `jku` or `x5u` from
+an unverified token.
+
+Security properties implemented:
+
+- The JWKS URI is fixed at construction and must be HTTPS, with no URL user
+  information or fragment. It is never derived from token input.
+- The deployment injects `fetch_json(uri)`; that transport is responsible
+  for certificate verification, redirect policy, response-size limits and
+  network timeouts. Do not inject a transport that disables TLS verification
+  or follows arbitrary cross-origin redirects.
+- Supported signing keys are RSA/RS256 (minimum 2048-bit modulus),
+  P-256/ES256 and Ed25519/EdDSA. Unsupported algorithms are ignored;
+  malformed or algorithm-confused supported signing keys fail closed.
+- Private JWK parameters and duplicate signing `kid` values are rejected.
+- Cache refresh is serialized; expiry triggers refresh and an unknown `kid`
+  can trigger a rotation refresh. An unknown key remains untrusted.
+- Fetch, parse, or validation errors propagate; there is no stale-key fallback
+  when refresh is required.
+
+This is a JWKS document loader, **not full OIDC Discovery**. Issuer metadata
+discovery, exact metadata-issuer/JWKS-URI binding, host allow-list policy,
+HTTP cache-header processing, provider compromise/revocation feeds and
+production transport hardening remain deployment integration work. Configure
+the issuer and audience independently in `PinnedKeyOIDCAuthenticator`.
+The injected fetcher must implement strict transport controls; this module
+cannot enforce behavior hidden inside that callback.
+
+Regression tests: `test_jwks_provider.py`. Tests use a fake transport and do
+not make live identity-provider requests. Passing these tests is not an
+OIDC provider certification.
