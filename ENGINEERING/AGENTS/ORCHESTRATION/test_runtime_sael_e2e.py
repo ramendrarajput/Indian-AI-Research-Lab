@@ -67,6 +67,7 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
                 return True
 
         runtime = RuntimeContext(security_manager=manager)
+        runtime.authenticated_principal = principal
         runtime.session_registry = ActiveSessionRegistry()
         return runtime, manager, principal
 
@@ -203,6 +204,27 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
             orchestrator.execute_pipeline(agent)
 
         self.assertEqual(agent.execution_calls, 0)
+
+
+    def test_runtime_principal_mismatch_blocks_orchestrator_binding(self):
+        runtime, _manager, principal = self.build_runtime()
+        runtime.authenticated_principal = Principal(
+            "agent:substituted", frozenset({"agent.execute"}), authenticated=True
+        )
+        with self.assertRaisesRegex(PermissionError, "must match"):
+            Orchestrator.from_runtime_context(
+                runtime, principal=principal, resource=self.RESOURCE,
+                pipeline=EXECUTION_PIPELINE,
+            )
+
+    def test_missing_runtime_authenticated_principal_fails_closed(self):
+        runtime, _manager, principal = self.build_runtime()
+        runtime.authenticated_principal = None
+        with self.assertRaisesRegex(PermissionError, "no trusted authenticated Principal"):
+            Orchestrator.from_runtime_context(
+                runtime, principal=principal, resource=self.RESOURCE,
+                pipeline=EXECUTION_PIPELINE,
+            )
 
 
 if __name__ == "__main__":
