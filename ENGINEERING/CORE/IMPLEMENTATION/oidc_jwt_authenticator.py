@@ -165,3 +165,63 @@ class PinnedKeyOIDCAuthenticator:
             expires_at=exp,
             authenticated_at=now,
         )
+
+
+class SQLiteOIDCReplayGuard:
+    """Durable, multi-process jti replay guard backed by a file SQLite database."""
+
+    def __init__(self, database: str, *, timeout_seconds: float = 5.0) -> None:
+        import os
+        import sqlite3
+        if not isinstance(database, str) or not database.strip() or database == ":memory:":
+            raise ValueError("Replay guard requires a file-backed SQLite database")
+        if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)) or timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be positive")
+        self._database = os.path.abspath(database)
+        self._timeout = float(timeout_seconds)
+        with sqlite3.connect(self._database, timeout=self._timeout) as connection:
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS oidc_assertion_replay (
+                    issuer TEXT NOT NULL,
+                    token_id TEXT NOT NULL,
+                    expires_at INTEGER NOT NULL,
+                    PRIMARY KEY (issuer, token_id)
+                )
+                """
+            )
+
+    def consume(self, issuer: str, token_id: str, expires_at: int, now: int) -> bool:
+        import sqlite3
+        if (
+            not isinstance(issuer, str) or not issuer
+            or not isinstance(token_id, str) or not token_id
+            or isinstance(expires_at, bool) or not isinstance(expires_at, int)
+            or isinstance(now, bool) or not isinstance(now, int)
+            or expires_at <= now
+        ):
+            raise ValueError("Replay guard input is invalid or already expired")
+        connection = sqlite3.connect(
+            self._database, timeout=self._timeout, isolation_level=None
+        )
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                "DELETE FROM oidc_assertion_replay WHERE expires_at <= ?", (now,)
+            )
+            cursor = connection.execute(
+                "INSERT OR IGNORE INTO oidc_assertion_replay "
+                "(issuer, token_id, expires_at) VALUES (?, ?, ?)",
+                (issuer, token_id, expires_at),
+            )
+            accepted = cursor.rowcount == 1
+            connection.execute("COMMIT")
+            return accepted
+        except Exception:
+            try:
+                connection.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise
+        finally:
+            connection.close()
