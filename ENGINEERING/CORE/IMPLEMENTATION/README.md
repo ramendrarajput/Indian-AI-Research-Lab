@@ -660,3 +660,21 @@ Agent enforcement, shutdown delegation, and preservation of the default legacy
 constructor. The public facade still owns a separate legacy Kernel and global
 legacy context in its default mode; callers must opt into
 `Runtime.from_protected_bootstrap()` to use the protected Core lifecycle.
+
+
+## Public Runtime facade signed-session integration coverage
+
+The public facade integration suite now exercises the opt-in protected path with
+a real Ed25519-signed Runtime lease, file-backed Session Registry, trusted
+Principal, injected Kernel SecurityManager, and scoped capability authority.
+It covers successful boot → Agent registration → execution → shutdown, and
+checks that shutdown revokes the active session.
+
+Negative-path coverage verifies that a policy-denied execution never enters
+the Agent executor and an unregistered Agent is rejected before protected
+dispatch. These tests are in
+`ENGINEERING/RUNTIME/test_protected_runtime_facade.py`.
+
+The test code is committed; CI has not yet reported a workflow result for this
+commit. Passing these tests validates the explicit public facade protected
+path, not the default legacy `Runtime()` constructor.
