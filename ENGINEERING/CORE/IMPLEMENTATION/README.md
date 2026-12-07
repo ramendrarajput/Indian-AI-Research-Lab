@@ -822,3 +822,18 @@ The SQLite replay guard is durable within its configured database but is not
 a substitute for a managed distributed replay service in multi-host
 production. Backups, retention, database permissions, high availability,
 and cross-region consistency remain deployment responsibilities.
+
+
+### Multi-process replay and RSA/EC verification coverage
+
+The SQLite replay guard now has a multiprocessing regression test using
+independent spawned processes against the same file-backed database. Exactly
+one process may consume a given (issuer, jti) pair. This validates local
+multi-process behavior on a filesystem with SQLite locking semantics; it does
+not establish cross-host or network-filesystem guarantees.
+
+The JWT authenticator test suite also exercises RS256 and ES256 signatures,
+alongside EdDSA. Rotating key lookup uses the explicit `resolve(key_id, now)`
+contract so validity checks cannot be silently bypassed by catching a
+`TypeError` from an arbitrary key store. `get(key_id, now)` remains available
+on `RotatingOIDCKeySet` for direct compatibility and tests.
