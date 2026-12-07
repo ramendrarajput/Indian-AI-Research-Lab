@@ -71,6 +71,37 @@ class TrustedPrincipalBoundaryTests(unittest.TestCase):
             boundary.authenticate(object())
 
 
+    def test_authentication_issues_lease_bound_to_same_principal_and_session(self):
+        class Lease:
+            session_id = "runtime-session"
+            principal_id = "oidc:https://id.example:subject-7"
+        class Issuer:
+            def issue(self, **kwargs):
+                self.kwargs = kwargs
+                return Lease(), b"signature"
+        boundary, _ = self.boundary(self.identity())
+        issuer = Issuer()
+        result = boundary.authenticate_and_issue_lease(
+            object(), session_id="runtime-session", lease_issuer=issuer
+        )
+        self.assertEqual(result.principal.principal_id, result.lease.principal_id)
+        self.assertEqual(result.lease.session_id, "runtime-session")
+        self.assertEqual(issuer.kwargs["principal_id"], result.principal.principal_id)
+
+    def test_lease_identity_mismatch_is_rejected(self):
+        class Lease:
+            session_id = "wrong-session"
+            principal_id = "oidc:https://id.example:subject-7"
+        class Issuer:
+            def issue(self, **kwargs):
+                return Lease(), b"signature"
+        boundary, _ = self.boundary(self.identity())
+        with self.assertRaises(AuthenticationError):
+            boundary.authenticate_and_issue_lease(
+                object(), session_id="runtime-session", lease_issuer=Issuer()
+            )
+
+
 class BrokenList(list):
     def __init__(self, callback):
         super().__init__()
