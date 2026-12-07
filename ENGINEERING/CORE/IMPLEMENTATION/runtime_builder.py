@@ -54,6 +54,11 @@ class RuntimeBuilder:
         self._build_observability(context)
         self._build_lifecycle(context)
         self._build_runtime_kernel(context)
+        # Register the signed lease only after every Runtime dependency has
+        # been constructed and validated. Earlier failure must not leave an
+        # active session for a Runtime that never finished building.
+        if context.session_registry is not None:
+            context.session_registry.register(session_lease, session_signature)
         return context
 
     def _bind_authority_storage(
@@ -92,7 +97,6 @@ class RuntimeBuilder:
             raise PermissionError("Authenticated Principal must match the signed Runtime lease Principal.")
         if session_lease.session_id != context.metadata.session_id:
             raise PermissionError("Signed Runtime lease session_id must match the Runtime instance session_id.")
-        session_registry.register(session_lease, session_signature)
         context.authenticated_principal = authenticated_principal
         context.session_registry = session_registry
         context.task_state_store = SQLiteTaskStateStore(database)
