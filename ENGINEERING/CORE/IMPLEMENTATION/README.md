@@ -438,3 +438,32 @@ must match the registered lease.
 
 Tests cover v2 epoch-bound issuance, maximum lease lifetime, v1 rejection,
 signed-lease registration, and missing lease denial.
+
+## Trusted Principal authentication boundary
+
+The current `Principal` model is an authorization identity, not proof of authentication.
+Its `authenticated` flag must not be set from agent input, a Runtime session ID,
+or a caller-controlled claim. The trusted deployment boundary must validate an
+identity provider response before constructing a Principal.
+
+The authentication integration contract is intentionally provider-neutral:
+
+1. Validate the provider's response using its configured trust material, issuer,
+   audience/client, signature or introspection rules, expiry, and nonce/state
+   where applicable.
+2. Map the validated subject to one canonical, non-empty BRAHMA Principal ID.
+   Do not accept a Principal ID supplied separately by an untrusted caller.
+3. Construct the authenticated Principal only from validated claims and trusted
+   deployment policy. Permissions are assigned by trusted policy, never copied
+   from arbitrary identity-provider profile fields.
+4. Bind the same canonical Principal ID to the signed Runtime lease and the
+   authorization request. A mismatch must fail closed.
+5. Record authentication success/failure through a deployment-owned audit sink;
+   never log bearer tokens, assertions, private keys, or raw credential material.
+
+No OAuth/OIDC provider adapter or production identity-provider integration is
+claimed by this documentation. A future adapter must have tests for invalid
+signature/introspection, issuer or audience mismatch, expiry, subject mapping,
+permission over-claiming, Principal/lease mismatch, and audit failure. Until then,
+the Runtime accepts only a Principal supplied by the trusted bootstrap boundary;
+it does not authenticate end users itself.
