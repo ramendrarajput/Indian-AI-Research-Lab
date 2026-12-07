@@ -561,3 +561,50 @@ execution adapter immediately before dispatch; define revocation/nonce
 consumption for one-time operations; isolate untrusted plugins out-of-process.
 Until those steps are complete, this service is a Runtime capability boundary,
 not proof that all Agent execution paths enforce it.
+
+
+## Protected Runtime composition through BootManager
+
+The existing Core Implementation `BootManager` is now the trusted composition
+root for the protected Runtime path. It accepts deployment-owned bootstrap
+inputs: a signed Runtime session Registry, lease and signature, authenticated
+Principal, Kernel `SecurityManager`, capability signing authority, and a
+normalized execution resource. Supplying only part of this contract is rejected.
+The builder receives the injected SecurityManager rather than silently creating
+a different policy manager.
+
+Boot order is:
+
+1. Build the RuntimeContext with the signed lease and trusted Principal.
+2. Run StartupSequence, which initializes and health-checks the Kernel
+   SecurityManager.
+3. Bind the Runtime Agent capability service and construct the Orchestrator
+   from the same RuntimeContext.
+4. Start the Runtime Kernel only after the protected bindings succeed.
+
+`BootManager.execute_agent()` is the trusted dispatch API. It derives the
+Agent ID from `AgentIdentity.uid`, mints a narrowly scoped
+`agent.execute` capability through the Runtime service, and passes that
+token to the Orchestrator. The Orchestrator verifies it before execution and
+rechecks session and policy at cooperative cancellation checkpoints.
+
+A protected boot failure attempts to revoke the signed Runtime session before
+rollback. Protected shutdown stops the Kernel, revokes the Runtime session,
+and then runs the existing shutdown sequence. A revocation failure is surfaced
+after cleanup rather than being silently treated as successful revocation.
+
+### Scope and migration status
+
+This increment establishes a protected composition path through Core
+Implementation `BootManager`; it does **not** migrate the separate public
+`ENGINEERING/RUNTIME/Runtime` facade or its legacy `RuntimeKernel` /
+`RuntimeContext`. That public facade must not be described as capability
+protected yet. The legacy `BootManager.boot()` path remains available for
+non-protected compatibility, but `execute_agent()` denies execution unless
+the full protected bootstrap contract was configured.
+
+Regression coverage currently verifies partial-bootstrap rejection,
+deny-by-default behavior, and RuntimeBuilder SecurityManager injection. A
+full signed-lease BootManager-to-Agent integration test and end-to-end public
+Runtime migration remain required before claiming complete Runtime-wide
+enforcement.
