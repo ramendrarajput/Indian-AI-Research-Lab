@@ -52,6 +52,7 @@ class BootManager:
         self, *, session_registry=None, session_lease=None,
         session_signature: bytes | None = None, authenticated_principal=None,
         capability_authority=None, execution_resource: str | None = None,
+        security_manager=None,
     ) -> None:
         self.context = None
         self._session_registry = session_registry
@@ -60,6 +61,7 @@ class BootManager:
         self._authenticated_principal = authenticated_principal
         self._capability_authority = capability_authority
         self._execution_resource = execution_resource
+        self._security_manager = security_manager
         self._secure_bootstrap = any(value is not None for value in (
             session_registry, session_lease, session_signature,
             authenticated_principal, capability_authority, execution_resource,
@@ -105,6 +107,7 @@ class BootManager:
                 session_signature=self._session_signature,
                 authenticated_principal=self._authenticated_principal,
                 session_id=session_id,
+                security_manager=self._security_manager,
             )
         else:
             self.context = RuntimeBuilder().build()
