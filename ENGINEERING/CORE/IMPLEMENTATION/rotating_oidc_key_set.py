@@ -44,7 +44,7 @@ class RotatingOIDCKeySet:
         with self._lock:
             self._keys = candidate
 
-    def get(self, key_id: str, now: int):
+    def resolve(self, key_id: str, now: int):
         with self._lock:
             entry = self._keys.get(key_id)
             if entry is None:
