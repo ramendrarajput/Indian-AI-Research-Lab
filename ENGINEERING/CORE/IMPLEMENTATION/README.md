@@ -603,11 +603,10 @@ protected yet. The legacy `BootManager.boot()` path remains available for
 non-protected compatibility, but `execute_agent()` denies execution unless
 the full protected bootstrap contract was configured.
 
-Regression coverage currently verifies partial-bootstrap rejection,
-deny-by-default behavior, and RuntimeBuilder SecurityManager injection. A
-full signed-lease BootManager-to-Agent integration test and end-to-end public
-Runtime migration remain required before claiming complete Runtime-wide
-enforcement.
+Regression coverage includes partial-bootstrap rejection, deny-by-default
+behavior, RuntimeBuilder SecurityManager injection, and a signed-lease
+BootManager-to-Agent integration test. Public facade integration is covered
+separately; default legacy entry points remain unmigrated as documented below.
 
 
 ## BootManager-to-Agent protected execution integration test
@@ -624,10 +623,9 @@ BootManager → RuntimeBuilder → StartupSequence → capability binding →
 Runtime-bound Orchestrator → Agent execution path, rather than only testing
 individual constructors.
 
-The end-to-end test is now committed, but its CI workflow has not yet returned a
-result. Passing this test would validate the protected Core BootManager path
-only; the separate public `ENGINEERING/RUNTIME/Runtime` facade remains outside
-this integration and still requires a compatibility migration.
+The end-to-end test is committed and passed CI Run #1015. It validates the
+protected Core BootManager path only; the public facade's signed-session path
+is covered by a separate integration suite.
 
 
 ## Public Runtime protected-facade migration
@@ -675,6 +673,35 @@ the Agent executor and an unregistered Agent is rejected before protected
 dispatch. These tests are in
 `ENGINEERING/RUNTIME/test_protected_runtime_facade.py`.
 
-The test code is committed; CI has not yet reported a workflow result for this
-commit. Passing these tests validates the explicit public facade protected
-path, not the default legacy `Runtime()` constructor.
+The integration tests are committed and passed CI Run #1015. They validate
+the explicit public facade protected path, not the default legacy
+`Runtime()` constructor.
+
+
+## Legacy Runtime entry-point inventory and migration gate
+
+Repository call-site inspection identifies these legacy entry points:
+
+| Call site | Current behavior | Migration constraint |
+|---|---|---|
+| `ENGINEERING/main.py:boot()` | Constructs `Runtime()`, boots its legacy kernel, and then reads `runtime.orchestrator`. | It has no trusted session lease, Principal, capability authority, or injected policy manager. It also uses the legacy Agent `run()` cognitive-cycle contract. |
+| `ENGINEERING/main.py:initialize_runtime()` | Calls `boot()`, creates `RuntimeServices`, builds/registers a `GeminiAgent`, and starts Runtime. | Must be redesigned around the protected facade's `register_agent()` / `execute()` contract and trusted deployment bootstrap. |
+| Module-level `runtime_instance = Runtime()` in `ENGINEERING/RUNTIME/runtime.py` | Creates a global legacy Runtime at import time. | Cannot become protected without an explicit deployment-owned bootstrap factory; do not silently construct credentials or trust ambient Agent data. |
+| `ENGINEERING/CORE/RUNTIME/commands.py:cmd_exit()` | Calls the global `runtime_instance.shutdown()`. | CLI lifecycle must receive the actual configured Runtime instance rather than shut down a separate global legacy singleton. |
+
+The inventory also found two `main()` definitions and two
+`if __name__ == "__main__"` blocks in `ENGINEERING/main.py`. The later
+definition invokes the older `boot()` path, so entry-point consolidation is
+part of the migration and should be covered by tests before changing startup.
+
+### Safe migration gate
+
+Do not change the default `Runtime()` constructor to protected mode until a
+deployment-owned bootstrap provider can supply and validate the signed session,
+trusted Principal, policy manager, capability authority, and execution resource.
+The next migration increment should introduce an explicit application bootstrap
+configuration seam, route one supported entry point through
+`Runtime.from_protected_bootstrap()`, and test startup, first Agent dispatch,
+shutdown, and failure cleanup. Legacy CLI commands must operate on that same
+Runtime instance. Until then, the default constructor and global singleton are
+compatibility-only paths and must not be represented as protected.
