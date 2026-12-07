@@ -595,3 +595,24 @@ This change applies to `OrchestrationCoordinator`; other orchestration entry
 points (including the higher-level `Orchestrator`) require their own equivalent
 Runtime Principal binding review before being considered covered. Regression
 coverage and CI verification for this change are pending.
+
+### Trusted Principal binding in both orchestration entry points
+
+Both `OrchestrationCoordinator.from_runtime_context()` and
+`Orchestrator.from_runtime_context()` now require the authenticated Principal
+stored by trusted Runtime bootstrap. The Principal argument supplied to either
+factory is treated only as a consistency assertion: canonical ID and
+permissions must match the Runtime-owned Principal. The authorization closures
+capture the Runtime-owned identity. Missing or mismatched Runtime identity
+fails closed.
+
+Regression coverage in `test_runtime_sael_e2e.py` verifies that the
+higher-level Orchestrator rejects a substituted Principal and rejects a
+Runtime context without an authenticated Principal. Existing positive and
+negative execution-gate tests now initialize the trusted Runtime Principal
+explicitly.
+
+This closes the Principal-substitution gap at these two factory entry points;
+it does not yet establish that every direct constructor or alternate
+orchestration API is protected. Those surfaces require separate inventory and
+review. CI for these latest changes is pending.
