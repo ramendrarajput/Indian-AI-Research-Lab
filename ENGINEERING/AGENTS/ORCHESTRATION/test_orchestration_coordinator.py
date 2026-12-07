@@ -39,6 +39,14 @@ class AlwaysActiveSessionRegistry:
 
 
 class CoordinatorDependencyTests(unittest.TestCase):
+    def runtime_with_principal(self, manager, principal, registry=None):
+        runtime = RuntimeContext(
+            security_manager=manager,
+            session_registry=registry or AlwaysActiveSessionRegistry(),
+        )
+        runtime.authenticated_principal = principal
+        return runtime
+
     def setUp(self):
         self.calls = []
         self.registry = OrchestrationRegistry()
@@ -295,6 +303,7 @@ class CoordinatorDependencyTests(unittest.TestCase):
         ])
         manager.initialize()
         runtime = RuntimeContext(security_manager=manager)
+        runtime.authenticated_principal = principal
         with self.assertRaisesRegex(RuntimeError, "session registry is required"):
             OrchestrationCoordinator.from_runtime_context(
                 runtime, principal=principal, resource='session-scope'
@@ -343,6 +352,7 @@ class CoordinatorDependencyTests(unittest.TestCase):
 
         lease_registry = RevocableRegistry()
         runtime = RuntimeContext(security_manager=manager, session_registry=lease_registry)
+        runtime.authenticated_principal = principal
         coordinator = OrchestrationCoordinator.from_runtime_context(
             runtime, principal=principal, resource='session-midrun'
         )
@@ -394,6 +404,7 @@ class CoordinatorDependencyTests(unittest.TestCase):
             security_manager=manager,
             session_registry=lease_registry,
         )
+        runtime.authenticated_principal = principal
         coordinator = OrchestrationCoordinator.from_runtime_context(
             runtime,
             principal=principal,
@@ -463,6 +474,7 @@ class CoordinatorDependencyTests(unittest.TestCase):
             security_manager=manager,
             session_registry=session_registry,
         )
+        runtime.authenticated_principal = principal
 
         class RevokingAgent:
             def __init__(self):
@@ -516,7 +528,7 @@ class CoordinatorDependencyTests(unittest.TestCase):
         principal = Principal('agent:coordinator', frozenset(), authenticated=True)
         manager = SecurityManager(rules=[])
         manager.initialize()
-        coordinator = OrchestrationCoordinator.from_runtime_context(RuntimeContext(security_manager=manager, session_registry=AlwaysActiveSessionRegistry()), principal=principal, resource='task:protected')
+        coordinator = OrchestrationCoordinator.from_runtime_context(self.runtime_with_principal(manager, principal), principal=principal, resource='task:protected')
         schedule = ExecutionSchedule(ExecutionMode.DEPENDENCY, [ScheduledTask('worker', task_id='protected-task')])
         result = coordinator.execute(schedule=schedule, registry=self.registry, context=self.context)
         self.assertFalse(result.success)
@@ -544,7 +556,7 @@ class CoordinatorDependencyTests(unittest.TestCase):
         ])
         manager.initialize()
         coordinator = OrchestrationCoordinator.from_runtime_context(
-            RuntimeContext(security_manager=manager, session_registry=AlwaysActiveSessionRegistry()),
+            self.runtime_with_principal(manager, principal),
             principal=principal,
             resource='scope',
         )
@@ -1035,7 +1047,7 @@ class CoordinatorDependencyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             store = SQLiteTaskStateStore(Path(directory) / "tasks.sqlite3")
             coordinator = OrchestrationCoordinator.from_runtime_context(
-                RuntimeContext(security_manager=manager, session_registry=Registry()),
+                self.runtime_with_principal(manager, principal, Registry()),
                 principal=principal, resource="execution-only", task_state_store=store,
             )
             self.assertTrue(coordinator._runtime_bound)
