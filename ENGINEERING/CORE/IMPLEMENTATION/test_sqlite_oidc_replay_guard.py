@@ -1,10 +1,17 @@
 """Tests for durable SQLite OIDC replay protection."""
 import tempfile
 import unittest
+import multiprocessing
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from ENGINEERING.CORE.IMPLEMENTATION.sqlite_oidc_replay_guard import SQLiteOIDCReplayGuard
+
+
+
+def _consume_in_process(database_path, queue):
+    guard = SQLiteOIDCReplayGuard(database_path)
+    queue.put(guard.consume("issuer", "cross-process-jti", 200, 100))
 
 
 class SQLiteOIDCReplayGuardTests(unittest.TestCase):
@@ -33,6 +40,21 @@ class SQLiteOIDCReplayGuardTests(unittest.TestCase):
                 lambda guard: guard.consume("issuer", "same-jti", 200, 100),
                 guards,
             ))
+        self.assertEqual(sum(results), 1)
+
+    def test_cross_process_consumption_has_exactly_one_winner(self):
+        context = multiprocessing.get_context("spawn")
+        queue = context.Queue()
+        processes = [
+            context.Process(target=_consume_in_process, args=(self.path, queue))
+            for _ in range(4)
+        ]
+        for process in processes:
+            process.start()
+        results = [queue.get(timeout=15) for _ in processes]
+        for process in processes:
+            process.join(timeout=15)
+            self.assertEqual(process.exitcode, 0)
         self.assertEqual(sum(results), 1)
 
     def test_memory_database_is_rejected(self):
