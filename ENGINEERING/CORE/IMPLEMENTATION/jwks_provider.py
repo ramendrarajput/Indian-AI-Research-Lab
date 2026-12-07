@@ -142,7 +142,7 @@ class TrustedJWKSProvider:
             if key is None:
                 # One forced refresh for unknown kid supports rotation without
                 # allowing arbitrary repeated network fetches for known keys.
-                if self._last_unknown_refresh != now:
+                if self._last_unknown_refresh < 0 or now - self._last_unknown_refresh >= 30:
                     self._refresh_locked(now)
                     self._last_unknown_refresh = now
                 key = self._keys.get(key_id)
@@ -192,11 +192,15 @@ class TrustedOIDCDiscovery:
             or not isinstance(metadata_ttl_seconds, int) or metadata_ttl_seconds < 1
         ):
             raise ValueError("metadata_ttl_seconds must be a positive integer")
+        try:
+            host_items = tuple(allowed_hosts)
+        except TypeError as exc:
+            raise ValueError("allowed_hosts must be an iterable of host names") from exc
         hosts = frozenset(
-            item.lower().rstrip(".") for item in allowed_hosts
+            item.lower().rstrip(".") for item in host_items
             if isinstance(item, str) and item.strip()
         )
-        if not hosts or len(hosts) != len(tuple(allowed_hosts)):
+        if not hosts or len(hosts) != len(host_items):
             raise ValueError("allowed_hosts must contain only non-empty host names")
         if discovery_parts.hostname.lower().rstrip(".") not in hosts:
             raise ValueError("Discovery host is not in the deployment allow-list")
