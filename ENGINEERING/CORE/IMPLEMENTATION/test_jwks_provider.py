@@ -94,6 +94,17 @@ class TrustedJWKSTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             TrustedOIDCDiscovery(issuer='https://id.example', discovery_uri='https://other.example/.well-known/openid-configuration', allowed_hosts={'id.example'}, fetch_json=self.fetch, clock=lambda: self.now)
 
+    def test_unknown_kid_refresh_is_rate_limited(self):
+        self.provider.resolve('key-a', self.now)
+        self.assertIsNone(self.provider.resolve('unknown-a', self.now))
+        self.assertIsNone(self.provider.resolve('unknown-b', self.now + 1))
+        self.assertEqual(len(self.calls), 2)
+        self.assertIsNone(self.provider.resolve('unknown-c', self.now + 30))
+        self.assertEqual(len(self.calls), 3)
+
+    def test_allowed_hosts_accepts_generator(self):
+        discovery = TrustedOIDCDiscovery(issuer='https://id.example', discovery_uri='https://id.example/.well-known/openid-configuration', allowed_hosts=(x for x in ['id.example']), fetch_json=self.fetch, clock=lambda: self.now)
+        self.assertIsNotNone(discovery)
     def test_private_or_unsupported_key_is_not_loaded(self):
         self.document = {"keys": [{
             "kty": "OKP", "crv": "Ed25519", "kid": "private",
