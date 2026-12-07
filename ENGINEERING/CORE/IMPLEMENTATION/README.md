@@ -1074,3 +1074,14 @@ The test uses generated keys, a fake OIDC JSON transport, and a temporary
 SQLite database. It does not boot `BootManager`/the Runtime Kernel, register
 a live Agent, execute a protected operation, or test shutdown/revocation.
 Those lifecycle and dispatch steps remain separate integration work.
+
+
+## RuntimeBuilder late-failure session activation ordering
+
+The signed Runtime session is now registered only after all RuntimeBuilder
+components have been constructed. The regression test
+`test_runtime_session_registry.py::test_runtime_builder_failure_before_completion_does_not_register_lease`
+injects a failure at the final Kernel construction step and verifies that the
+lease never becomes active. This closes the partial-build session activation
+gap; BootManager still owns rollback/revocation after a completed build or
+startup failure.
