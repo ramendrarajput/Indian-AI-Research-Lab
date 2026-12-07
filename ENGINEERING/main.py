@@ -419,6 +419,56 @@ def build_agent(
 # Runtime Startup
 # =============================================================================
 
+def initialize_protected_runtime(*, bootstrap_provider):
+    """
+    Initialize the public Runtime through the protected Core BootManager.
+
+    The provider must be a trusted deployment-owned callable returning the
+    complete BootManager keyword contract. It authenticates the Principal and
+    obtains signed lease/capability authority from the deployment control
+    plane. This bootloader never manufactures credentials.
+    """
+    if not callable(bootstrap_provider):
+        raise TypeError("A trusted protected Runtime bootstrap_provider is required.")
+
+    bootstrap_inputs = bootstrap_provider()
+    if not isinstance(bootstrap_inputs, dict):
+        raise TypeError("Protected bootstrap_provider must return a dictionary.")
+
+    required = {
+        "session_registry",
+        "session_lease",
+        "session_signature",
+        "authenticated_principal",
+        "capability_authority",
+        "execution_resource",
+        "security_manager",
+    }
+    missing = sorted(required.difference(bootstrap_inputs))
+    if missing:
+        raise ValueError(
+            "Protected Runtime bootstrap is incomplete; missing: "
+            + ", ".join(missing)
+        )
+
+    runtime = Runtime.from_protected_bootstrap(**bootstrap_inputs)
+    try:
+        context = runtime.boot()
+    except Exception:
+        try:
+            runtime.shutdown()
+        except Exception:
+            LOGGER.exception("Protected Runtime cleanup failed after boot error.")
+        raise
+
+    LOGGER.info("Protected Core Runtime booted through the public facade.")
+    return {
+        "runtime": runtime,
+        "runtime_context": context,
+        "protected": True,
+    }
+
+
 def initialize_runtime():
 
     boot_objects = boot()
