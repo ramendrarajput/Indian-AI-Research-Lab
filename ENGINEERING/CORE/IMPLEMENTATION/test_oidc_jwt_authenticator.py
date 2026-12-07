@@ -1,6 +1,8 @@
 """Tests for pinned-key OIDC JWT verification."""
 import base64
 import json
+import os
+import tempfile
 import unittest
 
 from cryptography.hazmat.primitives.asymmetric import ed25519, rsa, ec
@@ -9,7 +11,7 @@ from cryptography.hazmat.primitives.asymmetric import padding
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
 from ENGINEERING.CORE.IMPLEMENTATION.oidc_jwt_authenticator import (
-    OIDCReplayGuard, PinnedKeyOIDCAuthenticator,
+    OIDCReplayGuard, PinnedKeyOIDCAuthenticator, SQLiteOIDCReplayGuard,
 )
 from ENGINEERING.CORE.IMPLEMENTATION.authentication_boundary import AuthenticationError
 
@@ -103,6 +105,26 @@ class PinnedKeyOIDCTests(unittest.TestCase):
         self.auth._keys = keys
         with self.assertRaises(AuthenticationError):
             self.auth.authenticate(self.token())
+
+
+    def test_sqlite_replay_guard_persists_across_instances(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = os.path.join(directory, "replay.sqlite3")
+            first = SQLiteOIDCReplayGuard(database)
+            self.assertTrue(first.consume("https://issuer.example", "jti-1", 1100, 1000))
+            second = SQLiteOIDCReplayGuard(database)
+            self.assertFalse(second.consume("https://issuer.example", "jti-1", 1100, 1000))
+
+    def test_sqlite_replay_guard_expires_old_entries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = os.path.join(directory, "replay.sqlite3")
+            guard = SQLiteOIDCReplayGuard(database)
+            self.assertTrue(guard.consume("https://issuer.example", "jti-1", 1100, 1000))
+            self.assertTrue(guard.consume("https://issuer.example", "jti-1", 1200, 1100))
+
+    def test_sqlite_replay_guard_rejects_memory_database(self):
+        with self.assertRaises(ValueError):
+            SQLiteOIDCReplayGuard(":memory:")
 
     def test_unsigned_or_malformed_assertion_is_rejected(self):
         with self.assertRaises(AuthenticationError):
