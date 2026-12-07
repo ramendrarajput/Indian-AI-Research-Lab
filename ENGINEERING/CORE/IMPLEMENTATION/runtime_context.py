@@ -57,6 +57,8 @@ class RuntimeContext:
     session_registry: Any = None
     # Durable task journal; shares the Session Registry database when bound.
     task_state_store: Any = None
+    # Runtime-bound Agent capability service; never expose its signing secret to Agents.
+    agent_capability_service: Any = None
     storage_manager: Any = None
 
     state: dict[str, Any] = field(default_factory=dict)
