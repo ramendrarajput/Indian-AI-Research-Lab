@@ -75,7 +75,7 @@ class BootManager:
             raise ValueError(
                 "Protected Runtime bootstrap requires a signed session registry, "
                 "lease, signature, authenticated Principal, capability authority, "
-                "and trusted execution resource."
+                "SecurityManager, and trusted execution resource."
             )
         if execution_resource is not None and (
             not isinstance(execution_resource, str)
@@ -97,28 +97,26 @@ class BootManager:
         logger.info("PROJECT BRAHMA Runtime Boot")
         logger.info("=" * 80)
 
-        # ---------------------------------------------------------------------
-        # Build Runtime
-        # ---------------------------------------------------------------------
-
-        if self._secure_bootstrap:
-            session_id = getattr(self._session_lease, "session_id", None)
-            self.context = RuntimeBuilder().build(
-                session_registry=self._session_registry,
-                session_lease=self._session_lease,
-                session_signature=self._session_signature,
-                authenticated_principal=self._authenticated_principal,
-                session_id=session_id,
-                security_manager=self._security_manager,
-            )
-        else:
-            self.context = RuntimeBuilder().build()
-
-        # ---------------------------------------------------------------------
-        # Startup
-        # ---------------------------------------------------------------------
-
         try:
+            # -----------------------------------------------------------------
+            # Build Runtime
+            # -----------------------------------------------------------------
+            if self._secure_bootstrap:
+                session_id = getattr(self._session_lease, "session_id", None)
+                self.context = RuntimeBuilder().build(
+                    session_registry=self._session_registry,
+                    session_lease=self._session_lease,
+                    session_signature=self._session_signature,
+                    authenticated_principal=self._authenticated_principal,
+                    session_id=session_id,
+                    security_manager=self._security_manager,
+                )
+            else:
+                self.context = RuntimeBuilder().build()
+
+            # -----------------------------------------------------------------
+            # Startup
+            # -----------------------------------------------------------------
             StartupSequence(self.context).execute()
 
             # Security dependencies are bound only after the Kernel SAEL is healthy.
