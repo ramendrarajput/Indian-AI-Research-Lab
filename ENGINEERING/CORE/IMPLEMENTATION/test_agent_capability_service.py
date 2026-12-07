@@ -1,0 +1,94 @@
+"""Runtime and SAEL integration tests for Agent capability service."""
+import unittest
+
+from ENGINEERING.CORE.IMPLEMENTATION.agent_capability import (
+    AgentCapabilityAuthority, CapabilityError,
+)
+from ENGINEERING.CORE.IMPLEMENTATION.agent_capability_service import AgentCapabilityService
+from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
+    AuthorizationDecision, Principal,
+)
+
+
+class Registry:
+    def __init__(self):
+        self.active = True
+        self.calls = []
+
+    def assert_active(self, *, session_id, principal_id):
+        self.calls.append((session_id, principal_id))
+        if not self.active:
+            raise PermissionError("session revoked")
+
+
+class Security:
+    def __init__(self):
+        self.allowed = True
+        self.calls = []
+
+    def authorize(self, request):
+        self.calls.append(request)
+        return AuthorizationDecision(
+            self.allowed, "test", request.principal.principal_id,
+            request.action, request.resource,
+        )
+
+
+class AgentCapabilityServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.clock = [500]
+        self.authority = AgentCapabilityAuthority(
+            secret=b"k" * 32, clock=lambda: self.clock[0],
+        )
+        self.principal = Principal("principal:trusted", frozenset({"memory.read"}), True)
+        self.security = Security()
+        self.registry = Registry()
+        self.service = AgentCapabilityService(
+            authority=self.authority, principal=self.principal,
+            security_manager=self.security, session_registry=self.registry,
+            session_id="runtime-session",
+        )
+        self.scope = dict(agent_id="agent:one", action="memory.read", resource="memory:public")
+
+    def test_issue_requires_live_session_and_sael_allow(self):
+        token = self.service.issue(**self.scope)
+        self.assertTrue(token)
+        self.assertEqual(len(self.registry.calls), 1)
+        self.assertEqual(len(self.security.calls), 1)
+
+    def test_denied_sael_cannot_mint_capability(self):
+        self.security.allowed = False
+        with self.assertRaises(PermissionError):
+            self.service.issue(**self.scope)
+
+    def test_revoked_runtime_session_cannot_mint_or_use_capability(self):
+        token = self.authority.issue(
+            principal_id=self.principal.principal_id, **self.scope,
+        )
+        self.registry.active = False
+        with self.assertRaises(PermissionError):
+            self.service.issue(**self.scope)
+        with self.assertRaises(PermissionError):
+            self.service.verify_for_use(token, **self.scope)
+
+    def test_use_rechecks_current_policy_after_token_issuance(self):
+        token = self.service.issue(**self.scope)
+        self.security.allowed = False
+        with self.assertRaises(PermissionError):
+            self.service.verify_for_use(token, **self.scope)
+        self.assertEqual(len(self.security.calls), 2)
+
+    def test_token_scope_mismatch_is_rejected_before_live_authorization(self):
+        token = self.authority.issue(
+            principal_id=self.principal.principal_id, **self.scope,
+        )
+        with self.assertRaises(CapabilityError):
+            self.service.verify_for_use(
+                token, agent_id="agent:other",
+                action="memory.read", resource="memory:public",
+            )
+        self.assertEqual(len(self.security.calls), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
