@@ -1060,3 +1060,17 @@ BootManager, signed lease verifier, session registry, capability authority,
 SecurityManager, and live Agent pipeline work together in a deployed system.
 That full-system test remains pending and must use real test implementations
 of those trust components rather than permissive mocks.
+
+
+## OIDC identity to signed Runtime lease and RuntimeBuilder
+
+`test_oidc_real_lease_runtime_builder.py` composes the OIDC Principal
+boundary with real Ed25519 lease signing and verification, the file-backed
+`RuntimeSessionRegistry`, and `RuntimeBuilder`. It checks Principal/lease
+identity binding, registry activation, shared authority database binding, and
+rejection of a tampered lease signature.
+
+The test uses generated keys, a fake OIDC JSON transport, and a temporary
+SQLite database. It does not boot `BootManager`/the Runtime Kernel, register
+a live Agent, execute a protected operation, or test shutdown/revocation.
+Those lifecycle and dispatch steps remain separate integration work.
