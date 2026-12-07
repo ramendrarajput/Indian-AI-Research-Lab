@@ -467,3 +467,21 @@ signature/introspection, issuer or audience mismatch, expiry, subject mapping,
 permission over-claiming, Principal/lease mismatch, and audit failure. Until then,
 the Runtime accepts only a Principal supplied by the trusted bootstrap boundary;
 it does not authenticate end users itself.
+
+## Trusted Principal authentication boundary implementation
+
+`authentication_boundary.py` defines a provider-neutral boundary that accepts
+opaque authentication input only through an injected trusted authenticator. The
+adapter returns a `VerifiedIdentity`; the boundary checks expiry, maps the
+verified issuer/subject to a canonical Principal ID, resolves permissions only
+through trusted policy, and constructs the authenticated `Principal`.
+
+Authentication audit is fail-closed: a successful identity result is not
+returned if its success audit sink fails. Failure audit entries contain only
+coarse error type and do not include the assertion or provider exception text.
+The boundary does not implement OAuth/OIDC token verification itself; the
+deployment adapter remains responsible for signature/introspection, issuer,
+audience, nonce/state, and provider trust validation.
+
+Regression tests: `test_authentication_boundary.py`. This provider-neutral
+contract is not a production identity-provider integration.
