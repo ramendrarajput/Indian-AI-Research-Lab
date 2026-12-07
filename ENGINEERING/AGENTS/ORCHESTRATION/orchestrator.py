@@ -58,6 +58,9 @@ class Orchestrator:
         session_registry: Any = None,
         runtime_session_id: str | None = None,
         principal_id: str | None = None,
+        agent_capability_service: Any = None,
+        capability_action: str = "agent.execute",
+        capability_resource: str | None = None,
     ) -> None:
         self.state = OrchestrationStateMachine()
         self.context = OrchestrationContext()
@@ -69,6 +72,9 @@ class Orchestrator:
         self.session_registry = session_registry
         self.runtime_session_id = runtime_session_id
         self.principal_id = principal_id
+        self.agent_capability_service = agent_capability_service
+        self.capability_action = capability_action
+        self.capability_resource = capability_resource
 
     @classmethod
     def from_runtime_context(
@@ -122,6 +128,9 @@ class Orchestrator:
             session_registry=session_registry,
             runtime_session_id=session_id,
             principal_id=principal.principal_id,
+            agent_capability_service=getattr(runtime_context, "agent_capability_service", None),
+            capability_action="agent.execute",
+            capability_resource=resource,
         )
 
     def initialize(
@@ -146,8 +155,26 @@ class Orchestrator:
     ) -> None:
         self.state.transition_to(state, description)
 
-    def _authorize_execution(self, agent: Any) -> None:
+    def _authorize_execution(self, agent: Any, capability_token: str | None = None) -> None:
         """Fail closed unless an external policy boundary explicitly allows."""
+        capability_service = self.agent_capability_service
+        capability_scope = None
+        if capability_service is not None:
+            identity = getattr(agent, "identity", None)
+            agent_id = getattr(identity, "uid", None)
+            if not isinstance(agent_id, str) or not agent_id.strip() or agent_id != agent_id.strip():
+                raise PermissionError("Execution denied: Agent has no canonical AgentIdentity.uid.")
+            if not isinstance(capability_token, str) or not capability_token:
+                raise PermissionError("Execution denied: Runtime-bound Agent capability is required.")
+            resource = self.capability_resource
+            if not isinstance(resource, str) or not resource.strip():
+                raise PermissionError("Execution denied: capability resource is not configured.")
+            capability_scope = {"agent_id": agent_id, "action": self.capability_action, "resource": resource}
+            try:
+                capability_service.verify_for_use(capability_token, **capability_scope)
+            except Exception as exc:
+                raise PermissionError("Execution denied: Agent capability verification failed.") from exc
+
         authorizer = self.execution_authorizer
         if authorizer is None:
             raise PermissionError(
@@ -185,6 +212,11 @@ class Orchestrator:
             )
 
         def authorization_checkpoint():
+            if capability_service is not None:
+                try:
+                    capability_service.verify_for_use(capability_token, **capability_scope)
+                except Exception:
+                    return False
             if self.session_registry is not None:
                 self.session_registry.assert_active(
                     session_id=self.runtime_session_id,
@@ -200,7 +232,7 @@ class Orchestrator:
 
         self.context.set_cancellation_check(authorization_checkpoint)
 
-    def execute_pipeline(self, agent: Any):
+    def execute_pipeline(self, agent: Any, *, capability_token: str | None = None):
         """Run enabled cognitive stages, gating execution through policy."""
         for step in self.pipeline:
             stage = step.stage
@@ -236,7 +268,7 @@ class Orchestrator:
 
             elif stage.name == "EXECUTION":
                 # Authorize before changing state or invoking any executor.
-                self._authorize_execution(agent)
+                self._authorize_execution(agent, capability_token=capability_token)
                 self.transition(
                     OrchestrationState.EXECUTING,
                     "Execution authorized; execution started.",
