@@ -193,6 +193,7 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
         )
         manager.initialize()
         runtime = RuntimeContext(security_manager=manager)
+        runtime.authenticated_principal = principal
         runtime.session_registry = type(
             "ActiveSessionRegistry", (),
             {"assert_active": lambda self, *, session_id, principal_id: True},
