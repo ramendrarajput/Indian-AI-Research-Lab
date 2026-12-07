@@ -171,8 +171,9 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
         self.assertEqual(manager.audit_records()[-1].reason, "authority_revoked")
 
     def test_runtime_without_sael_fails_closed_at_binding(self):
-        runtime = RuntimeContext()
         principal = Principal(self.PRINCIPAL_ID, frozenset({"agent.execute"}), authenticated=True)
+        runtime = RuntimeContext()
+        runtime.authenticated_principal = principal
 
         with self.assertRaises(RuntimeError):
             Orchestrator.from_runtime_context(
