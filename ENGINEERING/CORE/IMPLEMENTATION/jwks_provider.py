@@ -147,3 +147,113 @@ class TrustedJWKSProvider:
                     self._last_unknown_refresh = now
                 key = self._keys.get(key_id)
             return key
+
+
+
+class TrustedOIDCDiscovery:
+    """Validate pinned OIDC discovery metadata and construct its JWKS provider.
+
+    The discovery URL and allowed host set are deployment configuration. The
+    metadata issuer must exactly match the configured issuer. The returned
+    JWKS URI must be HTTPS and belong to an explicitly allowed host.
+    """
+
+    def __init__(
+        self,
+        *,
+        issuer: str,
+        discovery_uri: str,
+        allowed_hosts,
+        fetch_json,
+        clock,
+        metadata_ttl_seconds: int = 300,
+        jwks_cache_ttl_seconds: int = 300,
+        max_jwks_cache_ttl_seconds: int = 3600,
+    ) -> None:
+        issuer_parts = urlsplit(issuer) if isinstance(issuer, str) else None
+        discovery_parts = urlsplit(discovery_uri) if isinstance(discovery_uri, str) else None
+        if (
+            issuer_parts is None or issuer_parts.scheme != "https"
+            or not issuer_parts.hostname or issuer_parts.username is not None
+            or issuer_parts.password is not None or issuer_parts.fragment
+            or issuer != issuer.rstrip("/")
+        ):
+            raise ValueError("OIDC issuer must be a normalized HTTPS identifier")
+        if (
+            discovery_parts is None or discovery_parts.scheme != "https"
+            or not discovery_parts.hostname or discovery_parts.username is not None
+            or discovery_parts.password is not None or discovery_parts.fragment
+        ):
+            raise ValueError("OIDC discovery URI must be a trusted HTTPS URL")
+        if not callable(fetch_json) or not callable(clock):
+            raise TypeError("fetch_json and clock must be callable")
+        if (
+            isinstance(metadata_ttl_seconds, bool)
+            or not isinstance(metadata_ttl_seconds, int) or metadata_ttl_seconds < 1
+        ):
+            raise ValueError("metadata_ttl_seconds must be a positive integer")
+        hosts = frozenset(
+            item.lower().rstrip(".") for item in allowed_hosts
+            if isinstance(item, str) and item.strip()
+        )
+        if not hosts or len(hosts) != len(tuple(allowed_hosts)):
+            raise ValueError("allowed_hosts must contain only non-empty host names")
+        if discovery_parts.hostname.lower().rstrip(".") not in hosts:
+            raise ValueError("Discovery host is not in the deployment allow-list")
+        self._issuer = issuer
+        self._discovery_uri = discovery_uri
+        self._allowed_hosts = hosts
+        self._fetch = fetch_json
+        self._clock = clock
+        self._metadata_ttl = metadata_ttl_seconds
+        self._jwks_ttl = jwks_cache_ttl_seconds
+        self._jwks_max_ttl = max_jwks_cache_ttl_seconds
+        self._lock = threading.RLock()
+        self._metadata = None
+        self._metadata_expires_at = 0
+        self._jwks_provider = None
+
+    def _load_metadata_locked(self, now: int):
+        document = self._fetch(self._discovery_uri)
+        if not isinstance(document, dict):
+            raise JWKSProviderError("OIDC discovery response must be a JSON object")
+        if document.get("issuer") != self._issuer:
+            raise JWKSProviderError("OIDC discovery issuer does not match configured issuer")
+        jwks_uri = document.get("jwks_uri")
+        parts = urlsplit(jwks_uri) if isinstance(jwks_uri, str) else None
+        if (
+            parts is None or parts.scheme != "https" or not parts.hostname
+            or parts.username is not None or parts.password is not None
+            or parts.fragment or parts.hostname.lower().rstrip(".") not in self._allowed_hosts
+        ):
+            raise JWKSProviderError("OIDC metadata JWKS URI violates HTTPS host policy")
+        algorithms = document.get("id_token_signing_alg_values_supported")
+        if algorithms is not None and (
+            not isinstance(algorithms, list)
+            or not any(item in {"RS256", "ES256", "EdDSA"} for item in algorithms)
+        ):
+            raise JWKSProviderError("OIDC provider advertises no supported signing algorithm")
+        self._metadata = dict(document)
+        self._metadata_expires_at = now + self._metadata_ttl
+        self._jwks_provider = TrustedJWKSProvider(
+            jwks_uri=jwks_uri,
+            fetch_json=self._fetch,
+            clock=self._clock,
+            cache_ttl_seconds=self._jwks_ttl,
+            max_cache_ttl_seconds=self._jwks_max_ttl,
+        )
+
+    def resolve(self, key_id: str, now: int):
+        if isinstance(now, bool) or not isinstance(now, int):
+            raise JWKSProviderError("Trusted clock must return integer timestamps")
+        with self._lock:
+            if self._jwks_provider is None or now >= self._metadata_expires_at:
+                self._load_metadata_locked(now)
+            provider = self._jwks_provider
+        return provider.resolve(key_id, now)
+
+    @property
+    def metadata(self):
+        """Return a defensive copy of the currently validated metadata."""
+        with self._lock:
+            return None if self._metadata is None else dict(self._metadata)
