@@ -108,9 +108,13 @@ class PostgreSQLTimestampNonceReplayStore:
         try:
             cursor = connection.cursor()
             cursor.execute(
-                f"INSERT INTO {self._table} (authority_id, nonce, consumed_at) VALUES (%s, %s, %s)",
+                f"INSERT INTO {self._table} (authority_id, nonce, consumed_at) "
+                "VALUES (%s, %s, %s) "
+                "ON CONFLICT (authority_id, nonce) DO NOTHING RETURNING nonce",
                 (authority_id, nonce, consumed_at),
             )
+            if cursor.fetchone() is None:
+                raise ValueError("Timestamp attestation nonce replay detected.")
             connection.commit()
         except Exception as error:
             connection.rollback()
