@@ -59,3 +59,23 @@ current adapter initializes the table with `CREATE TABLE IF NOT EXISTS`; in
 hardened production deployments, provision the schema through a separate
 migration identity and adapt runtime permissions to the deployment's migration
 policy.
+
+
+## Schema provisioning boundary
+
+The runtime PostgreSQL adapter no longer creates or migrates its table in
+`__init__`. Production schema provisioning must be performed by a separate
+migration identity before Runtime startup. The runtime connection factory
+should use a least-privilege application role limited to the required INSERT
+operation (and only any narrowly required access validated by deployment).
+Missing table, missing unique constraint, permissions, TLS, and connectivity
+failures propagate and prevent freshness verification from succeeding.
+
+## Optional live concurrency integration test
+
+`test_runtime_tsa_security.py` contains an opt-in test gated by
+`BRAHMA_TEST_POSTGRES_DSN`. It creates a disposable table with the required
+primary key, submits 24 concurrent consumes for the same authority/nonce, and
+asserts exactly one acceptance and 23 replay rejections. Without a disposable
+PostgreSQL DSN (and psycopg installed), the test is skipped. Unit mocks do not
+substitute for this live database test.
