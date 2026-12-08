@@ -70,10 +70,17 @@ class PinnedKeyOIDCAuthenticator:
             raise ValueError("issuer must be normalized and non-empty")
         if not isinstance(audience, str) or not audience.strip() or audience != audience.strip():
             raise ValueError("audience must be normalized and non-empty")
-        if not isinstance(public_keys, Mapping) or not public_keys:
-            raise ValueError("At least one pinned public key is required")
-        if any(not isinstance(k, str) or not k.strip() for k in public_keys):
-            raise ValueError("Pinned key IDs must be non-empty strings")
+        is_static_key_map = isinstance(public_keys, Mapping)
+        is_trusted_resolver = callable(getattr(public_keys, "resolve", None))
+        if not is_static_key_map and not is_trusted_resolver:
+            raise TypeError(
+                "public_keys must be a non-empty key mapping or expose resolve(key_id, now)"
+            )
+        if is_static_key_map:
+            if not public_keys:
+                raise ValueError("At least one pinned public key is required")
+            if any(not isinstance(k, str) or not k.strip() for k in public_keys):
+                raise ValueError("Pinned key IDs must be non-empty strings")
         if not callable(clock) or not callable(nonce_validator):
             raise TypeError("clock and nonce_validator must be callable")
         if not callable(getattr(replay_guard, "consume", None)):
