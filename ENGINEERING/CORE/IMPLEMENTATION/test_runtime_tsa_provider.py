@@ -47,15 +47,17 @@ class TsaProviderTests(unittest.TestCase):
             digest = captured["request"]["checkpoint_hash"]
             nonce = captured["request"]["nonce"]
             body = {
-                "schema_version": 1, "authority_id": "tsa-primary",
+                "schema_version": 2, "authority_id": "tsa-primary",
                 "checkpoint_hash": digest, "timestamp": 1800000000,
-                "nonce": nonce, "policy_version": 1,
+                "nonce": nonce, "policy_version": 1, "key_version": 3,
                 "signature": base64.b64encode(b"s" * 64).decode("ascii"),
             }
             return FakeResponse(json.dumps(body).encode())
         attestation, signature = self.provider(opener)(FakeCheckpoint())
         self.assertEqual(attestation.checkpoint_hash, captured["request"]["checkpoint_hash"])
         self.assertEqual(attestation.nonce, captured["request"]["nonce"])
+        self.assertEqual(attestation.key_version, 3)
+        self.assertEqual(captured["request"]["schema_version"], 2)
         self.assertEqual(len(signature), 64)
 
     def test_wrong_nonce_is_rejected(self):
@@ -63,7 +65,7 @@ class TsaProviderTests(unittest.TestCase):
             body = {
                 "schema_version": 1, "authority_id": "tsa-primary",
                 "checkpoint_hash": "0" * 64, "timestamp": 1800000000,
-                "nonce": "attacker-nonce", "policy_version": 1,
+                "nonce": "attacker-nonce", "policy_version": 1, "key_version": 1,
                 "signature": base64.b64encode(b"s" * 64).decode("ascii"),
             }
             return FakeResponse(json.dumps(body).encode())
