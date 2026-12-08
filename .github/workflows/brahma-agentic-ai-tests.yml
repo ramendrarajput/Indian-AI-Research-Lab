@@ -121,7 +121,6 @@ jobs:
       - name: Run protected Runtime security lifecycle regressions
         run: |
           python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_boot_manager_protected_rollback
-          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_boot_manager_protected_rollback
           python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_oidc_real_lease_runtime_builder
           python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_protected_runtime_facade_integration
           python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_protected_bootstrap_oidc_integration
