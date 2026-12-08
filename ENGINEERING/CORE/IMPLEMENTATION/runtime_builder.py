@@ -29,13 +29,34 @@ class RuntimeBuilder:
         audit_checkpoint_verifier=None, audit_key_registry=None,
         checkpoint_freshness_verifier=None, timestamp_attestation_provider=None,
         tsa_key_registry=None, timestamp_nonce_replay_store=None,
+        require_checkpoint_freshness: bool = False,
     ) -> RuntimeContext:
         """Build Runtime services and optionally bind a shared authority journal.
 
         The signed-session issuer/verifier is deployment-owned and must be
         injected as an already constructed registry. RuntimeBuilder never
         creates signing keys or invents an authenticated Principal.
+
+        Set require_checkpoint_freshness=True in production deployments that
+        require TSA-backed checkpoint freshness. The default remains False
+        only for explicit compatibility with legacy/test integrations.
         """
+        if require_checkpoint_freshness:
+            required = {
+                "session_registry": session_registry,
+                "audit_checkpoint_store": audit_checkpoint_store,
+                "audit_key_registry": audit_key_registry,
+                "checkpoint_freshness_verifier": checkpoint_freshness_verifier,
+                "timestamp_attestation_provider": timestamp_attestation_provider,
+                "tsa_key_registry": tsa_key_registry,
+                "timestamp_nonce_replay_store": timestamp_nonce_replay_store,
+            }
+            missing = [name for name, value in required.items() if value is None]
+            if missing:
+                raise ValueError(
+                    "Production checkpoint freshness enforcement requires: "
+                    + ", ".join(missing)
+                )
         context = RuntimeContext()
         self._initialize_metadata(context)
         if session_id is not None:
