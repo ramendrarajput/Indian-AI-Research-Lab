@@ -217,6 +217,35 @@ class RuntimeSessionRegistry:
                 END
             """)
 
+    def verify_integrity(self) -> None:
+        """Fail closed unless SQLite and the required registry schema are intact.
+
+        Deployments should call this during protected Runtime startup before
+        accepting sessions. SQLite errors are deliberately allowed to
+        propagate; a failed integrity check is never treated as authorization.
+        """
+        required_tables = {
+            "runtime_sessions",
+            "runtime_session_events",
+            "principal_authority_epochs",
+            "principal_authority_events",
+        }
+        with self._connect() as connection:
+            integrity_rows = connection.execute("PRAGMA quick_check").fetchall()
+            if len(integrity_rows) != 1 or integrity_rows[0][0] != "ok":
+                raise RuntimeError("Runtime session database integrity check failed.")
+            present_tables = {
+                row[0] for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            missing = required_tables - present_tables
+            if missing:
+                raise RuntimeError(
+                    "Runtime session database schema is incomplete: "
+                    + ", ".join(sorted(missing))
+                )
+
     def _connect(self, *, isolation_level=""):
         """Open a SQLite connection using the registry-wide bounded lock timeout."""
         connection = sqlite3.connect(
