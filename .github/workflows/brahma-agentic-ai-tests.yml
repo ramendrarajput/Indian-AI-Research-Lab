@@ -145,3 +145,7 @@ jobs:
       - name: Run HTTPS TSA provider contract tests
         run: |
           python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_tsa_provider
+
+      - name: Run TSA key lifecycle and remote nonce store tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_tsa_security
