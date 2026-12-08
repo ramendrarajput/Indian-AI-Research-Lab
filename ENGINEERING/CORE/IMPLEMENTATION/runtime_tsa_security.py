@@ -104,12 +104,10 @@ class PostgreSQLTimestampNonceReplayStore:
             if cursor.fetchone() is None:
                 raise ValueError("Timestamp attestation nonce replay detected.")
             connection.commit()
-        except Exception as error:
+        except Exception:
+            # The explicit ON CONFLICT target handles only the nonce uniqueness
+            # constraint. Every other database error must remain distinguishable.
             connection.rollback()
-            # PostgreSQL unique_violation. Do not disguise network, permission,
-            # timeout, or other storage failures as replay.
-            if getattr(error, "sqlstate", None) == "23505":
-                raise ValueError("Timestamp attestation nonce replay detected.") from error
             raise
         finally:
             connection.close()
