@@ -52,7 +52,11 @@ class BootManager:
         self, *, session_registry=None, session_lease=None,
         session_signature: bytes | None = None, authenticated_principal=None,
         capability_authority=None, execution_resource: str | None = None,
-        security_manager=None,
+        security_manager=None, audit_checkpoint_store=None,
+        audit_checkpoint_verifier=None, audit_key_registry=None,
+        checkpoint_freshness_verifier=None, timestamp_attestation_provider=None,
+        tsa_key_registry=None, timestamp_nonce_replay_store=None,
+        require_checkpoint_freshness: bool = False,
     ) -> None:
         self.context = None
         self._session_registry = session_registry
@@ -62,11 +66,23 @@ class BootManager:
         self._capability_authority = capability_authority
         self._execution_resource = execution_resource
         self._security_manager = security_manager
+        self._audit_checkpoint_store = audit_checkpoint_store
+        self._audit_checkpoint_verifier = audit_checkpoint_verifier
+        self._audit_key_registry = audit_key_registry
+        self._checkpoint_freshness_verifier = checkpoint_freshness_verifier
+        self._timestamp_attestation_provider = timestamp_attestation_provider
+        self._tsa_key_registry = tsa_key_registry
+        self._timestamp_nonce_replay_store = timestamp_nonce_replay_store
+        if not isinstance(require_checkpoint_freshness, bool):
+            raise TypeError("require_checkpoint_freshness must be a bool.")
+        self._require_checkpoint_freshness = require_checkpoint_freshness
         self._secure_bootstrap = any(value is not None for value in (
             session_registry, session_lease, session_signature,
             authenticated_principal, capability_authority, execution_resource,
             security_manager,
         ))
+        if self._require_checkpoint_freshness and not self._secure_bootstrap:
+            raise ValueError("Checkpoint freshness enforcement requires protected Runtime bootstrap.")
         if self._secure_bootstrap and not all(value is not None for value in (
             session_registry, session_lease, session_signature,
             authenticated_principal, capability_authority, execution_resource,
@@ -110,6 +126,14 @@ class BootManager:
                     authenticated_principal=self._authenticated_principal,
                     session_id=session_id,
                     security_manager=self._security_manager,
+                    audit_checkpoint_store=self._audit_checkpoint_store,
+                    audit_checkpoint_verifier=self._audit_checkpoint_verifier,
+                    audit_key_registry=self._audit_key_registry,
+                    checkpoint_freshness_verifier=self._checkpoint_freshness_verifier,
+                    timestamp_attestation_provider=self._timestamp_attestation_provider,
+                    tsa_key_registry=self._tsa_key_registry,
+                    timestamp_nonce_replay_store=self._timestamp_nonce_replay_store,
+                    require_checkpoint_freshness=self._require_checkpoint_freshness,
                 )
             else:
                 self.context = RuntimeBuilder().build()
