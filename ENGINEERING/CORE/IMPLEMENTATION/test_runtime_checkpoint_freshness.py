@@ -1,6 +1,7 @@
 """Tests for trusted timestamp attestation, freshness and nonce replay protection."""
 import tempfile
 import unittest
+from unittest.mock import Mock
 from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization
