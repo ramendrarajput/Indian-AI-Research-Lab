@@ -125,40 +125,40 @@ class BootManagerSecurityBootstrapTests(unittest.TestCase):
 
     def test_freshness_dependencies_are_passed_to_runtime_builder(self):
         with tempfile.TemporaryDirectory() as directory:
-            manager, _, _ = self._protected_manager(directory)
-        marker = object()
-        manager._audit_checkpoint_store = marker
-        manager._audit_checkpoint_verifier = marker
-        manager._audit_key_registry = marker
-        manager._checkpoint_freshness_verifier = marker
-        manager._timestamp_attestation_provider = marker
-        manager._tsa_key_registry = marker
-        manager._timestamp_nonce_replay_store = marker
-        manager._require_checkpoint_freshness = True
-        captured = {}
-        class Builder:
-            def build(self, **kwargs):
-                captured.update(kwargs)
-                return type("Context", (), {})()
-        import ENGINEERING.CORE.IMPLEMENTATION.boot_manager as boot_module
-        original = boot_module.RuntimeBuilder
-        boot_module.RuntimeBuilder = Builder
-        try:
-            manager.boot()
-        except Exception:
-            # Runtime startup needs the full RuntimeContext contract; the builder
-            # capture is the assertion target for this narrow delegation test.
-            pass
-        finally:
-            boot_module.RuntimeBuilder = original
-        self.assertIs(captured["audit_checkpoint_store"], marker)
-        self.assertIs(captured["audit_checkpoint_verifier"], marker)
-        self.assertIs(captured["audit_key_registry"], marker)
-        self.assertIs(captured["checkpoint_freshness_verifier"], marker)
-        self.assertIs(captured["timestamp_attestation_provider"], marker)
-        self.assertIs(captured["tsa_key_registry"], marker)
-        self.assertIs(captured["timestamp_nonce_replay_store"], marker)
-        self.assertIs(captured["require_checkpoint_freshness"], True)
+                manager, _, _ = self._protected_manager(directory)
+            marker = object()
+            manager._audit_checkpoint_store = marker
+            manager._audit_checkpoint_verifier = marker
+            manager._audit_key_registry = marker
+            manager._checkpoint_freshness_verifier = marker
+            manager._timestamp_attestation_provider = marker
+            manager._tsa_key_registry = marker
+            manager._timestamp_nonce_replay_store = marker
+            manager._require_checkpoint_freshness = True
+            captured = {}
+            class Builder:
+                def build(self, **kwargs):
+                    captured.update(kwargs)
+                    return type("Context", (), {})()
+            import ENGINEERING.CORE.IMPLEMENTATION.boot_manager as boot_module
+            original = boot_module.RuntimeBuilder
+            boot_module.RuntimeBuilder = Builder
+            try:
+                manager.boot()
+            except Exception:
+                # Runtime startup needs the full RuntimeContext contract; the builder
+                # capture is the assertion target for this narrow delegation test.
+                pass
+            finally:
+                boot_module.RuntimeBuilder = original
+            self.assertIs(captured["audit_checkpoint_store"], marker)
+            self.assertIs(captured["audit_checkpoint_verifier"], marker)
+            self.assertIs(captured["audit_key_registry"], marker)
+            self.assertIs(captured["checkpoint_freshness_verifier"], marker)
+            self.assertIs(captured["timestamp_attestation_provider"], marker)
+            self.assertIs(captured["tsa_key_registry"], marker)
+            self.assertIs(captured["timestamp_nonce_replay_store"], marker)
+            self.assertIs(captured["require_checkpoint_freshness"], True)
 
     def test_partial_protected_bootstrap_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Protected Runtime bootstrap requires"):
