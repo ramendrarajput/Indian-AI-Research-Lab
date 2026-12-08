@@ -162,17 +162,20 @@ class TsaSecurityTests(unittest.TestCase):
         connection.commit.assert_called_once()
         connection.close.assert_called_once()
 
-    def test_remote_store_maps_unique_violation_to_replay(self):
-        error = RuntimeError("duplicate")
-        error.sqlstate = "23505"
+    def test_remote_store_uses_atomic_conflict_target_and_rejects_replay(self):
         connection = Mock()
-        connection.cursor.return_value.execute.side_effect = error
+        cursor = connection.cursor.return_value
+        cursor.fetchone.return_value = None
         store = PostgreSQLTimestampNonceReplayStore(
             connection_factory=Mock(return_value=connection),
         )
+        connection.reset_mock()
         with self.assertRaisesRegex(ValueError, "replay"):
             store.consume(authority_id="tsa", nonce="n-1", consumed_at=123)
+        sql = cursor.execute.call_args.args[0]
+        self.assertIn("ON CONFLICT (authority_id, nonce) DO NOTHING RETURNING nonce", sql)
         connection.rollback.assert_called_once()
+        connection.commit.assert_not_called()
         connection.close.assert_called_once()
 
     def test_remote_store_propagates_storage_outage(self):
