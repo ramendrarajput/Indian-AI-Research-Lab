@@ -30,6 +30,14 @@ class ProtectedRuntimeBootstrapProvider:
         security_manager,
         session_id_factory: Callable[[], str] | None = None,
         lease_lifetime_seconds: int = 900,
+        audit_checkpoint_store=None,
+        audit_checkpoint_verifier=None,
+        audit_key_registry=None,
+        checkpoint_freshness_verifier=None,
+        timestamp_attestation_provider=None,
+        tsa_key_registry=None,
+        timestamp_nonce_replay_store=None,
+        require_checkpoint_freshness: bool = False,
     ) -> None:
         if not callable(assertion_supplier):
             raise TypeError("assertion_supplier must be callable")
@@ -61,6 +69,25 @@ class ProtectedRuntimeBootstrapProvider:
         self._execution_resource = execution_resource
         self._security_manager = security_manager
         self._session_id_factory = factory
+        if not isinstance(require_checkpoint_freshness, bool):
+            raise TypeError("require_checkpoint_freshness must be a bool")
+        freshness_components = {
+            "audit_checkpoint_store": audit_checkpoint_store,
+            "audit_key_registry": audit_key_registry,
+            "checkpoint_freshness_verifier": checkpoint_freshness_verifier,
+            "timestamp_attestation_provider": timestamp_attestation_provider,
+            "tsa_key_registry": tsa_key_registry,
+            "timestamp_nonce_replay_store": timestamp_nonce_replay_store,
+        }
+        if require_checkpoint_freshness:
+            missing = [name for name, value in freshness_components.items() if value is None]
+            if missing:
+                raise ValueError(
+                    "Protected deployment freshness enforcement requires: " + ", ".join(missing)
+                )
+        self._freshness_components = freshness_components
+        self._audit_checkpoint_verifier = audit_checkpoint_verifier
+        self._require_checkpoint_freshness = require_checkpoint_freshness
         self._lease_lifetime_seconds = lease_lifetime_seconds
 
     def __call__(self) -> dict:
@@ -89,7 +116,7 @@ class ProtectedRuntimeBootstrapProvider:
         ):
             raise PermissionError("Trusted authentication boundary returned an invalid Runtime session")
 
-        return {
+        result = {
             "session_registry": self._session_registry,
             "session_lease": lease,
             "session_signature": signature,
@@ -98,3 +125,10 @@ class ProtectedRuntimeBootstrapProvider:
             "execution_resource": self._execution_resource,
             "security_manager": self._security_manager,
         }
+        if self._require_checkpoint_freshness or any(
+            value is not None for value in self._freshness_components.values()
+        ) or self._audit_checkpoint_verifier is not None:
+            result.update(self._freshness_components)
+            result["audit_checkpoint_verifier"] = self._audit_checkpoint_verifier
+            result["require_checkpoint_freshness"] = self._require_checkpoint_freshness
+        return result
