@@ -238,6 +238,18 @@ class TsaSecurityTests(unittest.TestCase):
             finally:
                 cleanup.close()
 
+    def test_remote_store_propagates_missing_conflict_constraint(self):
+        connection = Mock()
+        failure = RuntimeError("there is no unique constraint matching ON CONFLICT")
+        connection.cursor.return_value.execute.side_effect = failure
+        store = PostgreSQLTimestampNonceReplayStore(
+            connection_factory=Mock(return_value=connection),
+        )
+        with self.assertRaisesRegex(RuntimeError, "no unique constraint"):
+            store.consume(authority_id="tsa", nonce="n-1", consumed_at=123)
+        connection.rollback.assert_called_once()
+        connection.close.assert_called_once()
+
     def test_invalid_table_identifier_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "identifier"):
             PostgreSQLTimestampNonceReplayStore(
