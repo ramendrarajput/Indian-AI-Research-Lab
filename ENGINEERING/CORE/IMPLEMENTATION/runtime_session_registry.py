@@ -439,6 +439,7 @@ class RuntimeSessionRegistry:
     def verify_external_audit_checkpoint(
         self, *, checkpoint_store: RuntimeAuditCheckpointStore,
         signature_verifier: SessionSignatureVerifier,
+        key_registry=None,
     ) -> RuntimeAuditCheckpoint:
         """Require a trusted external checkpoint and verify its local chain prefix."""
         if not callable(getattr(checkpoint_store, "load_latest", None)):
@@ -446,19 +447,32 @@ class RuntimeSessionRegistry:
         checkpoint = checkpoint_store.load_latest()
         if checkpoint is None:
             raise RuntimeError("No trusted external Runtime audit checkpoint is available.")
-        self.verify_signed_audit_checkpoint(checkpoint, signature_verifier)
+        self.verify_signed_audit_checkpoint(
+            checkpoint, signature_verifier, key_registry=key_registry,
+        )
         return checkpoint
 
     def verify_signed_audit_checkpoint(
         self, checkpoint: RuntimeAuditCheckpoint,
-        signature_verifier: SessionSignatureVerifier,
+        signature_verifier: SessionSignatureVerifier, key_registry=None,
     ) -> None:
         """Verify checkpoint signature and that its anchored chain prefix exists locally."""
         if not isinstance(checkpoint, RuntimeAuditCheckpoint):
             raise TypeError("checkpoint must be a RuntimeAuditCheckpoint.")
         if not callable(getattr(signature_verifier, "verify", None)):
             raise TypeError("signature_verifier must implement verify(payload, signature).")
-        signature_verifier.verify(checkpoint.canonical_bytes(), checkpoint.signature)
+        if key_registry is not None:
+            if not checkpoint.signing_key_id or checkpoint.signing_key_version < 1:
+                raise RuntimeError("Audit checkpoint is missing its trusted signing key identity.")
+            key_registry.verify_checkpoint_signature(
+                key_id=checkpoint.signing_key_id,
+                version=checkpoint.signing_key_version,
+                signed_at=checkpoint.created_at,
+                payload=checkpoint.canonical_bytes(),
+                signature=checkpoint.signature,
+            )
+        else:
+            signature_verifier.verify(checkpoint.canonical_bytes(), checkpoint.signature)
         self.verify_audit_chain()
         with self._connect() as connection:
             if checkpoint.chain_id == 0:
