@@ -49,13 +49,14 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
         self.verifier = Ed25519SnapshotVerifier(public_key)
         self.registry = self.make_registry()
 
-    def make_registry(self):
+    def make_registry(self, busy_timeout_seconds=10.0):
         return RuntimeSessionRegistry(
             issuer="brahma-runtime-control-plane",
             database=self.database,
             signature_verifier=self.verifier,
             clock=lambda: self.now,
             maximum_lifetime_seconds=600,
+            busy_timeout_seconds=busy_timeout_seconds,
         )
 
     def lease(self, session_id="session-1", principal_id="operator-1",
@@ -70,6 +71,20 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
 
     def register(self, lease):
         self.registry.register(lease, self.private_key.sign(lease.canonical_bytes()))
+
+    def test_database_lock_timeout_fails_closed_without_partial_registration(self):
+        lease = self.lease(session_id="locked-registration")
+        signature = self.private_key.sign(lease.canonical_bytes())
+        short_wait_registry = self.make_registry(busy_timeout_seconds=0.02)
+        with sqlite3.connect(self.database, timeout=1.0, isolation_level=None) as blocker:
+            blocker.execute("BEGIN IMMEDIATE")
+            try:
+                with self.assertRaisesRegex(sqlite3.OperationalError, "locked"):
+                    short_wait_registry.register(lease, signature)
+            finally:
+                blocker.rollback()
+        self.assertFalse(self.registry.is_active(session_id=lease.session_id, principal_id=lease.principal_id))
+        self.assertEqual(self.registry.list_events(session_id=lease.session_id), [])
 
     def test_signed_lease_is_bound_to_principal_and_survives_registry_restart(self):
         lease = self.lease()
