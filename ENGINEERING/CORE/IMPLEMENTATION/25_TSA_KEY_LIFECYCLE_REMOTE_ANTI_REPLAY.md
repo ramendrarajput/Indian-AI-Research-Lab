@@ -42,3 +42,20 @@ continues to use its deployment-pinned Ed25519 public key.
 `test_runtime_tsa_security.py` covers root-authorized registration, revocation,
 rotation, lifecycle integrity, duplicate nonce mapping, database outage
 propagation, and table identifier validation.
+
+
+## Atomic PostgreSQL consume semantics (review update)
+
+Nonce consumption uses a single
+`INSERT ... ON CONFLICT (authority_id, nonce) DO NOTHING RETURNING nonce`
+statement. A returned row means the nonce was newly consumed; no returned row
+means replay and the transaction is rolled back. If the configured table does
+not have the required unique/primary-key constraint, PostgreSQL rejects the
+conflict target and the storage error propagates. The adapter must never
+silently fall back to a non-atomic read-before-write check.
+
+The application role should be limited to the required table operations. The
+current adapter initializes the table with `CREATE TABLE IF NOT EXISTS`; in
+hardened production deployments, provision the schema through a separate
+migration identity and adapt runtime permissions to the deployment's migration
+policy.
