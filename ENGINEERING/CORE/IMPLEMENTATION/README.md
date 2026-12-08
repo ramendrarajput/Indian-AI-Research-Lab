@@ -1168,3 +1168,8 @@ Workflow #1168 verified the OIDC dynamic resolver constructor correction and all
 ### Cross-instance Runtime session concurrency regressions
 
 The Runtime session registry test suite now exercises duplicate lease registration through two independent registry instances sharing the same file-backed SQLite database. Exactly one registration may succeed and exactly one immutable SESSION_REGISTERED event is recorded. A second race test concurrently registers an epoch-zero signed lease while another registry instance advances that Principal's authority epoch. Regardless of transaction order, the old lease must not remain active after the epoch advances. These tests validate local multi-connection SQLite transaction behavior; they do not establish cross-host or network-filesystem consistency.
+
+
+### Runtime Session Registry CI and multi-process verification
+
+The Agentic AI workflow now runs `test_runtime_session_registry` explicitly. The registry suite includes a four-process race against one file-backed SQLite database; exactly one worker may register a given signed session lease, while the other workers must receive the duplicate-session rejection. The test also verifies that the single successful registration produces exactly one lifecycle audit event. This is a local-host SQLite multi-process regression test, not a distributed multi-host database certification.
