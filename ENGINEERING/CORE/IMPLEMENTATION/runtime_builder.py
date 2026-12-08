@@ -27,6 +27,7 @@ class RuntimeBuilder:
         authenticated_principal=None, session_id: str | None = None,
         security_manager=None, audit_checkpoint_store=None,
         audit_checkpoint_verifier=None, audit_key_registry=None,
+        checkpoint_freshness_verifier=None, timestamp_attestation_provider=None,
     ) -> RuntimeContext:
         """Build Runtime services and optionally bind a shared authority journal.
 
@@ -48,6 +49,8 @@ class RuntimeBuilder:
             audit_checkpoint_store=audit_checkpoint_store,
             audit_checkpoint_verifier=audit_checkpoint_verifier,
             audit_key_registry=audit_key_registry,
+            checkpoint_freshness_verifier=checkpoint_freshness_verifier,
+            timestamp_attestation_provider=timestamp_attestation_provider,
         )
         self._build_configuration(context)
         self._build_registries(context)
@@ -66,10 +69,14 @@ class RuntimeBuilder:
             # initial bootstrap validation and durable session registration.
             context.session_registry.verify_integrity()
             if audit_checkpoint_store is not None:
-                context.session_registry.verify_external_audit_checkpoint(
+                checkpoint = context.session_registry.verify_external_audit_checkpoint(
                     checkpoint_store=audit_checkpoint_store,
                     signature_verifier=audit_checkpoint_verifier,
                     key_registry=audit_key_registry,
+                )
+                self._verify_checkpoint_freshness(
+                    context.session_registry, checkpoint,
+                    checkpoint_freshness_verifier, timestamp_attestation_provider,
                 )
             context.session_registry.register(session_lease, session_signature)
         return context
@@ -79,12 +86,14 @@ class RuntimeBuilder:
         authority_database: str | Path | None,
         session_lease, session_signature: bytes | None, authenticated_principal,
         audit_checkpoint_store=None, audit_checkpoint_verifier=None,
-        audit_key_registry=None,
+        audit_key_registry=None, checkpoint_freshness_verifier=None,
+        timestamp_attestation_provider=None,
     ) -> None:
         """Bind Session Registry and Task State Store to one SQLite file."""
         if session_registry is None:
             if (audit_checkpoint_store is not None or audit_checkpoint_verifier is not None
-                    or audit_key_registry is not None):
+                    or audit_key_registry is not None or checkpoint_freshness_verifier is not None
+                    or timestamp_attestation_provider is not None):
                 raise ValueError("External audit checkpoint verification requires a trusted session_registry.")
             if (authority_database is not None or session_lease is not None or session_signature is not None
                     or authenticated_principal is not None):
@@ -99,6 +108,15 @@ class RuntimeBuilder:
         # Integrity is checked before any protected Runtime components are built.
         # A missing/corrupt security journal must never reach session activation.
         integrity_check()
+        if (checkpoint_freshness_verifier is None) != (timestamp_attestation_provider is None):
+            raise ValueError("Checkpoint freshness verifier and timestamp attestation provider must be supplied together.")
+        if checkpoint_freshness_verifier is not None:
+            if not callable(getattr(checkpoint_freshness_verifier, "verify", None)):
+                raise TypeError("checkpoint_freshness_verifier must implement verify().")
+            if not callable(timestamp_attestation_provider):
+                raise TypeError("timestamp_attestation_provider must be callable.")
+            if audit_checkpoint_store is None:
+                raise ValueError("Checkpoint freshness enforcement requires an external checkpoint store.")
         if audit_key_registry is not None:
             if not callable(getattr(audit_key_registry, "verify_integrity", None)):
                 raise TypeError("audit_key_registry must implement verify_integrity().")
@@ -108,11 +126,16 @@ class RuntimeBuilder:
         if (audit_checkpoint_store is None) != (audit_checkpoint_verifier is None) and audit_key_registry is None:
             raise ValueError("External audit checkpoint store and verifier must be supplied together.")
         if audit_checkpoint_store is not None:
-            session_registry.verify_external_audit_checkpoint(
+            checkpoint = session_registry.verify_external_audit_checkpoint(
                 checkpoint_store=audit_checkpoint_store,
                 signature_verifier=audit_checkpoint_verifier,
                 key_registry=audit_key_registry,
             )
+            if checkpoint_freshness_verifier is not None:
+                self._verify_checkpoint_freshness(
+                    session_registry, checkpoint,
+                    checkpoint_freshness_verifier, timestamp_attestation_provider,
+                )
         if not callable(getattr(session_registry, "assert_active", None)):
             raise TypeError("session_registry must implement assert_active().")
         if not callable(getattr(session_registry, "session_authority_epoch", None)):
@@ -138,6 +161,33 @@ class RuntimeBuilder:
         context.authenticated_principal = authenticated_principal
         context.session_registry = session_registry
         context.task_state_store = SQLiteTaskStateStore(database)
+
+    @staticmethod
+    def _verify_checkpoint_freshness(
+        session_registry, checkpoint, freshness_verifier, timestamp_attestation_provider,
+    ) -> None:
+        """Enforce a fresh, checkpoint-bound TSA attestation at each protected gate.
+
+        The provider must return a new (attestation, signature) pair on every
+        invocation. The verifier's nonce store rejects reuse. Provider or
+        verifier failures propagate and prevent Runtime activation.
+        """
+        if freshness_verifier is None or timestamp_attestation_provider is None:
+            raise PermissionError("Protected Runtime startup requires checkpoint freshness enforcement.")
+        from .runtime_checkpoint_freshness import CheckpointTimestampAttestation
+        supplied = timestamp_attestation_provider(checkpoint)
+        if (not isinstance(supplied, tuple) or len(supplied) != 2
+                or not isinstance(supplied[0], CheckpointTimestampAttestation)
+                or not isinstance(supplied[1], bytes) or not supplied[1]):
+            raise TypeError("Timestamp attestation provider must return (CheckpointTimestampAttestation, signature_bytes).")
+        attestation, attestation_signature = supplied
+        freshness_verifier.verify(
+            checkpoint_payload=checkpoint.canonical_bytes(),
+            checkpoint_signature=checkpoint.signature,
+            attestation=attestation,
+            attestation_signature=attestation_signature,
+            now=session_registry.current_time(),
+        )
 
     def _initialize_metadata(self, context: RuntimeContext) -> None:
         context.metadata.session_id = str(uuid.uuid4())
