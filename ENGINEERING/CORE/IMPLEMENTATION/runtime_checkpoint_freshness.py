@@ -164,6 +164,15 @@ class RuntimeCheckpointFreshnessVerifier:
         self._clock_high_water = clock_high_water
         self._nonce_replay_store = nonce_replay_store
 
+    def assert_security_dependencies(self, *, authority_key_registry, nonce_replay_store) -> None:
+        """Ensure RuntimeBuilder's configured trust and replay stores are the verifier's actual dependencies."""
+        if authority_key_registry is None or nonce_replay_store is None:
+            raise ValueError("Production freshness enforcement requires TSA key registry and remote nonce replay store.")
+        if self._authority_key_registry is not authority_key_registry:
+            raise ValueError("Freshness verifier is not bound to the configured TSA key registry.")
+        if self._nonce_replay_store is not nonce_replay_store:
+            raise ValueError("Freshness verifier is not bound to the configured nonce replay store.")
+
     @staticmethod
     def checkpoint_digest(checkpoint_payload: bytes, checkpoint_signature: bytes) -> str:
         if not isinstance(checkpoint_payload, bytes) or not isinstance(checkpoint_signature, bytes):
