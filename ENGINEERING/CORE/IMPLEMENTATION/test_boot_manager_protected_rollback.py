@@ -66,6 +66,33 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
 
 
 
+
+    def test_live_policy_revocation_denies_next_agent_dispatch(self):
+        agent = type("Agent", (), {
+            "identity": type("Identity", (), {"uid": "agent:policy-revoked"})()
+        })()
+        with (
+            patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.StartupSequence") as startup,
+            patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.Orchestrator.from_runtime_context") as factory,
+            patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.ShutdownSequence"),
+        ):
+            startup.return_value.execute.side_effect = lambda: self.manager.context.security_manager.initialize()
+            factory.return_value = type("OrchestratorStub", (), {
+                "initialize": lambda self, **kwargs: None,
+                "execute_pipeline": lambda self, *args, **kwargs: {"executed": True},
+            })()
+            self.manager.boot()
+            self.manager.context.security_manager.revoke_authority(
+                principal_id=self.principal.principal_id,
+                action="agent.execute",
+                resource="brahma:runtime:primary",
+                reason="test_policy_revocation",
+            )
+            with self.assertRaises(PermissionError):
+                self.manager.execute_agent(
+                    agent=agent, observation={}, objective="must be denied"
+                )
+
     def test_revoked_session_denies_protected_agent_dispatch(self):
         agent = type("Agent", (), {
             "identity": type("Identity", (), {"uid": "agent:revoked-session"})()
