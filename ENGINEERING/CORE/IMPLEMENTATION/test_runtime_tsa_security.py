@@ -7,6 +7,10 @@ from unittest.mock import Mock
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from ENGINEERING.CORE.IMPLEMENTATION.runtime_checkpoint_freshness import (
+    CheckpointTimestampAttestation, RuntimeCheckpointFreshnessVerifier,
+    TimestampNonceReplayStore,
+)
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_tsa_security import (
     PostgreSQLTimestampNonceReplayStore, TimestampAuthorityKey,
     TimestampAuthorityKeyRegistry,
@@ -50,6 +54,91 @@ class TsaSecurityTests(unittest.TestCase):
             )
             self.assertEqual(registry.resolve_public_key(authority_id="tsa-primary", now=150), raw_public(tsa2))
             registry.verify_integrity()
+
+    def test_real_registry_verifies_historical_attestation_after_key_revocation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Ed25519PrivateKey.generate()
+            tsa = Ed25519PrivateKey.generate()
+            registry = TimestampAuthorityKeyRegistry(
+                database=Path(directory) / "tsa-registry.sqlite3",
+                root_public_key=raw_public(root), clock=lambda: 100,
+            )
+            record = TimestampAuthorityKey(
+                "tsa-primary", 1, raw_public(tsa), 100, 500, "REGISTER", 100,
+            )
+            registry.register(
+                record=record,
+                root_signature=root.sign(record.to_audit_record().canonical_bytes()),
+            )
+            nonce_store = TimestampNonceReplayStore(Path(directory) / "nonces.sqlite3")
+            verifier = RuntimeCheckpointFreshnessVerifier(
+                authority_id="tsa-primary", authority_public_key=None,
+                maximum_age_seconds=300, nonce_replay_store=nonce_store,
+                authority_key_registry=registry,
+            )
+            checkpoint_payload = b"checkpoint-payload"
+            checkpoint_signature = b"checkpoint-signature"
+            digest = verifier.checkpoint_digest(checkpoint_payload, checkpoint_signature)
+            historical = CheckpointTimestampAttestation(
+                authority_id="tsa-primary", checkpoint_hash=digest,
+                timestamp=150, nonce="historical-before-revocation", key_version=1,
+            )
+            historical_signature = tsa.sign(historical.canonical_bytes())
+            revoke = TimestampAuthorityKey(
+                "tsa-primary", 1, raw_public(tsa), 100, 500, "REVOKE", 200,
+            )
+            registry.revoke(
+                record=revoke,
+                root_signature=root.sign(revoke.to_audit_record().canonical_bytes()),
+            )
+            verifier.verify(
+                checkpoint_payload=checkpoint_payload,
+                checkpoint_signature=checkpoint_signature,
+                attestation=historical,
+                attestation_signature=historical_signature,
+                now=250,
+            )
+
+    def test_real_registry_rejects_attestation_signed_after_key_revocation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Ed25519PrivateKey.generate()
+            tsa = Ed25519PrivateKey.generate()
+            registry = TimestampAuthorityKeyRegistry(
+                database=Path(directory) / "tsa-registry.sqlite3",
+                root_public_key=raw_public(root), clock=lambda: 100,
+            )
+            record = TimestampAuthorityKey(
+                "tsa-primary", 1, raw_public(tsa), 100, 500, "REGISTER", 100,
+            )
+            registry.register(
+                record=record,
+                root_signature=root.sign(record.to_audit_record().canonical_bytes()),
+            )
+            revoke = TimestampAuthorityKey(
+                "tsa-primary", 1, raw_public(tsa), 100, 500, "REVOKE", 200,
+            )
+            registry.revoke(
+                record=revoke,
+                root_signature=root.sign(revoke.to_audit_record().canonical_bytes()),
+            )
+            verifier = RuntimeCheckpointFreshnessVerifier(
+                authority_id="tsa-primary", authority_public_key=None,
+                maximum_age_seconds=300, authority_key_registry=registry,
+            )
+            payload, checkpoint_signature = b"payload", b"checkpoint-signature"
+            record_after_revoke = CheckpointTimestampAttestation(
+                authority_id="tsa-primary",
+                checkpoint_hash=verifier.checkpoint_digest(payload, checkpoint_signature),
+                timestamp=220, nonce="after-revocation", key_version=1,
+            )
+            with self.assertRaisesRegex(ValueError, "after its key was revoked"):
+                verifier.verify(
+                    checkpoint_payload=payload,
+                    checkpoint_signature=checkpoint_signature,
+                    attestation=record_after_revoke,
+                    attestation_signature=tsa.sign(record_after_revoke.canonical_bytes()),
+                    now=230,
+                )
 
     def test_wrong_action_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
