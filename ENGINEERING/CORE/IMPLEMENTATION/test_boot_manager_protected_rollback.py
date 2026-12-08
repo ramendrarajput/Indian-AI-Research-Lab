@@ -59,6 +59,33 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
             security_manager=SecurityManager(),
         )
 
+
+    def test_successful_protected_boot_then_shutdown_revokes_session(self):
+        with (
+            patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.StartupSequence") as startup,
+            patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.Orchestrator.from_runtime_context") as orchestrator_factory,
+            patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.ShutdownSequence") as shutdown,
+        ):
+            startup.return_value.execute.return_value = None
+            orchestrator_factory.return_value = object()
+            self.manager.boot()
+
+            self.assertTrue(self.registry.is_active(
+                session_id=self.lease.session_id,
+                principal_id=self.principal.principal_id,
+            ))
+            self.assertTrue(self.manager.context.runtime_kernel.is_running)
+
+            self.manager.shutdown()
+
+        self.assertFalse(self.registry.is_active(
+            session_id=self.lease.session_id,
+            principal_id=self.principal.principal_id,
+        ))
+        self.assertFalse(self.manager.context.runtime_kernel.is_running)
+        shutdown.return_value.execute.assert_called_once()
+
+
     def test_startup_failure_revokes_registered_session_and_never_starts_kernel(self):
         with patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.StartupSequence") as startup, \
              patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.ShutdownSequence") as shutdown:
