@@ -26,7 +26,7 @@ class RuntimeBuilder:
         session_lease=None, session_signature: bytes | None = None,
         authenticated_principal=None, session_id: str | None = None,
         security_manager=None, audit_checkpoint_store=None,
-        audit_checkpoint_verifier=None,
+        audit_checkpoint_verifier=None, audit_key_registry=None,
     ) -> RuntimeContext:
         """Build Runtime services and optionally bind a shared authority journal.
 
@@ -47,6 +47,7 @@ class RuntimeBuilder:
             authenticated_principal=authenticated_principal,
             audit_checkpoint_store=audit_checkpoint_store,
             audit_checkpoint_verifier=audit_checkpoint_verifier,
+            audit_key_registry=audit_key_registry,
         )
         self._build_configuration(context)
         self._build_registries(context)
@@ -68,6 +69,7 @@ class RuntimeBuilder:
                 context.session_registry.verify_external_audit_checkpoint(
                     checkpoint_store=audit_checkpoint_store,
                     signature_verifier=audit_checkpoint_verifier,
+                    key_registry=audit_key_registry,
                 )
             context.session_registry.register(session_lease, session_signature)
         return context
@@ -77,10 +79,12 @@ class RuntimeBuilder:
         authority_database: str | Path | None,
         session_lease, session_signature: bytes | None, authenticated_principal,
         audit_checkpoint_store=None, audit_checkpoint_verifier=None,
+        audit_key_registry=None,
     ) -> None:
         """Bind Session Registry and Task State Store to one SQLite file."""
         if session_registry is None:
-            if audit_checkpoint_store is not None or audit_checkpoint_verifier is not None:
+            if (audit_checkpoint_store is not None or audit_checkpoint_verifier is not None
+                    or audit_key_registry is not None):
                 raise ValueError("External audit checkpoint verification requires a trusted session_registry.")
             if (authority_database is not None or session_lease is not None or session_signature is not None
                     or authenticated_principal is not None):
@@ -95,12 +99,19 @@ class RuntimeBuilder:
         # Integrity is checked before any protected Runtime components are built.
         # A missing/corrupt security journal must never reach session activation.
         integrity_check()
-        if (audit_checkpoint_store is None) != (audit_checkpoint_verifier is None):
+        if audit_key_registry is not None:
+            if not callable(getattr(audit_key_registry, "verify_integrity", None)):
+                raise TypeError("audit_key_registry must implement verify_integrity().")
+            audit_key_registry.verify_integrity()
+            if audit_checkpoint_store is None:
+                raise ValueError("Audit key registry requires an external checkpoint store.")
+        if (audit_checkpoint_store is None) != (audit_checkpoint_verifier is None) and audit_key_registry is None:
             raise ValueError("External audit checkpoint store and verifier must be supplied together.")
         if audit_checkpoint_store is not None:
             session_registry.verify_external_audit_checkpoint(
                 checkpoint_store=audit_checkpoint_store,
                 signature_verifier=audit_checkpoint_verifier,
+                key_registry=audit_key_registry,
             )
         if not callable(getattr(session_registry, "assert_active", None)):
             raise TypeError("session_registry must implement assert_active().")
