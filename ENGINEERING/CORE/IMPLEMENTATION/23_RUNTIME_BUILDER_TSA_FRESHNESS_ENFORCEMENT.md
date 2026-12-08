@@ -33,3 +33,14 @@ prevents session activation.
 The TSA provider and its private key belong to an independently operated
 trusted timestamp service. The nonce replay store must be protected against
 privileged rollback; production should use a remote durable anti-replay anchor.
+
+
+## RuntimeBuilder enforcement mode
+
+RuntimeBuilder.build() exposes require_checkpoint_freshness.
+
+- Set require_checkpoint_freshness=True in protected production bootstrap. Before constructing Runtime dependencies, the builder rejects a missing session registry, external checkpoint store, audit key registry, TSA freshness verifier/provider, TSA key registry, or timestamp nonce replay store.
+- With the flag enabled, the existing initial and pre-activation checkpoint gates both require freshness verification. A failed gate must prevent session_registry.register(...).
+- The default is False for legacy/test compatibility. This means TSA freshness is not globally mandatory unless the deployment bootstrap explicitly opts in; deployments must set the flag rather than assume it is enabled automatically.
+
+CI coverage includes missing-dependency rejection and lifecycle regressions that assert session registration is not reached when freshness validation fails at either gate.
