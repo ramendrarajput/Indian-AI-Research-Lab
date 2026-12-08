@@ -1121,3 +1121,13 @@ the bound capability service, and then shuts down and checks that the session
 is revoked and further capability issuance is denied. The test uses a controlled
 Orchestrator boundary; it validates BootManager's dispatch/capability lifecycle,
 not the full cognitive pipeline or a production deployment.
+
+
+### Fail-closed protected Agent dispatch cases
+
+The protected BootManager suite includes denial checks for a revoked signed
+session and for a capability presented to a mismatched resource. The revoked
+session case verifies dispatch fails before orchestration; the scope-mismatch
+case verifies the capability service rejects the token at the protected
+execution boundary. The test fixtures are local and do not establish distributed
+revocation consistency or production orchestrator enforcement.
