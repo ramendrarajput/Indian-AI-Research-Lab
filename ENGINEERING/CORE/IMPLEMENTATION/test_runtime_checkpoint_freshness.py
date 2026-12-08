@@ -110,6 +110,36 @@ class CheckpointFreshnessTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "authority is not trusted"):
             self.verify(altered, signature)
 
+    def test_registry_resolves_versioned_tsa_attestation_key(self):
+        registry = Mock()
+        verifier = RuntimeCheckpointFreshnessVerifier(
+            authority_id="brahma-tsa-primary",
+            authority_public_key=None,
+            maximum_age_seconds=300,
+            authority_key_registry=registry,
+        )
+        record, _signature = self.attest(nonce="registry-key-nonce")
+        record = CheckpointTimestampAttestation(
+            authority_id=record.authority_id,
+            checkpoint_hash=record.checkpoint_hash,
+            timestamp=record.timestamp,
+            nonce=record.nonce,
+            key_version=7,
+        )
+        signature = self.tsa.sign(record.canonical_bytes())
+        verifier.verify(
+            checkpoint_payload=self.payload,
+            checkpoint_signature=self.checkpoint_signature,
+            attestation=record,
+            attestation_signature=signature,
+            now=self.now,
+        )
+        registry.verify_attestation.assert_called_once_with(
+            authority_id="brahma-tsa-primary", version=7,
+            signed_at=self.now, payload=record.canonical_bytes(),
+            signature=signature,
+        )
+
     def test_clock_high_water_mark_rejects_rollback(self):
         with tempfile.TemporaryDirectory() as directory:
             mark = RuntimeClockHighWaterMark(Path(directory) / "clock.sqlite3")
