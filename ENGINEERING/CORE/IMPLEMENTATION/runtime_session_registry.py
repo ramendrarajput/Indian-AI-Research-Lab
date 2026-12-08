@@ -149,6 +149,9 @@ class RuntimeAuditCheckpointStore(Protocol):
     def load_latest(self) -> RuntimeAuditCheckpoint | None:
         """Return the latest independently retained checkpoint, or None."""
 
+    def store_latest(self, checkpoint: RuntimeAuditCheckpoint) -> None:
+        """Atomically retain checkpoint, rejecting rollback to an older position."""
+
 class RuntimeSessionRegistry:
     """Verify signed session leases and persist expiry/revocation state."""
 
@@ -387,6 +390,29 @@ class RuntimeSessionRegistry:
             event_count=checkpoint.event_count, created_at=checkpoint.created_at,
             signature=signature,
         )
+
+    def create_and_store_signed_audit_checkpoint(
+        self, *, signer: SessionLeaseSigner, checkpoint_store: RuntimeAuditCheckpointStore,
+    ) -> RuntimeAuditCheckpoint:
+        """Create and persist a checkpoint in deployment-owned independent storage."""
+        if not callable(getattr(checkpoint_store, "store_latest", None)):
+            raise TypeError("checkpoint_store must implement store_latest(checkpoint).")
+        checkpoint = self.create_signed_audit_checkpoint(signer)
+        checkpoint_store.store_latest(checkpoint)
+        return checkpoint
+
+    def verify_external_audit_checkpoint(
+        self, *, checkpoint_store: RuntimeAuditCheckpointStore,
+        signature_verifier: SessionSignatureVerifier,
+    ) -> RuntimeAuditCheckpoint:
+        """Require a trusted external checkpoint and verify its local chain prefix."""
+        if not callable(getattr(checkpoint_store, "load_latest", None)):
+            raise TypeError("checkpoint_store must implement load_latest().")
+        checkpoint = checkpoint_store.load_latest()
+        if checkpoint is None:
+            raise RuntimeError("No trusted external Runtime audit checkpoint is available.")
+        self.verify_signed_audit_checkpoint(checkpoint, signature_verifier)
+        return checkpoint
 
     def verify_signed_audit_checkpoint(
         self, checkpoint: RuntimeAuditCheckpoint,
