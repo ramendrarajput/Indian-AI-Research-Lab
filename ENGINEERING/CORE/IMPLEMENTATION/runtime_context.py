@@ -41,6 +41,8 @@ class RuntimeContext:
     event_bus: Any = None
     lifecycle_manager: Any = None
     runtime_kernel: Any = None
+    # Protected Orchestrator bound after Kernel security initialization.
+    orchestrator: Any = None
     scheduler: Any = None
     cache: Any = None
 
