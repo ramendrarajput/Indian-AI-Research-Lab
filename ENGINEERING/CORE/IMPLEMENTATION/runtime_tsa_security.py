@@ -82,20 +82,8 @@ class PostgreSQLTimestampNonceReplayStore:
             raise ValueError("table_name must be a simple SQL identifier.")
         self._connect = connection_factory
         self._table = table_name
-        connection = self._connect()
-        try:
-            cursor = connection.cursor()
-            cursor.execute(
-                f"CREATE TABLE IF NOT EXISTS {self._table} ("
-                "authority_id TEXT NOT NULL, nonce TEXT NOT NULL, "
-                "consumed_at BIGINT NOT NULL, PRIMARY KEY(authority_id, nonce))"
-            )
-            connection.commit()
-        except Exception:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
+        # Runtime credentials are intentionally not used for schema migration.
+        # Provision the table with a separate deployment/migration identity.
 
     def consume(self, *, authority_id: str, nonce: str, consumed_at: int) -> None:
         if not isinstance(authority_id, str) or not authority_id.strip():
