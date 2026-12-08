@@ -65,6 +65,58 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
 
 
 
+
+    def test_revoked_session_denies_protected_agent_dispatch(self):
+        agent = type("Agent", (), {
+            "identity": type("Identity", (), {"uid": "agent:revoked-session"})()
+        })()
+        with (
+            patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.StartupSequence") as startup,
+            patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.Orchestrator.from_runtime_context") as factory,
+            patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.ShutdownSequence"),
+        ):
+            startup.return_value.execute.side_effect = lambda: self.manager.context.security_manager.initialize()
+            factory.return_value = type("OrchestratorStub", (), {
+                "initialize": lambda self, **kwargs: None,
+                "execute_pipeline": lambda self, *args, **kwargs: {"unexpected": True},
+            })()
+            self.manager.boot()
+            self.registry.revoke(session_id=self.lease.session_id, reason="test_revocation")
+            with self.assertRaises(PermissionError):
+                self.manager.execute_agent(agent=agent, observation={}, objective="denied")
+            self.assertFalse(self.registry.is_active(
+                session_id=self.lease.session_id,
+                principal_id=self.principal.principal_id,
+            ))
+
+    def test_capability_verification_scope_mismatch_denies_dispatch(self):
+        agent = type("Agent", (), {
+            "identity": type("Identity", (), {"uid": "agent:scope-mismatch"})()
+        })()
+        class RejectingOrchestrator:
+            def initialize(self, **kwargs):
+                pass
+            def execute_pipeline(self, received_agent, *, capability_token=None):
+                context.agent_capability_service.verify_for_use(
+                    capability_token,
+                    agent_id=received_agent.identity.uid,
+                    action="agent.execute",
+                    resource="brahma:runtime:other",
+                )
+                return {"unexpected": True}
+
+        with (
+            patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.StartupSequence") as startup,
+            patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.Orchestrator.from_runtime_context") as factory,
+            patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.ShutdownSequence"),
+        ):
+            startup.return_value.execute.side_effect = lambda: self.manager.context.security_manager.initialize()
+            factory.side_effect = lambda runtime_context, **kwargs: RejectingOrchestrator()
+            self.manager.boot()
+            context = self.manager.context
+            with self.assertRaises(PermissionError):
+                self.manager.execute_agent(agent=agent, observation={}, objective="scope mismatch")
+
     def test_protected_agent_dispatch_uses_runtime_capability_then_shutdown_revokes(self):
         agent = type("Agent", (), {
             "identity": type("Identity", (), {"uid": "agent:protected-test"})()
