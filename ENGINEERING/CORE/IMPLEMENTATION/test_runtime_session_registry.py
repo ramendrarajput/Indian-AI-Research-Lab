@@ -36,6 +36,20 @@ def _register_lease_in_worker(database, public_key, lease, signature, now):
         raise
 
 
+def _terminal_transition_in_worker(database, public_key, now, action):
+    verifier = Ed25519SnapshotVerifier(public_key)
+    registry = RuntimeSessionRegistry(
+        issuer="brahma-runtime-control-plane", database=database,
+        signature_verifier=verifier, clock=lambda: now,
+        maximum_lifetime_seconds=600,
+    )
+    if action == "expire":
+        return registry.is_active(session_id="terminal-race-session", principal_id="operator-1")
+    if action == "revoke":
+        return registry.revoke(session_id="terminal-race-session", reason="multiprocess race")
+    raise ValueError("unsupported terminal transition")
+
+
 class RuntimeSessionRegistryTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -286,6 +300,40 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
             state = connection.execute(
                 "SELECT state FROM runtime_sessions WHERE session_id=?",
                 ("session-1",),
+            ).fetchone()
+        self.assertIn(state, [("EXPIRED",), ("REVOKED",)])
+
+    def test_multiprocess_expiry_and_revocation_commit_one_terminal_event(self):
+        lease = self.lease(
+            session_id="terminal-race-session",
+            expires_at=self.now + 10,
+        )
+        self.register(lease)
+        now = self.now + 11
+        public_key = self.private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        with ProcessPoolExecutor(max_workers=2) as executor:
+            expiry = executor.submit(
+                _terminal_transition_in_worker,
+                str(self.database), public_key, now, "expire",
+            )
+            revocation = executor.submit(
+                _terminal_transition_in_worker,
+                str(self.database), public_key, now, "revoke",
+            )
+            self.assertFalse(expiry.result())
+            revocation.result()
+        events = self.registry.list_events(session_id=lease.session_id)
+        event_types = [event["event_type"] for event in events]
+        self.assertEqual(event_types[0], "SESSION_REGISTERED")
+        self.assertEqual(len(event_types), 2)
+        self.assertIn(event_types[1], {"SESSION_EXPIRED", "SESSION_REVOKED"})
+        with sqlite3.connect(self.database) as connection:
+            state = connection.execute(
+                "SELECT state FROM runtime_sessions WHERE session_id=?",
+                (lease.session_id,),
             ).fetchone()
         self.assertIn(state, [("EXPIRED",), ("REVOKED",)])
 
