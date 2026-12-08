@@ -112,6 +112,33 @@ class RuntimeSessionLeaseIssuer:
         return lease, signature
 
 
+@dataclass(frozen=True, slots=True)
+class RuntimeAuditCheckpoint:
+    """Portable signed commitment to a verified prefix of the local audit chain."""
+    chain_id: int
+    chain_hash: str
+    event_count: int
+    created_at: int
+    signature: bytes
+
+    def canonical_bytes(self) -> bytes:
+        if (isinstance(self.chain_id, bool) or not isinstance(self.chain_id, int)
+                or self.chain_id < 0 or isinstance(self.event_count, bool)
+                or not isinstance(self.event_count, int) or self.event_count < 0
+                or isinstance(self.created_at, bool) or not isinstance(self.created_at, int)
+                or not isinstance(self.chain_hash, str) or len(self.chain_hash) != 64):
+            raise ValueError("Audit checkpoint fields are invalid.")
+        try:
+            bytes.fromhex(self.chain_hash)
+        except ValueError as error:
+            raise ValueError("Audit checkpoint chain_hash must be hexadecimal.") from error
+        return json.dumps({
+            "version": 1, "chain_id": self.chain_id,
+            "chain_hash": self.chain_hash, "event_count": self.event_count,
+            "created_at": self.created_at,
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
 class RuntimeSessionRegistry:
     """Verify signed session leases and persist expiry/revocation state."""
 
@@ -324,6 +351,61 @@ class RuntimeSessionRegistry:
             (domain, source_event_id, canonical, previous_hash, event_hash),
         )
         return event_hash
+
+    def create_signed_audit_checkpoint(self, signer: SessionLeaseSigner) -> RuntimeAuditCheckpoint:
+        """Create a signed checkpoint; caller must retain it outside this database."""
+        if not callable(getattr(signer, "sign", None)):
+            raise TypeError("signer must implement sign(payload).")
+        self.verify_audit_chain()
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT chain_id, event_hash FROM runtime_audit_chain ORDER BY chain_id DESC LIMIT 1"
+            ).fetchone()
+            count = connection.execute("SELECT COUNT(*) FROM runtime_audit_chain").fetchone()[0]
+        checkpoint = RuntimeAuditCheckpoint(
+            chain_id=int(row[0]) if row else 0,
+            chain_hash=row[1] if row else ("0" * 64),
+            event_count=int(count),
+            created_at=self._current_time(),
+            signature=b"",
+        )
+        signature = signer.sign(checkpoint.canonical_bytes())
+        if not isinstance(signature, bytes) or not signature:
+            raise TypeError("Checkpoint signer must return non-empty signature bytes.")
+        return RuntimeAuditCheckpoint(
+            chain_id=checkpoint.chain_id, chain_hash=checkpoint.chain_hash,
+            event_count=checkpoint.event_count, created_at=checkpoint.created_at,
+            signature=signature,
+        )
+
+    def verify_signed_audit_checkpoint(
+        self, checkpoint: RuntimeAuditCheckpoint,
+        signature_verifier: SessionSignatureVerifier,
+    ) -> None:
+        """Verify checkpoint signature and that its anchored chain prefix exists locally."""
+        if not isinstance(checkpoint, RuntimeAuditCheckpoint):
+            raise TypeError("checkpoint must be a RuntimeAuditCheckpoint.")
+        if not callable(getattr(signature_verifier, "verify", None)):
+            raise TypeError("signature_verifier must implement verify(payload, signature).")
+        signature_verifier.verify(checkpoint.canonical_bytes(), checkpoint.signature)
+        self.verify_audit_chain()
+        with self._connect() as connection:
+            if checkpoint.chain_id == 0:
+                actual_hash = "0" * 64
+                actual_count = 0
+            else:
+                row = connection.execute(
+                    "SELECT event_hash FROM runtime_audit_chain WHERE chain_id=?",
+                    (checkpoint.chain_id,),
+                ).fetchone()
+                actual_hash = row[0] if row else None
+                actual_count = connection.execute(
+                    "SELECT COUNT(*) FROM runtime_audit_chain WHERE chain_id<=?",
+                    (checkpoint.chain_id,),
+                ).fetchone()[0]
+        if (actual_hash != checkpoint.chain_hash
+                or actual_count != checkpoint.event_count):
+            raise RuntimeError("Runtime audit checkpoint does not match the local chain.")
 
     def verify_audit_chain(self) -> None:
         """Verify every chained event and reject altered, missing, or reordered rows."""
