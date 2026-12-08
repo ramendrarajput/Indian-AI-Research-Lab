@@ -1173,3 +1173,8 @@ The Runtime session registry test suite now exercises duplicate lease registrati
 ### Runtime Session Registry CI and multi-process verification
 
 The Agentic AI workflow now runs `test_runtime_session_registry` explicitly. The registry suite includes a four-process race against one file-backed SQLite database; exactly one worker may register a given signed session lease, while the other workers must receive the duplicate-session rejection. The test also verifies that the single successful registration produces exactly one lifecycle audit event. This is a local-host SQLite multi-process regression test, not a distributed multi-host database certification.
+
+
+### CI #1182 — Runtime Session Registry test fixture corrections
+
+The newly wired registry suite executed in Workflow #1182 and exposed three test expectation/setup defects (the multi-process registration test itself passed). The Principal epoch rollback test now explicitly initializes the epoch ledger before injecting the audit failure; a read-only epoch lookup does not create that ledger. The RuntimeBuilder binding test now supplies a trusted authenticated Principal and intentionally mismatches only the Runtime session ID, so it reaches the intended binding assertion. The missing-registry test now matches the actual singular error wording. These are test corrections; fresh CI verification is required.
