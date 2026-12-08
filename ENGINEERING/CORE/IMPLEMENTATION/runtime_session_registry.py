@@ -423,6 +423,7 @@ class RuntimeSessionRegistry:
 
     def create_and_store_signed_audit_checkpoint(
         self, *, signer: SessionLeaseSigner, checkpoint_store: RuntimeAuditCheckpointStore,
+        signing_key_id: str = "", signing_key_version: int = 0,
     ) -> RuntimeAuditCheckpoint:
         """Create and persist a monotonic checkpoint in independent storage."""
         if not callable(getattr(checkpoint_store, "store_latest", None)) or not callable(
@@ -432,6 +433,7 @@ class RuntimeSessionRegistry:
         previous = checkpoint_store.load_latest()
         checkpoint = self.create_signed_audit_checkpoint(
             signer, previous_checkpoint=previous,
+            signing_key_id=signing_key_id, signing_key_version=signing_key_version,
         )
         checkpoint_store.store_latest(checkpoint)
         return checkpoint
