@@ -112,6 +112,36 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "immutable audit protections are incomplete"):
             self.registry.verify_integrity()
 
+    def test_audit_hash_chain_verifies_registered_and_revoked_session_events(self):
+        lease = self.lease(session_id="hash-chain-session")
+        signature = self.private_key.sign(lease.canonical_bytes())
+        self.registry.register(lease, signature)
+        self.assertTrue(self.registry.revoke(
+            session_id=lease.session_id, reason="test revocation"
+        ))
+        self.registry.verify_audit_chain()
+        with sqlite3.connect(self.database) as connection:
+            chain_rows = connection.execute(
+                "SELECT domain, source_event_id, previous_hash, event_hash "
+                "FROM runtime_audit_chain ORDER BY chain_id"
+            ).fetchall()
+        self.assertEqual(len(chain_rows), 2)
+        self.assertEqual(chain_rows[0][2], "0" * 64)
+        self.assertEqual(chain_rows[1][2], chain_rows[0][3])
+
+    def test_audit_hash_chain_detects_payload_tampering_after_trigger_bypass(self):
+        lease = self.lease(session_id="tamper-detection-session")
+        signature = self.private_key.sign(lease.canonical_bytes())
+        self.registry.register(lease, signature)
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("DROP TRIGGER runtime_audit_chain_no_update")
+            connection.execute(
+                "UPDATE runtime_audit_chain SET payload=? WHERE chain_id=1",
+                ('{"domain":"session","source_event_id":1,"payload":{"event_type":"ALTERED"}}',),
+            )
+        with self.assertRaisesRegex(RuntimeError, "hash chain verification failed"):
+            self.registry.verify_audit_chain()
+
     def test_database_integrity_check_rejects_corrupt_database(self):
         with sqlite3.connect(self.database) as connection:
             connection.execute("PRAGMA writable_schema=ON")
