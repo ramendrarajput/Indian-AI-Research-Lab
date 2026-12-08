@@ -467,7 +467,7 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
                                 lease.issued_at, lease.expires_at, authority_epoch=-1).canonical_bytes()
 
     def test_failed_principal_revocation_audit_rolls_back_epoch_increment(self):
-        self.registry.authority_epoch(principal_id="epoch-operator")
+        self.assertEqual(self.registry.initialize_principal(principal_id="epoch-operator"), 0)
         with sqlite3.connect(self.database) as connection:
             connection.execute("""
                 CREATE TRIGGER reject_principal_authority_audit
@@ -483,16 +483,19 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
     def test_runtime_builder_binds_task_store_and_registers_signed_lease(self):
         lease = self.lease(session_id="runtime-instance-42")
         signature = self.private_key.sign(lease.canonical_bytes())
-        # Builder binds the signed session ID to Runtime metadata before use.
+        principal = Principal(lease.principal_id, frozenset({"runtime.execute"}), True)
+        # A mismatched Runtime session ID must be rejected after identity binding.
         with self.assertRaisesRegex(PermissionError, "must match"):
             RuntimeBuilder().build(
                 session_registry=self.registry, session_lease=lease,
-                session_signature=signature,
+                session_signature=signature, authenticated_principal=principal,
+                session_id="different-runtime-session",
             )
-        # The control plane supplies the session ID before signing its lease.
+        # The control plane supplies matching Principal and session ID.
         context = RuntimeBuilder().build(
             session_registry=self.registry, session_lease=lease,
-            session_signature=signature, session_id=lease.session_id,
+            session_signature=signature, authenticated_principal=principal,
+            session_id=lease.session_id,
         )
         self.assertTrue(self.registry.is_active(session_id=lease.session_id, principal_id=lease.principal_id))
         self.assertIs(context.session_registry, self.registry)
@@ -564,7 +567,7 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
             )
 
     def test_runtime_builder_rejects_database_without_trusted_registry(self):
-        with self.assertRaisesRegex(ValueError, "requires an injected trusted session_registry"):
+        with self.assertRaisesRegex(ValueError, "require an injected trusted session_registry"):
             RuntimeBuilder().build(authority_database=self.database)
 
 if __name__ == "__main__":
