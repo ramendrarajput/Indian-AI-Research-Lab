@@ -1,6 +1,6 @@
 """RuntimeBuilder integration contract tests for mandatory TSA freshness gates."""
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_builder import RuntimeBuilder
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_checkpoint_freshness import (
@@ -141,6 +141,53 @@ class RuntimeBuilderCheckpointFreshnessTests(unittest.TestCase):
         # deployments must opt in to the mandatory dependency contract.
         context = RuntimeBuilder().build()
         self.assertIsNotNone(context)
+
+    def test_initial_freshness_failure_prevents_session_registration(self):
+        builder = RuntimeBuilder()
+        registry = Mock()
+        context_registry = {}
+
+        def fail_during_bind(context, **kwargs):
+            context.session_registry = registry
+            context_registry["context"] = context
+            raise ValueError("initial freshness rejected")
+
+        with patch.object(builder, "_bind_authority_storage", side_effect=fail_during_bind):
+            with self.assertRaisesRegex(ValueError, "initial freshness rejected"):
+                builder.build(session_registry=registry)
+        registry.register.assert_not_called()
+
+    def test_pre_activation_freshness_failure_prevents_session_registration(self):
+        builder = RuntimeBuilder()
+        registry = Mock()
+        registry.verify_external_audit_checkpoint.return_value = Mock()
+        registry.verify_integrity.return_value = None
+
+        def bind_context(context, **kwargs):
+            context.session_registry = registry
+
+        patches = [
+            patch.object(builder, "_bind_authority_storage", side_effect=bind_context),
+            patch.object(builder, "_build_configuration"),
+            patch.object(builder, "_build_registries"),
+            patch.object(builder, "_build_event_bus"),
+            patch.object(builder, "_build_memory"),
+            patch.object(builder, "_build_storage"),
+            patch.object(builder, "_build_security"),
+            patch.object(builder, "_build_observability"),
+            patch.object(builder, "_build_lifecycle"),
+            patch.object(builder, "_build_runtime_kernel"),
+            patch.object(builder, "_verify_checkpoint_freshness", side_effect=ValueError("pre-activation freshness rejected")),
+        ]
+        with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], patches[8], patches[9], patches[10]:
+            with self.assertRaisesRegex(ValueError, "pre-activation freshness rejected"):
+                builder.build(
+                    session_registry=registry,
+                    audit_checkpoint_store=Mock(),
+                    checkpoint_freshness_verifier=Mock(),
+                    timestamp_attestation_provider=Mock(),
+                )
+        registry.register.assert_not_called()
 
 
 if __name__ == "__main__":
