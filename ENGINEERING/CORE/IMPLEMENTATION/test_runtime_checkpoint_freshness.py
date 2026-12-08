@@ -1,0 +1,107 @@
+"""Tests for trusted timestamp attestation and checkpoint freshness."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from ENGINEERING.CORE.IMPLEMENTATION.runtime_checkpoint_freshness import (
+    CheckpointTimestampAttestation, RuntimeCheckpointFreshnessVerifier,
+    RuntimeClockHighWaterMark,
+)
+
+
+def raw_public(key):
+    return key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+
+
+class CheckpointFreshnessTests(unittest.TestCase):
+    def setUp(self):
+        self.tsa = Ed25519PrivateKey.generate()
+        self.payload = b"canonical checkpoint payload"
+        self.checkpoint_signature = b"checkpoint-signature"
+        self.now = 1_800_000_000
+        self.verifier = RuntimeCheckpointFreshnessVerifier(
+            authority_id="brahma-tsa-primary",
+            authority_public_key=raw_public(self.tsa),
+            maximum_age_seconds=300,
+            maximum_future_skew_seconds=15,
+        )
+
+    def attest(self, timestamp=None, *, payload=None):
+        record = CheckpointTimestampAttestation(
+            authority_id="brahma-tsa-primary",
+            checkpoint_hash=self.verifier.checkpoint_digest(
+                payload if payload is not None else self.payload,
+                self.checkpoint_signature,
+            ),
+            timestamp=self.now if timestamp is None else timestamp,
+            nonce="test-nonce-001",
+        )
+        return record, self.tsa.sign(record.canonical_bytes())
+
+    def verify(self, record=None, signature=None, *, now=None, payload=None):
+        if record is None:
+            record, signature = self.attest()
+        self.verifier.verify(
+            checkpoint_payload=self.payload if payload is None else payload,
+            checkpoint_signature=self.checkpoint_signature,
+            attestation=record, attestation_signature=signature,
+            now=self.now if now is None else now,
+        )
+
+    def test_valid_timestamp_attestation_is_accepted(self):
+        self.verify()
+
+    def test_stale_checkpoint_is_rejected(self):
+        record, signature = self.attest(self.now - 301)
+        with self.assertRaisesRegex(ValueError, "stale"):
+            self.verify(record, signature)
+
+    def test_future_timestamp_beyond_skew_is_rejected(self):
+        record, signature = self.attest(self.now + 16)
+        with self.assertRaisesRegex(ValueError, "future"):
+            self.verify(record, signature)
+
+    def test_wrong_checkpoint_binding_is_rejected(self):
+        record, signature = self.attest()
+        with self.assertRaisesRegex(ValueError, "not bound"):
+            self.verify(record, signature, payload=b"different checkpoint")
+
+    def test_invalid_tsa_signature_is_rejected(self):
+        record, _ = self.attest()
+        with self.assertRaisesRegex(ValueError, "signature is invalid"):
+            self.verify(record, b"not-a-valid-signature")
+
+    def test_untrusted_authority_id_is_rejected(self):
+        record, _ = self.attest()
+        altered = CheckpointTimestampAttestation(
+            authority_id="attacker-tsa",
+            checkpoint_hash=record.checkpoint_hash,
+            timestamp=record.timestamp, nonce=record.nonce,
+        )
+        signature = self.tsa.sign(altered.canonical_bytes())
+        with self.assertRaisesRegex(ValueError, "authority is not trusted"):
+            self.verify(altered, signature)
+
+    def test_clock_high_water_mark_rejects_rollback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            mark = RuntimeClockHighWaterMark(Path(directory) / "clock.sqlite3")
+            mark.observe(1000)
+            with self.assertRaisesRegex(RuntimeError, "rollback"):
+                mark.observe(999)
+
+    def test_clock_high_water_mark_allows_forward_progress(self):
+        with tempfile.TemporaryDirectory() as directory:
+            mark = RuntimeClockHighWaterMark(Path(directory) / "clock.sqlite3")
+            mark.observe(1000)
+            mark.observe(1001)
+            mark.observe(1001)
+
+
+if __name__ == "__main__":
+    unittest.main()
