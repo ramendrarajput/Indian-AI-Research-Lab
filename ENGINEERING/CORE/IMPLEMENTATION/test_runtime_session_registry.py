@@ -94,6 +94,24 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "schema is incomplete"):
             self.registry.verify_integrity()
 
+    def test_integrity_check_rejects_missing_required_column(self):
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("ALTER TABLE runtime_session_events RENAME TO runtime_session_events_saved")
+            connection.execute("""
+                CREATE TABLE runtime_session_events (
+                    event_id INTEGER PRIMARY KEY,
+                    session_id TEXT NOT NULL
+                )
+            """)
+        with self.assertRaisesRegex(RuntimeError, "schema is incomplete"):
+            self.registry.verify_integrity()
+
+    def test_integrity_check_rejects_missing_immutable_audit_trigger(self):
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("DROP TRIGGER runtime_session_events_no_delete")
+        with self.assertRaisesRegex(RuntimeError, "immutable audit protections are incomplete"):
+            self.registry.verify_integrity()
+
     def test_database_integrity_check_rejects_corrupt_database(self):
         with sqlite3.connect(self.database) as connection:
             connection.execute("PRAGMA writable_schema=ON")
