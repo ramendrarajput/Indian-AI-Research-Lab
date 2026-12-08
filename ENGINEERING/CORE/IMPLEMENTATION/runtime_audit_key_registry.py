@@ -123,6 +123,44 @@ class AuditSigningKeyRegistry:
             raise ValueError("Runtime audit signing key is outside its validity window.")
         return bytes(latest[2])
 
+    def verify_checkpoint_signature(
+        self, *, key_id: str, version: int, signed_at: int,
+        payload: bytes, signature: bytes,
+    ) -> None:
+        """Verify a checkpoint using its root-authorized key version.
+
+        Historical verification is permitted only when the checkpoint timestamp
+        falls within that key's validity window and strictly before any revocation.
+        """
+        if (not isinstance(key_id, str) or not key_id.strip()
+                or isinstance(version, bool) or not isinstance(version, int) or version < 1
+                or isinstance(signed_at, bool) or not isinstance(signed_at, int)):
+            raise ValueError("Checkpoint signing key reference is invalid.")
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT key_version, action, public_key, valid_from, valid_until, "
+                "recorded_at, payload, root_signature FROM audit_signing_key_events "
+                "WHERE key_id=? AND key_version=? ORDER BY event_id",
+                (key_id, version),
+            ).fetchall()
+        if not rows:
+            raise ValueError("Checkpoint references an unknown audit signing key version.")
+        for row in rows:
+            self._verify_root(row[6], row[7])
+        registered = rows[0]
+        if registered[1] != "REGISTER":
+            raise ValueError("Checkpoint signing key lifecycle is invalid.")
+        if signed_at < registered[3] or signed_at >= registered[4] or signed_at < registered[5]:
+            raise ValueError("Checkpoint timestamp is outside the signing key validity window.")
+        if len(rows) > 1:
+            revoked = rows[-1]
+            if revoked[1] == "REVOKE" and signed_at >= revoked[5]:
+                raise ValueError("Checkpoint was signed after its key was revoked.")
+        try:
+            Ed25519PublicKey.from_public_bytes(bytes(registered[2])).verify(signature, payload)
+        except (InvalidSignature, TypeError, ValueError) as error:
+            raise ValueError("Checkpoint signature does not match its registered key version.") from error
+
     def verify_integrity(self) -> None:
         with self._connect() as connection:
             check = connection.execute("PRAGMA quick_check").fetchall()
