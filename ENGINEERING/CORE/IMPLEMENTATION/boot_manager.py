@@ -83,6 +83,24 @@ class BootManager:
         ))
         if self._require_checkpoint_freshness and not self._secure_bootstrap:
             raise ValueError("Checkpoint freshness enforcement requires protected Runtime bootstrap.")
+        if self._require_checkpoint_freshness:
+            required_freshness = {
+                "audit_checkpoint_store": self._audit_checkpoint_store,
+                "audit_checkpoint_verifier": self._audit_checkpoint_verifier,
+                "audit_key_registry": self._audit_key_registry,
+                "checkpoint_freshness_verifier": self._checkpoint_freshness_verifier,
+                "timestamp_attestation_provider": self._timestamp_attestation_provider,
+                "tsa_key_registry": self._tsa_key_registry,
+                "timestamp_nonce_replay_store": self._timestamp_nonce_replay_store,
+            }
+            missing_freshness = [
+                name for name, value in required_freshness.items() if value is None
+            ]
+            if missing_freshness:
+                raise ValueError(
+                    "Protected Runtime freshness enforcement requires: "
+                    + ", ".join(missing_freshness)
+                )
         if self._secure_bootstrap and not all(value is not None for value in (
             session_registry, session_lease, session_signature,
             authenticated_principal, capability_authority, execution_resource,
