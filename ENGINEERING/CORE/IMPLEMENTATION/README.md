@@ -1242,3 +1242,18 @@ locking against external schema mutation, cryptographic audit-chain validation,
 backup/restore, or disaster recovery. The integrity check currently gates the
 protected RuntimeBuilder path; other code paths that construct or use a registry
 directly must invoke verify_integrity() themselves.
+
+
+### Registry integrity schema and audit immutability checks
+
+RuntimeSessionRegistry.verify_integrity() now validates the required columns in
+the session, session-event, authority-epoch, and authority-event tables, in
+addition to SQLite quick_check. It also requires the four database triggers
+that reject UPDATE and DELETE operations against the session and authority
+audit-event tables. Regression tests cover a missing required event column and
+a dropped audit immutability trigger. The durable Runtime session registry
+security suite is included in the BRAHMA Agentic AI GitHub Actions workflow.
+These checks detect missing schema protections; they do not provide a
+cryptographic hash chain, protection against a privileged actor replacing the
+database file/schema, or tamper-evident external anchoring. Those remain
+separate hardening requirements.
