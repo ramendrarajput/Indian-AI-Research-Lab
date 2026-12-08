@@ -1,6 +1,9 @@
 """Tests for TSA key lifecycle facade and remote PostgreSQL nonce store."""
+import os
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -188,6 +191,52 @@ class TsaSecurityTests(unittest.TestCase):
         with self.assertRaises(ConnectionError):
             store.consume(authority_id="tsa", nonce="n-1", consumed_at=123)
         connection.rollback.assert_called_once()
+
+    @unittest.skipUnless(os.getenv("BRAHMA_TEST_POSTGRES_DSN"), "requires disposable PostgreSQL test database")
+    def test_postgresql_concurrent_duplicate_nonce_is_consumed_exactly_once(self):
+        try:
+            import psycopg
+        except ImportError:
+            self.skipTest("psycopg is not installed in this test environment")
+        dsn = os.environ["BRAHMA_TEST_POSTGRES_DSN"]
+        table = "brahma_nonce_test_" + uuid4().hex
+        def connect():
+            return psycopg.connect(dsn)
+        setup = connect()
+        try:
+            with setup.cursor() as cursor:
+                cursor.execute(
+                    f"CREATE TABLE {table} (authority_id TEXT NOT NULL, "
+                    "nonce TEXT NOT NULL, consumed_at BIGINT NOT NULL, "
+                    "PRIMARY KEY(authority_id, nonce))"
+                )
+            setup.commit()
+        finally:
+            setup.close()
+        try:
+            store = PostgreSQLTimestampNonceReplayStore(
+                connection_factory=connect, table_name=table,
+            )
+            def consume(_):
+                try:
+                    store.consume(authority_id="tsa-primary", nonce="same-nonce", consumed_at=123)
+                    return "accepted"
+                except ValueError as error:
+                    if "replay" in str(error):
+                        return "replay"
+                    raise
+            with ThreadPoolExecutor(max_workers=12) as pool:
+                outcomes = list(pool.map(consume, range(24)))
+            self.assertEqual(outcomes.count("accepted"), 1)
+            self.assertEqual(outcomes.count("replay"), 23)
+        finally:
+            cleanup = connect()
+            try:
+                with cleanup.cursor() as cursor:
+                    cursor.execute(f"DROP TABLE IF EXISTS {table}")
+                cleanup.commit()
+            finally:
+                cleanup.close()
 
     def test_invalid_table_identifier_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "identifier"):
