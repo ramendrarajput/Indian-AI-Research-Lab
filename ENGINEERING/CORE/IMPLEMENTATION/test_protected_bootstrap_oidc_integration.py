@@ -120,6 +120,58 @@ class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
         with self.assertRaises(Exception):
             provider()
 
+    def test_production_freshness_dependencies_are_forwarded_to_boot_manager_contract(self):
+        components = {
+            "audit_checkpoint_store": object(),
+            "audit_key_registry": object(),
+            "checkpoint_freshness_verifier": object(),
+            "timestamp_attestation_provider": lambda checkpoint: None,
+            "tsa_key_registry": object(),
+            "timestamp_nonce_replay_store": object(),
+        }
+        provider = ProtectedRuntimeBootstrapProvider(
+            assertion_supplier=lambda: self.assertion,
+            principal_boundary=self.stack.principal_boundary,
+            lease_issuer=LeaseIssuer(),
+            session_registry=self.provider()._session_registry,
+            capability_authority=type("Authority", (), {"sign": lambda self, payload: b"sig"})(),
+            execution_resource="brahma:runtime:primary",
+            security_manager=type("Security", (), {
+                "initialize": lambda self: None,
+                "health": lambda self: "healthy",
+                "authorize": lambda self, request: True,
+            })(),
+            session_id_factory=lambda: "session-freshness",
+            require_checkpoint_freshness=True,
+            **components,
+        )
+        result = provider()
+        self.assertIs(result["require_checkpoint_freshness"], True)
+        for name, component in components.items():
+            self.assertIs(result[name], component)
+
+    def test_production_freshness_mode_rejects_missing_dependencies_at_construction(self):
+        with self.assertRaisesRegex(ValueError, "timestamp_nonce_replay_store"):
+            ProtectedRuntimeBootstrapProvider(
+                assertion_supplier=lambda: self.assertion,
+                principal_boundary=self.stack.principal_boundary,
+                lease_issuer=LeaseIssuer(),
+                session_registry=type("Registry", (), {"register": lambda *args: None})(),
+                capability_authority=type("Authority", (), {"sign": lambda self, payload: b"sig"})(),
+                execution_resource="brahma:runtime:primary",
+                security_manager=type("Security", (), {
+                    "initialize": lambda self: None,
+                    "health": lambda self: "healthy",
+                    "authorize": lambda self, request: True,
+                })(),
+                require_checkpoint_freshness=True,
+                audit_checkpoint_store=object(),
+                audit_key_registry=object(),
+                checkpoint_freshness_verifier=object(),
+                timestamp_attestation_provider=lambda checkpoint: None,
+                tsa_key_registry=object(),
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
