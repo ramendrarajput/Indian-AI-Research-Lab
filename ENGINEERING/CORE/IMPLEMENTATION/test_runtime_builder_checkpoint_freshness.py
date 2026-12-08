@@ -71,7 +71,7 @@ class RuntimeBuilderCheckpointFreshnessTests(unittest.TestCase):
     def test_freshness_configuration_without_registry_is_rejected(self):
         verifier = Mock()
         provider = Mock()
-        with self.assertRaisesRegex(ValueError, "requires an injected trusted session_registry"):
+        with self.assertRaisesRegex(ValueError, "requires a trusted session_registry"):
             RuntimeBuilder().build(
                 checkpoint_freshness_verifier=verifier,
                 timestamp_attestation_provider=provider,
