@@ -56,7 +56,11 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
             authenticated_principal=self.principal,
             capability_authority=AgentCapabilityAuthority(secret=b"c" * 32),
             execution_resource="brahma:runtime:primary",
-            security_manager=SecurityManager(rules=[PolicyRule(\n                principal_id=self.principal.principal_id,\n                action="agent.execute",\n                resource="brahma:runtime:primary",\n            )]),
+            security_manager=SecurityManager(rules=[PolicyRule(
+                principal_id=self.principal.principal_id,
+                action="agent.execute",
+                resource="brahma:runtime:primary",
+            )]),
         )
 
 
