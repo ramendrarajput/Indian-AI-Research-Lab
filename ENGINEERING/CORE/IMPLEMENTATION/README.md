@@ -1211,3 +1211,18 @@ terminal event after the original registration event. This complements the
 existing thread-level race test and the four-process duplicate-registration
 test. It verifies local-host SQLite multi-process behavior only, not
 cross-host distributed consensus or network-filesystem locking.
+
+
+### Runtime Session Registry database integrity gate
+
+`RuntimeSessionRegistry.verify_integrity()` runs SQLite `PRAGMA quick_check`
+and verifies that the four required session/authority/audit tables exist.
+It raises on an integrity failure, missing schema, or underlying SQLite
+database error; it never returns a permissive result. Protected deployments
+should invoke this gate during startup before accepting session registrations
+or protected operations. This helper is an explicit startup check and is not
+automatically wired into every Runtime bootstrap path yet. It is not a backup,
+restore, cryptographic audit-chain verification, or disaster-recovery system.
+
+Regression tests verify a healthy database, missing audit-table detection,
+and rejection of malformed SQLite schema metadata.
