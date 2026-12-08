@@ -44,3 +44,39 @@ RuntimeBuilder.build() exposes require_checkpoint_freshness.
 - The default is False for legacy/test compatibility. This means TSA freshness is not globally mandatory unless the deployment bootstrap explicitly opts in; deployments must set the flag rather than assume it is enabled automatically.
 
 CI coverage includes missing-dependency rejection and lifecycle regressions that assert session registration is not reached when freshness validation fails at either gate.
+
+## End-to-end protected deployment composition
+
+The supported production injection path is:
+
+`ProtectedRuntimeBootstrapProvider` → `BootManager` → `RuntimeBuilder.build()`.
+
+A deployment that opts into `require_checkpoint_freshness=True` must inject
+all of the following into `ProtectedRuntimeBootstrapProvider`:
+
+- `audit_checkpoint_store`: independent store implementing
+  `load_latest()`.
+- `audit_checkpoint_verifier`: signature verifier implementing
+  `verify(payload, signature)`. This is required by the
+  `RuntimeSessionRegistry.verify_external_audit_checkpoint()` contract even
+  when the separate audit key registry is configured.
+- `audit_key_registry`: trusted Runtime audit signing-key registry with
+  `verify_integrity()`.
+- `checkpoint_freshness_verifier`: verifier bound to the exact injected TSA
+  key registry and nonce replay store.
+- `timestamp_attestation_provider`: callable TSA adapter.
+- `tsa_key_registry`: trusted TSA key registry with `verify_integrity()`.
+- `timestamp_nonce_replay_store`: durable anti-replay store implementing
+  `consume()`.
+
+The provider rejects an incomplete required configuration during
+construction. Its returned BootManager contract carries the dependencies and
+the enforcement flag without creating trust roots, keys, stores, or credentials.
+BootManager forwards the same objects and flag to RuntimeBuilder. RuntimeBuilder
+performs its own fail-fast dependency validation and cryptographic/integrity
+checks before session activation.
+
+The flag defaults to `False` for compatibility. This is an explicit deployment
+policy choice: a deployment must opt in and supply the complete trust
+composition; merely using an OIDC or signed-session protected bootstrap does
+not implicitly enable TSA freshness enforcement.
