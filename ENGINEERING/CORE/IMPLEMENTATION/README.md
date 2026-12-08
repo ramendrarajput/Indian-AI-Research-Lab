@@ -1139,3 +1139,17 @@ The protected BootManager test suite now revokes the exact Principal/action/
 resource tuple in the live SecurityManager after boot and verifies the next
 Agent dispatch is denied. This confirms the capability service's live policy
 recheck rather than relying only on token issuance-time authorization.
+
+
+### CI #1158 protected lifecycle regression findings and corrections
+
+Workflow #1158 exposed gaps in the protected BootManager test fixtures: successful
+startup mocks initialized only the SecurityManager and skipped the remaining
+StartupSequence work, including Runtime Kernel initialization; RuntimeContext
+also lacked an explicit Orchestrator slot even though BootManager binds and
+reads that component. The fixtures now execute the real StartupSequence for
+successful boot paths, while injected failure cases remain isolated. The
+startup-failure assertion reflects the actual pre-start Kernel state
+(`CREATED`). RuntimeContext now declares its protected Orchestrator reference.
+These corrections address the observed test failures; a fresh CI run is still
+required before claiming the lifecycle suite passes.
