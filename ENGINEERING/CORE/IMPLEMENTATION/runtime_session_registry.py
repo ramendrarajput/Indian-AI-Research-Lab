@@ -216,6 +216,28 @@ class RuntimeSessionRegistry:
                     SELECT RAISE(ABORT, 'runtime session audit events are immutable');
                 END
             """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS runtime_audit_chain (
+                    chain_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    domain TEXT NOT NULL,
+                    source_event_id INTEGER NOT NULL,
+                    payload TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL UNIQUE
+                )
+            """)
+            connection.execute("""
+                CREATE TRIGGER IF NOT EXISTS runtime_audit_chain_no_update
+                BEFORE UPDATE ON runtime_audit_chain BEGIN
+                    SELECT RAISE(ABORT, 'runtime audit chain is immutable');
+                END
+            """)
+            connection.execute("""
+                CREATE TRIGGER IF NOT EXISTS runtime_audit_chain_no_delete
+                BEFORE DELETE ON runtime_audit_chain BEGIN
+                    SELECT RAISE(ABORT, 'runtime audit chain is immutable');
+                END
+            """)
 
     def verify_integrity(self) -> None:
         """Fail closed unless SQLite and the required registry schema are intact.
@@ -241,11 +263,16 @@ class RuntimeSessionRegistry:
                 "event_time", "reason",
             },
         }
+        required_columns["runtime_audit_chain"] = {
+            "chain_id", "domain", "source_event_id", "payload", "previous_hash", "event_hash",
+        }
         required_immutable_triggers = {
             "runtime_session_events_no_update",
             "runtime_session_events_no_delete",
             "principal_authority_events_no_update",
             "principal_authority_events_no_delete",
+            "runtime_audit_chain_no_update",
+            "runtime_audit_chain_no_delete",
         }
         with self._connect() as connection:
             integrity_rows = connection.execute("PRAGMA quick_check").fetchall()
@@ -274,6 +301,54 @@ class RuntimeSessionRegistry:
                     "Runtime session database immutable audit protections are incomplete: "
                     + ", ".join(sorted(missing_triggers))
                 )
+        self.verify_audit_chain()
+
+    @staticmethod
+    def _append_audit_chain_event(connection, *, domain: str, source_event_id: int,
+                                  payload: dict) -> str:
+        """Append one canonical event to the local SHA-256 tamper-evident chain."""
+        canonical = json.dumps(
+            {"domain": domain, "source_event_id": source_event_id, "payload": payload},
+            sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        )
+        previous = connection.execute(
+            "SELECT event_hash FROM runtime_audit_chain ORDER BY chain_id DESC LIMIT 1"
+        ).fetchone()
+        previous_hash = previous[0] if previous else ("0" * 64)
+        event_hash = hashlib.sha256(
+            (previous_hash + canonical).encode("utf-8")
+        ).hexdigest()
+        connection.execute(
+            "INSERT INTO runtime_audit_chain(domain, source_event_id, payload, previous_hash, event_hash) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (domain, source_event_id, canonical, previous_hash, event_hash),
+        )
+        return event_hash
+
+    def verify_audit_chain(self) -> None:
+        """Verify every chained event and reject altered, missing, or reordered rows."""
+        previous_hash = "0" * 64
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT chain_id, domain, source_event_id, payload, previous_hash, event_hash "
+                "FROM runtime_audit_chain ORDER BY chain_id"
+            ).fetchall()
+            for row in rows:
+                canonical = row[3]
+                expected = hashlib.sha256(
+                    (previous_hash + canonical).encode("utf-8")
+                ).hexdigest()
+                try:
+                    decoded = json.loads(canonical)
+                except (TypeError, json.JSONDecodeError) as error:
+                    raise RuntimeError("Runtime audit chain payload is invalid.") from error
+                if (not isinstance(decoded, dict)
+                        or decoded.get("domain") != row[1]
+                        or decoded.get("source_event_id") != row[2]
+                        or row[4] != previous_hash
+                        or row[5] != expected):
+                    raise RuntimeError("Runtime audit hash chain verification failed.")
+                previous_hash = row[5]
 
     def _connect(self, *, isolation_level=""):
         """Open a SQLite connection using the registry-wide bounded lock timeout."""
@@ -324,10 +399,17 @@ class RuntimeSessionRegistry:
                     (lease.session_id, lease.principal_id, lease.issuer, lease.issued_at,
                      lease.expires_at, digest, lease.authority_epoch),
                 )
-                connection.execute(
+                event_cursor = connection.execute(
                     "INSERT INTO runtime_session_events(session_id, principal_id, event_type, "
                     "event_time, lease_digest, detail) VALUES (?, ?, 'SESSION_REGISTERED', ?, ?, NULL)",
                     (lease.session_id, lease.principal_id, now, digest),
+                )
+                self._append_audit_chain_event(
+                    connection, domain="session",
+                    source_event_id=event_cursor.lastrowid,
+                    payload={"session_id": lease.session_id, "principal_id": lease.principal_id,
+                             "event_type": "SESSION_REGISTERED", "event_time": now,
+                             "lease_digest": digest, "detail": None},
                 )
                 connection.commit()
             except sqlite3.IntegrityError as error:
@@ -367,12 +449,22 @@ class RuntimeSessionRegistry:
                         (session_id,),
                     )
                     if cursor.rowcount == 1:
-                        connection.execute(
+                        event_cursor = connection.execute(
                             "INSERT INTO runtime_session_events(session_id, principal_id, event_type, "
                             "event_time, lease_digest, detail) "
                             "SELECT session_id, principal_id, 'SESSION_EXPIRED', ?, lease_digest, NULL "
                             "FROM runtime_sessions WHERE session_id=?",
                             (now, session_id),
+                        )
+                        self._append_audit_chain_event(
+                            connection, domain="session",
+                            source_event_id=event_cursor.lastrowid,
+                            payload={"session_id": session_id, "principal_id": row[0],
+                                     "event_type": "SESSION_EXPIRED", "event_time": now,
+                                     "lease_digest": connection.execute(
+                                         "SELECT lease_digest FROM runtime_sessions WHERE session_id=?",
+                                         (session_id,),
+                                     ).fetchone()[0], "detail": None},
                         )
                     connection.commit()
                     return False
@@ -401,12 +493,23 @@ class RuntimeSessionRegistry:
                     (reason, session_id),
                 )
                 if cursor.rowcount == 1:
-                    connection.execute(
+                    event_cursor = connection.execute(
                         "INSERT INTO runtime_session_events(session_id, principal_id, event_type, "
                         "event_time, lease_digest, detail) "
                         "SELECT session_id, principal_id, 'SESSION_REVOKED', ?, lease_digest, ? "
                         "FROM runtime_sessions WHERE session_id=?",
                         (now, reason, session_id),
+                    )
+                    session_row = connection.execute(
+                        "SELECT principal_id, lease_digest FROM runtime_sessions WHERE session_id=?",
+                        (session_id,),
+                    ).fetchone()
+                    self._append_audit_chain_event(
+                        connection, domain="session",
+                        source_event_id=event_cursor.lastrowid,
+                        payload={"session_id": session_id, "principal_id": session_row[0],
+                                 "event_type": "SESSION_REVOKED", "event_time": now,
+                                 "lease_digest": session_row[1], "detail": reason},
                     )
                 connection.commit()
                 return cursor.rowcount == 1
@@ -477,9 +580,15 @@ class RuntimeSessionRegistry:
                 )
                 if cursor.rowcount != 1:
                     raise RuntimeError("Principal authority epoch changed unexpectedly.")
-                connection.execute(
+                event_cursor = connection.execute(
                     "INSERT INTO principal_authority_events(principal_id, previous_epoch, new_epoch, event_time, reason) VALUES (?, ?, ?, ?, ?)",
                     (principal_id, previous, current, now, reason),
+                )
+                self._append_audit_chain_event(
+                    connection, domain="authority",
+                    source_event_id=event_cursor.lastrowid,
+                    payload={"principal_id": principal_id, "previous_epoch": previous,
+                             "new_epoch": current, "event_time": now, "reason": reason},
                 )
                 connection.commit()
                 return current
