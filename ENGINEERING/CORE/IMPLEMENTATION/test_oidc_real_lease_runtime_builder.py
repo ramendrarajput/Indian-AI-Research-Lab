@@ -111,7 +111,9 @@ class OIDCRealLeaseRuntimeBuilderIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(authenticated.principal.principal_id, "principal:operator-9")
         self.assertEqual(authenticated.principal.permissions, frozenset({"runtime.execute"}))
-        self.assertTrue(self.registry.is_active(
+        # Issuing a signed lease must not activate it; RuntimeBuilder registers
+        # the lease only after the trusted Runtime context has been constructed.
+        self.assertFalse(self.registry.is_active(
             session_id=authenticated.lease.session_id,
             principal_id=authenticated.principal.principal_id,
         ))
@@ -124,6 +126,10 @@ class OIDCRealLeaseRuntimeBuilderIntegrationTests(unittest.TestCase):
             session_id=authenticated.lease.session_id,
             security_manager=SecurityManager(),
         )
+        self.assertTrue(self.registry.is_active(
+            session_id=authenticated.lease.session_id,
+            principal_id=authenticated.principal.principal_id,
+        ))
         self.assertIs(context.session_registry, self.registry)
         self.assertEqual(context.metadata.session_id, "runtime-session-9")
         self.registry.assert_active(
