@@ -3,7 +3,7 @@ import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
 from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization
@@ -15,6 +15,24 @@ from ENGINEERING.CORE.IMPLEMENTATION.runtime_session_registry import (
 )
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_builder import RuntimeBuilder
 from ENGINEERING.CORE.IMPLEMENTATION.security_manager import Principal
+
+
+
+
+def _register_lease_in_worker(database, public_key, lease, signature, now):
+    verifier = Ed25519SnapshotVerifier(public_key)
+    registry = RuntimeSessionRegistry(
+        issuer="brahma-runtime-control-plane", database=database,
+        signature_verifier=verifier, clock=lambda: now,
+        maximum_lifetime_seconds=600,
+    )
+    try:
+        registry.register(lease, signature)
+        return "registered"
+    except ValueError as error:
+        if "already been registered" in str(error):
+            return "duplicate"
+        raise
 
 
 class RuntimeSessionRegistryTests(unittest.TestCase):
@@ -325,6 +343,30 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
         self.register(lease)
         with self.assertRaisesRegex(ValueError, "already been registered"):
             self.register(lease)
+
+    def test_multiprocess_registration_has_exactly_one_winner(self):
+        lease = self.lease(session_id="multiprocess-session")
+        signature = self.private_key.sign(lease.canonical_bytes())
+        public_key = self.private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        with ProcessPoolExecutor(max_workers=4) as executor:
+            results = list(executor.map(
+                _register_lease_in_worker,
+                [str(self.database)] * 4, [public_key] * 4,
+                [lease] * 4, [signature] * 4, [self.now] * 4,
+            ))
+        self.assertEqual(results.count("registered"), 1)
+        self.assertEqual(results.count("duplicate"), 3)
+        self.assertTrue(self.registry.is_active(
+            session_id=lease.session_id, principal_id=lease.principal_id
+        ))
+        self.assertEqual(
+            [event["event_type"] for event in self.registry.list_events(
+                session_id=lease.session_id
+            )], ["SESSION_REGISTERED"],
+        )
 
     def test_concurrent_registration_across_registry_instances_has_one_winner(self):
         lease = self.lease(session_id="concurrent-session")
