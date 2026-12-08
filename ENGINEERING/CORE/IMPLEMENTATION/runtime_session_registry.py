@@ -139,9 +139,8 @@ class RuntimeSessionRegistry:
         self._busy_timeout_seconds = float(busy_timeout_seconds)
         self._busy_timeout_ms = int(self._busy_timeout_seconds * 1000)
         Path(self._database).parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(self._database, timeout=self._busy_timeout_seconds) as connection:
+        with self._connect() as connection:
             connection.row_factory = sqlite3.Row
-            connection.execute(f"PRAGMA busy_timeout = {self._busy_timeout_ms}")
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS runtime_sessions (
                     session_id TEXT PRIMARY KEY,
@@ -218,6 +217,16 @@ class RuntimeSessionRegistry:
                 END
             """)
 
+    def _connect(self, *, isolation_level=""):
+        """Open a SQLite connection using the registry-wide bounded lock timeout."""
+        connection = sqlite3.connect(
+            self._database,
+            timeout=self._busy_timeout_seconds,
+            isolation_level=isolation_level,
+        )
+        connection.execute(f"PRAGMA busy_timeout = {self._busy_timeout_ms}")
+        return connection
+
     def _current_time(self) -> int:
         """Return a validated integer Unix timestamp from the injected clock."""
         value = self._clock()
@@ -238,8 +247,7 @@ class RuntimeSessionRegistry:
         if lease.expires_at - lease.issued_at > self._maximum_lifetime:
             raise ValueError("Runtime session lease exceeds the maximum lifetime.")
         digest = hashlib.sha256(payload).hexdigest()
-        with sqlite3.connect(self._database, timeout=10.0, isolation_level=None) as connection:
-            connection.execute("PRAGMA busy_timeout = 10000")
+        with self._connect(isolation_level=None) as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
                 connection.execute(
@@ -278,8 +286,7 @@ class RuntimeSessionRegistry:
                for value in (session_id, principal_id)):
             return False
         now = self._current_time()
-        with sqlite3.connect(self._database, timeout=10.0, isolation_level=None) as connection:
-            connection.execute("PRAGMA busy_timeout = 10000")
+        with self._connect(isolation_level=None) as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
                 row = connection.execute(
@@ -327,8 +334,7 @@ class RuntimeSessionRegistry:
         if not isinstance(reason, str) or not reason.strip():
             raise ValueError("A non-empty revocation reason is required.")
         now = self._current_time()
-        with sqlite3.connect(self._database, timeout=10.0, isolation_level=None) as connection:
-            connection.execute("PRAGMA busy_timeout = 10000")
+        with self._connect(isolation_level=None) as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
                 cursor = connection.execute(
@@ -357,8 +363,7 @@ class RuntimeSessionRegistry:
         if not isinstance(principal_id, str) or not principal_id.strip() or principal_id != principal_id.strip():
             raise ValueError("principal_id must be a normalized non-empty string.")
         now = self._current_time()
-        with sqlite3.connect(self._database, timeout=10.0, isolation_level=None) as connection:
-            connection.execute("PRAGMA busy_timeout = 10000")
+        with self._connect(isolation_level=None) as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
                 connection.execute(
@@ -381,7 +386,7 @@ class RuntimeSessionRegistry:
         """Return the current durable Principal authority epoch."""
         if not isinstance(principal_id, str) or not principal_id.strip():
             raise ValueError("principal_id is required.")
-        with sqlite3.connect(self._database, timeout=10.0) as connection:
+        with self._connect() as connection:
             row = connection.execute("SELECT authority_epoch FROM principal_authority_epochs WHERE principal_id=?",
                                      (principal_id,)).fetchone()
         if row is None:
@@ -395,8 +400,7 @@ class RuntimeSessionRegistry:
         if not isinstance(reason, str) or not reason.strip():
             raise ValueError("A non-empty Principal revocation reason is required.")
         now = self._current_time()
-        with sqlite3.connect(self._database, timeout=10.0, isolation_level=None) as connection:
-            connection.execute("PRAGMA busy_timeout = 10000")
+        with self._connect(isolation_level=None) as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
                 connection.execute(
@@ -428,7 +432,7 @@ class RuntimeSessionRegistry:
     def list_principal_authority_events(self, *, principal_id: str) -> list[dict[str, object]]:
         if not isinstance(principal_id, str) or not principal_id.strip():
             raise ValueError("principal_id is required.")
-        with sqlite3.connect(self._database, timeout=10.0) as connection:
+        with self._connect() as connection:
             connection.row_factory = sqlite3.Row
             rows = connection.execute(
                 "SELECT event_id, principal_id, previous_epoch, new_epoch, event_time, reason "
@@ -450,7 +454,7 @@ class RuntimeSessionRegistry:
     def session_authority_epoch(self, *, session_id: str, principal_id: str) -> int:
         """Return the epoch embedded in a registered session after verifying its binding."""
         self.assert_active(session_id=session_id, principal_id=principal_id)
-        with sqlite3.connect(self._database, timeout=10.0) as connection:
+        with self._connect() as connection:
             row = connection.execute(
                 "SELECT authority_epoch FROM runtime_sessions WHERE session_id=? AND principal_id=?",
                 (session_id, principal_id),
@@ -463,7 +467,7 @@ class RuntimeSessionRegistry:
         """Return the append-only local lifecycle audit trail for one session."""
         if not isinstance(session_id, str) or not session_id.strip():
             raise ValueError("session_id is required.")
-        with sqlite3.connect(self._database, timeout=10.0) as connection:
+        with self._connect() as connection:
             connection.row_factory = sqlite3.Row
             rows = connection.execute(
                 "SELECT event_id, session_id, principal_id, event_type, event_time, "
