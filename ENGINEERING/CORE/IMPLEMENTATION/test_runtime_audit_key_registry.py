@@ -6,6 +6,7 @@ from pathlib import Path
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from ENGINEERING.CORE.IMPLEMENTATION.runtime_session_registry import RuntimeAuditCheckpoint
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_audit_key_registry import (
     AuditSigningKeyRecord, AuditSigningKeyRegistry,
 )
@@ -86,6 +87,63 @@ class AuditSigningKeyRegistryTests(unittest.TestCase):
         self.registry.register_key(record=record, root_signature=self.root.sign(record.canonical_bytes()))
         with self.assertRaisesRegex(ValueError, "validity window"):
             self.registry.resolve_public_key(key_id="expired-key", now=self.now)
+
+    def test_checkpoint_signature_verifies_against_registered_key_version(self):
+        record = self.record(1, "REGISTER", self.signing)
+        self.registry.register_key(record=record, root_signature=self.root.sign(record.canonical_bytes()))
+        unsigned = RuntimeAuditCheckpoint(
+            chain_id=0, chain_hash="0" * 64, event_count=0,
+            created_at=self.now, signature=b"", signing_key_id=record.key_id,
+            signing_key_version=record.version,
+        )
+        signature = self.signing.sign(unsigned.canonical_bytes())
+        self.registry.verify_checkpoint_signature(
+            key_id=record.key_id, version=record.version, signed_at=self.now,
+            payload=unsigned.canonical_bytes(), signature=signature,
+        )
+
+    def test_historical_checkpoint_remains_verifiable_after_later_revocation(self):
+        record = self.record(1, "REGISTER", self.signing)
+        self.registry.register_key(record=record, root_signature=self.root.sign(record.canonical_bytes()))
+        unsigned = RuntimeAuditCheckpoint(
+            chain_id=0, chain_hash="0" * 64, event_count=0,
+            created_at=self.now, signature=b"", signing_key_id=record.key_id,
+            signing_key_version=record.version,
+        )
+        signature = self.signing.sign(unsigned.canonical_bytes())
+        revoke = self.record(1, "REVOKE", self.signing, recorded_at=self.now + 10)
+        self.registry.revoke_key(record=revoke, root_signature=self.root.sign(revoke.canonical_bytes()))
+        self.registry.verify_checkpoint_signature(
+            key_id=record.key_id, version=record.version, signed_at=self.now,
+            payload=unsigned.canonical_bytes(), signature=signature,
+        )
+
+    def test_checkpoint_signed_after_revocation_is_rejected(self):
+        record = self.record(1, "REGISTER", self.signing)
+        self.registry.register_key(record=record, root_signature=self.root.sign(record.canonical_bytes()))
+        revoke = self.record(1, "REVOKE", self.signing, recorded_at=self.now + 10)
+        self.registry.revoke_key(record=revoke, root_signature=self.root.sign(revoke.canonical_bytes()))
+        unsigned = RuntimeAuditCheckpoint(
+            chain_id=0, chain_hash="0" * 64, event_count=0,
+            created_at=self.now + 11, signature=b"", signing_key_id=record.key_id,
+            signing_key_version=record.version,
+        )
+        signature = self.signing.sign(unsigned.canonical_bytes())
+        with self.assertRaisesRegex(ValueError, "after its key was revoked"):
+            self.registry.verify_checkpoint_signature(
+                key_id=record.key_id, version=record.version, signed_at=self.now + 11,
+                payload=unsigned.canonical_bytes(), signature=signature,
+            )
+
+    def test_key_registry_detects_signed_row_column_tampering(self):
+        record = self.record(1, "REGISTER", self.signing)
+        self.registry.register_key(record=record, root_signature=self.root.sign(record.canonical_bytes()))
+        import sqlite3
+        with sqlite3.connect(self.registry._database) as connection:
+            connection.execute("DROP TRIGGER audit_signing_key_events_no_update")
+            connection.execute("UPDATE audit_signing_key_events SET valid_until=valid_until+1")
+        with self.assertRaisesRegex(RuntimeError, "does not match its root-signed record"):
+            self.registry.verify_integrity()
 
     def test_key_history_rejects_update_and_delete(self):
         record = self.record(1, "REGISTER", self.signing)
