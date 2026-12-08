@@ -141,3 +141,7 @@ jobs:
       - name: Run RuntimeBuilder TSA freshness gate integration tests
         run: |
           python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_builder_checkpoint_freshness
+
+      - name: Run HTTPS TSA provider contract tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_tsa_provider
