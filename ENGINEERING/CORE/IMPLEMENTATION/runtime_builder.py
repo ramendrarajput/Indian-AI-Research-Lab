@@ -58,6 +58,9 @@ class RuntimeBuilder:
         # been constructed and validated. Earlier failure must not leave an
         # active session for a Runtime that never finished building.
         if context.session_registry is not None:
+            # Re-check immediately before activation to narrow the gap between
+            # initial bootstrap validation and durable session registration.
+            context.session_registry.verify_integrity()
             context.session_registry.register(session_lease, session_signature)
         return context
 
@@ -75,6 +78,12 @@ class RuntimeBuilder:
         database = getattr(session_registry, "database", None)
         if not isinstance(database, str) or not database.strip() or database == ":memory:":
             raise ValueError("Atomic Runtime recovery requires a file-backed Session Registry.")
+        integrity_check = getattr(session_registry, "verify_integrity", None)
+        if not callable(integrity_check):
+            raise TypeError("session_registry must implement verify_integrity().")
+        # Integrity is checked before any protected Runtime components are built.
+        # A missing/corrupt security journal must never reach session activation.
+        integrity_check()
         if not callable(getattr(session_registry, "assert_active", None)):
             raise TypeError("session_registry must implement assert_active().")
         if not callable(getattr(session_registry, "session_authority_epoch", None)):
