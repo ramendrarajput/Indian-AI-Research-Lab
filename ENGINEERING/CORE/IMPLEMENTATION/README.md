@@ -1131,3 +1131,11 @@ session case verifies dispatch fails before orchestration; the scope-mismatch
 case verifies the capability service rejects the token at the protected
 execution boundary. The test fixtures are local and do not establish distributed
 revocation consistency or production orchestrator enforcement.
+
+
+### Live policy revocation regression
+
+The protected BootManager test suite now revokes the exact Principal/action/
+resource tuple in the live SecurityManager after boot and verifies the next
+Agent dispatch is denied. This confirms the capability service's live policy
+recheck rather than relying only on token issuance-time authorization.
