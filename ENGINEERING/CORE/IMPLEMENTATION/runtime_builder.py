@@ -74,10 +74,11 @@ class RuntimeBuilder:
                     signature_verifier=audit_checkpoint_verifier,
                     key_registry=audit_key_registry,
                 )
-                self._verify_checkpoint_freshness(
-                    context.session_registry, checkpoint,
-                    checkpoint_freshness_verifier, timestamp_attestation_provider,
-                )
+                if checkpoint_freshness_verifier is not None:
+                    self._verify_checkpoint_freshness(
+                        context.session_registry, checkpoint,
+                        checkpoint_freshness_verifier, timestamp_attestation_provider,
+                    )
             context.session_registry.register(session_lease, session_signature)
         return context
 
