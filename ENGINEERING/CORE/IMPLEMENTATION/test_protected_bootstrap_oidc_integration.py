@@ -123,6 +123,7 @@ class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
     def test_production_freshness_dependencies_are_forwarded_to_boot_manager_contract(self):
         components = {
             "audit_checkpoint_store": object(),
+            "audit_checkpoint_verifier": type("Verifier", (), {"verify": lambda self, payload, signature: None})(),
             "audit_key_registry": object(),
             "checkpoint_freshness_verifier": object(),
             "timestamp_attestation_provider": lambda checkpoint: None,
