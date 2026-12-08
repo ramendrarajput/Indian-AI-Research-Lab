@@ -80,6 +80,8 @@ class RuntimeBuilder:
     ) -> None:
         """Bind Session Registry and Task State Store to one SQLite file."""
         if session_registry is None:
+            if audit_checkpoint_store is not None or audit_checkpoint_verifier is not None:
+                raise ValueError("External audit checkpoint verification requires a trusted session_registry.")
             if (authority_database is not None or session_lease is not None or session_signature is not None
                     or authenticated_principal is not None):
                 raise ValueError("Authority database and signed lease require an injected trusted session_registry.")
