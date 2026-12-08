@@ -139,6 +139,16 @@ class RuntimeAuditCheckpoint:
         }, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
+class RuntimeAuditCheckpointStore(Protocol):
+    """Deployment-owned independent store for the latest trusted audit checkpoint.
+
+    Implementations must provide monotonic, authenticated reads and writes.
+    A local file beside the SQLite database is not an independent trust anchor.
+    """
+
+    def load_latest(self) -> RuntimeAuditCheckpoint | None:
+        """Return the latest independently retained checkpoint, or None."""
+
 class RuntimeSessionRegistry:
     """Verify signed session leases and persist expiry/revocation state."""
 
