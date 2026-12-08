@@ -1280,3 +1280,22 @@ signed, externally retained checkpoints, a defined legacy migration procedure,
 and operational backup/restore controls. This is tamper evidence against
 in-place event alteration, not proof of non-repudiation or distributed audit
 consensus.
+
+
+### Signed external Runtime audit checkpoints
+
+RuntimeSessionRegistry can now create a portable RuntimeAuditCheckpoint after
+verifying its local SHA-256 audit chain. The checkpoint commits to the latest
+chain row ID, chain hash, event count and creation timestamp, and is signed
+through an injected deployment-owned signer. A corresponding verification
+method validates the signature and confirms that the local chain contains the
+anchored prefix. Regression tests cover a valid Ed25519 checkpoint and detection
+of local chain truncation after checkpoint creation.
+
+The checkpoint is returned to the caller; this module does not upload or retain
+it in independent storage. Production must export checkpoints to separately
+controlled append-only or WORM storage, protect signing keys in deployment
+custody, and verify the latest trusted checkpoint during protected startup.
+Without independent retention, a privileged actor may replace both the local
+database and its unanchored chain. A checkpoint verifies an anchored prefix;
+it does not by itself prevent deletion of newer, uncheckpointed events.
