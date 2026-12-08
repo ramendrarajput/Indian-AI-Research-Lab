@@ -1257,3 +1257,26 @@ These checks detect missing schema protections; they do not provide a
 cryptographic hash chain, protection against a privileged actor replacing the
 database file/schema, or tamper-evident external anchoring. Those remain
 separate hardening requirements.
+
+
+### Transactional SHA-256 Runtime security audit chain
+
+The Runtime Session Registry now maintains a local append-only runtime_audit_chain
+for newly recorded session lifecycle and Principal authority events. Each chain
+row stores canonical JSON, its source audit event ID, the previous SHA-256 hash,
+and the current SHA-256 hash. The first row uses a 64-character zero genesis
+value. Chain append occurs in the same SQLite transaction as the source session
+or authority audit event, so a failed append rolls back the associated state
+transition. UPDATE/DELETE triggers protect chain rows, and verify_audit_chain()
+recomputes the chain during verify_integrity(). Regression tests cover valid
+registration/revocation chaining and payload tampering after a simulated
+trigger bypass.
+
+Important limitations: this chain covers events written after the chain table
+was introduced; legacy audit rows are not silently backfilled or certified.
+A privileged actor able to replace the database or truncate the entire chain
+can defeat a purely local unanchored chain. Production hardening still needs
+signed, externally retained checkpoints, a defined legacy migration procedure,
+and operational backup/restore controls. This is tamper evidence against
+in-place event alteration, not proof of non-repudiation or distributed audit
+consensus.
