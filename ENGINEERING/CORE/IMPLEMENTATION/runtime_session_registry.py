@@ -119,6 +119,7 @@ class RuntimeSessionRegistry:
         self, *, issuer: str, database: str | Path,
         signature_verifier: SessionSignatureVerifier, clock=None,
         maximum_lifetime_seconds: int = 86400,
+        busy_timeout_seconds: float = 10.0,
     ) -> None:
         if not isinstance(issuer, str) or not issuer.strip():
             raise ValueError("A trusted Runtime session issuer is required.")
@@ -133,10 +134,14 @@ class RuntimeSessionRegistry:
         self._verifier = signature_verifier
         self._clock = clock or (lambda: int(datetime.now(timezone.utc).timestamp()))
         self._maximum_lifetime = maximum_lifetime_seconds
+        if (isinstance(busy_timeout_seconds, bool) or not isinstance(busy_timeout_seconds, (int, float)) or busy_timeout_seconds <= 0 or busy_timeout_seconds > 60):
+            raise ValueError("busy_timeout_seconds must be greater than 0 and at most 60.")
+        self._busy_timeout_seconds = float(busy_timeout_seconds)
+        self._busy_timeout_ms = int(self._busy_timeout_seconds * 1000)
         Path(self._database).parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(self._database, timeout=10.0) as connection:
+        with sqlite3.connect(self._database, timeout=self._busy_timeout_seconds) as connection:
             connection.row_factory = sqlite3.Row
-            connection.execute("PRAGMA busy_timeout = 10000")
+            connection.execute(f"PRAGMA busy_timeout = {self._busy_timeout_ms}")
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS runtime_sessions (
                     session_id TEXT PRIMARY KEY,
