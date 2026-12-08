@@ -109,13 +109,18 @@ class AuditSigningKeyRegistry:
         moment = self._now() if now is None else now
         with self._connect() as connection:
             rows = connection.execute(
-                "SELECT key_version, action, public_key, valid_from, valid_until, payload, root_signature "
+                "SELECT key_version, action, public_key, valid_from, valid_until, recorded_at, payload, root_signature "
                 "FROM audit_signing_key_events WHERE key_id=? ORDER BY event_id", (key_id,),
             ).fetchall()
         if not rows:
             raise ValueError("Unknown Runtime audit signing key.")
         for row in rows:
-            self._verify_root(row[5], row[6])
+            self._verify_root(row[6], row[7])
+            reconstructed = AuditSigningKeyRecord(
+                key_id, row[0], bytes(row[2]), row[3], row[4], row[1], row[5]
+            ).canonical_bytes()
+            if reconstructed != row[6]:
+                raise RuntimeError("Audit signing key registry row does not match its root-signed record.")
         latest = rows[-1]
         if latest[1] != "REGISTER":
             raise ValueError("Runtime audit signing key is revoked.")
@@ -147,6 +152,11 @@ class AuditSigningKeyRegistry:
             raise ValueError("Checkpoint references an unknown audit signing key version.")
         for row in rows:
             self._verify_root(row[6], row[7])
+            reconstructed = AuditSigningKeyRecord(
+                key_id, row[0], bytes(row[2]), row[3], row[4], row[1], row[5]
+            ).canonical_bytes()
+            if reconstructed != row[6]:
+                raise RuntimeError("Audit signing key registry row does not match its root-signed record.")
         registered = rows[0]
         if registered[1] != "REGISTER":
             raise ValueError("Checkpoint signing key lifecycle is invalid.")
@@ -185,6 +195,11 @@ class AuditSigningKeyRegistry:
             ):
                 raise RuntimeError("Audit signing key lifecycle sequence is invalid.")
             self._verify_root(payload, signature)
+            reconstructed = AuditSigningKeyRecord(
+                key_id, version, bytes(public_key), valid_from, valid_until, action, recorded_at
+            ).canonical_bytes()
+            if reconstructed != payload:
+                raise RuntimeError("Audit signing key registry row does not match its root-signed record.")
             versions[key_id], actions[key_id] = version, action
 
     def _append(self, connection, record: AuditSigningKeyRecord, signature: bytes) -> None:
