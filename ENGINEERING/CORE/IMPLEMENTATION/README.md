@@ -1388,3 +1388,25 @@ checkpoint storage, lifecycle-history anchoring, and production HSM/KMS signer
 adapters remain deployment responsibilities. Historical verification trusts
 the recorded signed_at value; robust time attestation and anti-backdating need
 an independently trusted timestamp/append-only checkpoint service.
+
+
+### Trusted timestamp attestation and checkpoint freshness
+
+The new `runtime_checkpoint_freshness.py` module defines a signed
+CheckpointTimestampAttestation bound to SHA-256(checkpoint canonical payload ||
+checkpoint signature). RuntimeCheckpointFreshnessVerifier checks a deployment-
+pinned Ed25519 timestamp-authority key, authority identity, checkpoint digest,
+maximum age, and bounded future skew. RuntimeClockHighWaterMark persists a local
+non-decreasing observed-time watermark and rejects rollback beyond configured
+tolerance. Regression tests cover valid attestation, stale and future timestamps,
+wrong checkpoint binding, invalid TSA signature, untrusted authority ID, and
+clock rollback.
+
+This is a reusable policy component; it is not yet wired into RuntimeBuilder or
+external checkpoint retrieval. The timestamp authority must be independently
+operated and its public key pinned out of band. The local SQLite high-water mark
+is not tamper-resistant against privileged database replacement and is not a
+trusted time source. Production enforcement requires a remote monotonic anchor,
+TSA availability/fail-closed policy, nonce replay handling, and integration at
+both protected startup verification gates. No CI result is claimed until the
+workflow executes the new test module.
