@@ -125,7 +125,7 @@ class BootManagerSecurityBootstrapTests(unittest.TestCase):
 
     def test_freshness_dependencies_are_passed_to_runtime_builder(self):
         with tempfile.TemporaryDirectory() as directory:
-                manager, _, _ = self._protected_manager(directory)
+            manager, _, _ = self._protected_manager(directory)
             marker = object()
             manager._audit_checkpoint_store = marker
             manager._audit_checkpoint_verifier = marker
