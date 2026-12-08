@@ -1197,3 +1197,17 @@ that a lock eventually fails. Existing registration/expiry/revocation
 audit-trigger tests already verify transaction rollback when their audit
 insert fails. This corrects the configuration propagation gap; fresh CI
 verification is required.
+
+
+### Multi-process terminal session transition race
+
+The Runtime Session Registry suite now races expiry and explicit revocation
+from two independent Python processes against the same file-backed SQLite
+database. The lease is already past its expiry at the injected clock time.
+SQLite's immediate write transactions must serialize the competing terminal
+transitions: the persisted session must end in exactly one terminal state
+(`EXPIRED` or `REVOKED`) and the audit history must contain exactly one
+terminal event after the original registration event. This complements the
+existing thread-level race test and the four-process duplicate-registration
+test. It verifies local-host SQLite multi-process behavior only, not
+cross-host distributed consensus or network-filesystem locking.
