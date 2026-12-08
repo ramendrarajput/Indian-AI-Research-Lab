@@ -1153,3 +1153,8 @@ startup-failure assertion reflects the actual pre-start Kernel state
 (`CREATED`). RuntimeContext now declares its protected Orchestrator reference.
 These corrections address the observed test failures; a fresh CI run is still
 required before claiming the lifecycle suite passes.
+
+
+### CI #1164 — Discovery resolver contract correction
+
+Workflow #1164 confirmed all seven protected BootManager lifecycle regression tests pass. The OIDC-to-real-lease integration tests exposed a constructor contract mismatch: `PinnedKeyOIDCAuthenticator` accepted only static Mapping key stores even though the integrated `TrustedOIDCDiscovery` resolver exposes the explicit trusted `resolve(key_id, now)` interface. The authenticator now accepts either a non-empty static mapping or an object implementing that resolver contract; it does not accept arbitrary `.get()`-only objects as trusted dynamic resolvers. A fresh CI run is required to verify the correction.
