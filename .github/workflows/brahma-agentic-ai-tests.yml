@@ -118,6 +118,10 @@ jobs:
           python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_eventbus_integration
 
 
+      - name: Run durable Runtime session registry security tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_session_registry
+
       - name: Run protected Runtime security lifecycle regressions
         run: |
           python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_boot_manager_protected_rollback
