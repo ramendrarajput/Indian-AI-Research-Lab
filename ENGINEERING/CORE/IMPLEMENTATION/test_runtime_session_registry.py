@@ -565,6 +565,51 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
         self.assertEqual(self.registry.authority_epoch(principal_id="epoch-operator"), 0)
 
 
+    def test_runtime_builder_fails_closed_when_registry_integrity_fails_before_build(self):
+        lease = self.lease(session_id="integrity-gate-failure")
+        signature = self.private_key.sign(lease.canonical_bytes())
+        principal = Principal(lease.principal_id, frozenset({"runtime.execute"}), True)
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("DROP TABLE runtime_session_events")
+        with self.assertRaisesRegex(RuntimeError, "schema is incomplete"):
+            RuntimeBuilder().build(
+                session_registry=self.registry,
+                session_lease=lease,
+                session_signature=signature,
+                authenticated_principal=principal,
+                session_id=lease.session_id,
+            )
+        self.assertFalse(self.registry.is_active(
+            session_id=lease.session_id, principal_id=lease.principal_id
+        ))
+
+    def test_runtime_builder_rechecks_integrity_immediately_before_activation(self):
+        lease = self.lease(session_id="integrity-gate-pre-activation")
+        signature = self.private_key.sign(lease.canonical_bytes())
+        principal = Principal(lease.principal_id, frozenset({"runtime.execute"}), True)
+        original_check = self.registry.verify_integrity
+        calls = {"count": 0}
+
+        def fail_second_check():
+            calls["count"] += 1
+            if calls["count"] == 2:
+                raise RuntimeError("simulated integrity change before activation")
+            original_check()
+
+        with patch.object(self.registry, "verify_integrity", side_effect=fail_second_check):
+            with self.assertRaisesRegex(RuntimeError, "integrity change before activation"):
+                RuntimeBuilder().build(
+                    session_registry=self.registry,
+                    session_lease=lease,
+                    session_signature=signature,
+                    authenticated_principal=principal,
+                    session_id=lease.session_id,
+                )
+        self.assertEqual(calls["count"], 2)
+        self.assertFalse(self.registry.is_active(
+            session_id=lease.session_id, principal_id=lease.principal_id
+        ))
+
     def test_runtime_builder_binds_task_store_and_registers_signed_lease(self):
         lease = self.lease(session_id="runtime-instance-42")
         signature = self.private_key.sign(lease.canonical_bytes())
