@@ -28,6 +28,7 @@ class RuntimeBuilder:
         security_manager=None, audit_checkpoint_store=None,
         audit_checkpoint_verifier=None, audit_key_registry=None,
         checkpoint_freshness_verifier=None, timestamp_attestation_provider=None,
+        tsa_key_registry=None, timestamp_nonce_replay_store=None,
     ) -> RuntimeContext:
         """Build Runtime services and optionally bind a shared authority journal.
 
@@ -51,6 +52,8 @@ class RuntimeBuilder:
             audit_key_registry=audit_key_registry,
             checkpoint_freshness_verifier=checkpoint_freshness_verifier,
             timestamp_attestation_provider=timestamp_attestation_provider,
+            tsa_key_registry=tsa_key_registry,
+            timestamp_nonce_replay_store=timestamp_nonce_replay_store,
         )
         self._build_configuration(context)
         self._build_registries(context)
@@ -88,13 +91,15 @@ class RuntimeBuilder:
         session_lease, session_signature: bytes | None, authenticated_principal,
         audit_checkpoint_store=None, audit_checkpoint_verifier=None,
         audit_key_registry=None, checkpoint_freshness_verifier=None,
-        timestamp_attestation_provider=None,
+        timestamp_attestation_provider=None, tsa_key_registry=None,
+        timestamp_nonce_replay_store=None,
     ) -> None:
         """Bind Session Registry and Task State Store to one SQLite file."""
         if session_registry is None:
             if (audit_checkpoint_store is not None or audit_checkpoint_verifier is not None
                     or audit_key_registry is not None or checkpoint_freshness_verifier is not None
-                    or timestamp_attestation_provider is not None):
+                    or timestamp_attestation_provider is not None or tsa_key_registry is not None
+                    or timestamp_nonce_replay_store is not None):
                 raise ValueError("External audit checkpoint verification requires a trusted session_registry.")
             if (authority_database is not None or session_lease is not None or session_signature is not None
                     or authenticated_principal is not None):
@@ -112,6 +117,19 @@ class RuntimeBuilder:
         if (checkpoint_freshness_verifier is None) != (timestamp_attestation_provider is None):
             raise ValueError("Checkpoint freshness verifier and timestamp attestation provider must be supplied together.")
         if checkpoint_freshness_verifier is not None:
+            if tsa_key_registry is None or timestamp_nonce_replay_store is None:
+                raise ValueError("RuntimeBuilder freshness enforcement requires TSA key registry and remote nonce replay store.")
+            if not callable(getattr(tsa_key_registry, "verify_integrity", None)):
+                raise TypeError("tsa_key_registry must implement verify_integrity().")
+            tsa_key_registry.verify_integrity()
+            if not callable(getattr(timestamp_nonce_replay_store, "consume", None)):
+                raise TypeError("timestamp_nonce_replay_store must implement consume().")
+            if not callable(getattr(checkpoint_freshness_verifier, "assert_security_dependencies", None)):
+                raise TypeError("Freshness verifier must support security dependency binding.")
+            checkpoint_freshness_verifier.assert_security_dependencies(
+                authority_key_registry=tsa_key_registry,
+                nonce_replay_store=timestamp_nonce_replay_store,
+            )
             if not callable(getattr(checkpoint_freshness_verifier, "verify", None)):
                 raise TypeError("checkpoint_freshness_verifier must implement verify().")
             if not callable(timestamp_attestation_provider):
