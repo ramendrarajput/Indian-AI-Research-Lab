@@ -75,11 +75,14 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
         self.assertFalse(self.manager.context.runtime_kernel.is_running)
 
     def test_security_binding_failure_revokes_session_before_kernel_start(self):
-        with patch(
-            "ENGINEERING.CORE.IMPLEMENTATION.boot_manager.Orchestrator.from_runtime_context",
-            side_effect=RuntimeError("simulated security binding failure"),
-        ), patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.StartupSequence") as startup, \\
-             patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.ShutdownSequence"):
+        with (
+            patch(
+                "ENGINEERING.CORE.IMPLEMENTATION.boot_manager.Orchestrator.from_runtime_context",
+                side_effect=RuntimeError("simulated security binding failure"),
+            ),
+            patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.StartupSequence") as startup,
+            patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.ShutdownSequence"),
+        ):
             startup.return_value.execute.side_effect = lambda: self.manager.context.security_manager.initialize()
             with self.assertRaisesRegex(RuntimeError, "simulated security binding failure"):
                 self.manager.boot()
