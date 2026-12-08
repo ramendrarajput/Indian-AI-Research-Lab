@@ -25,7 +25,8 @@ class RuntimeBuilder:
         self, *, session_registry=None, authority_database: str | Path | None = None,
         session_lease=None, session_signature: bytes | None = None,
         authenticated_principal=None, session_id: str | None = None,
-        security_manager=None,
+        security_manager=None, audit_checkpoint_store=None,
+        audit_checkpoint_verifier=None,
     ) -> RuntimeContext:
         """Build Runtime services and optionally bind a shared authority journal.
 
@@ -44,6 +45,8 @@ class RuntimeBuilder:
             authority_database=authority_database,
             session_lease=session_lease, session_signature=session_signature,
             authenticated_principal=authenticated_principal,
+            audit_checkpoint_store=audit_checkpoint_store,
+            audit_checkpoint_verifier=audit_checkpoint_verifier,
         )
         self._build_configuration(context)
         self._build_registries(context)
@@ -61,6 +64,11 @@ class RuntimeBuilder:
             # Re-check immediately before activation to narrow the gap between
             # initial bootstrap validation and durable session registration.
             context.session_registry.verify_integrity()
+            if audit_checkpoint_store is not None:
+                context.session_registry.verify_external_audit_checkpoint(
+                    checkpoint_store=audit_checkpoint_store,
+                    signature_verifier=audit_checkpoint_verifier,
+                )
             context.session_registry.register(session_lease, session_signature)
         return context
 
@@ -68,6 +76,7 @@ class RuntimeBuilder:
         self, context: RuntimeContext, *, session_registry,
         authority_database: str | Path | None,
         session_lease, session_signature: bytes | None, authenticated_principal,
+        audit_checkpoint_store=None, audit_checkpoint_verifier=None,
     ) -> None:
         """Bind Session Registry and Task State Store to one SQLite file."""
         if session_registry is None:
@@ -84,6 +93,13 @@ class RuntimeBuilder:
         # Integrity is checked before any protected Runtime components are built.
         # A missing/corrupt security journal must never reach session activation.
         integrity_check()
+        if (audit_checkpoint_store is None) != (audit_checkpoint_verifier is None):
+            raise ValueError("External audit checkpoint store and verifier must be supplied together.")
+        if audit_checkpoint_store is not None:
+            session_registry.verify_external_audit_checkpoint(
+                checkpoint_store=audit_checkpoint_store,
+                signature_verifier=audit_checkpoint_verifier,
+            )
         if not callable(getattr(session_registry, "assert_active", None)):
             raise TypeError("session_registry must implement assert_active().")
         if not callable(getattr(session_registry, "session_authority_epoch", None)):
