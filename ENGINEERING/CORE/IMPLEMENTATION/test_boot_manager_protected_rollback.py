@@ -12,6 +12,7 @@ from ENGINEERING.CORE.IMPLEMENTATION.agent_capability import AgentCapabilityAuth
 from ENGINEERING.CORE.IMPLEMENTATION.boot_manager import BootManager
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_session_registry import RuntimeSessionLeaseIssuer, RuntimeSessionRegistry
 from ENGINEERING.CORE.IMPLEMENTATION.security_manager import Principal, PolicyRule, SecurityManager
+from ENGINEERING.CORE.IMPLEMENTATION.startup_sequence import StartupSequence as RealStartupSequence
 
 
 class Signer:
@@ -76,7 +77,7 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
             patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.Orchestrator.from_runtime_context") as factory,
             patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.ShutdownSequence"),
         ):
-            startup.return_value.execute.side_effect = lambda: self.manager.context.security_manager.initialize()
+            startup.return_value.execute.side_effect = lambda: RealStartupSequence(self.manager.context).execute()
             factory.return_value = type("OrchestratorStub", (), {
                 "initialize": lambda self, **kwargs: None,
                 "execute_pipeline": lambda self, *args, **kwargs: {"executed": True},
@@ -102,7 +103,7 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
             patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.Orchestrator.from_runtime_context") as factory,
             patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.ShutdownSequence"),
         ):
-            startup.return_value.execute.side_effect = lambda: self.manager.context.security_manager.initialize()
+            startup.return_value.execute.side_effect = lambda: RealStartupSequence(self.manager.context).execute()
             factory.return_value = type("OrchestratorStub", (), {
                 "initialize": lambda self, **kwargs: None,
                 "execute_pipeline": lambda self, *args, **kwargs: {"unexpected": True},
@@ -137,7 +138,7 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
             patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.Orchestrator.from_runtime_context") as factory,
             patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.ShutdownSequence"),
         ):
-            startup.return_value.execute.side_effect = lambda: self.manager.context.security_manager.initialize()
+            startup.return_value.execute.side_effect = lambda: RealStartupSequence(self.manager.context).execute()
             factory.side_effect = lambda runtime_context, **kwargs: RejectingOrchestrator()
             self.manager.boot()
             context = self.manager.context
@@ -171,7 +172,7 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
             patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.Orchestrator.from_runtime_context") as factory,
             patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.ShutdownSequence"),
         ):
-            startup.return_value.execute.side_effect = lambda: self.manager.context.security_manager.initialize()
+            startup.return_value.execute.side_effect = lambda: RealStartupSequence(self.manager.context).execute()
             factory.side_effect = lambda runtime_context, **kwargs: OrchestratorStub()
             self.manager.boot()
             context = self.manager.context
@@ -204,7 +205,7 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
             patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.Orchestrator.from_runtime_context") as orchestrator_factory,
             patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.ShutdownSequence") as shutdown,
         ):
-            startup.return_value.execute.return_value = None
+            startup.return_value.execute.side_effect = lambda: RealStartupSequence(self.manager.context).execute()
             orchestrator_factory.return_value = object()
             self.manager.boot()
 
@@ -236,7 +237,7 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
             session_id=self.lease.session_id,
             principal_id=self.principal.principal_id,
         ))
-        self.assertEqual(self.manager.context.runtime_kernel.state.name, "INITIALIZED")
+        self.assertEqual(self.manager.context.runtime_kernel.state.name, "CREATED")
         self.assertFalse(self.manager.context.runtime_kernel.is_running)
 
     def test_security_binding_failure_revokes_session_before_kernel_start(self):
@@ -248,7 +249,7 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
             patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.StartupSequence") as startup,
             patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.ShutdownSequence"),
         ):
-            startup.return_value.execute.side_effect = lambda: self.manager.context.security_manager.initialize()
+            startup.return_value.execute.side_effect = lambda: RealStartupSequence(self.manager.context).execute()
             with self.assertRaisesRegex(RuntimeError, "simulated security binding failure"):
                 self.manager.boot()
 
