@@ -1163,3 +1163,8 @@ Workflow #1164 confirmed all seven protected BootManager lifecycle regression te
 ### CI #1168 — Lease activation lifecycle assertion correction
 
 Workflow #1168 verified the OIDC dynamic resolver constructor correction and all seven protected BootManager lifecycle tests. One real-lease integration assertion failed because the test expected a signed lease to be active immediately after issuance. The registry intentionally activates a lease only when RuntimeBuilder registers it after trusted context construction. The integration test now asserts the pre-build inactive state and post-build active state, preserving the late-activation security invariant. Fresh CI verification is required.
+
+
+### Cross-instance Runtime session concurrency regressions
+
+The Runtime session registry test suite now exercises duplicate lease registration through two independent registry instances sharing the same file-backed SQLite database. Exactly one registration may succeed and exactly one immutable SESSION_REGISTERED event is recorded. A second race test concurrently registers an epoch-zero signed lease while another registry instance advances that Principal's authority epoch. Regardless of transaction order, the old lease must not remain active after the epoch advances. These tests validate local multi-connection SQLite transaction behavior; they do not establish cross-host or network-filesystem consistency.
