@@ -1,0 +1,44 @@
+# BRAHMA TSA Key Lifecycle and Remote Anti-Replay Store
+
+## TSA key lifecycle
+
+`TimestampAuthorityKeyRegistry` provides a TSA-specific facade over the
+root-authorized immutable Ed25519 key registry. Registration and revocation
+records are signed by the deployment trust root. Key versions increase
+monotonically; an active version must be revoked before rotation. Resolution
+rejects unknown, revoked, or out-of-validity keys. Integrity verification
+checks the root signatures, canonical event payloads, SQLite integrity and
+append-only triggers.
+
+The TSA signing private key is never stored in BRAHMA. The root signing key
+must be held by a separate deployment control plane / HSM and its public key
+pinned in trusted configuration.
+
+## Remote nonce replay store
+
+`PostgreSQLTimestampNonceReplayStore` implements the atomic consume contract
+using a PostgreSQL primary key over `(authority_id, nonce)`. An INSERT and
+commit are the single-use operation. SQLSTATE 23505 is treated as replay;
+connectivity, authorization, timeout, and other database failures propagate
+unchanged so RuntimeBuilder can fail closed.
+
+The adapter accepts an injected connection factory. Production configuration
+must use TLS with certificate verification, least-privilege credentials,
+network segmentation, durable backups/replication, and independent database
+administration. The table name is restricted to a simple identifier.
+
+## Deployment and integration boundary
+
+This commit supplies the adapter and tests; it does not provision a PostgreSQL
+cluster, credentials, TLS certificates, TSA private keys, or root trust anchor.
+The current freshness verifier already accepts a nonce store implementing
+`consume`, so deployments can inject this adapter without changing the
+verification algorithm. TSA key registry integration into the verifier's
+active key resolution is a follow-on integration task; until then the verifier
+continues to use its deployment-pinned Ed25519 public key.
+
+## Tests
+
+`test_runtime_tsa_security.py` covers root-authorized registration, revocation,
+rotation, lifecycle integrity, duplicate nonce mapping, database outage
+propagation, and table identifier validation.
