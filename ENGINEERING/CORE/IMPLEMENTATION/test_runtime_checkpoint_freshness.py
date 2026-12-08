@@ -1,4 +1,4 @@
-"""Tests for trusted timestamp attestation and checkpoint freshness."""
+"""Tests for trusted timestamp attestation, freshness and nonce replay protection."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,7 +8,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_checkpoint_freshness import (
     CheckpointTimestampAttestation, RuntimeCheckpointFreshnessVerifier,
-    RuntimeClockHighWaterMark,
+    RuntimeClockHighWaterMark, TimestampNonceReplayStore,
 )
 
 
@@ -21,18 +21,22 @@ def raw_public(key):
 
 class CheckpointFreshnessTests(unittest.TestCase):
     def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
         self.tsa = Ed25519PrivateKey.generate()
         self.payload = b"canonical checkpoint payload"
         self.checkpoint_signature = b"checkpoint-signature"
         self.now = 1_800_000_000
+        self.nonce_store = TimestampNonceReplayStore(Path(self.temp.name) / "nonce.sqlite3")
         self.verifier = RuntimeCheckpointFreshnessVerifier(
             authority_id="brahma-tsa-primary",
             authority_public_key=raw_public(self.tsa),
             maximum_age_seconds=300,
             maximum_future_skew_seconds=15,
+            nonce_replay_store=self.nonce_store,
         )
 
-    def attest(self, timestamp=None, *, payload=None):
+    def attest(self, timestamp=None, *, payload=None, nonce="test-nonce-001"):
         record = CheckpointTimestampAttestation(
             authority_id="brahma-tsa-primary",
             checkpoint_hash=self.verifier.checkpoint_digest(
@@ -40,7 +44,7 @@ class CheckpointFreshnessTests(unittest.TestCase):
                 self.checkpoint_signature,
             ),
             timestamp=self.now if timestamp is None else timestamp,
-            nonce="test-nonce-001",
+            nonce=nonce,
         )
         return record, self.tsa.sign(record.canonical_bytes())
 
@@ -54,8 +58,26 @@ class CheckpointFreshnessTests(unittest.TestCase):
             now=self.now if now is None else now,
         )
 
-    def test_valid_timestamp_attestation_is_accepted(self):
+    def test_valid_timestamp_attestation_is_accepted_once(self):
         self.verify()
+
+    def test_replayed_nonce_is_rejected(self):
+        record, signature = self.attest()
+        self.verify(record, signature)
+        with self.assertRaisesRegex(ValueError, "replay"):
+            self.verify(record, signature)
+
+    def test_invalid_signature_does_not_consume_nonce(self):
+        record, _ = self.attest()
+        with self.assertRaisesRegex(ValueError, "signature is invalid"):
+            self.verify(record, b"invalid-signature")
+        self.verify(record, self.tsa.sign(record.canonical_bytes()))
+
+    def test_distinct_nonces_from_same_authority_are_accepted(self):
+        first, first_signature = self.attest(nonce="nonce-a")
+        second, second_signature = self.attest(nonce="nonce-b")
+        self.verify(first, first_signature)
+        self.verify(second, second_signature)
 
     def test_stale_checkpoint_is_rejected(self):
         record, signature = self.attest(self.now - 301)
