@@ -1100,3 +1100,14 @@ doubles; this is not a full production deployment test and does not certify
 external identity-provider transport, production signing-key custody, or
 distributed revocation. It specifically verifies BootManager's protected
 rollback contract with the real local signed-session registry.
+
+
+### Successful protected boot and shutdown revocation
+
+The protected BootManager rollback suite also covers a successful protected
+boot followed by shutdown. With the real signed local session registry and
+lease verifier, it checks that the session is active while the Kernel is
+running, then inactive after shutdown; the Kernel is stopped and the shutdown
+sequence is delegated. Startup/orchestrator seams are controlled doubles, so
+this is lifecycle integration coverage, not a live external-provider or
+production deployment certification.
