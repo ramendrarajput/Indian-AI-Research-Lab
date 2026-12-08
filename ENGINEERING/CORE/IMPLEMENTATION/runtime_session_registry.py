@@ -224,26 +224,55 @@ class RuntimeSessionRegistry:
         accepting sessions. SQLite errors are deliberately allowed to
         propagate; a failed integrity check is never treated as authorization.
         """
-        required_tables = {
-            "runtime_sessions",
-            "runtime_session_events",
-            "principal_authority_epochs",
-            "principal_authority_events",
+        required_columns = {
+            "runtime_sessions": {
+                "session_id", "principal_id", "issuer", "issued_at", "expires_at",
+                "lease_digest", "state", "revocation_reason", "authority_epoch",
+            },
+            "runtime_session_events": {
+                "event_id", "session_id", "principal_id", "event_type",
+                "event_time", "lease_digest", "detail",
+            },
+            "principal_authority_epochs": {
+                "principal_id", "authority_epoch", "updated_at",
+            },
+            "principal_authority_events": {
+                "event_id", "principal_id", "previous_epoch", "new_epoch",
+                "event_time", "reason",
+            },
+        }
+        required_immutable_triggers = {
+            "runtime_session_events_no_update",
+            "runtime_session_events_no_delete",
+            "principal_authority_events_no_update",
+            "principal_authority_events_no_delete",
         }
         with self._connect() as connection:
             integrity_rows = connection.execute("PRAGMA quick_check").fetchall()
             if len(integrity_rows) != 1 or integrity_rows[0][0] != "ok":
                 raise RuntimeError("Runtime session database integrity check failed.")
-            present_tables = {
+            for table, expected_columns in required_columns.items():
+                present_columns = {
+                    row[1] for row in connection.execute(
+                        f"PRAGMA table_info({table})"
+                    ).fetchall()
+                }
+                missing_columns = expected_columns - present_columns
+                if missing_columns:
+                    raise RuntimeError(
+                        f"Runtime session database schema is incomplete: {table} "
+                        + ", ".join(sorted(missing_columns))
+                    )
+            present_triggers = {
                 row[0] for row in connection.execute(
-                    "SELECT name FROM sqlite_master WHERE type='table'"
+                    "SELECT name FROM sqlite_master WHERE type='trigger'"
                 ).fetchall()
             }
-            missing = required_tables - present_tables
-            if missing:
+            missing_triggers = required_immutable_triggers - present_triggers
+            if missing_triggers:
                 raise RuntimeError(
-                    "Runtime session database schema is incomplete: "
-                    + ", ".join(sorted(missing))
+                    "Runtime session database immutable audit protections are incomplete: "
+                    + ", ".join(sorted(missing_triggers))
                 )
 
     def _connect(self, *, isolation_level=""):
