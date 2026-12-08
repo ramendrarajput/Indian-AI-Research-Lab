@@ -326,6 +326,61 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "already been registered"):
             self.register(lease)
 
+    def test_concurrent_registration_across_registry_instances_has_one_winner(self):
+        lease = self.lease(session_id="concurrent-session")
+        signature = self.private_key.sign(lease.canonical_bytes())
+        registries = (self.registry, self.make_registry())
+
+        def attempt(registry):
+            try:
+                registry.register(lease, signature)
+                return "registered"
+            except ValueError as error:
+                if "already been registered" not in str(error):
+                    raise
+                return "duplicate"
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(attempt, registries))
+        self.assertEqual(sorted(results), ["duplicate", "registered"])
+        self.assertTrue(self.registry.is_active(
+            session_id=lease.session_id, principal_id=lease.principal_id
+        ))
+        self.assertEqual(
+            [event["event_type"] for event in self.registry.list_events(session_id=lease.session_id)],
+            ["SESSION_REGISTERED"],
+        )
+
+    def test_concurrent_principal_epoch_revocation_invalidates_old_lease(self):
+        lease = self.lease(session_id="epoch-race-session", principal_id="epoch-race-user")
+        signature = self.private_key.sign(lease.canonical_bytes())
+        second_registry = self.make_registry()
+
+        def register_old_lease():
+            try:
+                self.registry.register(lease, signature)
+                return "registered"
+            except PermissionError:
+                return "stale"
+
+        def revoke_authority():
+            return second_registry.revoke_principal(
+                principal_id=lease.principal_id, reason="concurrent authority rotation"
+            )
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            register_future = executor.submit(register_old_lease)
+            revoke_future = executor.submit(revoke_authority)
+            registration_result = register_future.result()
+            new_epoch = revoke_future.result()
+
+        self.assertIn(registration_result, {"registered", "stale"})
+        self.assertEqual(new_epoch, 1)
+        self.assertEqual(self.registry.authority_epoch(principal_id=lease.principal_id), 1)
+        self.assertFalse(self.registry.is_active(
+            session_id=lease.session_id, principal_id=lease.principal_id
+        ))
+
     def test_assert_active_fails_closed_for_unknown_or_wrong_principal(self):
         with self.assertRaises(PermissionError):
             self.registry.assert_active(session_id="missing", principal_id="operator-1")
