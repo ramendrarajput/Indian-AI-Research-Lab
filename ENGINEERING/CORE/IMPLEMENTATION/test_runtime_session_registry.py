@@ -142,6 +142,36 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "hash chain verification failed"):
             self.registry.verify_audit_chain()
 
+    def test_signed_external_checkpoint_verifies_chain_prefix(self):
+        lease = self.lease(session_id="checkpoint-session")
+        self.registry.register(lease, self.private_key.sign(lease.canonical_bytes()))
+        checkpoint_key = Ed25519PrivateKey.generate()
+        signer = type("Signer", (), {"sign": lambda self, payload: checkpoint_key.sign(payload)})()
+        verifier = Ed25519SnapshotVerifier(checkpoint_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        ))
+        checkpoint = self.registry.create_signed_audit_checkpoint(signer)
+        self.registry.verify_signed_audit_checkpoint(checkpoint, verifier)
+        self.assertEqual(checkpoint.event_count, 1)
+        self.assertEqual(checkpoint.chain_id, 1)
+
+    def test_signed_external_checkpoint_rejects_truncated_local_chain(self):
+        lease = self.lease(session_id="checkpoint-truncation")
+        self.registry.register(lease, self.private_key.sign(lease.canonical_bytes()))
+        checkpoint_key = Ed25519PrivateKey.generate()
+        signer = type("Signer", (), {"sign": lambda self, payload: checkpoint_key.sign(payload)})()
+        verifier = Ed25519SnapshotVerifier(checkpoint_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        ))
+        checkpoint = self.registry.create_signed_audit_checkpoint(signer)
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("DROP TRIGGER runtime_audit_chain_no_delete")
+            connection.execute("DELETE FROM runtime_audit_chain")
+        with self.assertRaisesRegex(RuntimeError, "checkpoint does not match"):
+            self.registry.verify_signed_audit_checkpoint(checkpoint, verifier)
+
     def test_database_integrity_check_rejects_corrupt_database(self):
         with sqlite3.connect(self.database) as connection:
             connection.execute("PRAGMA writable_schema=ON")
