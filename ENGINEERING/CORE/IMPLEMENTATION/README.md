@@ -1085,3 +1085,18 @@ injects a failure at the final Kernel construction step and verifies that the
 lease never becomes active. This closes the partial-build session activation
 gap; BootManager still owns rollback/revocation after a completed build or
 startup failure.
+
+
+## Protected BootManager failure rollback
+
+`test_boot_manager_protected_rollback.py` uses a real file-backed
+`RuntimeSessionRegistry`, generated Ed25519 lease signing/verifying keys,
+and a real protected `BootManager`. It injects failures at StartupSequence
+and post-startup security binding, then verifies that the signed session is
+revoked and the Runtime Kernel never enters its running state.
+
+The StartupSequence and ShutdownSequence boundaries are controlled test
+doubles; this is not a full production deployment test and does not certify
+external identity-provider transport, production signing-key custody, or
+distributed revocation. It specifically verifies BootManager's protected
+rollback contract with the real local signed-session registry.
