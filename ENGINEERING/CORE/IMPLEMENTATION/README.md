@@ -1365,3 +1365,26 @@ this registry, and verify the complete key lifecycle against a trust root
 anchored outside the host. The local SQLite ledger itself is not a remote trust
 anchor; deployments must externally retain or attest its signed lifecycle
 history and protect the root key offline.
+
+
+### Audit checkpoint signing-key lifecycle integration
+
+RuntimeAuditCheckpoint v2 now carries signing_key_id and signing_key_version in
+its canonical signed payload. RuntimeSessionRegistry can verify a checkpoint
+through the root-authorized AuditSigningKeyRegistry rather than a generic
+injected verifier. The key registry validates root-signed lifecycle records,
+reconstructs canonical records from stored columns, and verifies the Ed25519
+checkpoint signature against the referenced key version and signed_at timestamp.
+Historical checkpoints remain verifiable when signed within the key's validity
+window before a later revocation; signatures timestamped at or after revocation
+are rejected. RuntimeBuilder accepts audit_key_registry, verifies its integrity
+before protected component construction, and passes it into external checkpoint
+verification at startup and immediately before lease activation.
+
+This remains an injected deployment integration: checkpoint creation callers
+must supply signing_key_id/version matching the signer and the deployment must
+supply a root-authenticated key registry. Root private-key custody, external
+checkpoint storage, lifecycle-history anchoring, and production HSM/KMS signer
+adapters remain deployment responsibilities. Historical verification trusts
+the recorded signed_at value; robust time attestation and anti-backdating need
+an independently trusted timestamp/append-only checkpoint service.
