@@ -1158,3 +1158,8 @@ required before claiming the lifecycle suite passes.
 ### CI #1164 — Discovery resolver contract correction
 
 Workflow #1164 confirmed all seven protected BootManager lifecycle regression tests pass. The OIDC-to-real-lease integration tests exposed a constructor contract mismatch: `PinnedKeyOIDCAuthenticator` accepted only static Mapping key stores even though the integrated `TrustedOIDCDiscovery` resolver exposes the explicit trusted `resolve(key_id, now)` interface. The authenticator now accepts either a non-empty static mapping or an object implementing that resolver contract; it does not accept arbitrary `.get()`-only objects as trusted dynamic resolvers. A fresh CI run is required to verify the correction.
+
+
+### CI #1168 — Lease activation lifecycle assertion correction
+
+Workflow #1168 verified the OIDC dynamic resolver constructor correction and all seven protected BootManager lifecycle tests. One real-lease integration assertion failed because the test expected a signed lease to be active immediately after issuance. The registry intentionally activates a lease only when RuntimeBuilder registers it after trusted context construction. The integration test now asserts the pre-build inactive state and post-build active state, preserving the late-activation security invariant. Fresh CI verification is required.
