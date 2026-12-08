@@ -45,6 +45,7 @@ class RuntimeBuilder:
             required = {
                 "session_registry": session_registry,
                 "audit_checkpoint_store": audit_checkpoint_store,
+                "audit_checkpoint_verifier": audit_checkpoint_verifier,
                 "audit_key_registry": audit_key_registry,
                 "checkpoint_freshness_verifier": checkpoint_freshness_verifier,
                 "timestamp_attestation_provider": timestamp_attestation_provider,
