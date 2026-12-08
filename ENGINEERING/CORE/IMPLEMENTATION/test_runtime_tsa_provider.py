@@ -63,7 +63,7 @@ class TsaProviderTests(unittest.TestCase):
     def test_wrong_nonce_is_rejected(self):
         def opener(request, timeout):
             body = {
-                "schema_version": 1, "authority_id": "tsa-primary",
+                "schema_version": 2, "authority_id": "tsa-primary",
                 "checkpoint_hash": "0" * 64, "timestamp": 1800000000,
                 "nonce": "attacker-nonce", "policy_version": 1, "key_version": 1,
                 "signature": base64.b64encode(b"s" * 64).decode("ascii"),
