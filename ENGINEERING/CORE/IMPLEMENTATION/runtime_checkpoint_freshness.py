@@ -24,6 +24,7 @@ class CheckpointTimestampAttestation:
     timestamp: int
     nonce: str
     policy_version: int = 1
+    key_version: int = 1
 
     def canonical_bytes(self) -> bytes:
         if (not isinstance(self.authority_id, str) or not self.authority_id.strip()
@@ -31,12 +32,15 @@ class CheckpointTimestampAttestation:
                 or any(ch not in "0123456789abcdef" for ch in self.checkpoint_hash)
                 or isinstance(self.timestamp, bool) or not isinstance(self.timestamp, int)
                 or not isinstance(self.nonce, str) or not self.nonce.strip()
-                or isinstance(self.policy_version, bool) or self.policy_version != 1):
+                or isinstance(self.policy_version, bool) or self.policy_version != 1
+                or isinstance(self.key_version, bool) or not isinstance(self.key_version, int)
+                or self.key_version < 1):
             raise ValueError("Checkpoint timestamp attestation fields are invalid.")
         return json.dumps({
-            "schema_version": 1, "authority_id": self.authority_id,
+            "schema_version": 2, "authority_id": self.authority_id,
             "checkpoint_hash": self.checkpoint_hash, "timestamp": self.timestamp,
             "nonce": self.nonce, "policy_version": self.policy_version,
+            "key_version": self.key_version,
         }, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
@@ -136,9 +140,12 @@ class RuntimeCheckpointFreshnessVerifier:
     def __init__(self, *, authority_id: str, authority_public_key: bytes,
                  maximum_age_seconds: int, maximum_future_skew_seconds: int = 30,
                  clock_high_water: RuntimeClockHighWaterMark | None = None,
-                 nonce_replay_store: TimestampNonceReplayStore | None = None) -> None:
-        if not isinstance(authority_public_key, bytes) or len(authority_public_key) != 32:
-            raise ValueError("A pinned Ed25519 timestamp-authority public key is required.")
+                 nonce_replay_store: TimestampNonceReplayStore | None = None,
+                 authority_key_registry=None) -> None:
+        if authority_key_registry is None and (not isinstance(authority_public_key, bytes) or len(authority_public_key) != 32):
+            raise ValueError("A pinned Ed25519 timestamp-authority public key or trusted key registry is required.")
+        if authority_key_registry is not None and not callable(getattr(authority_key_registry, "verify_attestation", None)):
+            raise TypeError("authority_key_registry must implement verify_attestation().")
         if not isinstance(authority_id, str) or not authority_id.strip():
             raise ValueError("A trusted timestamp authority ID is required.")
         for name, value in (("maximum_age_seconds", maximum_age_seconds),
@@ -150,7 +157,8 @@ class RuntimeCheckpointFreshnessVerifier:
         if nonce_replay_store is not None and not callable(getattr(nonce_replay_store, "consume", None)):
             raise TypeError("nonce_replay_store must implement consume().")
         self._authority_id = authority_id
-        self._authority_key = Ed25519PublicKey.from_public_bytes(authority_public_key)
+        self._authority_key = Ed25519PublicKey.from_public_bytes(authority_public_key) if authority_public_key is not None else None
+        self._authority_key_registry = authority_key_registry
         self._maximum_age = maximum_age_seconds
         self._future_skew = maximum_future_skew_seconds
         self._clock_high_water = clock_high_water
@@ -175,9 +183,18 @@ class RuntimeCheckpointFreshnessVerifier:
         if attestation.checkpoint_hash != expected_hash:
             raise ValueError("Timestamp attestation is not bound to this checkpoint.")
         try:
-            self._authority_key.verify(attestation_signature, attestation.canonical_bytes())
+            if self._authority_key_registry is not None:
+                self._authority_key_registry.verify_attestation(
+                    authority_id=attestation.authority_id,
+                    version=attestation.key_version,
+                    signed_at=attestation.timestamp,
+                    payload=attestation.canonical_bytes(),
+                    signature=attestation_signature,
+                )
+            else:
+                self._authority_key.verify(attestation_signature, attestation.canonical_bytes())
         except (InvalidSignature, TypeError, ValueError) as error:
-            raise ValueError("Checkpoint timestamp attestation signature is invalid.") from error
+            raise ValueError("Checkpoint timestamp attestation signature is invalid or its TSA key is not authorized.") from error
         if attestation.timestamp > now + self._future_skew:
             raise ValueError("Checkpoint timestamp is too far in the future.")
         if now - attestation.timestamp > self._maximum_age:
