@@ -172,6 +172,50 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "checkpoint does not match"):
             self.registry.verify_signed_audit_checkpoint(checkpoint, verifier)
 
+    def test_external_checkpoint_store_round_trip_and_startup_verification(self):
+        lease = self.lease(session_id="external-checkpoint-runtime")
+        self.registry.register(lease, self.private_key.sign(lease.canonical_bytes()))
+        checkpoint_key = Ed25519PrivateKey.generate()
+        signer = type("Signer", (), {"sign": lambda self, payload: checkpoint_key.sign(payload)})()
+        verifier = Ed25519SnapshotVerifier(checkpoint_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        ))
+        class MemoryCheckpointStore:
+            def __init__(self):
+                self.checkpoint = None
+            def load_latest(self):
+                return self.checkpoint
+            def store_latest(self, checkpoint):
+                if self.checkpoint is not None and checkpoint.chain_id < self.checkpoint.chain_id:
+                    raise ValueError("checkpoint rollback rejected")
+                self.checkpoint = checkpoint
+        store = MemoryCheckpointStore()
+        checkpoint = self.registry.create_and_store_signed_audit_checkpoint(
+            signer=signer, checkpoint_store=store
+        )
+        self.assertIs(store.checkpoint, checkpoint)
+        self.assertIs(
+            self.registry.verify_external_audit_checkpoint(
+                checkpoint_store=store, signature_verifier=verifier
+            ),
+            checkpoint,
+        )
+
+    def test_external_checkpoint_missing_fails_closed(self):
+        class EmptyCheckpointStore:
+            def load_latest(self):
+                return None
+        checkpoint_key = Ed25519PrivateKey.generate()
+        verifier = Ed25519SnapshotVerifier(checkpoint_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        ))
+        with self.assertRaisesRegex(RuntimeError, "No trusted external"):
+            self.registry.verify_external_audit_checkpoint(
+                checkpoint_store=EmptyCheckpointStore(), signature_verifier=verifier
+            )
+
     def test_database_integrity_check_rejects_corrupt_database(self):
         with sqlite3.connect(self.database) as connection:
             connection.execute("PRAGMA writable_schema=ON")
