@@ -1342,3 +1342,26 @@ double only. It does not yet ship a production external store, key rotation
 protocol, checkpoint freshness policy, or multi-writer compare-and-swap backend.
 The deployment store must enforce those guarantees atomically across writers;
 a process-local check is not sufficient for distributed deployments.
+
+
+### Root-authorized Audit Signing Key Lifecycle Registry
+
+The new `runtime_audit_key_registry.py` module defines an append-only lifecycle
+ledger for Ed25519 audit-signing public keys. A deployment-configured offline
+trust-root public key authorizes canonical REGISTER and REVOKE records. Private
+keys are never stored by the registry. Key versions increase monotonically;
+a key must be revoked before a replacement version can be registered. Resolution
+returns only the latest non-revoked key inside its validity window, after root
+signature verification. UPDATE/DELETE triggers and verify_integrity() protect
+and validate the local lifecycle history. Regression tests cover registration,
+resolution, revocation, rotation, invalid root signatures, expiry, and immutable
+history.
+
+This registry is currently a separate component and is not yet wired into
+RuntimeAuditCheckpoint signature verification or RuntimeBuilder startup. The
+checkpoint still receives a generic injected verifier. Production integration
+must bind each checkpoint to a key_id and key version, resolve the key through
+this registry, and verify the complete key lifecycle against a trust root
+anchored outside the host. The local SQLite ledger itself is not a remote trust
+anchor; deployments must externally retain or attest its signed lifecycle
+history and protect the root key offline.
