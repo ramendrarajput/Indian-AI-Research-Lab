@@ -122,6 +122,8 @@ class RuntimeAuditCheckpoint:
     signature: bytes
     sequence_number: int = 1
     previous_checkpoint_hash: str = "0" * 64
+    signing_key_id: str = ""
+    signing_key_version: int = 0
 
     def canonical_bytes(self) -> bytes:
         if (isinstance(self.chain_id, bool) or not isinstance(self.chain_id, int)
@@ -132,7 +134,11 @@ class RuntimeAuditCheckpoint:
                 or self.sequence_number < 1
                 or not isinstance(self.previous_checkpoint_hash, str)
                 or len(self.previous_checkpoint_hash) != 64
-                or not isinstance(self.chain_hash, str) or len(self.chain_hash) != 64):
+                or not isinstance(self.chain_hash, str) or len(self.chain_hash) != 64
+                or not isinstance(self.signing_key_id, str)
+                or isinstance(self.signing_key_version, bool)
+                or not isinstance(self.signing_key_version, int) or self.signing_key_version < 0
+                or bool(self.signing_key_id) != (self.signing_key_version > 0)):
             raise ValueError("Audit checkpoint fields are invalid.")
         try:
             bytes.fromhex(self.chain_hash)
@@ -143,6 +149,8 @@ class RuntimeAuditCheckpoint:
             "previous_checkpoint_hash": self.previous_checkpoint_hash,
             "chain_id": self.chain_id, "chain_hash": self.chain_hash,
             "event_count": self.event_count, "created_at": self.created_at,
+            "signing_key_id": self.signing_key_id,
+            "signing_key_version": self.signing_key_version,
         }, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
     def checkpoint_hash(self) -> str:
@@ -380,6 +388,7 @@ class RuntimeSessionRegistry:
     def create_signed_audit_checkpoint(
         self, signer: SessionLeaseSigner, *,
         previous_checkpoint: RuntimeAuditCheckpoint | None = None,
+        signing_key_id: str = "", signing_key_version: int = 0,
     ) -> RuntimeAuditCheckpoint:
         """Create a signed, sequenced checkpoint linked to the prior checkpoint."""
         if not callable(getattr(signer, "sign", None)):
@@ -398,6 +407,7 @@ class RuntimeSessionRegistry:
             event_count=int(count), created_at=self._current_time(),
             signature=b"", sequence_number=sequence,
             previous_checkpoint_hash=previous_hash,
+            signing_key_id=signing_key_id, signing_key_version=signing_key_version,
         )
         signature = signer.sign(checkpoint.canonical_bytes())
         if not isinstance(signature, bytes) or not signature:
@@ -407,6 +417,8 @@ class RuntimeSessionRegistry:
             event_count=checkpoint.event_count, created_at=checkpoint.created_at,
             signature=signature, sequence_number=checkpoint.sequence_number,
             previous_checkpoint_hash=checkpoint.previous_checkpoint_hash,
+            signing_key_id=checkpoint.signing_key_id,
+            signing_key_version=checkpoint.signing_key_version,
         )
 
     def create_and_store_signed_audit_checkpoint(
