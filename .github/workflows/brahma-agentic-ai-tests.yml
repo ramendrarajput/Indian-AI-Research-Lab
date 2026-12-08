@@ -149,3 +149,8 @@ jobs:
       - name: Run TSA key lifecycle and remote nonce store tests
         run: |
           python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_tsa_security
+
+      - name: Run TSA registry-bound freshness and provider v2 tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_checkpoint_freshness
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_tsa_provider
