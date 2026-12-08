@@ -1299,3 +1299,28 @@ custody, and verify the latest trusted checkpoint during protected startup.
 Without independent retention, a privileged actor may replace both the local
 database and its unanchored chain. A checkpoint verifies an anchored prefix;
 it does not by itself prevent deletion of newer, uncheckpointed events.
+
+
+### Independent audit checkpoint storage and protected startup enforcement
+
+RuntimeSessionRegistry defines the deployment-owned RuntimeAuditCheckpointStore
+contract with load_latest() and monotonic store_latest() operations. The registry
+can create and store a signed checkpoint, and can load and verify the trusted
+external checkpoint against the local SHA-256 chain. Missing checkpoints fail
+closed. RuntimeBuilder accepts an optional checkpoint store and matching
+signature verifier; when configured, it verifies the external checkpoint both
+before protected Runtime dependency construction and immediately before signed
+session activation. Supplying only one of store/verifier, or configuring them
+without a protected Session Registry, is rejected. Regression tests cover a
+store round trip, successful signature/prefix verification, and missing-store
+fail-closed behavior.
+
+The storage interface is a contract, not a production storage backend. The
+deployment must provide genuinely independent, access-controlled, durable,
+monotonic storage and retain signing keys outside the Runtime host. The current
+builder integration is opt-in for backward compatibility; deployments that
+require external anchoring must always configure both dependencies. The latest
+trusted checkpoint detects truncation before its anchored prefix, but does not
+prove completeness of events written after that checkpoint. A production
+design must also define checkpoint freshness, rotation, disaster recovery,
+and anti-rollback guarantees for the external store.
