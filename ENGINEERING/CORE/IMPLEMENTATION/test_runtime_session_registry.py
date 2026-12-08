@@ -1,6 +1,7 @@
 """Tests for signed Runtime session leases and durable revocation."""
 import sqlite3
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
@@ -79,8 +80,11 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
         with sqlite3.connect(self.database, timeout=1.0, isolation_level=None) as blocker:
             blocker.execute("BEGIN IMMEDIATE")
             try:
+                started = time.monotonic()
                 with self.assertRaisesRegex(sqlite3.OperationalError, "locked"):
                     short_wait_registry.register(lease, signature)
+                elapsed = time.monotonic() - started
+                self.assertLess(elapsed, 1.0, "registry ignored its configured 20ms lock timeout")
             finally:
                 blocker.rollback()
         self.assertFalse(self.registry.is_active(session_id=lease.session_id, principal_id=lease.principal_id))
