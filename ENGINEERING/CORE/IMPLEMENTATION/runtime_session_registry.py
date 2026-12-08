@@ -120,12 +120,18 @@ class RuntimeAuditCheckpoint:
     event_count: int
     created_at: int
     signature: bytes
+    sequence_number: int = 1
+    previous_checkpoint_hash: str = "0" * 64
 
     def canonical_bytes(self) -> bytes:
         if (isinstance(self.chain_id, bool) or not isinstance(self.chain_id, int)
                 or self.chain_id < 0 or isinstance(self.event_count, bool)
                 or not isinstance(self.event_count, int) or self.event_count < 0
                 or isinstance(self.created_at, bool) or not isinstance(self.created_at, int)
+                or isinstance(self.sequence_number, bool) or not isinstance(self.sequence_number, int)
+                or self.sequence_number < 1
+                or not isinstance(self.previous_checkpoint_hash, str)
+                or len(self.previous_checkpoint_hash) != 64
                 or not isinstance(self.chain_hash, str) or len(self.chain_hash) != 64):
             raise ValueError("Audit checkpoint fields are invalid.")
         try:
@@ -133,10 +139,16 @@ class RuntimeAuditCheckpoint:
         except ValueError as error:
             raise ValueError("Audit checkpoint chain_hash must be hexadecimal.") from error
         return json.dumps({
-            "version": 1, "chain_id": self.chain_id,
-            "chain_hash": self.chain_hash, "event_count": self.event_count,
-            "created_at": self.created_at,
+            "version": 2, "sequence_number": self.sequence_number,
+            "previous_checkpoint_hash": self.previous_checkpoint_hash,
+            "chain_id": self.chain_id, "chain_hash": self.chain_hash,
+            "event_count": self.event_count, "created_at": self.created_at,
         }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+    def checkpoint_hash(self) -> str:
+        if not isinstance(self.signature, bytes) or not self.signature:
+            raise ValueError("Checkpoint signature is required to calculate its identity.")
+        return hashlib.sha256(self.canonical_bytes() + self.signature).hexdigest()
 
 
 class RuntimeAuditCheckpointStore(Protocol):
@@ -365,8 +377,11 @@ class RuntimeSessionRegistry:
         )
         return event_hash
 
-    def create_signed_audit_checkpoint(self, signer: SessionLeaseSigner) -> RuntimeAuditCheckpoint:
-        """Create a signed checkpoint; caller must retain it outside this database."""
+    def create_signed_audit_checkpoint(
+        self, signer: SessionLeaseSigner, *,
+        previous_checkpoint: RuntimeAuditCheckpoint | None = None,
+    ) -> RuntimeAuditCheckpoint:
+        """Create a signed, sequenced checkpoint linked to the prior checkpoint."""
         if not callable(getattr(signer, "sign", None)):
             raise TypeError("signer must implement sign(payload).")
         self.verify_audit_chain()
@@ -375,12 +390,14 @@ class RuntimeSessionRegistry:
                 "SELECT chain_id, event_hash FROM runtime_audit_chain ORDER BY chain_id DESC LIMIT 1"
             ).fetchone()
             count = connection.execute("SELECT COUNT(*) FROM runtime_audit_chain").fetchone()[0]
+        sequence = previous_checkpoint.sequence_number + 1 if previous_checkpoint else 1
+        previous_hash = previous_checkpoint.checkpoint_hash() if previous_checkpoint else ("0" * 64)
         checkpoint = RuntimeAuditCheckpoint(
             chain_id=int(row[0]) if row else 0,
             chain_hash=row[1] if row else ("0" * 64),
-            event_count=int(count),
-            created_at=self._current_time(),
-            signature=b"",
+            event_count=int(count), created_at=self._current_time(),
+            signature=b"", sequence_number=sequence,
+            previous_checkpoint_hash=previous_hash,
         )
         signature = signer.sign(checkpoint.canonical_bytes())
         if not isinstance(signature, bytes) or not signature:
@@ -388,16 +405,22 @@ class RuntimeSessionRegistry:
         return RuntimeAuditCheckpoint(
             chain_id=checkpoint.chain_id, chain_hash=checkpoint.chain_hash,
             event_count=checkpoint.event_count, created_at=checkpoint.created_at,
-            signature=signature,
+            signature=signature, sequence_number=checkpoint.sequence_number,
+            previous_checkpoint_hash=checkpoint.previous_checkpoint_hash,
         )
 
     def create_and_store_signed_audit_checkpoint(
         self, *, signer: SessionLeaseSigner, checkpoint_store: RuntimeAuditCheckpointStore,
     ) -> RuntimeAuditCheckpoint:
-        """Create and persist a checkpoint in deployment-owned independent storage."""
-        if not callable(getattr(checkpoint_store, "store_latest", None)):
-            raise TypeError("checkpoint_store must implement store_latest(checkpoint).")
-        checkpoint = self.create_signed_audit_checkpoint(signer)
+        """Create and persist a monotonic checkpoint in independent storage."""
+        if not callable(getattr(checkpoint_store, "store_latest", None)) or not callable(
+            getattr(checkpoint_store, "load_latest", None)
+        ):
+            raise TypeError("checkpoint_store must implement load_latest() and store_latest().")
+        previous = checkpoint_store.load_latest()
+        checkpoint = self.create_signed_audit_checkpoint(
+            signer, previous_checkpoint=previous,
+        )
         checkpoint_store.store_latest(checkpoint)
         return checkpoint
 
