@@ -108,8 +108,24 @@ class BootManagerSecurityBootstrapTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "requires protected Runtime"):
             BootManager(require_checkpoint_freshness=True)
 
+    def test_protected_freshness_mode_rejects_missing_dependencies_early(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager, registry, principal = self._protected_manager(directory)
+            with self.assertRaisesRegex(ValueError, "audit_checkpoint_store"):
+                BootManager(
+                    session_registry=manager._session_registry,
+                    session_lease=manager._session_lease,
+                    session_signature=manager._session_signature,
+                    authenticated_principal=principal,
+                    capability_authority=manager._capability_authority,
+                    execution_resource=manager._execution_resource,
+                    security_manager=manager._security_manager,
+                    require_checkpoint_freshness=True,
+                )
+
     def test_freshness_dependencies_are_passed_to_runtime_builder(self):
-        manager, _, _ = self._protected_manager(tempfile.gettempdir())
+        with tempfile.TemporaryDirectory() as directory:
+            manager, _, _ = self._protected_manager(directory)
         marker = object()
         manager._audit_checkpoint_store = marker
         manager._audit_checkpoint_verifier = marker
