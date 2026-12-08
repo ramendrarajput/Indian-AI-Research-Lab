@@ -1226,3 +1226,19 @@ restore, cryptographic audit-chain verification, or disaster-recovery system.
 
 Regression tests verify a healthy database, missing audit-table detection,
 and rejection of malformed SQLite schema metadata.
+
+
+### Protected Runtime startup — Session Registry integrity enforcement
+
+RuntimeBuilder now requires the injected signed RuntimeSessionRegistry to expose
+verify_integrity(). It checks SQLite quick_check and the required session,
+authority, and audit tables before constructing protected Runtime dependencies,
+then checks again immediately before registering/activating the signed lease.
+An integrity failure propagates and prevents session activation; there is no
+permissive fallback. The regression suite covers a missing audit table at the
+initial gate and an injected integrity failure at the pre-activation recheck.
+This narrows the startup/activation window but is not a substitute for database
+locking against external schema mutation, cryptographic audit-chain validation,
+backup/restore, or disaster recovery. The integrity check currently gates the
+protected RuntimeBuilder path; other code paths that construct or use a registry
+directly must invoke verify_integrity() themselves.
