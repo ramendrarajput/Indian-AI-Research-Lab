@@ -35,11 +35,11 @@ class HttpTimestampAttestationProvider:
     """Request signed checkpoint timestamps from a configured HTTPS TSA.
 
     Wire request:
-      {"schema_version":1,"authority_id":...,"checkpoint_hash":...,"nonce":...}
+      {"schema_version":2,"authority_id":...,"checkpoint_hash":...,"nonce":...}
 
     Wire response:
       {"schema_version":1,"authority_id":...,"checkpoint_hash":...,
-       "timestamp":unix_seconds,"nonce":...,"policy_version":1,
+       "timestamp":unix_seconds,"nonce":...,"policy_version":1,"key_version":1,
        "signature":"base64-ed25519-signature"}
     """
 
@@ -95,11 +95,11 @@ class HttpTimestampAttestationProvider:
             raise ValueError("TSA returned malformed JSON.") from error
         required = {
             "schema_version", "authority_id", "checkpoint_hash",
-            "timestamp", "nonce", "policy_version", "signature",
+            "timestamp", "nonce", "policy_version", "key_version", "signature",
         }
         if not isinstance(data, dict) or set(data) != required:
             raise ValueError("TSA response fields do not match the versioned contract.")
-        if data["schema_version"] != 1:
+        if data["schema_version"] != 2:
             raise ValueError("Unsupported TSA response schema version.")
         if data["authority_id"] != self._authority_id:
             raise ValueError("TSA response authority does not match configured authority.")
@@ -107,7 +107,9 @@ class HttpTimestampAttestationProvider:
             raise ValueError("TSA response does not match the outstanding request.")
         if (isinstance(data["timestamp"], bool) or not isinstance(data["timestamp"], int)
                 or isinstance(data["policy_version"], bool)
-                or not isinstance(data["policy_version"], int)):
+                or not isinstance(data["policy_version"], int)
+                or isinstance(data["key_version"], bool) or not isinstance(data["key_version"], int)
+                or data["key_version"] < 1):
             raise ValueError("TSA timestamp and policy version must be integers.")
         if not isinstance(data["signature"], str):
             raise ValueError("TSA signature must be base64 text.")
@@ -123,6 +125,7 @@ class HttpTimestampAttestationProvider:
             timestamp=data["timestamp"],
             nonce=data["nonce"],
             policy_version=data["policy_version"],
+            key_version=data["key_version"],
         )
         attestation.canonical_bytes()
         return attestation, signature_bytes
