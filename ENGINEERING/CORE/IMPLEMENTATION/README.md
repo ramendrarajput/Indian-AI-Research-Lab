@@ -1178,3 +1178,8 @@ The Agentic AI workflow now runs `test_runtime_session_registry` explicitly. The
 ### CI #1182 — Runtime Session Registry test fixture corrections
 
 The newly wired registry suite executed in Workflow #1182 and exposed three test expectation/setup defects (the multi-process registration test itself passed). The Principal epoch rollback test now explicitly initializes the epoch ledger before injecting the audit failure; a read-only epoch lookup does not create that ledger. The RuntimeBuilder binding test now supplies a trusted authenticated Principal and intentionally mismatches only the Runtime session ID, so it reaches the intended binding assertion. The missing-registry test now matches the actual singular error wording. These are test corrections; fresh CI verification is required.
+
+
+### SQLite Runtime Session Registry lock-timeout fail-closed behavior
+
+`RuntimeSessionRegistry` now accepts a bounded `busy_timeout_seconds` setting (greater than zero and at most 60 seconds; default 10 seconds), applied consistently to its SQLite connections and `PRAGMA busy_timeout`. A deterministic regression test holds a competing `BEGIN IMMEDIATE` write transaction, attempts lease registration through a registry configured with a short timeout, and expects SQLite's lock-timeout error. It then verifies no active session and no registration audit event were committed. The database error propagates; callers must treat registry unavailability as authorization failure and must not substitute an allow decision. This local SQLite lock test does not imply distributed database semantics.
