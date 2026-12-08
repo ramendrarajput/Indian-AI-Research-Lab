@@ -38,7 +38,7 @@ class HttpTimestampAttestationProvider:
       {"schema_version":2,"authority_id":...,"checkpoint_hash":...,"nonce":...}
 
     Wire response:
-      {"schema_version":1,"authority_id":...,"checkpoint_hash":...,
+      {"schema_version":2,"authority_id":...,"checkpoint_hash":...,
        "timestamp":unix_seconds,"nonce":...,"policy_version":1,"key_version":1,
        "signature":"base64-ed25519-signature"}
     """
@@ -71,7 +71,7 @@ class HttpTimestampAttestationProvider:
         digest = RuntimeCheckpointFreshnessVerifier.checkpoint_digest(payload, signature)
         nonce = secrets.token_urlsafe(32)
         request_body = json.dumps({
-            "schema_version": 1, "authority_id": self._authority_id,
+            "schema_version": 2, "authority_id": self._authority_id,
             "checkpoint_hash": digest, "nonce": nonce,
         }, sort_keys=True, separators=(",", ":")).encode("utf-8")
         request = Request(
