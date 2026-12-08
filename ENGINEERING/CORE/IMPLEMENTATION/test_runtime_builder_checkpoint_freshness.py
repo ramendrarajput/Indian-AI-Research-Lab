@@ -132,6 +132,16 @@ class RuntimeBuilderCheckpointFreshnessTests(unittest.TestCase):
                 timestamp_attestation_provider=provider,
             )
 
+    def test_production_mode_rejects_missing_freshness_dependencies_before_build(self):
+        with self.assertRaisesRegex(ValueError, "Production checkpoint freshness enforcement requires"):
+            RuntimeBuilder().build(require_checkpoint_freshness=True)
+
+    def test_legacy_compatibility_mode_remains_explicitly_opt_in_to_freshness(self):
+        # Compatibility mode is retained for existing integrations; production
+        # deployments must opt in to the mandatory dependency contract.
+        context = RuntimeBuilder().build()
+        self.assertIsNotNone(context)
+
 
 if __name__ == "__main__":
     unittest.main()
