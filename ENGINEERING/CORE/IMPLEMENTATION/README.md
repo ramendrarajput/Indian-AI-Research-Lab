@@ -1324,3 +1324,21 @@ trusted checkpoint detects truncation before its anchored prefix, but does not
 prove completeness of events written after that checkpoint. A production
 design must also define checkpoint freshness, rotation, disaster recovery,
 and anti-rollback guarantees for the external store.
+
+
+### Monotonic checkpoint sequencing and predecessor binding
+
+RuntimeAuditCheckpoint v2 now includes a monotonic sequence_number and a
+previous_checkpoint_hash. The checkpoint identity is SHA-256 over its canonical
+signed payload and signature. Checkpoint creation reads the latest trusted
+checkpoint from the deployment store and binds the new checkpoint to that
+predecessor. The store contract must atomically enforce sequence increment,
+predecessor identity, and non-decreasing audit chain position; a stale write,
+sequence gap, or predecessor mismatch must be rejected. Regression coverage
+checks first/second checkpoint linkage and rejects replay of the first one.
+
+This repository defines and tests the store contract with an in-memory test
+double only. It does not yet ship a production external store, key rotation
+protocol, checkpoint freshness policy, or multi-writer compare-and-swap backend.
+The deployment store must enforce those guarantees atomically across writers;
+a process-local check is not sufficient for distributed deployments.
