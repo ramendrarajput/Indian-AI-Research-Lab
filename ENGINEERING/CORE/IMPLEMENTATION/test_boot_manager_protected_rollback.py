@@ -11,7 +11,7 @@ from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import Ed25519Sna
 from ENGINEERING.CORE.IMPLEMENTATION.agent_capability import AgentCapabilityAuthority
 from ENGINEERING.CORE.IMPLEMENTATION.boot_manager import BootManager
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_session_registry import RuntimeSessionLeaseIssuer, RuntimeSessionRegistry
-from ENGINEERING.CORE.IMPLEMENTATION.security_manager import Principal, SecurityManager
+from ENGINEERING.CORE.IMPLEMENTATION.security_manager import Principal, PolicyRule, SecurityManager
 
 
 class Signer:
@@ -36,7 +36,7 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
             clock=lambda: self.now,
         )
         self.principal = Principal(
-            "principal:boot-rollback", frozenset({"runtime.execute"}), True
+            "principal:boot-rollback", frozenset({"runtime.execute", "agent.execute"}), True
         )
         self.lease_issuer = RuntimeSessionLeaseIssuer(
             issuer="brahma-control-plane",
@@ -56,8 +56,63 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
             authenticated_principal=self.principal,
             capability_authority=AgentCapabilityAuthority(secret=b"c" * 32),
             execution_resource="brahma:runtime:primary",
-            security_manager=SecurityManager(),
+            security_manager=SecurityManager(rules=[PolicyRule(\n                principal_id=self.principal.principal_id,\n                action="agent.execute",\n                resource="brahma:runtime:primary",\n            )]),
         )
+
+
+
+    def test_protected_agent_dispatch_uses_runtime_capability_then_shutdown_revokes(self):
+        agent = type("Agent", (), {
+            "identity": type("Identity", (), {"uid": "agent:protected-test"})()
+        })()
+        dispatch_results = []
+
+        class OrchestratorStub:
+            def initialize(self, *, observation, objective):
+                self.observation = observation
+                self.objective = objective
+
+            def execute_pipeline(self, received_agent, *, capability_token=None):
+                self.asserted_agent = received_agent
+                context.agent_capability_service.verify_for_use(
+                    capability_token,
+                    agent_id=received_agent.identity.uid,
+                    action="agent.execute",
+                    resource="brahma:runtime:primary",
+                )
+                dispatch_results.append((received_agent, bool(capability_token)))
+                return {"executed": True}
+
+        with (
+            patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.StartupSequence") as startup,
+            patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.Orchestrator.from_runtime_context") as factory,
+            patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.ShutdownSequence"),
+        ):
+            startup.return_value.execute.side_effect = lambda: self.manager.context.security_manager.initialize()
+            factory.side_effect = lambda runtime_context, **kwargs: OrchestratorStub()
+            self.manager.boot()
+            context = self.manager.context
+            result = self.manager.execute_agent(
+                agent=agent, observation={"input": "safe"}, objective="test objective"
+            )
+            self.assertEqual(result, {"executed": True})
+            self.assertEqual(dispatch_results, [(agent, True)])
+            self.assertTrue(self.registry.is_active(
+                session_id=self.lease.session_id,
+                principal_id=self.principal.principal_id,
+            ))
+            self.manager.shutdown()
+
+        self.assertFalse(self.registry.is_active(
+            session_id=self.lease.session_id,
+            principal_id=self.principal.principal_id,
+        ))
+        with self.assertRaises(PermissionError):
+            context.agent_capability_service.issue(
+                agent_id=agent.identity.uid,
+                action="agent.execute",
+                resource="brahma:runtime:primary",
+            )
 
 
     def test_successful_protected_boot_then_shutdown_revokes_session(self):
