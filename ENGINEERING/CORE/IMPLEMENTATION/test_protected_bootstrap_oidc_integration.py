@@ -167,6 +167,7 @@ class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
                 })(),
                 require_checkpoint_freshness=True,
                 audit_checkpoint_store=object(),
+                audit_checkpoint_verifier=type("Verifier", (), {"verify": lambda self, payload, signature: None})(),
                 audit_key_registry=object(),
                 checkpoint_freshness_verifier=object(),
                 timestamp_attestation_provider=lambda checkpoint: None,
