@@ -187,8 +187,15 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
             def load_latest(self):
                 return self.checkpoint
             def store_latest(self, checkpoint):
-                if self.checkpoint is not None and checkpoint.chain_id < self.checkpoint.chain_id:
-                    raise ValueError("checkpoint rollback rejected")
+                if self.checkpoint is not None:
+                    if checkpoint.sequence_number != self.checkpoint.sequence_number + 1:
+                        raise ValueError("checkpoint sequence rollback or gap rejected")
+                    if checkpoint.previous_checkpoint_hash != self.checkpoint.checkpoint_hash():
+                        raise ValueError("checkpoint predecessor mismatch")
+                    if checkpoint.chain_id < self.checkpoint.chain_id:
+                        raise ValueError("checkpoint rollback rejected")
+                elif checkpoint.sequence_number != 1:
+                    raise ValueError("first checkpoint sequence must be one")
                 self.checkpoint = checkpoint
         store = MemoryCheckpointStore()
         checkpoint = self.registry.create_and_store_signed_audit_checkpoint(
@@ -201,6 +208,39 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
             ),
             checkpoint,
         )
+
+    def test_checkpoint_sequence_links_to_previous_checkpoint(self):
+        checkpoint_key = Ed25519PrivateKey.generate()
+        signer = type("Signer", (), {"sign": lambda self, payload: checkpoint_key.sign(payload)})()
+        class MemoryCheckpointStore:
+            def __init__(self):
+                self.checkpoint = None
+            def load_latest(self):
+                return self.checkpoint
+            def store_latest(self, checkpoint):
+                if self.checkpoint is None:
+                    if checkpoint.sequence_number != 1:
+                        raise ValueError("first sequence must be one")
+                else:
+                    if checkpoint.sequence_number != self.checkpoint.sequence_number + 1:
+                        raise ValueError("sequence rollback or gap")
+                    if checkpoint.previous_checkpoint_hash != self.checkpoint.checkpoint_hash():
+                        raise ValueError("predecessor mismatch")
+                self.checkpoint = checkpoint
+        store = MemoryCheckpointStore()
+        first = self.registry.create_and_store_signed_audit_checkpoint(
+            signer=signer, checkpoint_store=store
+        )
+        lease = self.lease(session_id="checkpoint-sequence-two")
+        self.register(lease)
+        second = self.registry.create_and_store_signed_audit_checkpoint(
+            signer=signer, checkpoint_store=store
+        )
+        self.assertEqual(first.sequence_number, 1)
+        self.assertEqual(second.sequence_number, 2)
+        self.assertEqual(second.previous_checkpoint_hash, first.checkpoint_hash())
+        with self.assertRaisesRegex(ValueError, "sequence rollback or gap"):
+            store.store_latest(first)
 
     def test_external_checkpoint_missing_fails_closed(self):
         class EmptyCheckpointStore:
