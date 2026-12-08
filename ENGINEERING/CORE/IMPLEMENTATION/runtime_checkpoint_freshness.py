@@ -202,8 +202,8 @@ class RuntimeCheckpointFreshnessVerifier:
                 )
             else:
                 self._authority_key.verify(attestation_signature, attestation.canonical_bytes())
-        except (InvalidSignature, TypeError, ValueError) as error:
-            raise ValueError("Checkpoint timestamp attestation signature is invalid or its TSA key is not authorized.") from error
+        except (InvalidSignature, TypeError) as error:
+            raise ValueError("Checkpoint timestamp attestation signature is invalid.") from error
         if attestation.timestamp > now + self._future_skew:
             raise ValueError("Checkpoint timestamp is too far in the future.")
         if now - attestation.timestamp > self._maximum_age:
