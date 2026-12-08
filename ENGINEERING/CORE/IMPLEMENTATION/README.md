@@ -1111,3 +1111,13 @@ running, then inactive after shutdown; the Kernel is stopped and the shutdown
 sequence is delegated. Startup/orchestrator seams are controlled doubles, so
 this is lifecycle integration coverage, not a live external-provider or
 production deployment certification.
+
+
+### Protected Agent dispatch lifecycle test
+
+The protected BootManager suite now exercises an Agent dispatch while the
+signed Runtime session is active, verifies the Runtime-minted capability through
+the bound capability service, and then shuts down and checks that the session
+is revoked and further capability issuance is denied. The test uses a controlled
+Orchestrator boundary; it validates BootManager's dispatch/capability lifecycle,
+not the full cognitive pipeline or a production deployment.
