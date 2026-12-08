@@ -68,6 +68,61 @@ class RuntimeBuilderCheckpointFreshnessTests(unittest.TestCase):
             )
         verifier.verify.assert_not_called()
 
+    def test_verifier_rejection_propagates_without_activation_fallback(self):
+        registry = Mock()
+        registry.current_time.return_value = 1_800_000_000
+        checkpoint = Mock()
+        checkpoint.canonical_bytes.return_value = b"checkpoint"
+        checkpoint.signature = b"checkpoint-signature"
+        attestation = CheckpointTimestampAttestation(
+            authority_id="trusted-tsa",
+            checkpoint_hash="a" * 64,
+            timestamp=1_800_000_000,
+            nonce="rejected-attestation",
+        )
+        verifier = Mock()
+        verifier.verify.side_effect = ValueError("timestamp key revoked")
+        with self.assertRaisesRegex(ValueError, "timestamp key revoked"):
+            RuntimeBuilder._verify_checkpoint_freshness(
+                registry, checkpoint, verifier, lambda _: (attestation, b"signature"),
+            )
+        verifier.verify.assert_called_once()
+
+    def test_empty_attestation_signature_is_rejected_before_verification(self):
+        registry = Mock()
+        checkpoint = Mock()
+        attestation = CheckpointTimestampAttestation(
+            authority_id="trusted-tsa",
+            checkpoint_hash="a" * 64,
+            timestamp=1_800_000_000,
+            nonce="empty-signature",
+        )
+        verifier = Mock()
+        with self.assertRaisesRegex(TypeError, "must return"):
+            RuntimeBuilder._verify_checkpoint_freshness(
+                registry, checkpoint, verifier, lambda _: (attestation, b""),
+            )
+        verifier.verify.assert_not_called()
+
+    def test_registry_clock_failure_propagates(self):
+        registry = Mock()
+        registry.current_time.side_effect = RuntimeError("trusted clock unavailable")
+        checkpoint = Mock()
+        checkpoint.canonical_bytes.return_value = b"checkpoint"
+        checkpoint.signature = b"checkpoint-signature"
+        attestation = CheckpointTimestampAttestation(
+            authority_id="trusted-tsa",
+            checkpoint_hash="a" * 64,
+            timestamp=1_800_000_000,
+            nonce="clock-failure",
+        )
+        verifier = Mock()
+        with self.assertRaisesRegex(RuntimeError, "trusted clock unavailable"):
+            RuntimeBuilder._verify_checkpoint_freshness(
+                registry, checkpoint, verifier, lambda _: (attestation, b"signature"),
+            )
+        verifier.verify.assert_not_called()
+
     def test_freshness_configuration_without_registry_is_rejected(self):
         verifier = Mock()
         provider = Mock()
