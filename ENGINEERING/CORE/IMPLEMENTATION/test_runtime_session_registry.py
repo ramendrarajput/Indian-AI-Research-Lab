@@ -87,6 +87,24 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
     def register(self, lease):
         self.registry.register(lease, self.private_key.sign(lease.canonical_bytes()))
 
+    def test_database_integrity_check_detects_missing_audit_schema(self):
+        self.registry.verify_integrity()
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("DROP TABLE runtime_session_events")
+        with self.assertRaisesRegex(RuntimeError, "schema is incomplete"):
+            self.registry.verify_integrity()
+
+    def test_database_integrity_check_rejects_corrupt_database(self):
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("PRAGMA writable_schema=ON")
+            connection.execute(
+                "UPDATE sqlite_master SET sql='CREATE TABLE malformed(' "
+                "WHERE name='runtime_sessions'"
+            )
+            connection.execute("PRAGMA writable_schema=OFF")
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.registry.verify_integrity()
+
     def test_database_lock_timeout_fails_closed_without_partial_registration(self):
         lease = self.lease(session_id="locked-registration")
         signature = self.private_key.sign(lease.canonical_bytes())
