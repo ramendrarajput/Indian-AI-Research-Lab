@@ -1,5 +1,6 @@
 """Tests for TSA key lifecycle facade and remote PostgreSQL nonce store."""
 import os
+import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -16,7 +17,7 @@ from ENGINEERING.CORE.IMPLEMENTATION.runtime_checkpoint_freshness import (
 )
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_tsa_security import (
     PostgreSQLTimestampNonceReplayStore, TimestampAuthorityKey,
-    TimestampAuthorityKeyRegistry,
+    TimestampAuthorityKeyCompromise, TimestampAuthorityKeyRegistry,
 )
 
 
@@ -142,6 +143,87 @@ class TsaSecurityTests(unittest.TestCase):
                     attestation_signature=tsa.sign(record_after_revoke.canonical_bytes()),
                     now=230,
                 )
+
+
+    def test_root_authorized_compromise_quarantines_key_version(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Ed25519PrivateKey.generate()
+            tsa = Ed25519PrivateKey.generate()
+            registry = TimestampAuthorityKeyRegistry(
+                database=Path(directory) / "tsa-compromise.sqlite3",
+                root_public_key=raw_public(root), clock=lambda: 100,
+            )
+            registered = TimestampAuthorityKey(
+                "tsa-primary", 1, raw_public(tsa), 10, 500, "REGISTER", 100,
+            )
+            registry.register(
+                record=registered,
+                root_signature=root.sign(registered.to_audit_record().canonical_bytes()),
+            )
+            payload = b"checkpoint-timestamp-payload"
+            signature = tsa.sign(payload)
+            registry.verify_attestation(
+                authority_id="tsa-primary", version=1, signed_at=120,
+                payload=payload, signature=signature,
+            )
+            compromise = TimestampAuthorityKeyCompromise(
+                "tsa-primary", 1, 130, "PRIVATE_KEY_EXPOSURE",
+            )
+            registry.compromise(
+                record=compromise, root_signature=root.sign(compromise.canonical_bytes()),
+            )
+            with self.assertRaisesRegex(ValueError, "quarantined due to compromise"):
+                registry.verify_attestation(
+                    authority_id="tsa-primary", version=1, signed_at=120,
+                    payload=payload, signature=signature,
+                )
+            registry.verify_integrity()
+
+    def test_compromise_requires_root_signature_and_known_key(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Ed25519PrivateKey.generate()
+            registry = TimestampAuthorityKeyRegistry(
+                database=Path(directory) / "tsa-compromise.sqlite3",
+                root_public_key=raw_public(root),
+            )
+            unknown = TimestampAuthorityKeyCompromise(
+                "missing-tsa", 1, 150, "SUSPECTED_COMPROMISE",
+            )
+            with self.assertRaisesRegex(ValueError, "root authorization"):
+                registry.compromise(record=unknown, root_signature=b"invalid")
+            with self.assertRaisesRegex(ValueError, "unknown TSA key"):
+                registry.compromise(
+                    record=unknown, root_signature=root.sign(unknown.canonical_bytes()),
+                )
+
+    def test_compromise_record_is_immutable_and_integrity_checked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Ed25519PrivateKey.generate()
+            tsa = Ed25519PrivateKey.generate()
+            database = Path(directory) / "tsa-compromise.sqlite3"
+            registry = TimestampAuthorityKeyRegistry(
+                database=database, root_public_key=raw_public(root),
+            )
+            registered = TimestampAuthorityKey(
+                "tsa-primary", 1, raw_public(tsa), 10, 500, "REGISTER", 100,
+            )
+            registry.register(
+                record=registered,
+                root_signature=root.sign(registered.to_audit_record().canonical_bytes()),
+            )
+            compromise = TimestampAuthorityKeyCompromise(
+                "tsa-primary", 1, 130, "SUSPECTED_COMPROMISE",
+            )
+            registry.compromise(
+                record=compromise, root_signature=root.sign(compromise.canonical_bytes()),
+            )
+            with self.assertRaises(Exception):
+                with sqlite3.connect(database) as connection:
+                    connection.execute(
+                        "UPDATE tsa_key_compromise_events SET reason_code='CLEARED' "
+                        "WHERE authority_id='tsa-primary'"
+                    )
+            registry.verify_integrity()
 
     def test_wrong_action_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
