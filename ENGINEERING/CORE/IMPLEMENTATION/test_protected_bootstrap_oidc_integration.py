@@ -96,9 +96,6 @@ class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
         class Registry:
             def register(self, *args, **kwargs):
                 pass
-        class CapabilityAuthority:
-            def sign(self, payload):
-                return b"capability-signature"
         class SecurityManager:
             def initialize(self):
                 pass
@@ -111,7 +108,7 @@ class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
             principal_boundary=self.stack.principal_boundary,
             lease_issuer=LeaseIssuer(),
             session_registry=Registry(),
-            capability_authority=CapabilityAuthority(),
+            capability_authority=AgentCapabilityAuthority(secret=b'p' * 32),
             execution_resource="brahma:runtime:primary",
             security_manager=SecurityManager(),
             session_id_factory=lambda: "session-oidc-test",
@@ -153,7 +150,7 @@ class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
             principal_boundary=self.stack.principal_boundary,
             lease_issuer=LeaseIssuer(),
             session_registry=self.provider()._session_registry,
-            capability_authority=type("Authority", (), {"sign": lambda self, payload: b"sig"})(),
+            capability_authority=AgentCapabilityAuthority(secret=b"t" * 32),
             execution_resource="brahma:runtime:primary",
             security_manager=type("Security", (), {
                 "initialize": lambda self: None,
@@ -184,7 +181,7 @@ class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
             principal_boundary=self.stack.principal_boundary,
             lease_issuer=LeaseIssuer(),
             session_registry=self.provider()._session_registry,
-            capability_authority=type("Authority", (), {"sign": lambda self, payload: b"sig"})(),
+            capability_authority=AgentCapabilityAuthority(secret=b"t" * 32),
             execution_resource="brahma:runtime:primary",
             security_manager=type("Security", (), {
                 "initialize": lambda self: None,
@@ -212,7 +209,7 @@ class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
                 principal_boundary=self.stack.principal_boundary,
                 lease_issuer=LeaseIssuer(),
                 session_registry=type("Registry", (), {"register": lambda *args: None})(),
-                capability_authority=type("Authority", (), {"sign": lambda self, payload: b"sig"})(),
+                capability_authority=AgentCapabilityAuthority(secret=b"t" * 32),
                 execution_resource="brahma:runtime:primary",
                 security_manager=type("Security", (), {
                     "initialize": lambda self: None,
@@ -248,7 +245,7 @@ class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
                 "register": lambda self, *args, **kwargs: None,
                 "revoke": lambda self, **kwargs: None,
             })(),
-            capability_authority=type("Authority", (), {"sign": lambda self, payload: b"sig"})(),
+            capability_authority=AgentCapabilityAuthority(secret=b"t" * 32),
             execution_resource="brahma:runtime:primary",
             security_manager=type("Security", (), {
                 "initialize": lambda self: None,
@@ -351,7 +348,8 @@ class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
 
             checkpoint = RuntimeAuditCheckpoint(
                 chain_id=0, chain_hash="0" * 64, event_count=0,
-                created_at=now, signature=b"checkpoint-signature",
+                created_at=now, signature=b"checkpoint-signature", signing_key_id="audit-test",
+                signing_key_version=1,
             )
             class CheckpointStore:
                 def load_latest(self):
@@ -393,7 +391,7 @@ class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
                 principal_boundary=self.stack.principal_boundary,
                 lease_issuer=lease_issuer,
                 session_registry=registry,
-                capability_authority=type("CapabilitySigner", (), {"sign": lambda self, payload: b"capability-signature"})(),
+                capability_authority=AgentCapabilityAuthority(secret=b"l" * 32),
                 execution_resource="brahma:runtime:primary",
                 security_manager=SecurityManager(),
                 session_id_factory=lambda: "session-real-lifecycle",
@@ -458,7 +456,8 @@ class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
             )
             checkpoint = RuntimeAuditCheckpoint(
                 chain_id=0, chain_hash="0" * 64, event_count=0,
-                created_at=now, signature=b"checkpoint-signature",
+                created_at=now, signature=b"checkpoint-signature", signing_key_id="audit-test",
+                signing_key_version=1,
             )
             class CheckpointStore:
                 def load_latest(self):
@@ -486,7 +485,7 @@ class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
                 assertion_supplier=lambda: self.assertion,
                 principal_boundary=self.stack.principal_boundary,
                 lease_issuer=lease_issuer, session_registry=registry,
-                capability_authority=type("CapabilitySigner", (), {"sign": lambda self, payload: b"capability-signature"})(),
+                capability_authority=AgentCapabilityAuthority(secret=b"l" * 32),
                 execution_resource="brahma:runtime:primary",
                 security_manager=SecurityManager(),
                 session_id_factory=lambda: "session-tsa-failure",
