@@ -175,6 +175,42 @@ class RuntimeContext:
         self.register("memory_write_reconciler", write_reconciler)
         return facade
 
+    def bind_knowledge_access(
+        self, *, knowledge_graph: Any, principal: Any,
+        audit_database: str | Path = "knowledge_access_audit.db",
+    ) -> Any:
+        """Bind Knowledge Graph access to the trusted Runtime Principal and SAEL."""
+        from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
+            AuthorizationRequest, Principal,
+        )
+        from ENGINEERING.KNOWLEDGE.authorized_knowledge_gateway import (
+            AuthorizedKnowledgeGateway, SQLiteKnowledgeAccessAuditStore,
+        )
+
+        trusted_principal = self.authenticated_principal
+        if not isinstance(principal, Principal) or not principal.authenticated:
+            raise PermissionError("Knowledge access requires an authenticated SecurityManager Principal.")
+        if trusted_principal is not None and principal is not trusted_principal:
+            raise PermissionError("Knowledge principal does not match trusted Runtime identity.")
+        if self.security_manager is None or self.security_manager.health() != "healthy":
+            raise RuntimeError("Kernel SecurityManager must be healthy before Knowledge binding.")
+
+        def authorize(**request: Any) -> Any:
+            if request.get("principal_id") != principal.principal_id:
+                raise PermissionError("Requested principal does not match Runtime principal.")
+            return self.security_manager.authorize(AuthorizationRequest(
+                principal=principal, action=request["action"], resource=request["resource"],
+            ))
+
+        audit_store = SQLiteKnowledgeAccessAuditStore(audit_database)
+        facade = AuthorizedKnowledgeGateway(
+            knowledge_graph=knowledge_graph, authorizer=authorize,
+            audit_sink=audit_store,
+        )
+        self.register("knowledge_access_gateway", facade)
+        self.register("knowledge_access_audit_store", audit_store)
+        return facade
+
     def clear(self) -> None:
         self.state.clear()
         self.shared_objects.clear()
