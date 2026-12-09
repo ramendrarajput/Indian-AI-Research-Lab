@@ -145,6 +145,68 @@ class TsaSecurityTests(unittest.TestCase):
                 )
 
 
+
+    def test_compromise_default_rejects_all_historical_attestations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, tsa = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
+            registry = TimestampAuthorityKeyRegistry(
+                database=Path(directory) / "tsa.sqlite3",
+                root_public_key=raw_public(root), clock=lambda: 100,
+            )
+            key = TimestampAuthorityKey(
+                "tsa-primary", 1, raw_public(tsa), 10, 500, "REGISTER", 100,
+            )
+            registry.register(record=key, root_signature=root.sign(key.to_audit_record().canonical_bytes()))
+            payload = b"attestation"
+            signature = tsa.sign(payload)
+            record = TimestampAuthorityKeyCompromise(
+                "tsa-primary", 1, 140, "PRIVATE_KEY_EXPOSURE",
+            )
+            registry.compromise(record=record, root_signature=root.sign(record.canonical_bytes()))
+            with self.assertRaisesRegex(ValueError, "quarantined due to compromise"):
+                registry.verify_attestation(
+                    authority_id="tsa-primary", version=1, signed_at=120,
+                    payload=payload, signature=signature,
+                )
+            registry.verify_integrity()
+
+    def test_explicit_historical_preservation_uses_effective_compromise_time(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, tsa = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
+            registry = TimestampAuthorityKeyRegistry(
+                database=Path(directory) / "tsa.sqlite3",
+                root_public_key=raw_public(root), clock=lambda: 100,
+            )
+            key = TimestampAuthorityKey(
+                "tsa-primary", 1, raw_public(tsa), 10, 500, "REGISTER", 100,
+            )
+            registry.register(record=key, root_signature=root.sign(key.to_audit_record().canonical_bytes()))
+            payload = b"attestation"
+            signature = tsa.sign(payload)
+            record = TimestampAuthorityKeyCompromise(
+                "tsa-primary", 1, 160, "LATE_DISCOVERY",
+                "PRESERVE_PRE_COMPROMISE", 130,
+            )
+            registry.compromise(record=record, root_signature=root.sign(record.canonical_bytes()))
+            registry.verify_attestation(
+                authority_id="tsa-primary", version=1, signed_at=120,
+                payload=payload, signature=signature,
+            )
+            with self.assertRaisesRegex(ValueError, "quarantined due to compromise"):
+                registry.verify_attestation(
+                    authority_id="tsa-primary", version=1, signed_at=140,
+                    payload=payload, signature=signature,
+                )
+            registry.verify_integrity()
+
+    def test_compromise_policy_rejects_effective_time_after_discovery(self):
+        invalid = TimestampAuthorityKeyCompromise(
+            "tsa-primary", 1, 100, "INVALID_WINDOW",
+            "PRESERVE_PRE_COMPROMISE", 101,
+        )
+        with self.assertRaisesRegex(ValueError, "effective_at"):
+            invalid.canonical_bytes()
+
     def test_root_authorized_compromise_quarantines_key_version(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Ed25519PrivateKey.generate()
