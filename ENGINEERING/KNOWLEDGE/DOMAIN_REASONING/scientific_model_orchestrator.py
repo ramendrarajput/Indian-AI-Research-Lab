@@ -47,6 +47,7 @@ def orchestrate_scientific_model_validation(model: Mapping[str, Any]) -> dict[st
             "model_id": model.get("model_id") if isinstance(model.get("model_id"), str) else None,
             "status": "validation_failed",
             "pipeline_status": "failed",
+            "failed_stages": [stage["stage"] for stage in stages if stage["status"] == "failed"],
             "stages": stages,
             "validation": None,
             "constraint_analysis": None,
