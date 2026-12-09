@@ -66,3 +66,8 @@ Runtime binding: `RuntimeContext.bind_knowledge_access()` requires the exact aut
 ## Evidence-aware bounded context
 
 `SQLiteKnowledgeGraph.evidence_context()` composes the existing deterministic bounded traversal with each concept's source-linked evidence report. It preserves SUPPORTS, REFUTES, and CONTEXT records separately, reports whether any retrieved concept has support/refute disagreement, and explicitly marks that no inference was performed. The SAEL gateway exposes this operation under the separate `knowledge.evidence_context.read` action and audits authorization before backend access. This is retrieval context only: it does not rank truth, resolve contradictions, or generate conclusions. The graph traversal is bounded by the existing hard limits (`max_depth` 0–8 and `max_nodes` 1–500).
+
+
+## Explainable evidence assessment
+
+`assess_evidence_report()` classifies retrieved evidence as `disputed`, `supporting_evidence_only`, `refuting_evidence_only`, `context_only`, or `insufficient_evidence`. It reports stance counts, distinct source count, observed source trust labels, and explicit limitations such as low source diversity or unestablished trust. It does not calculate a truth score, treat confidence as probability of truth, resolve disagreements, or perform inference. The graph exposes the same assessment through `SQLiteKnowledgeGraph.evidence_assessment(subject_id)`. This is an explainable evidence-coverage contract, not a claim-verification engine.
