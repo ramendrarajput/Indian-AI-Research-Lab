@@ -236,3 +236,24 @@ Tests:
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_revalidation_service
 python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_scientific_revalidation_service
 ```
+
+
+## End-to-end scientific revalidation pipeline
+
+`test_scientific_revalidation_e2e.py` exercises the durable revalidation queue,
+SAEL execution-approval boundary, atomic execution lease, trusted scientific
+validation service, authorized validation-history facade, and history integrity
+verification in one workflow. It also verifies that a denied execution does not
+claim the queued job or invoke the runner.
+
+The end-to-end test uses a deterministic authorization test double. Production
+Runtime Principal identity and SecurityManager wiring remain covered by the
+separate Runtime integration tests. A passing test does not establish empirical
+or physical truth; it establishes only the software workflow contract for the
+supplied model and values.
+
+Run:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_revalidation_e2e
+```
