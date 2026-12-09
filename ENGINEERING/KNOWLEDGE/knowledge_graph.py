@@ -366,6 +366,35 @@ class SQLiteKnowledgeGraph:
             "items": items,
         }
 
+    def evidence_context(
+        self, start_concept_id: str, *, max_depth: int = 2, max_nodes: int = 100,
+    ) -> dict:
+        """Return bounded graph context with source-linked evidence per concept.
+
+        This is retrieval, not inference: support/refute/context records remain
+        separate and no aggregate truth score is calculated.
+        """
+        neighborhood = self.bounded_traversal(
+            start_concept_id, max_depth=max_depth, max_nodes=max_nodes
+        )
+        items = []
+        for entry in neighborhood:
+            concept = entry["concept"]
+            items.append({
+                "depth": entry["depth"],
+                "concept": concept,
+                "via_relation": entry["via_relation"],
+                "evidence": self.evidence_report(concept["concept_id"]),
+            })
+        return {
+            "start_concept_id": start_concept_id,
+            "items": items,
+            "has_any_disagreement": any(
+                item["evidence"]["has_disagreement"] for item in items
+            ),
+            "inference_performed": False,
+        }
+
     def concepts_in_domain(self, domain: str) -> list[dict]:
         rows = self._connection.execute(
             "SELECT * FROM knowledge_concepts WHERE domain=? ORDER BY concept_id",
