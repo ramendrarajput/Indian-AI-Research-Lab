@@ -255,3 +255,9 @@ jobs:
 
       - name: Run scientific validation history orchestrator integration tests
         run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_orchestrator
+
+      - name: Run SAEL scientific validation history gateway tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_validation_history_gateway
+
+      - name: Run Runtime scientific validation history access tests
+        run: python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_scientific_validation_history_access
