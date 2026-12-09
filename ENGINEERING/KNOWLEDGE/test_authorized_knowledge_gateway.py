@@ -1,0 +1,69 @@
+import unittest
+from types import SimpleNamespace
+
+from ENGINEERING.KNOWLEDGE.authorized_knowledge_gateway import AuthorizedKnowledgeGateway
+
+
+class FakeKnowledgeGraph:
+    def __init__(self):
+        self.calls = []
+        self.value = {"concept_id": "c-1", "label": "Mutable"}
+
+    def get_concept(self, concept_id):
+        self.calls.append(("get_concept", concept_id))
+        return self.value
+
+    def add_concept(self, concept):
+        self.calls.append(("add_concept", concept.concept_id))
+
+
+class AuthorizedKnowledgeGatewayTests(unittest.TestCase):
+    def setUp(self):
+        self.graph = FakeKnowledgeGraph()
+        self.audit = []
+        self.decisions = []
+        self.gateway = AuthorizedKnowledgeGateway(
+            knowledge_graph=self.graph,
+            authorizer=lambda **request: self.decisions.append(request) or True,
+            audit_sink=self.audit.append,
+        )
+
+    def test_read_requires_policy_and_returns_detached_copy(self):
+        result = self.gateway.get_concept("c-1", principal_id="runtime:agent-1")
+        result["label"] = "tampered"
+        self.assertEqual(self.graph.value["label"], "Mutable")
+        self.assertEqual(self.decisions[0]["action"], "knowledge.read")
+        self.assertTrue(self.audit[0].allowed)
+
+    def test_denial_prevents_backend_access(self):
+        gateway = AuthorizedKnowledgeGateway(
+            knowledge_graph=self.graph,
+            authorizer=lambda **_: False, audit_sink=self.audit.append,
+        )
+        with self.assertRaises(PermissionError):
+            gateway.get_concept("c-1", principal_id="runtime:agent-1")
+        self.assertEqual(self.graph.calls, [])
+
+    def test_missing_principal_denies_without_authorizer_call(self):
+        with self.assertRaises(PermissionError):
+            self.gateway.get_concept("c-1", principal_id=" ")
+        self.assertEqual(self.decisions, [])
+
+    def test_audit_failure_fails_closed(self):
+        gateway = AuthorizedKnowledgeGateway(
+            knowledge_graph=self.graph, authorizer=lambda **_: True,
+            audit_sink=lambda _: (_ for _ in ()).throw(RuntimeError("audit offline")),
+        )
+        with self.assertRaises(PermissionError):
+            gateway.get_concept("c-1", principal_id="runtime:agent-1")
+        self.assertEqual(self.graph.calls, [])
+
+    def test_write_is_authorized_and_audited(self):
+        concept = SimpleNamespace(concept_id="c-2")
+        self.gateway.add_concept(concept, principal_id="runtime:agent-1")
+        self.assertEqual(self.graph.calls, [("add_concept", concept.concept_id)])
+        self.assertEqual(self.decisions[0]["action"], "knowledge.concept.write")
+
+
+if __name__ == "__main__":
+    unittest.main()
