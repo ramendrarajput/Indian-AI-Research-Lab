@@ -79,10 +79,12 @@ class AuditSigningKeyRegistry:
         self._verify_root(record.canonical_bytes(), root_signature)
         with self._connect() as connection:
             previous = connection.execute(
-                "SELECT key_version, action FROM audit_signing_key_events "
+                "SELECT key_version, action, recorded_at FROM audit_signing_key_events "
                 "WHERE key_id=? ORDER BY event_id DESC LIMIT 1", (record.key_id,),
             ).fetchone()
             expected = previous[0] + 1 if previous else 1
+            if previous and record.recorded_at < previous[2]:
+                raise ValueError("Audit signing key lifecycle timestamps must be monotonic.")
             if record.version != expected:
                 raise ValueError("Audit signing key version must increase monotonically.")
             if previous and previous[1] != "REVOKE":
@@ -95,7 +97,7 @@ class AuditSigningKeyRegistry:
         self._verify_root(record.canonical_bytes(), root_signature)
         with self._connect() as connection:
             previous = connection.execute(
-                "SELECT key_version, action, public_key, valid_from, valid_until "
+                "SELECT key_version, action, public_key, valid_from, valid_until, recorded_at "
                 "FROM audit_signing_key_events WHERE key_id=? ORDER BY event_id DESC LIMIT 1",
                 (record.key_id,),
             ).fetchone()
@@ -103,6 +105,8 @@ class AuditSigningKeyRegistry:
                     or bytes(previous[2]) != record.public_key
                     or previous[3] != record.valid_from or previous[4] != record.valid_until):
                 raise ValueError("Only the currently registered key version can be revoked.")
+            if record.recorded_at < previous[5]:
+                raise ValueError("Audit signing key lifecycle timestamps must be monotonic.")
             self._append(connection, record, root_signature)
 
     def resolve_public_key(self, *, key_id: str, now: int | None = None) -> bytes:
@@ -187,6 +191,7 @@ class AuditSigningKeyRegistry:
             raise RuntimeError("Audit signing key registry immutability triggers are missing.")
         versions: dict[str, int] = {}
         actions: dict[str, str] = {}
+        event_times: dict[str, int] = {}
         for row in rows:
             key_id, version, action, public_key, valid_from, valid_until, recorded_at, payload, signature = row
             expected = versions.get(key_id, 0) + (1 if action == "REGISTER" else 0)
@@ -194,6 +199,8 @@ class AuditSigningKeyRegistry:
                 action == "REVOKE" and (version != versions.get(key_id) or actions.get(key_id) != "REGISTER")
             ):
                 raise RuntimeError("Audit signing key lifecycle sequence is invalid.")
+            if key_id in event_times and recorded_at < event_times[key_id]:
+                raise RuntimeError("Audit signing key lifecycle timestamps are not monotonic.")
             self._verify_root(payload, signature)
             reconstructed = AuditSigningKeyRecord(
                 key_id, version, bytes(public_key), valid_from, valid_until, action, recorded_at
@@ -201,6 +208,7 @@ class AuditSigningKeyRegistry:
             if reconstructed != payload:
                 raise RuntimeError("Audit signing key registry row does not match its root-signed record.")
             versions[key_id], actions[key_id] = version, action
+            event_times[key_id] = recorded_at
 
     def _append(self, connection, record: AuditSigningKeyRecord, signature: bytes) -> None:
         payload = record.canonical_bytes()
