@@ -132,6 +132,7 @@ def assess_scientific_evidence_freshness(
                 "record_id": record_id.strip(),
                 "evidence_id": evidence_id,
                 "source_id": source_id,
+                "source_content_hash": source.get("content_hash") if source is not None else None,
                 "observed_at": observed_at,
                 "age_seconds": age_seconds,
                 "max_age_seconds": max_age.total_seconds(),
