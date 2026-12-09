@@ -228,3 +228,6 @@ jobs:
         run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_mathematical_expression
       - name: Run deterministic equation validation tests
         run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_equation_validation
+
+      - name: Run scientific model validation tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_validation
