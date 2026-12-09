@@ -197,6 +197,10 @@ jobs:
         run: |
           python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_knowledge_access
 
+      - name: Run Agent Knowledge Gateway context tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_knowledge_gateway_context
+
       - name: Run Universal Knowledge evidence model tests
         run: |
           python -m unittest -v ENGINEERING.KNOWLEDGE.test_knowledge_model
