@@ -214,3 +214,25 @@ Important limitations: this is a synchronous single-job executor, not a backgrou
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_revalidation_executor
 python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_scientific_revalidation_executor
 ```
+
+## End-to-end scientific revalidation service
+
+`scientific_revalidation_service.py` is the trusted runner adapter between the execution queue and the existing scientific model orchestrator. It accepts only a model ID from the queued plan, resolves the model through a deployment-owned `model_loader`, verifies the loaded model ID, runs `orchestrate_scientific_model_validation()`, and persists the complete report through the Runtime-bound `AuthorizedScientificValidationHistory` gateway. It returns the event ID, report digest, and event hash only after history persistence succeeds. A failed or unpersisted pipeline raises so the executor cannot mark the job completed.
+
+Runtime wiring order:
+
+1. Bind the authenticated Runtime Principal and healthy Kernel SecurityManager.
+2. Bind `SQLiteScientificValidationHistory` through `bind_scientific_validation_history_access()`; configure append/read/verify policies.
+3. Bind the trusted model loader and optional Knowledge Graph through `bind_scientific_revalidation_service()`.
+4. Bind the SQLite Queue through `bind_scientific_revalidation_queue()` with enqueue/read policies.
+5. Bind the Executor through `bind_scientific_revalidation_executor(queue=..., runner=runtime.resolve('scientific_revalidation_service'))`.
+6. Call `execute_next(approval_reference=...)` only from a trusted operator-controlled execution path. SecurityManager must have an ApprovalProvider that verifies the reference for the exact principal/action/resource.
+
+The service does not accept model definitions, code, runner callbacks, or authorization claims from queue payloads. It does not assert physical truth; the underlying validator's documented bounded checks and limitations remain in force. A report with validation findings can still be a successfully completed validation run if its pipeline and history persistence completed; `validation_status` preserves the findings. A pipeline failure or history persistence failure is not marked completed.
+
+Tests:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_revalidation_service
+python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_scientific_revalidation_service
+```
