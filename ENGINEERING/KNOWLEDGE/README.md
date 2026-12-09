@@ -71,3 +71,8 @@ Runtime binding: `RuntimeContext.bind_knowledge_access()` requires the exact aut
 ## Explainable evidence assessment
 
 `assess_evidence_report()` classifies retrieved evidence as `disputed`, `supporting_evidence_only`, `refuting_evidence_only`, `context_only`, or `insufficient_evidence`. It reports stance counts, distinct source count, observed source trust labels, and explicit limitations such as low source diversity or unestablished trust. It does not calculate a truth score, treat confidence as probability of truth, resolve disagreements, or perform inference. The graph exposes the same assessment through `SQLiteKnowledgeGraph.evidence_assessment(subject_id)`. This is an explainable evidence-coverage contract, not a claim-verification engine.
+
+
+## Evidence-referenced reasoning result contract
+
+`validate_reasoning_result()` defines a structural contract for explainable reasoning outputs. Each premise carries a domain and stable ID; each evidence reference carries both an evidence ID and source ID; each conclusion must cite known premise and evidence IDs. Assumptions, limitations, and a bounded uncertainty label (`low`, `moderate`, `high`, or `unknown`) are explicit. The validator rejects missing or dangling references and duplicate premise/evidence IDs. It reports whether the premises span multiple domains, but does not perform cross-domain inference, determine truth, or treat uncertainty as a calibrated probability. This is a validation contract for future reasoners, not a reasoning engine.
