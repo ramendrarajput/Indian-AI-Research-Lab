@@ -100,6 +100,9 @@ class OrchestrationContext:
 
     knowledge: Any = None
 
+    # Runtime-owned SAEL facade; shared by task forks, never raw backend handles.
+    knowledge_gateway: Any = field(default=None, repr=False)
+
     # -------------------------------------------------------------------------
     # Agent Information
     # -------------------------------------------------------------------------
@@ -146,6 +149,7 @@ class OrchestrationContext:
             learning=deepcopy(self.learning),
             memory=deepcopy(self.memory),
             knowledge=deepcopy(self.knowledge),
+            knowledge_gateway=self.knowledge_gateway,
             active_agents=[],
             completed_agents=[],
             failed_agents=[],
@@ -298,6 +302,7 @@ class OrchestrationContext:
 
         self.memory = None
         self.knowledge = None
+        self.knowledge_gateway = None
 
         self.active_agents.clear()
         self.completed_agents.clear()
