@@ -2,7 +2,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
+import sqlite3
+from pathlib import Path
 from typing import Callable
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from .runtime_audit_key_registry import AuditSigningKeyRecord, AuditSigningKeyRegistry
 
@@ -29,14 +35,61 @@ class TimestampAuthorityKey:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class TimestampAuthorityKeyCompromise:
+    """Root-authorized emergency distrust event for one TSA key version."""
+
+    authority_id: str
+    version: int
+    compromised_at: int
+    reason_code: str
+
+    def canonical_bytes(self) -> bytes:
+        if (not isinstance(self.authority_id, str) or not self.authority_id.strip()
+                or isinstance(self.version, bool) or not isinstance(self.version, int)
+                or self.version < 1
+                or isinstance(self.compromised_at, bool) or not isinstance(self.compromised_at, int)
+                or not isinstance(self.reason_code, str) or not self.reason_code.strip()
+                or len(self.reason_code) > 64):
+            raise ValueError("TSA compromise record fields are invalid.")
+        return json.dumps({
+            "schema_version": 1, "authority_id": self.authority_id,
+            "key_version": self.version, "compromised_at": self.compromised_at,
+            "reason_code": self.reason_code,
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
 class TimestampAuthorityKeyRegistry:
-    """TSA-specific lifecycle facade backed by the root-signed immutable registry."""
+    """TSA lifecycle facade with root-signed emergency compromise quarantine."""
 
     def __init__(self, *, database, root_public_key: bytes,
                  clock: Callable[[], int] | None = None) -> None:
         self._registry = AuditSigningKeyRegistry(
             database=database, root_public_key=root_public_key, clock=clock,
         )
+        if not isinstance(root_public_key, bytes) or len(root_public_key) != 32:
+            raise ValueError("A raw Ed25519 trust-root public key is required.")
+        self._root = Ed25519PublicKey.from_public_bytes(root_public_key)
+        self._database = str(database)
+        with sqlite3.connect(self._database) as connection:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS tsa_key_compromise_events (
+                    authority_id TEXT NOT NULL,
+                    key_version INTEGER NOT NULL,
+                    compromised_at INTEGER NOT NULL,
+                    reason_code TEXT NOT NULL,
+                    payload BLOB NOT NULL,
+                    root_signature BLOB NOT NULL,
+                    PRIMARY KEY(authority_id, key_version)
+                )
+            """)
+            for action in ("UPDATE", "DELETE"):
+                connection.execute(f"""
+                    CREATE TRIGGER IF NOT EXISTS tsa_key_compromise_no_{action.lower()}
+                    BEFORE {action} ON tsa_key_compromise_events BEGIN
+                        SELECT RAISE(ABORT, 'TSA compromise history is immutable');
+                    END
+                """)
 
     def register(self, *, record: TimestampAuthorityKey, root_signature: bytes) -> None:
         if record.action != "REGISTER":
@@ -55,8 +108,43 @@ class TimestampAuthorityKeyRegistry:
     def resolve_public_key(self, *, authority_id: str, now: int | None = None) -> bytes:
         return self._registry.resolve_public_key(key_id=authority_id, now=now)
 
+    def compromise(self, *, record: TimestampAuthorityKeyCompromise,
+                   root_signature: bytes) -> None:
+        """Permanently quarantine a key version after suspected/confirmed compromise."""
+        payload = record.canonical_bytes()
+        try:
+            self._root.verify(root_signature, payload)
+        except (InvalidSignature, TypeError) as error:
+            raise ValueError("TSA compromise root authorization is invalid.") from error
+        with sqlite3.connect(self._database) as connection:
+            known = connection.execute(
+                "SELECT 1 FROM audit_signing_key_events "
+                "WHERE key_id=? AND key_version=? AND action='REGISTER'",
+                (record.authority_id, record.version),
+            ).fetchone()
+            if known is None:
+                raise ValueError("Cannot quarantine an unknown TSA key version.")
+            connection.execute(
+                "INSERT INTO tsa_key_compromise_events "
+                "(authority_id,key_version,compromised_at,reason_code,payload,root_signature) "
+                "VALUES (?,?,?,?,?,?)",
+                (record.authority_id, record.version, record.compromised_at,
+                 record.reason_code, payload, root_signature),
+            )
+
     def verify_attestation(self, *, authority_id: str, version: int,
                            signed_at: int, payload: bytes, signature: bytes) -> None:
+        with sqlite3.connect(self._database) as connection:
+            row = connection.execute(
+                "SELECT payload,root_signature FROM tsa_key_compromise_events "
+                "WHERE authority_id=? AND key_version=?", (authority_id, version),
+            ).fetchone()
+        if row is not None:
+            try:
+                self._root.verify(bytes(row[1]), bytes(row[0]))
+            except (InvalidSignature, TypeError) as error:
+                raise RuntimeError("TSA compromise registry authorization is invalid.") from error
+            raise ValueError("TSA key version is quarantined due to compromise.")
         self._registry.verify_checkpoint_signature(
             key_id=authority_id, version=version, signed_at=signed_at,
             payload=payload, signature=signature,
@@ -64,6 +152,26 @@ class TimestampAuthorityKeyRegistry:
 
     def verify_integrity(self) -> None:
         self._registry.verify_integrity()
+        with sqlite3.connect(self._database) as connection:
+            rows = connection.execute(
+                "SELECT authority_id,key_version,compromised_at,reason_code,payload,root_signature "
+                "FROM tsa_key_compromise_events"
+            ).fetchall()
+            triggers = {row[0] for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='trigger'"
+            )}
+        if not {"tsa_key_compromise_no_update", "tsa_key_compromise_no_delete"} <= triggers:
+            raise RuntimeError("TSA compromise history immutability triggers are missing.")
+        for authority_id, version, compromised_at, reason_code, payload, signature in rows:
+            record = TimestampAuthorityKeyCompromise(
+                authority_id, version, compromised_at, reason_code,
+            )
+            if record.canonical_bytes() != bytes(payload):
+                raise RuntimeError("TSA compromise registry row does not match its signed record.")
+            try:
+                self._root.verify(bytes(signature), bytes(payload))
+            except (InvalidSignature, TypeError) as error:
+                raise RuntimeError("TSA compromise registry root signature is invalid.") from error
 
 
 class PostgreSQLTimestampNonceReplayStore:
