@@ -156,3 +156,11 @@ Run integration tests:
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_orchestrator
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_validation_history
 ```
+
+## Runtime/SAEL protected history access
+
+`scientific_validation_history_gateway.py` wraps the SQLite history store without exposing its backend handle. It separates `scientific_validation.history.append`, `.read`, and `.verify` actions and emits a durable access-decision record before each operation. A denied decision is audited; if the audit sink is unavailable, the operation fails closed before reading or mutating history. This access audit is distinct from the immutable validation-event chain.
+
+`RuntimeContext.bind_scientific_validation_history_access()` binds the facade only to the exact authenticated Runtime `Principal` and a healthy Kernel `SecurityManager`. It registers the facade as `scientific_validation_history_gateway` and the durable access audit as `scientific_validation_history_access_audit_store`. Agents should receive only this facade, never the raw SQLite store. To persist orchestrator reports under SAEL, pass the Runtime-bound facade as `validation_history` to `orchestrate_scientific_model_validation()`.
+
+The binding is explicit, not automatic in `RuntimeBuilder`. Deployment bootstrap must supply the trusted principal, narrow SAEL policies, and protected database paths. Current `PolicyRule` matching is exact-resource or global wildcard; use exact resource grants where practical and do not treat wildcard grants as least-privilege policy. Runtime SAEL access tests cover allow, deny, spoofed identity, unhealthy manager, and audit durability.
