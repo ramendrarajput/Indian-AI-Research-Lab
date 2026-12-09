@@ -99,6 +99,12 @@ class TestScientificModelOrchestrator(unittest.TestCase):
                 )
                 self.assertEqual(report["provenance"]["status"], "all_references_verified")
                 self.assertEqual(report["summary"]["provenance_status"], "all_references_verified")
+                self.assertEqual(
+                    report["evidence_freshness"]["status"], "evidence_fresh_for_policy"
+                )
+                self.assertEqual(
+                    report["summary"]["evidence_freshness_status"], "evidence_fresh_for_policy"
+                )
                 self.assertEqual(report["status"], "validated_for_supplied_values")
             finally:
                 graph.close()
