@@ -220,3 +220,6 @@ jobs:
 
       - name: Run Knowledge reasoning orchestrator tests
         run: python -m unittest -v ENGINEERING.KNOWLEDGE.test_reasoning_orchestrator
+
+      - name: Run deterministic dimensional analysis tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_dimensional_analysis
