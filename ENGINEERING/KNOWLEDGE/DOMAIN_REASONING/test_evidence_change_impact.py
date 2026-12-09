@@ -56,6 +56,16 @@ class TestEvidenceChangeImpact(unittest.TestCase):
             "content_hash_status", "findings"
         ])
 
+    def test_detects_source_version_hash_change(self):
+        result = assess_evidence_change_impact(
+            report("t1", [dict(ref(), source_content_hash="a" * 64)]),
+            report("t2", [dict(ref(), source_content_hash="b" * 64)]),
+        )
+        self.assertEqual(
+            result["records"][0]["changes"][0]["changed_fields"],
+            ["source_content_hash"],
+        )
+
     def test_rejects_duplicate_snapshot_reference(self):
         with self.assertRaises(ValueError):
             assess_evidence_change_impact(report("t1", [ref(), ref()]), report("t2", []))
