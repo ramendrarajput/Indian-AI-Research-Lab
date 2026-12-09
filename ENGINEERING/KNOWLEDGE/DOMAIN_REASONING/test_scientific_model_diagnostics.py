@@ -34,11 +34,15 @@ class TestScientificModelDiagnostics(unittest.TestCase):
     def test_reports_constraint_conflict_and_root_cause_group(self):
         report = diagnose_scientific_model({
             "model_id": "conflicting",
-            "variables": {"x": quantity("1", "m")},
+            "variables": {
+                "x": quantity("1", "m"),
+                "y": quantity("1", "m"),
+                "z": quantity("2", "m"),
+            },
             "equations": [{"equation_id": "base", "lhs": "x", "rhs": "x"}],
             "constraints": [
-                {"constraint_id": "c1", "lhs": "x", "rhs": "1"},
-                {"constraint_id": "c2", "lhs": "x", "rhs": "2"},
+                {"constraint_id": "c1", "lhs": "x", "rhs": "y"},
+                {"constraint_id": "c2", "lhs": "x", "rhs": "z"},
             ],
         })
         conflict = [f for f in report["findings"] if f["code"] == "CONSTRAINT_CONFLICT"]
@@ -64,9 +68,7 @@ class TestScientificModelDiagnostics(unittest.TestCase):
             "equations": [{"equation_id": "identity", "lhs": "x", "rhs": "x"}],
         })
         self.assertEqual(report["variable_impact_map"]["x"], ["identity"])
-        self.assertIn("diagnostic_id", report["findings"] if report["findings"] else [
-            {"diagnostic_id": "none"}
-        ])
+        self.assertEqual(report["findings"], [])
 
 
 if __name__ == "__main__":
