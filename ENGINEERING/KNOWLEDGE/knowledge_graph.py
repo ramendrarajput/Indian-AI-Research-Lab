@@ -142,6 +142,17 @@ class SQLiteKnowledgeGraph:
                     ON knowledge_relations(subject_id, predicate);
                 CREATE INDEX IF NOT EXISTS idx_relations_object
                     ON knowledge_relations(object_id, predicate);
+                CREATE TABLE IF NOT EXISTS knowledge_evidence (
+                    evidence_id TEXT PRIMARY KEY,
+                    subject_id TEXT NOT NULL,
+                    source_id TEXT NOT NULL REFERENCES knowledge_sources(source_id),
+                    excerpt_sha256 TEXT NOT NULL,
+                    stance TEXT NOT NULL CHECK(stance IN ('supports', 'refutes', 'context')),
+                    confidence REAL NOT NULL CHECK(confidence >= 0 AND confidence <= 1),
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_evidence_subject
+                    ON knowledge_evidence(subject_id, stance, evidence_id);
             """)
 
     def add_source(self, source: KnowledgeSource) -> None:
@@ -256,6 +267,79 @@ class SQLiteKnowledgeGraph:
                     break
                 frontier.append((target_id, depth + 1))
         return results
+
+    def add_evidence(
+        self,
+        *,
+        evidence_id: str,
+        subject_id: str,
+        source_id: str,
+        excerpt_sha256: str,
+        stance: str = "supports",
+        confidence: float = 1.0,
+        created_at: datetime | None = None,
+    ) -> None:
+        """Persist source-linked evidence for an existing concept or relation.
+
+        Evidence IDs are immutable: replaying an identical record is
+        idempotent, while reusing an ID for different content is rejected.
+        """
+        for name, value in (("evidence_id", evidence_id), ("subject_id", subject_id),
+                            ("source_id", source_id), ("excerpt_sha256", excerpt_sha256)):
+            _required_text(value, name)
+        if len(excerpt_sha256) != 64:
+            raise ValueError("excerpt_sha256 must be a SHA-256 hex digest.")
+        try:
+            int(excerpt_sha256, 16)
+        except ValueError as exc:
+            raise ValueError("excerpt_sha256 must be hexadecimal.") from exc
+        if stance not in {"supports", "refutes", "context"}:
+            raise ValueError("stance must be supports, refutes, or context.")
+        if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0.0 <= confidence <= 1.0:
+            raise ValueError("confidence must be between 0 and 1.")
+        timestamp = _utc_iso(created_at or datetime.now(timezone.utc))
+        if self.get_concept(subject_id) is None:
+            exists = self._connection.execute(
+                "SELECT 1 FROM knowledge_relations WHERE relation_id=?", (subject_id,)
+            ).fetchone()
+            if exists is None:
+                raise KeyError(f"Unknown evidence subject: {subject_id}")
+        payload = (evidence_id, subject_id, source_id, excerpt_sha256, stance, float(confidence), timestamp)
+        with self._connection:
+            current = self._connection.execute(
+                "SELECT * FROM knowledge_evidence WHERE evidence_id=?", (evidence_id,)
+            ).fetchone()
+            if current is not None:
+                if tuple(current) != payload:
+                    raise ValueError("Evidence IDs are immutable and cannot be reused.")
+                return
+            self._connection.execute(
+                "INSERT INTO knowledge_evidence VALUES (?, ?, ?, ?, ?, ?, ?)", payload
+            )
+
+    def evidence_report(self, subject_id: str) -> dict:
+        """Return source-linked evidence counts without producing a truth score."""
+        subject_id = _required_text(subject_id, "subject_id")
+        counts = {"supports": 0, "refutes": 0, "context": 0}
+        rows = self._connection.execute("""
+            SELECT e.evidence_id, e.source_id, s.trust_level, e.excerpt_sha256,
+                   e.stance, e.confidence, e.created_at
+            FROM knowledge_evidence e
+            JOIN knowledge_sources s ON s.source_id=e.source_id
+            WHERE e.subject_id=?
+            ORDER BY e.evidence_id
+        """, (subject_id,)).fetchall()
+        items = []
+        for row in rows:
+            item = dict(row)
+            counts[item["stance"]] += 1
+            items.append(item)
+        return {
+            "subject_id": subject_id,
+            "counts_by_stance": counts,
+            "has_disagreement": counts["supports"] > 0 and counts["refutes"] > 0,
+            "items": items,
+        }
 
     def concepts_in_domain(self, domain: str) -> list[dict]:
         rows = self._connection.execute(
