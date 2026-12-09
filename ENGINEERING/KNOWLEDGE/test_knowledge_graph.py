@@ -108,6 +108,42 @@ class TestSQLiteKnowledgeGraph(unittest.TestCase):
         with self.assertRaises(KeyError):
             self.graph.bounded_traversal("missing:concept")
 
+    def test_persistent_evidence_preserves_disagreement_and_source(self):
+        relation = KnowledgeRelation(
+            "rel-evidence", "physics:mass", "related_to",
+            "biology:cell", "src-1",
+        )
+        self.graph.add_relation(relation)
+        self.graph.add_evidence(
+            evidence_id="evidence-support", subject_id="rel-evidence",
+            source_id="src-1", excerpt_sha256=hashlib.sha256(b"supports").hexdigest(),
+            stance="supports", confidence=0.8, created_at=self.now,
+        )
+        self.graph.add_evidence(
+            evidence_id="evidence-refute", subject_id="rel-evidence",
+            source_id="src-1", excerpt_sha256=hashlib.sha256(b"refutes").hexdigest(),
+            stance="refutes", confidence=0.6, created_at=self.now,
+        )
+        report = self.graph.evidence_report("rel-evidence")
+        self.assertTrue(report["has_disagreement"])
+        self.assertEqual(report["counts_by_stance"], {
+            "supports": 1, "refutes": 1, "context": 0,
+        })
+        self.assertEqual(report["items"][0]["trust_level"], "reviewed")
+        self.assertNotIn("truth_score", report)
+
+    def test_persistent_evidence_is_immutable_and_requires_known_subject(self):
+        digest = hashlib.sha256(b"evidence").hexdigest()
+        args = dict(evidence_id="immutable", subject_id="physics:mass",
+                    source_id="src-1", excerpt_sha256=digest, stance="supports",
+                    created_at=self.now)
+        self.graph.add_evidence(**args)
+        self.graph.add_evidence(**args)  # exact replay is idempotent
+        with self.assertRaises(ValueError):
+            self.graph.add_evidence(**{**args, "stance": "refutes"})
+        with self.assertRaises(KeyError):
+            self.graph.add_evidence(**{**args, "evidence_id": "unknown", "subject_id": "missing"})
+
     def test_source_requires_sha256_digest(self):
         with self.assertRaises(ValueError):
             KnowledgeSource(
