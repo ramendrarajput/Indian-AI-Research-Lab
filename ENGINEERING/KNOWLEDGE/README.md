@@ -91,3 +91,8 @@ Runtime binding: `RuntimeContext.bind_knowledge_access()` requires the exact aut
 ## Knowledge Reasoning Orchestrator (prepared candidate only)
 
 `KnowledgeReasoningOrchestrator` coordinates the existing SAEL-authorized Knowledge Gateway. It retrieves a source-linked evidence report, validates subject identity and provenance, obtains the separately authorized conflict analysis, and assembles a caller-supplied cross-domain bridge through the shared reasoning contract. It owns no Knowledge storage and does not bypass the gateway. A successful result is labelled `prepared_not_executed`; no autonomous bridge discovery, inference, truth adjudication, or action execution occurs. Gateway denial, mismatched subject reports, malformed provenance, and missing evidence references stop the pipeline. The orchestrator therefore defines a secure composition boundary for a future reasoner, not a completed autonomous reasoning engine.
+
+
+## Deterministic dimensional analysis foundation
+
+`DOMAIN_REASONING/dimensional_analysis.py` provides exact-rational quantity construction, a bounded explicit SI unit registry, multiplication/division of quantities, compound-dimension parsing, and dimensional homogeneity checks. The initial registry covers SI base units and selected derived units (Hz, N, J, W, C, V, Pa). Unsupported units fail closed. A dimensionally consistent equation is not thereby proven numerically, empirically, or physically correct; the result explicitly keeps physical truth undetermined. Unit conversion, uncertainty propagation, symbolic algebra, and empirical model validation remain future work.
