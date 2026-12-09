@@ -81,3 +81,8 @@ Runtime binding: `RuntimeContext.bind_knowledge_access()` requires the exact aut
 ## Explicit cross-domain bridge adapter
 
 `build_cross_domain_candidate()` assembles only caller-supplied bridge statements between premises from at least two distinct domains. Every bridge must cite known premise IDs and source-linked evidence IDs; the shared reasoning contract validates those references, assumptions, limitations, and uncertainty. The result is labelled as an explicit candidate and records that bridge discovery and inference were not performed. This is a controlled integration seam for future domain reasoners, not an autonomous discovery or scientific validation engine.
+
+
+## Evidence conflict analysis
+
+`analyze_evidence_conflicts()` classifies evidence reports as cross-source disagreement, within-source disagreement, support-only, refute-only, context-only, or insufficient evidence. It reports stance counts, sources with internal disagreement, observed trust labels, and metadata limitations such as low source diversity or mixed trust labels. It does not rank sources, adjudicate claims, resolve conflicts, or infer truth. Agent access is exposed through `AuthorizedKnowledgeGateway.analyze_evidence_conflicts()` under the distinct SAEL action `knowledge.evidence.conflict_analyze`; authorization and audit must succeed before evidence retrieval.
