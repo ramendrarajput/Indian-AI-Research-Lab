@@ -15,6 +15,21 @@ from ENGINEERING.CORE.IMPLEMENTATION.boot_manager import BootManager
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_context import RuntimeContext
 from ENGINEERING.CORE.IMPLEMENTATION.oidc_runtime_auth import create_oidc_authentication_stack
 
+from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import Ed25519SnapshotVerifier
+from ENGINEERING.CORE.IMPLEMENTATION.agent_capability import AgentCapabilityAuthority
+from ENGINEERING.CORE.IMPLEMENTATION.runtime_session_registry import (
+    RuntimeSessionRegistry, RuntimeSessionLeaseIssuer, RuntimeAuditCheckpoint,
+)
+from ENGINEERING.CORE.IMPLEMENTATION.runtime_checkpoint_freshness import (
+    CheckpointTimestampAttestation, RuntimeCheckpointFreshnessVerifier,
+    TimestampNonceReplayStore,
+)
+from ENGINEERING.CORE.IMPLEMENTATION.runtime_tsa_security import (
+    TimestampAuthorityKey, TimestampAuthorityKeyRegistry,
+)
+from ENGINEERING.CORE.IMPLEMENTATION.security_manager import SecurityManager
+from cryptography.hazmat.primitives import serialization
+
 
 def b64(raw):
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
@@ -280,6 +295,211 @@ class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
         self.assertIs(captured["tsa_key_registry"], components["tsa_key_registry"])
         self.assertIs(captured["timestamp_nonce_replay_store"], components["timestamp_nonce_replay_store"])
         self.assertIs(captured["require_checkpoint_freshness"], True)
+
+
+    def test_real_protected_bootstrap_to_runtime_builder_registers_only_after_tsa_freshness(self):
+        with tempfile.TemporaryDirectory() as directory:
+            now = 1_800_000_000
+            control_private = ed25519.Ed25519PrivateKey.generate()
+            control_public = control_private.public_key().public_bytes(
+                Encoding.Raw, PublicFormat.Raw,
+            )
+            registry = RuntimeSessionRegistry(
+                issuer="brahma-test-control-plane",
+                database=os.path.join(directory, "authority.sqlite3"),
+                signature_verifier=Ed25519SnapshotVerifier(control_public),
+                clock=lambda: now,
+                maximum_lifetime_seconds=600,
+            )
+            lease_issuer = RuntimeSessionLeaseIssuer(
+                issuer="brahma-test-control-plane",
+                registry=registry,
+                signer=type("Signer", (), {
+                    "sign": lambda self, payload: control_private.sign(payload),
+                })(),
+                clock=lambda: now,
+                maximum_lifetime_seconds=600,
+            )
+
+            tsa_root = ed25519.Ed25519PrivateKey.generate()
+            tsa_private = ed25519.Ed25519PrivateKey.generate()
+            raw_public = lambda key: key.public_key().public_bytes(
+                serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+            )
+            tsa_registry = TimestampAuthorityKeyRegistry(
+                database=os.path.join(directory, "tsa.sqlite3"),
+                root_public_key=raw_public(tsa_root),
+                clock=lambda: now,
+            )
+            tsa_record = TimestampAuthorityKey(
+                "trusted-tsa", 1, raw_public(tsa_private), now - 60,
+                now + 3600, "REGISTER", now,
+            )
+            tsa_registry.register(
+                record=tsa_record,
+                root_signature=tsa_root.sign(tsa_record.to_audit_record().canonical_bytes()),
+            )
+            tsa_nonce_store = TimestampNonceReplayStore(
+                os.path.join(directory, "tsa-nonces.sqlite3"),
+            )
+            freshness_verifier = RuntimeCheckpointFreshnessVerifier(
+                authority_id="trusted-tsa", authority_public_key=None,
+                maximum_age_seconds=300, maximum_future_skew_seconds=15,
+                nonce_replay_store=tsa_nonce_store,
+                authority_key_registry=tsa_registry,
+            )
+
+            checkpoint = RuntimeAuditCheckpoint(
+                chain_id=0, chain_hash="0" * 64, event_count=0,
+                created_at=now, signature=b"checkpoint-signature",
+            )
+            class CheckpointStore:
+                def load_latest(self):
+                    return checkpoint
+            class AuditKeyRegistry:
+                def verify_integrity(self):
+                    pass
+                def verify_checkpoint_signature(self, **kwargs):
+                    if kwargs["payload"] != checkpoint.canonical_bytes():
+                        raise AssertionError("Unexpected audit checkpoint payload")
+            class AuditVerifier:
+                def verify(self, payload, signature):
+                    raise AssertionError("Key registry should verify checkpoint signature")
+
+            nonce_counter = {"value": 0}
+            def timestamp_provider(received):
+                nonce_counter["value"] += 1
+                digest = freshness_verifier.checkpoint_digest(
+                    received.canonical_bytes(), received.signature,
+                )
+                attestation = CheckpointTimestampAttestation(
+                    authority_id="trusted-tsa", checkpoint_hash=digest,
+                    timestamp=now, nonce="bootstrap-nonce-" + str(nonce_counter["value"]),
+                    key_version=1,
+                )
+                return attestation, tsa_private.sign(attestation.canonical_bytes())
+
+            components = {
+                "audit_checkpoint_store": CheckpointStore(),
+                "audit_checkpoint_verifier": AuditVerifier(),
+                "audit_key_registry": AuditKeyRegistry(),
+                "checkpoint_freshness_verifier": freshness_verifier,
+                "timestamp_attestation_provider": timestamp_provider,
+                "tsa_key_registry": tsa_registry,
+                "timestamp_nonce_replay_store": tsa_nonce_store,
+            }
+            provider = ProtectedRuntimeBootstrapProvider(
+                assertion_supplier=lambda: self.assertion,
+                principal_boundary=self.stack.principal_boundary,
+                lease_issuer=lease_issuer,
+                session_registry=registry,
+                capability_authority=AgentCapabilityAuthority(secret=b"c" * 32),
+                execution_resource="brahma:runtime:primary",
+                security_manager=SecurityManager(),
+                session_id_factory=lambda: "session-real-lifecycle",
+                require_checkpoint_freshness=True,
+                **components,
+            )
+            manager = BootManager(**provider())
+            manager.boot()
+            self.assertTrue(registry.is_active(
+                session_id="session-real-lifecycle",
+                principal_id="principal:subject-7",
+            ))
+            self.assertEqual(nonce_counter["value"], 2)
+            manager.shutdown()
+            self.assertFalse(registry.is_active(
+                session_id="session-real-lifecycle",
+                principal_id="principal:subject-7",
+            ))
+
+    def test_real_bootstrap_does_not_register_session_when_tsa_provider_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            now = 1_800_000_000
+            control_private = ed25519.Ed25519PrivateKey.generate()
+            control_public = control_private.public_key().public_bytes(
+                Encoding.Raw, PublicFormat.Raw,
+            )
+            registry = RuntimeSessionRegistry(
+                issuer="brahma-test-control-plane",
+                database=os.path.join(directory, "authority.sqlite3"),
+                signature_verifier=Ed25519SnapshotVerifier(control_public),
+                clock=lambda: now,
+                maximum_lifetime_seconds=600,
+            )
+            lease_issuer = RuntimeSessionLeaseIssuer(
+                issuer="brahma-test-control-plane", registry=registry,
+                signer=type("Signer", (), {
+                    "sign": lambda self, payload: control_private.sign(payload),
+                })(), clock=lambda: now, maximum_lifetime_seconds=600,
+            )
+            tsa_root = ed25519.Ed25519PrivateKey.generate()
+            tsa_private = ed25519.Ed25519PrivateKey.generate()
+            raw_public = lambda key: key.public_key().public_bytes(
+                Encoding.Raw, PublicFormat.Raw,
+            )
+            tsa_registry = TimestampAuthorityKeyRegistry(
+                database=os.path.join(directory, "tsa.sqlite3"),
+                root_public_key=raw_public(tsa_root), clock=lambda: now,
+            )
+            tsa_record = TimestampAuthorityKey(
+                "trusted-tsa", 1, raw_public(tsa_private), now - 60,
+                now + 3600, "REGISTER", now,
+            )
+            tsa_registry.register(
+                record=tsa_record,
+                root_signature=tsa_root.sign(tsa_record.to_audit_record().canonical_bytes()),
+            )
+            nonce_store = TimestampNonceReplayStore(os.path.join(directory, "nonces.sqlite3"))
+            freshness = RuntimeCheckpointFreshnessVerifier(
+                authority_id="trusted-tsa", authority_public_key=None,
+                maximum_age_seconds=300, nonce_replay_store=nonce_store,
+                authority_key_registry=tsa_registry,
+            )
+            checkpoint = RuntimeAuditCheckpoint(
+                chain_id=0, chain_hash="0" * 64, event_count=0,
+                created_at=now, signature=b"checkpoint-signature",
+            )
+            class CheckpointStore:
+                def load_latest(self):
+                    return checkpoint
+            class AuditKeyRegistry:
+                def verify_integrity(self):
+                    pass
+                def verify_checkpoint_signature(self, **kwargs):
+                    pass
+            class AuditVerifier:
+                def verify(self, payload, signature):
+                    raise AssertionError("Unexpected fallback verifier")
+            components = {
+                "audit_checkpoint_store": CheckpointStore(),
+                "audit_checkpoint_verifier": AuditVerifier(),
+                "audit_key_registry": AuditKeyRegistry(),
+                "checkpoint_freshness_verifier": freshness,
+                "timestamp_attestation_provider": lambda _checkpoint: (_ for _ in ()).throw(
+                    ConnectionError("TSA unavailable")
+                ),
+                "tsa_key_registry": tsa_registry,
+                "timestamp_nonce_replay_store": nonce_store,
+            }
+            provider = ProtectedRuntimeBootstrapProvider(
+                assertion_supplier=lambda: self.assertion,
+                principal_boundary=self.stack.principal_boundary,
+                lease_issuer=lease_issuer, session_registry=registry,
+                capability_authority=AgentCapabilityAuthority(secret=b"d" * 32),
+                execution_resource="brahma:runtime:primary",
+                security_manager=SecurityManager(),
+                session_id_factory=lambda: "session-tsa-failure",
+                require_checkpoint_freshness=True, **components,
+            )
+            manager = BootManager(**provider())
+            with self.assertRaisesRegex(ConnectionError, "TSA unavailable"):
+                manager.boot()
+            self.assertFalse(registry.is_active(
+                session_id="session-tsa-failure",
+                principal_id="principal:subject-7",
+            ))
+
 
 if __name__ == "__main__":
     unittest.main()
