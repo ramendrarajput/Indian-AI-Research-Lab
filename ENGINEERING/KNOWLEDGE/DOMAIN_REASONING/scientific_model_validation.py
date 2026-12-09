@@ -1,8 +1,8 @@
 """Bounded scientific-model contract validation for BRAHMA.
 
-The validator checks declared variables, equation structure, dependencies and
-per-equation consistency for explicitly supplied values. It does not infer
-missing values, solve systems, or establish empirical/physical truth.
+The validator checks declared variables, equation structure, explicit
+producer/dependency relationships and per-equation consistency for supplied
+values. It does not solve equations symbolically or establish empirical truth.
 """
 from __future__ import annotations
 
@@ -28,18 +28,72 @@ def _expression_names(expression: str) -> set[str]:
     return {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
 
 
+def _is_variable_expression(expression: str, variable: str) -> bool:
+    try:
+        tree = ast.parse(expression, mode="eval")
+    except (SyntaxError, ValueError) as exc:
+        raise ValueError("invalid equation expression") from exc
+    return isinstance(tree.body, ast.Name) and tree.body.id == variable
+
+
+def _dependency_analysis(records: list[dict[str, Any]]) -> tuple[
+    dict[str, list[str]], list[str], list[list[str]], dict[str, list[str]]
+]:
+    producers = {
+        item["produces"]: item["record_id"]
+        for item in records
+        if item["record_type"] == "equation" and item.get("produces")
+    }
+    graph: dict[str, list[str]] = {}
+    consumers: dict[str, list[str]] = {}
+    for item in records:
+        record_id = item["record_id"]
+        dependencies = item["dependencies"]
+        graph[record_id] = sorted({
+            producers[name] for name in dependencies
+            if name in producers and producers[name] != record_id
+        })
+        for name in dependencies:
+            consumers.setdefault(name, []).append(record_id)
+
+    state: dict[str, int] = {}
+    stack: list[str] = []
+    cycles: list[list[str]] = []
+    order: list[str] = []
+
+    def visit(node: str) -> None:
+        state[node] = 1
+        stack.append(node)
+        for dependency in graph[node]:
+            if state.get(dependency, 0) == 0:
+                visit(dependency)
+            elif state.get(dependency) == 1:
+                start = stack.index(dependency)
+                cycle = stack[start:] + [dependency]
+                if cycle not in cycles:
+                    cycles.append(cycle)
+        stack.pop()
+        state[node] = 2
+        order.append(node)
+
+    for node in sorted(graph):
+        if state.get(node, 0) == 0:
+            visit(node)
+
+    return (
+        {key: graph[key] for key in sorted(graph)},
+        order if not cycles else [],
+        cycles,
+        {key: sorted(set(value)) for key, value in sorted(consumers.items())},
+    )
+
+
 def validate_scientific_model(model: Mapping[str, Any]) -> dict[str, Any]:
-    """Validate a model mapping with variables and equation/constraint records.
+    """Validate a model with variables and equation/constraint records.
 
-    Required fields:
-      model_id: non-empty string
-      variables: mapping[str, PhysicalQuantity]
-      equations: non-empty sequence of {equation_id, lhs, rhs}
-    Optional:
-      constraints: sequence of {constraint_id, lhs, rhs}
-
-    Constraints use the same equality contract as equations in this initial
-    version; inequality constraints and symbolic solving are not supported.
+    Required: model_id, variables and non-empty equations.
+    Optional equation field produces declares an output variable. Its LHS
+    must be exactly that variable; dependencies are inferred from RHS names.
     """
     if not isinstance(model, Mapping):
         raise TypeError("model must be a mapping")
@@ -56,7 +110,7 @@ def validate_scientific_model(model: Mapping[str, Any]) -> dict[str, Any]:
     for name, value in variables.items():
         if not isinstance(value, PhysicalQuantity):
             raise TypeError(f"variable {name} must be a PhysicalQuantity")
-        value.dimension  # Validate declared units even if unused.
+        value.dimension
 
     if not isinstance(equations, (list, tuple)) or not equations:
         raise ValueError("equations must be a non-empty list or tuple")
@@ -66,7 +120,7 @@ def validate_scientific_model(model: Mapping[str, Any]) -> dict[str, Any]:
     records = [("equation", item) for item in equations]
     records.extend(("constraint", item) for item in constraints)
     seen_ids: set[str] = set()
-    dependencies: dict[str, list[str]] = {}
+    produced_variables: set[str] = set()
     results: list[dict[str, Any]] = []
 
     for kind, record in records:
@@ -81,36 +135,66 @@ def validate_scientific_model(model: Mapping[str, Any]) -> dict[str, Any]:
         seen_ids.add(identifier)
         lhs = _non_empty(record.get("lhs"), f"{identifier}.lhs")
         rhs = _non_empty(record.get("rhs"), f"{identifier}.rhs")
-        names = _expression_names(lhs) | _expression_names(rhs)
+        produces = record.get("produces") if kind == "equation" else None
+        if produces is not None:
+            produces = _non_empty(produces, f"{identifier}.produces")
+            if produces not in variables:
+                raise ValueError(f"{identifier} produces undeclared variable: {produces}")
+            if produces in produced_variables:
+                raise ValueError(f"multiple equations produce variable: {produces}")
+            if not _is_variable_expression(lhs, produces):
+                raise ValueError(f"{identifier}.lhs must be exactly the produced variable {produces}")
+            produced_variables.add(produces)
+            names = _expression_names(rhs)
+        else:
+            names = _expression_names(lhs) | _expression_names(rhs)
+
         unknown = sorted(names - set(variables))
         if unknown:
             raise ValueError(f"{identifier} references undeclared variables: {', '.join(unknown)}")
-        dependencies[identifier] = sorted(names)
         evaluation = validate_equation(lhs, rhs, variables)
         results.append({
             "record_id": identifier,
             "record_type": kind,
+            "produces": produces,
             "dependencies": sorted(names),
             "validation": evaluation,
         })
 
+    equation_graph, topological_order, cycles, variable_consumers = _dependency_analysis(results)
     failed = [
         item for item in results
         if item["validation"]["status"] != "satisfied_for_supplied_values"
     ]
+    if cycles:
+        status = "dependency_cycle"
+    elif failed:
+        status = "inconsistent_for_supplied_values"
+    else:
+        status = "consistent_for_supplied_values"
+
     return {
         "model_id": model_id,
-        "status": "consistent_for_supplied_values" if not failed else "inconsistent_for_supplied_values",
+        "status": status,
+        "consistency_status": (
+            "inconsistent_for_supplied_values" if failed
+            else "consistent_for_supplied_values"
+        ),
         "record_count": len(results),
         "failed_record_ids": [item["record_id"] for item in failed],
-        "dependency_graph": dependencies,
+        "variable_dependency_graph": {item["record_id"]: item["dependencies"] for item in results},
+        "equation_dependency_graph": equation_graph,
+        "topological_order": topological_order,
+        "dependency_cycles": cycles,
+        "variable_consumers": variable_consumers,
         "results": results,
         "physical_truth_determined": False,
         "symbolic_solution_performed": False,
         "limitations": [
-            "results apply only to the supplied variable values",
-            "constraints are equality checks; inequalities are not supported",
-            "dependency graph records expression references, not causal relationships",
-            "unit conversion, symbolic solving, and empirical validation are not supported",
+            "results apply only to supplied variable values",
+            "dependency edges require explicit equation produces declarations",
+            "constraints are equality checks; symbolic conflict solving is not supported",
+            "dependency graph represents declared data dependencies, not causality",
+            "unit conversion and empirical validation are not supported",
         ],
     }
