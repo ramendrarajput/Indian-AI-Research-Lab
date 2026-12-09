@@ -113,6 +113,25 @@ class RuntimeContext:
         self.register("scientific_revalidation_queue", queue)
         return queue
 
+    def bind_scientific_revalidation_executor(
+        self, *, queue: Any, runner: Any,
+    ) -> Any:
+        """Bind an executor to this Runtime's already SAEL-bound queue.
+
+        The runner must be a trusted Runtime integration, never an Agent-supplied
+        callback. Execution still requires a fresh approval reference per claim.
+        """
+        from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.scientific_revalidation_executor import (
+            ScientificRevalidationExecutor,
+        )
+        if queue is not self.resolve("scientific_revalidation_queue"):
+            raise PermissionError("Executor requires this Runtime's bound revalidation queue.")
+        if not callable(runner):
+            raise TypeError("runner must be a trusted Runtime callable.")
+        executor = ScientificRevalidationExecutor(queue=queue, runner=runner)
+        self.register("scientific_revalidation_executor", executor)
+        return executor
+
     def bind_memory_access(
         self,
         *,
