@@ -76,3 +76,8 @@ Runtime binding: `RuntimeContext.bind_knowledge_access()` requires the exact aut
 ## Evidence-referenced reasoning result contract
 
 `validate_reasoning_result()` defines a structural contract for explainable reasoning outputs. Each premise carries a domain and stable ID; each evidence reference carries both an evidence ID and source ID; each conclusion must cite known premise and evidence IDs. Assumptions, limitations, and a bounded uncertainty label (`low`, `moderate`, `high`, or `unknown`) are explicit. The validator rejects missing or dangling references and duplicate premise/evidence IDs. It reports whether the premises span multiple domains, but does not perform cross-domain inference, determine truth, or treat uncertainty as a calibrated probability. This is a validation contract for future reasoners, not a reasoning engine.
+
+
+## Explicit cross-domain bridge adapter
+
+`build_cross_domain_candidate()` assembles only caller-supplied bridge statements between premises from at least two distinct domains. Every bridge must cite known premise IDs and source-linked evidence IDs; the shared reasoning contract validates those references, assumptions, limitations, and uncertainty. The result is labelled as an explicit candidate and records that bridge discovery and inference were not performed. This is a controlled integration seam for future domain reasoners, not an autonomous discovery or scientific validation engine.
