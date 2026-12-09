@@ -8,6 +8,7 @@ on:
     paths:
       - "ENGINEERING/AGENTS/ORCHESTRATION/**"
       - "ENGINEERING/MEMORY/**"
+      - "ENGINEERING/KNOWLEDGE/**"
       - "ENGINEERING/AGENTS/ORCHESTRATION/authorized_memory_gateway.py"
       - "ENGINEERING/SECURITY/**"
       - "ENGINEERING/MASTER_ARCHITECTURE.md"
@@ -64,10 +65,11 @@ jobs:
           python -m compileall -q ENGINEERING/CORE/IMPLEMENTATION/security_manager.py
           python -m compileall -q ENGINEERING/CORE/IMPLEMENTATION/runtime_context.py
 
-      - name: Compile Runtime and Event Bus modules
+      - name: Compile Runtime, Event Bus, and Knowledge modules
         run: |
           python -m compileall -q ENGINEERING/CORE/IMPLEMENTATION
           python -m compileall -q ENGINEERING/CORE/EVENTBUS
+          python -m compileall -q ENGINEERING/KNOWLEDGE
 
       - name: Run authorization unit tests
         run: |
@@ -182,3 +184,7 @@ jobs:
         run: |
           python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_checkpoint_freshness
           python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_tsa_provider
+
+      - name: Run Universal Knowledge Graph contract tests
+        run: |
+          python -m unittest -v ENGINEERING.KNOWLEDGE.test_knowledge_graph
