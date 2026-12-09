@@ -201,3 +201,16 @@ Tests:
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_revalidation_queue
 python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_scientific_revalidation_queue
 ```
+
+## SAEL-approved revalidation executor and leases
+
+`scientific_revalidation_executor.py` claims one queued job under SQLite `BEGIN IMMEDIATE`, checks the high-impact action `scientific_validation.revalidation.execute`, and requires a human approval reference verified by the configured SecurityManager approval provider. It issues a bounded execution lease, records the claim transition, invokes only a trusted Runtime runner, and records completion or failure. Completion requires the separate `scientific_validation.revalidation.complete` authorization. Lease expiry is recovered on the next claim; attempts are bounded and exhausted jobs enter `dead_letter`. A worker whose lease has expired or been replaced cannot commit a result.
+
+`RuntimeContext.bind_scientific_revalidation_executor()` accepts only the queue already bound in that Runtime and a trusted bootstrap-supplied callable. Never expose the runner callback or approval reference to an Agent. `SecurityManager.HIGH_IMPACT_ACTIONS` includes `scientific_validation.revalidation.execute`, so the configured ApprovalProvider must verify the human approval reference on each claim.
+
+Important limitations: this is a synchronous single-job executor, not a background scheduler; lease expiry is recovered when a later claim occurs; SQLite provides local database coordination, not distributed multi-host locking; the current completion record stores the runner result but does not automatically append a scientific validation report to the protected validation-history store. The runner integration must perform authorized validation and history persistence before returning a success result. CI coverage:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_revalidation_executor
+python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_scientific_revalidation_executor
+```
