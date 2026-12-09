@@ -212,5 +212,67 @@ class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
             )
 
 
+
+    def test_provider_to_boot_manager_to_runtime_builder_forwards_freshness_policy(self):
+        components = {
+            "audit_checkpoint_store": object(),
+            "audit_checkpoint_verifier": type("Verifier", (), {"verify": lambda self, payload, signature: None})(),
+            "audit_key_registry": object(),
+            "checkpoint_freshness_verifier": object(),
+            "timestamp_attestation_provider": lambda checkpoint: None,
+            "tsa_key_registry": object(),
+            "timestamp_nonce_replay_store": object(),
+        }
+        contract = ProtectedRuntimeBootstrapProvider(
+            assertion_supplier=lambda: self.assertion,
+            principal_boundary=self.stack.principal_boundary,
+            lease_issuer=LeaseIssuer(),
+            session_registry=self.provider()._session_registry,
+            capability_authority=type("Authority", (), {"sign": lambda self, payload: b"sig"})(),
+            execution_resource="brahma:runtime:primary",
+            security_manager=type("Security", (), {
+                "initialize": lambda self: None,
+                "health": lambda self: "healthy",
+                "authorize": lambda self, request: True,
+            })(),
+            session_id_factory=lambda: "session-full-chain",
+            require_checkpoint_freshness=True,
+            **components,
+        )()
+        manager = BootManager(**contract)
+        captured = {}
+
+        class Builder:
+            def build(self, **kwargs):
+                captured.update(kwargs)
+                return SimpleNamespace(runtime_kernel=None)
+
+        class Startup:
+            def __init__(self, context):
+                self.context = context
+            def execute(self):
+                pass
+
+        import ENGINEERING.CORE.IMPLEMENTATION.boot_manager as boot_module
+        original_builder = boot_module.RuntimeBuilder
+        original_startup = boot_module.StartupSequence
+        boot_module.RuntimeBuilder = Builder
+        boot_module.StartupSequence = Startup
+        try:
+            manager.boot()
+        finally:
+            boot_module.RuntimeBuilder = original_builder
+            boot_module.StartupSequence = original_startup
+
+        self.assertIs(captured["session_registry"], contract["session_registry"])
+        self.assertIs(captured["audit_checkpoint_store"], components["audit_checkpoint_store"])
+        self.assertIs(captured["audit_checkpoint_verifier"], components["audit_checkpoint_verifier"])
+        self.assertIs(captured["audit_key_registry"], components["audit_key_registry"])
+        self.assertIs(captured["checkpoint_freshness_verifier"], components["checkpoint_freshness_verifier"])
+        self.assertIs(captured["timestamp_attestation_provider"], components["timestamp_attestation_provider"])
+        self.assertIs(captured["tsa_key_registry"], components["tsa_key_registry"])
+        self.assertIs(captured["timestamp_nonce_replay_store"], components["timestamp_nonce_replay_store"])
+        self.assertIs(captured["require_checkpoint_freshness"], True)
+
 if __name__ == "__main__":
     unittest.main()
