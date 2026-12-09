@@ -145,6 +145,35 @@ class TestSQLiteKnowledgeGraph(unittest.TestCase):
         with self.assertRaises(KeyError):
             self.graph.add_evidence(**{**args, "evidence_id": "unknown", "subject_id": "missing"})
 
+    def test_evidence_context_returns_bounded_source_linked_evidence_without_inference(self):
+        self.graph.add_concept(KnowledgeConcept(
+            "math:number", "mathematics", "concept", "Number",
+        ))
+        self.graph.add_relation(KnowledgeRelation(
+            "rel-cross-domain", "physics:mass", "related_to",
+            "biology:cell", "src-1",
+        ))
+        self.graph.add_evidence(
+            evidence_id="support-cell", subject_id="biology:cell", source_id="src-1",
+            excerpt_sha256=hashlib.sha256(b"supports").hexdigest(),
+            stance="supports", confidence=0.7, created_at=self.now,
+        )
+        self.graph.add_evidence(
+            evidence_id="refute-cell", subject_id="biology:cell", source_id="src-1",
+            excerpt_sha256=hashlib.sha256(b"refutes").hexdigest(),
+            stance="refutes", confidence=0.4, created_at=self.now,
+        )
+        context = self.graph.evidence_context("physics:mass", max_depth=1, max_nodes=2)
+        self.assertEqual(len(context["items"]), 2)
+        cell = context["items"][1]
+        self.assertEqual(cell["concept"]["concept_id"], "biology:cell")
+        self.assertTrue(cell["evidence"]["has_disagreement"])
+        self.assertEqual(cell["evidence"]["counts_by_stance"]["supports"], 1)
+        self.assertEqual(cell["evidence"]["counts_by_stance"]["refutes"], 1)
+        self.assertTrue(context["has_any_disagreement"])
+        self.assertFalse(context["inference_performed"])
+
+
     def test_legacy_database_migrates_additively_and_preserves_rows(self):
         legacy_path = Path(self.temp.name) / "legacy.db"
         legacy = sqlite3.connect(legacy_path)
