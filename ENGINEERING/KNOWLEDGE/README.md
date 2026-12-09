@@ -61,3 +61,8 @@ Runtime binding: `RuntimeContext.bind_knowledge_access()` requires the exact aut
 ## SAEL-authorized bounded graph retrieval
 
 `AuthorizedKnowledgeGateway.bounded_traversal()` exposes deterministic graph-neighborhood retrieval without exposing the SQLite backend. Each call is authorized with the distinct `knowledge.graph.traverse` action and audited before backend execution. The gateway forwards caller-supplied `max_depth` and `max_nodes` to the graph implementation, which enforces its own hard bounds and cycle detection. Denied authorization or audit failure prevents traversal. This is retrieval only; it does not infer new facts or establish truth. Deployment policy should grant traversal separately from concept/evidence reads and all write actions.
+
+
+## Evidence-aware bounded context
+
+`SQLiteKnowledgeGraph.evidence_context()` composes the existing deterministic bounded traversal with each concept's source-linked evidence report. It preserves SUPPORTS, REFUTES, and CONTEXT records separately, reports whether any retrieved concept has support/refute disagreement, and explicitly marks that no inference was performed. The SAEL gateway exposes this operation under the separate `knowledge.evidence_context.read` action and audits authorization before backend access. This is retrieval context only: it does not rank truth, resolve contradictions, or generate conclusions. The graph traversal is bounded by the existing hard limits (`max_depth` 0–8 and `max_nodes` 1–500).
