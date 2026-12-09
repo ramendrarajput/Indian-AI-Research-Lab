@@ -10,6 +10,7 @@ from cryptography.hazmat.primitives.asymmetric import ed25519
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from ENGINEERING.CORE.IMPLEMENTATION.deployment_bootstrap import ProtectedRuntimeBootstrapProvider
+from ENGINEERING.CORE.IMPLEMENTATION.boot_manager import BootManager
 from ENGINEERING.CORE.IMPLEMENTATION.oidc_runtime_auth import create_oidc_authentication_stack
 
 
@@ -150,6 +151,42 @@ class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
         self.assertIs(result["require_checkpoint_freshness"], True)
         for name, component in components.items():
             self.assertIs(result[name], component)
+
+    def test_oidc_provider_contract_constructs_boot_manager_with_freshness_policy(self):
+        components = {
+            "audit_checkpoint_store": object(),
+            "audit_checkpoint_verifier": type("Verifier", (), {"verify": lambda self, payload, signature: None})(),
+            "audit_key_registry": object(),
+            "checkpoint_freshness_verifier": object(),
+            "timestamp_attestation_provider": lambda checkpoint: None,
+            "tsa_key_registry": object(),
+            "timestamp_nonce_replay_store": object(),
+        }
+        contract = ProtectedRuntimeBootstrapProvider(
+            assertion_supplier=lambda: self.assertion,
+            principal_boundary=self.stack.principal_boundary,
+            lease_issuer=LeaseIssuer(),
+            session_registry=self.provider()._session_registry,
+            capability_authority=type("Authority", (), {"sign": lambda self, payload: b"sig"})(),
+            execution_resource="brahma:runtime:primary",
+            security_manager=type("Security", (), {
+                "initialize": lambda self: None,
+                "health": lambda self: "healthy",
+                "authorize": lambda self, request: True,
+            })(),
+            session_id_factory=lambda: "session-provider-to-manager",
+            require_checkpoint_freshness=True,
+            **components,
+        )()
+        manager = BootManager(**contract)
+        self.assertIs(manager._session_registry, contract["session_registry"])
+        self.assertIs(manager._audit_checkpoint_store, components["audit_checkpoint_store"])
+        self.assertIs(manager._audit_checkpoint_verifier, components["audit_checkpoint_verifier"])
+        self.assertIs(manager._checkpoint_freshness_verifier, components["checkpoint_freshness_verifier"])
+        self.assertIs(manager._timestamp_attestation_provider, components["timestamp_attestation_provider"])
+        self.assertIs(manager._tsa_key_registry, components["tsa_key_registry"])
+        self.assertIs(manager._timestamp_nonce_replay_store, components["timestamp_nonce_replay_store"])
+        self.assertTrue(manager._require_checkpoint_freshness)
 
     def test_production_freshness_mode_rejects_missing_dependencies_at_construction(self):
         with self.assertRaisesRegex(ValueError, "timestamp_nonce_replay_store"):
