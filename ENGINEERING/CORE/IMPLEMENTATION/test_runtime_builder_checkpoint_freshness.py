@@ -67,12 +67,14 @@ class RuntimeBuilderCheckpointFreshnessTests(unittest.TestCase):
                 )
                 return attestation, tsa.sign(attestation.canonical_bytes())
 
+            session_registry = Mock()
+            session_registry.current_time.return_value = now
             RuntimeBuilder._verify_checkpoint_freshness(
-                registry, checkpoint, verifier, provider,
+                session_registry, checkpoint, verifier, provider,
             )
             with self.assertRaisesRegex(ValueError, "replay"):
                 RuntimeBuilder._verify_checkpoint_freshness(
-                    registry, checkpoint, verifier, provider,
+                    session_registry, checkpoint, verifier, provider,
                 )
 
     def test_freshness_gate_requires_both_verifier_and_provider(self):
