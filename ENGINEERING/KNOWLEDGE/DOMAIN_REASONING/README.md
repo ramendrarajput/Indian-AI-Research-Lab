@@ -131,3 +131,15 @@ Run tests:
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_evidence_change_impact
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_evidence_freshness
 ```
+
+## Append-only scientific validation history
+
+`scientific_validation_history.py` provides a SQLite-backed store for immutable validation report snapshots. Each event records a caller-supplied event ID, model ID, UTC timestamp, validation status, canonical report JSON, report SHA-256 digest, previous event hash for that model, and an event hash. Separate models maintain independent chains. SQLite triggers reject updates and deletes; duplicate event IDs with conflicting content are rejected. `verify_chain(model_id)` checks report digests, predecessor links, and event hashes.
+
+This store is intentionally distinct from the Knowledge Graph's source/evidence ledger and from SAEL's access-decision audit. It is currently a persistence primitive and is **not yet wired into** `orchestrate_scientific_model_validation()` or a Runtime-owned SAEL facade. Callers must explicitly append the returned report. The hash chain detects tampering within the retained database but cannot stop a privileged operator from rewriting the entire database; production deployments should anchor chain-head hashes in a separately protected system and authorize reads/writes through Runtime/SAEL.
+
+Run tests:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_validation_history
+```
