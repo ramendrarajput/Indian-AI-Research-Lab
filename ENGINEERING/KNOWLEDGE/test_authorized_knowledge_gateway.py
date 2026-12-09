@@ -20,6 +20,10 @@ class FakeKnowledgeGraph:
         self.calls.append(("bounded_traversal", start_concept_id, max_depth, max_nodes))
         return [{"depth": 0, "concept_id": start_concept_id}]
 
+    def evidence_context(self, start_concept_id, *, max_depth=2, max_nodes=100):
+        self.calls.append(("evidence_context", start_concept_id, max_depth, max_nodes))
+        return {"start_concept_id": start_concept_id, "items": [], "inference_performed": False}
+
 
 class AuthorizedKnowledgeGatewayTests(unittest.TestCase):
     def setUp(self):
@@ -85,6 +89,25 @@ class AuthorizedKnowledgeGatewayTests(unittest.TestCase):
         )
         with self.assertRaises(PermissionError):
             gateway.bounded_traversal("c-1", principal_id="runtime:agent-1")
+        self.assertEqual(self.graph.calls, [])
+
+
+    def test_evidence_context_requires_distinct_sael_authorization(self):
+        result = self.gateway.evidence_context(
+            "c-1", principal_id="runtime:agent-1", max_depth=2, max_nodes=10
+        )
+        self.assertFalse(result["inference_performed"])
+        self.assertEqual(self.decisions[0]["action"], "knowledge.evidence_context.read")
+        self.assertEqual(self.audit[0].action, "knowledge.evidence_context.read")
+        self.assertEqual(self.graph.calls, [("evidence_context", "c-1", 2, 10)])
+
+    def test_denied_evidence_context_never_reaches_backend(self):
+        gateway = AuthorizedKnowledgeGateway(
+            knowledge_graph=self.graph, authorizer=lambda **_: False,
+            audit_sink=self.audit.append,
+        )
+        with self.assertRaises(PermissionError):
+            gateway.evidence_context("c-1", principal_id="runtime:agent-1")
         self.assertEqual(self.graph.calls, [])
 
 
