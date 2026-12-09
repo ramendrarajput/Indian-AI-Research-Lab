@@ -5,12 +5,14 @@ import os
 import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from cryptography.hazmat.primitives.asymmetric import ed25519
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from ENGINEERING.CORE.IMPLEMENTATION.deployment_bootstrap import ProtectedRuntimeBootstrapProvider
 from ENGINEERING.CORE.IMPLEMENTATION.boot_manager import BootManager
+from ENGINEERING.CORE.IMPLEMENTATION.runtime_context import RuntimeContext
 from ENGINEERING.CORE.IMPLEMENTATION.oidc_runtime_auth import create_oidc_authentication_stack
 
 
@@ -227,7 +229,10 @@ class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
             assertion_supplier=lambda: self.assertion,
             principal_boundary=self.stack.principal_boundary,
             lease_issuer=LeaseIssuer(),
-            session_registry=self.provider()._session_registry,
+            session_registry=type("Registry", (), {
+                "register": lambda self, *args, **kwargs: None,
+                "revoke": lambda self, **kwargs: None,
+            })(),
             capability_authority=type("Authority", (), {"sign": lambda self, payload: b"sig"})(),
             execution_resource="brahma:runtime:primary",
             security_manager=type("Security", (), {
@@ -242,10 +247,14 @@ class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
         manager = BootManager(**contract)
         captured = {}
 
+        runtime_context = RuntimeContext()
+        runtime_context.metadata.session_id = "session-full-chain"
+        runtime_context.session_registry = contract["session_registry"]
+
         class Builder:
             def build(self, **kwargs):
                 captured.update(kwargs)
-                return SimpleNamespace(runtime_kernel=None)
+                return runtime_context
 
         class Startup:
             def __init__(self, context):
@@ -253,16 +262,14 @@ class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
             def execute(self):
                 pass
 
-        import ENGINEERING.CORE.IMPLEMENTATION.boot_manager as boot_module
-        original_builder = boot_module.RuntimeBuilder
-        original_startup = boot_module.StartupSequence
-        boot_module.RuntimeBuilder = Builder
-        boot_module.StartupSequence = Startup
-        try:
+        with (
+            patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.RuntimeBuilder", Builder),
+            patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.StartupSequence", Startup),
+            patch.object(RuntimeContext, "bind_agent_capabilities"),
+            patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.Orchestrator.from_runtime_context"),
+            patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.ShutdownSequence"),
+        ):
             manager.boot()
-        finally:
-            boot_module.RuntimeBuilder = original_builder
-            boot_module.StartupSequence = original_startup
 
         self.assertIs(captured["session_registry"], contract["session_registry"])
         self.assertIs(captured["audit_checkpoint_store"], components["audit_checkpoint_store"])
