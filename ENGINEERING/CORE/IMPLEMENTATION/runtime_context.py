@@ -190,8 +190,8 @@ class RuntimeContext:
         trusted_principal = self.authenticated_principal
         if not isinstance(principal, Principal) or not principal.authenticated:
             raise PermissionError("Knowledge access requires an authenticated SecurityManager Principal.")
-        if trusted_principal is not None and principal is not trusted_principal:
-            raise PermissionError("Knowledge principal does not match trusted Runtime identity.")
+        if trusted_principal is not principal:
+            raise PermissionError("Knowledge principal must be the exact authenticated Runtime Principal.")
         if self.security_manager is None or self.security_manager.health() != "healthy":
             raise RuntimeError("Kernel SecurityManager must be healthy before Knowledge binding.")
 
