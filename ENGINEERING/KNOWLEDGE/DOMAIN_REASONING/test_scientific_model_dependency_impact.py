@@ -72,6 +72,10 @@ class TestScientificModelDependencyImpact(unittest.TestCase):
             result["revalidation_plan"][2]["impacted_by_model_ids"],
             ["model-A", "model-D"],
         )
+        self.assertEqual(
+            result["revalidation_plan"][3]["impacted_by_model_ids"],
+            ["model-A", "model-D"],
+        )
 
     def test_unknown_model_dependency_is_rejected(self):
         models = {"model-A": {"model_id": "model-A", "depends_on_models": ["missing"]}}
