@@ -118,3 +118,16 @@ Run tests:
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_evidence_freshness
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_orchestrator
 ```
+
+## Evidence revalidation and change impact
+
+`evidence_change_impact.py` compares two immutable freshness report snapshots and identifies affected equation/constraint record IDs when evidence references are added, removed, or change source hash, freshness, hash-verification state, or findings. It emits an explicit `revalidation_required` status and preserves the supplied previous snapshot; it does not rewrite prior reports or claim that scientific truth changed.
+
+Freshness reports now include the recorded source content hash so source-version changes can be detected across snapshots. This comparison is a change-impact signal only. A caller must rerun the scientific model validation pipeline and persist the new report as a separate audit event; no automatic revalidation or source fetch is performed.
+
+Run tests:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_evidence_change_impact
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_evidence_freshness
+```
