@@ -52,7 +52,7 @@ def assess_evidence_change_impact(
         elif after is None:
             change = {"change": "reference_removed", "previous": before, "current": None}
         else:
-            fields = ("freshness_status", "content_hash_status", "findings")
+            fields = ("source_content_hash", "freshness_status", "content_hash_status", "findings")
             changed_fields = [field for field in fields if before.get(field) != after.get(field)]
             if not changed_fields:
                 continue
