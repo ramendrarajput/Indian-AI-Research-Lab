@@ -181,10 +181,11 @@ class BootManager:
                     self._revoke_runtime_session("runtime_boot_rollback")
             except Exception:
                 logger.exception("Runtime session revocation failed during boot rollback.")
-            try:
-                ShutdownSequence(self.context).execute()
-            except Exception:
-                logger.exception('Runtime rollback encountered an additional failure.')
+            if self.context is not None:
+                try:
+                    ShutdownSequence(self.context).execute()
+                except Exception:
+                    logger.exception('Runtime rollback encountered an additional failure.')
             raise
 
         logger.info("BRAHMA Runtime is now operational.")
