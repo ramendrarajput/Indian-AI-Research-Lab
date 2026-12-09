@@ -234,3 +234,6 @@ jobs:
 
       - name: Run scientific constraint conflict tests
         run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_constraint_conflict_analysis
+
+      - name: Run scientific model diagnostics tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_diagnostics
