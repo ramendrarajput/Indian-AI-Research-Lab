@@ -59,6 +59,57 @@ class TestScientificModelValidation(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_scientific_model({"model_id": "", "variables": {}, "equations": []})
 
+    def test_explicit_dependency_graph_and_topological_order(self):
+        result = validate_scientific_model({
+            "model_id": "chain",
+            "variables": {
+                "x": quantity("1", "m"),
+                "y": quantity("1", "m"),
+                "z": quantity("1", "m"),
+            },
+            "equations": [
+                {"equation_id": "derive-y", "produces": "y", "lhs": "y", "rhs": "x"},
+                {"equation_id": "derive-z", "produces": "z", "lhs": "z", "rhs": "y"},
+            ],
+        })
+        self.assertEqual(result["equation_dependency_graph"]["derive-z"], ["derive-y"])
+        self.assertEqual(result["topological_order"], ["derive-y", "derive-z"])
+        self.assertEqual(result["status"], "consistent_for_supplied_values")
+
+    def test_circular_dependencies_are_detected(self):
+        result = validate_scientific_model({
+            "model_id": "cycle",
+            "variables": {"x": quantity("1", "m"), "y": quantity("1", "m")},
+            "equations": [
+                {"equation_id": "derive-x", "produces": "x", "lhs": "x", "rhs": "y"},
+                {"equation_id": "derive-y", "produces": "y", "lhs": "y", "rhs": "x"},
+            ],
+        })
+        self.assertEqual(result["status"], "dependency_cycle")
+        self.assertTrue(result["dependency_cycles"])
+        self.assertEqual(result["topological_order"], [])
+
+    def test_duplicate_producers_are_rejected(self):
+        with self.assertRaises(ValueError):
+            validate_scientific_model({
+                "model_id": "duplicate-producer",
+                "variables": {"x": quantity("1", "m"), "y": quantity("1", "m")},
+                "equations": [
+                    {"equation_id": "one", "produces": "y", "lhs": "y", "rhs": "x"},
+                    {"equation_id": "two", "produces": "y", "lhs": "y", "rhs": "x"},
+                ],
+            })
+
+    def test_producer_lhs_must_be_declared_output(self):
+        with self.assertRaises(ValueError):
+            validate_scientific_model({
+                "model_id": "wrong-output",
+                "variables": {"x": quantity("1", "m"), "y": quantity("1", "m")},
+                "equations": [
+                    {"equation_id": "derive-y", "produces": "y", "lhs": "x", "rhs": "x"}
+                ],
+            })
+
 
 if __name__ == "__main__":
     unittest.main()
