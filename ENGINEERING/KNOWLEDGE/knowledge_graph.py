@@ -366,6 +366,11 @@ class SQLiteKnowledgeGraph:
             "items": items,
         }
 
+    def evidence_assessment(self, subject_id: str) -> dict:
+        """Classify evidence coverage without determining truth or inferring."""
+        from ENGINEERING.KNOWLEDGE.evidence_assessment import assess_evidence_report
+        return assess_evidence_report(self.evidence_report(subject_id))
+
     def evidence_context(
         self, start_concept_id: str, *, max_depth: int = 2, max_nodes: int = 100,
     ) -> dict:
