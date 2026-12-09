@@ -81,11 +81,34 @@ policy choice: a deployment must opt in and supply the complete trust
 composition; merely using an OIDC or signed-session protected bootstrap does
 not implicitly enable TSA freshness enforcement.
 
-## Provider-to-BootManager contract test
+## Protected bootstrap lifecycle integration coverage
 
-The OIDC bootstrap integration suite also verifies that the dictionary returned by
-`ProtectedRuntimeBootstrapProvider` can be passed directly to
-`BootManager(**contract)`, preserving object identity for the injected checkpoint
-and TSA trust dependencies and retaining `require_checkpoint_freshness=True`.
-This validates configuration composition; it does not substitute for a full
-live Runtime boot with production checkpoint storage and an operational TSA.
+The OIDC bootstrap integration suite now exercises the composed path
+`ProtectedRuntimeBootstrapProvider` → `BootManager` → `RuntimeBuilder.build()`
+with a real signed TSA key registry, Ed25519 TSA signing key, durable SQLite
+nonce replay store, signed Runtime session lease, and injected audit checkpoint
+dependencies.
+
+The successful-start scenario verifies that the boot path obtains separate TSA
+attestations for the initial and pre-activation freshness gates, uses distinct
+nonces, completes Runtime startup, and leaves the signed session active. It then
+shuts down the Runtime and verifies that the session is no longer active.
+
+The fail-closed scenario makes the timestamp provider unavailable and asserts
+that boot propagates the provider failure and does not leave an active Runtime
+session. The provider fixtures use the capability authority's actual
+`issue()` / `verify()` contract and identify the checkpoint signing key and
+version so the audit checkpoint gate is exercised rather than bypassed.
+
+BootManager rollback is also guarded for failures that occur before
+RuntimeBuilder has created a context: session revocation is attempted through
+the protected registry, while ShutdownSequence is invoked only when a Runtime
+context exists. This preserves the original boot exception rather than
+introducing a cleanup error from a missing context.
+
+CI coverage for this composed path is included in the Agentic AI workflow,
+alongside the existing Runtime lifecycle, TSA freshness, nonce replay, remote
+nonce-store, and PostgreSQL concurrency tests. The integration fixtures use
+test-owned keys and local stores; production deployments must still provide
+independently operated trust roots, checkpoint storage, TSA service, and
+rollback-resistant nonce persistence.
