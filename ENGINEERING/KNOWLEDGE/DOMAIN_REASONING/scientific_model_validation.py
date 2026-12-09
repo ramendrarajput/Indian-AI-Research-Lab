@@ -183,6 +183,7 @@ def validate_scientific_model(model: Mapping[str, Any]) -> dict[str, Any]:
         "record_count": len(results),
         "failed_record_ids": [item["record_id"] for item in failed],
         "variable_dependency_graph": {item["record_id"]: item["dependencies"] for item in results},
+        "dependency_graph": {item["record_id"]: item["dependencies"] for item in results},
         "equation_dependency_graph": equation_graph,
         "topological_order": topological_order,
         "dependency_cycles": cycles,
