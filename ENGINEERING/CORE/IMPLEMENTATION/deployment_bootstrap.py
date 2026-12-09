@@ -47,8 +47,12 @@ class ProtectedRuntimeBootstrapProvider:
             raise TypeError("lease_issuer must implement issue()")
         if not callable(getattr(session_registry, "register", None)):
             raise TypeError("session_registry must implement register()")
-        if not callable(getattr(capability_authority, "sign", None)):
-            raise TypeError("capability_authority must implement sign()")
+        if not callable(getattr(capability_authority, "issue", None)) or not callable(
+            getattr(capability_authority, "verify", None)
+        ):
+            raise TypeError(
+                "capability_authority must implement issue() and verify()"
+            )
         if not isinstance(execution_resource, str) or not execution_resource.strip() or execution_resource != execution_resource.strip():
             raise ValueError("execution_resource must be a normalized non-empty string")
         if not callable(getattr(security_manager, "authorize", None)):
