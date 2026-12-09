@@ -197,8 +197,26 @@ class TimestampAuthorityKeyRegistry:
                 authority_id, version, compromised_at, reason_code,
                 historical_policy, effective_at,
             )
-            if record.canonical_bytes() != bytes(payload):
-                raise RuntimeError("TSA compromise registry row does not match its signed record.")
+            try:
+                decoded = json.loads(bytes(payload).decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                raise RuntimeError("TSA compromise registry payload is not valid JSON.") from error
+            if decoded.get("schema_version") == 1:
+                # Preserve verification of immutable records written before the
+                # historical-policy fields were introduced. Migrated columns
+                # default to REJECT_ALL, so legacy records remain fail-closed.
+                legacy_payload = json.dumps({
+                    "schema_version": 1, "authority_id": authority_id,
+                    "key_version": version, "compromised_at": compromised_at,
+                    "reason_code": reason_code,
+                }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+                if legacy_payload != bytes(payload) or historical_policy != "REJECT_ALL" or effective_at is not None:
+                    raise RuntimeError("Legacy TSA compromise record migration is inconsistent.")
+            elif decoded.get("schema_version") == 2:
+                if record.canonical_bytes() != bytes(payload):
+                    raise RuntimeError("TSA compromise registry row does not match its signed record.")
+            else:
+                raise RuntimeError("Unsupported TSA compromise record schema version.")
             try:
                 self._root.verify(bytes(signature), bytes(payload))
             except (InvalidSignature, TypeError) as error:
