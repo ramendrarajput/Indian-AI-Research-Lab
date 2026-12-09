@@ -146,3 +146,15 @@ authority appear automatically. Root rotation, trust-anchor distribution,
 recovery authorization, and deployment-wide cache invalidation remain separate
 deployment/security milestones. CI verification for the policy-specific tests
 must pass before this section is treated as release-verified.
+
+
+### Backward-compatible compromise-record migration
+
+The compromise registry migration adds the explicit historical-policy columns
+without rewriting the signed payload of existing records. Integrity verification
+recognizes the original schema-version-1 canonical payload and verifies its
+original root signature byte-for-byte. Migrated legacy records receive the
+fail-closed `REJECT_ALL` policy; they are never silently upgraded to historical
+preservation. New records use schema version 2 and bind the policy and optional
+effective compromise time into the root-signed canonical payload. Unknown schema
+versions and inconsistent migrated columns fail integrity verification.
