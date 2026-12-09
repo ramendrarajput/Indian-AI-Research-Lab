@@ -273,3 +273,9 @@ jobs:
 
       - name: Run Runtime SAEL revalidation queue integration tests
         run: python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_scientific_revalidation_queue
+
+      - name: Run scientific revalidation executor tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_revalidation_executor
+
+      - name: Run Runtime scientific revalidation executor tests
+        run: python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_scientific_revalidation_executor
