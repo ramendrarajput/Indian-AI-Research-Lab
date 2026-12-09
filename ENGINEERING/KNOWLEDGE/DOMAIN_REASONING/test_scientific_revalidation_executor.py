@@ -1,0 +1,111 @@
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.scientific_revalidation_queue import (
+    SQLiteScientificRevalidationQueue,
+)
+from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.scientific_revalidation_executor import (
+    ScientificRevalidationExecutor,
+)
+
+
+class Decision:
+    def __init__(self, allowed, reason="ok"):
+        self.allowed = allowed
+        self.reason = reason
+
+
+class TestScientificRevalidationExecutor(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.calls = []
+
+        def authorize(**request):
+            self.calls.append(request)
+            if request["action"] == "scientific_validation.revalidation.execute":
+                return Decision(request.get("approval_reference") == "human-approved")
+            return Decision(True)
+
+        self.queue = SQLiteScientificRevalidationQueue(
+            Path(self.temp.name) / "queue.db",
+            authorizer=authorize,
+            principal_id="agent:executor",
+        )
+        self.queue.enqueue_plan({
+            "execution_started": False,
+            "revalidation_plan": [{
+                "model_id": "model-1", "priority": 0,
+                "execution_authorized": False,
+            }],
+        }, idempotency_key="impact-1")
+
+    def test_execution_requires_approval_and_claims_atomically(self):
+        executor = ScientificRevalidationExecutor(
+            queue=self.queue, runner=lambda plan: {"model_id": plan["model_id"], "ok": True},
+        )
+        with self.assertRaises(PermissionError):
+            executor.execute_next(approval_reference="bad-reference")
+        result = executor.execute_next(approval_reference="human-approved")
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["job"]["status"], "completed")
+        self.assertEqual(result["result"]["model_id"], "model-1")
+        actions = [call["action"] for call in self.calls]
+        self.assertIn("scientific_validation.revalidation.execute", actions)
+        self.assertIn("scientific_validation.revalidation.complete", actions)
+
+    def test_failed_job_retries_then_dead_letters(self):
+        executor = ScientificRevalidationExecutor(
+            queue=self.queue,
+            runner=lambda plan: (_ for _ in ()).throw(RuntimeError("temporary failure")),
+        )
+        first = executor.execute_next(approval_reference="human-approved", max_attempts=2)
+        self.assertEqual(first["status"], "queued")
+        second = executor.execute_next(approval_reference="human-approved", max_attempts=2)
+        self.assertEqual(second["status"], "dead_letter")
+        self.assertEqual(second["job"]["attempt_count"], 2)
+
+    def test_lease_expiry_recovery_requeues_or_dead_letters(self):
+        executor = ScientificRevalidationExecutor(
+            queue=self.queue, runner=lambda plan: {"ok": True},
+        )
+        job = executor.claim_next(approval_reference="human-approved", lease_seconds=5, max_attempts=2)
+        with sqlite3.connect(self.queue.database) as db:
+            db.execute(
+                "UPDATE scientific_revalidation_jobs SET lease_expires_at='2000-01-01T00:00:00+00:00' WHERE job_id=?",
+                (job["job_id"],),
+            )
+        reclaimed = executor.claim_next(approval_reference="human-approved", lease_seconds=5, max_attempts=2)
+        self.assertEqual(reclaimed["job_id"], job["job_id"])
+        self.assertEqual(reclaimed["attempt_count"], 2)
+
+    def test_stale_worker_cannot_complete_reclaimed_job(self):
+        executor = ScientificRevalidationExecutor(
+            queue=self.queue, runner=lambda plan: {"ok": True},
+        )
+        old = executor.claim_next(approval_reference="human-approved", lease_seconds=5, max_attempts=2)
+        with sqlite3.connect(self.queue.database) as db:
+            db.execute(
+                "UPDATE scientific_revalidation_jobs SET lease_expires_at='2000-01-01T00:00:00+00:00' WHERE job_id=?",
+                (old["job_id"],),
+            )
+        new = executor.claim_next(approval_reference="human-approved", lease_seconds=5, max_attempts=2)
+        with self.assertRaises(PermissionError):
+            executor._finish(
+                old, status="completed", event="completed",
+                reason="stale_worker", result={"ok": True},
+            )
+        self.assertNotEqual(old["lease_owner"], new["lease_owner"])
+
+    def test_empty_queue_returns_none(self):
+        executor = ScientificRevalidationExecutor(
+            queue=self.queue, runner=lambda plan: {"ok": True},
+        )
+        executor.execute_next(approval_reference="human-approved")
+        self.assertIsNone(executor.execute_next(approval_reference="human-approved"))
+
+
+if __name__ == "__main__":
+    unittest.main()
