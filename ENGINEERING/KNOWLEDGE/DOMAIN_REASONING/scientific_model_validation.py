@@ -156,6 +156,8 @@ def validate_scientific_model(model: Mapping[str, Any]) -> dict[str, Any]:
         results.append({
             "record_id": identifier,
             "record_type": kind,
+            "lhs": lhs,
+            "rhs": rhs,
             "produces": produces,
             "dependencies": sorted(names),
             "validation": evaluation,
