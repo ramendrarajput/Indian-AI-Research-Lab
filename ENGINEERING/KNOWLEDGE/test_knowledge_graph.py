@@ -72,6 +72,42 @@ class TestSQLiteKnowledgeGraph(unittest.TestCase):
                 self.now, datetime(2000, 1, 1, tzinfo=timezone.utc),
             )
 
+    def test_bounded_traversal_respects_depth_node_limit_and_cycles(self):
+        self.graph.add_concept(KnowledgeConcept(
+            "math:number", "mathematics", "concept", "Number",
+        ))
+        self.graph.add_relation(KnowledgeRelation(
+            "rel-physics-biology", "physics:mass", "related_to",
+            "biology:cell", "src-1",
+        ))
+        self.graph.add_relation(KnowledgeRelation(
+            "rel-biology-math", "biology:cell", "related_to",
+            "math:number", "src-1",
+        ))
+        self.graph.add_relation(KnowledgeRelation(
+            "rel-math-physics", "math:number", "related_to",
+            "physics:mass", "src-1",
+        ))
+
+        shallow = self.graph.bounded_traversal("physics:mass", max_depth=1)
+        self.assertEqual(
+            [(item["concept"]["concept_id"], item["depth"]) for item in shallow],
+            [("physics:mass", 0), ("biology:cell", 1)],
+        )
+        bounded = self.graph.bounded_traversal(
+            "physics:mass", max_depth=8, max_nodes=2
+        )
+        self.assertEqual(len(bounded), 2)
+        self.assertEqual(bounded[1]["via_relation"]["relation_id"], "rel-physics-biology")
+
+    def test_bounded_traversal_rejects_invalid_limits_and_unknown_root(self):
+        with self.assertRaises(ValueError):
+            self.graph.bounded_traversal("physics:mass", max_depth=9)
+        with self.assertRaises(ValueError):
+            self.graph.bounded_traversal("physics:mass", max_nodes=0)
+        with self.assertRaises(KeyError):
+            self.graph.bounded_traversal("missing:concept")
+
     def test_source_requires_sha256_digest(self):
         with self.assertRaises(ValueError):
             KnowledgeSource(
