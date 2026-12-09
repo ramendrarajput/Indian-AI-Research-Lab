@@ -1,6 +1,6 @@
-# BRAHMA M5 — Universal Knowledge System Foundation
+# BRAHMA — Universal Knowledge Architecture
 
-**Status:** Initial implementation committed; CI verification required.  
+**Status:** Initial SQLite graph and bounded traversal implementation committed; CI verification required.\n**Roadmap alignment:** This is a cross-cutting Knowledge workstream, not M5. The repository roadmap reserves M5 for Universal Agent.  
 **Scope:** Typed concepts, typed relations, source provenance, temporal validity, and a replaceable SQLite-backed graph store.
 
 ## 1. Boundary with existing systems
@@ -26,7 +26,7 @@ KnowledgeRelation represents a directed subject–predicate–object assertion a
 
 SQLiteKnowledgeGraph provides source, concept, and relation tables; foreign-key enforcement; parameterized SQL; indexes for domain and relation traversal; timezone-aware timestamps; confidence and validity-window validation.
 
-The current implementation supports basic concept lookup, domain listing, and outgoing relation queries. It does not yet implement graph traversal, inference, entity resolution, conflict resolution, vector search, or distributed storage.
+The current implementation supports basic concept lookup, domain listing, outgoing relation queries, and deterministic breadth-first traversal with hard depth/node limits and cycle detection. Traversal is retrieval only; it does not perform inference. Entity resolution, conflict resolution, vector search, and distributed storage remain out of scope.
 
 ## 4. Trust and security boundary
 
@@ -36,7 +36,7 @@ Before production use, graph operations must be exposed through a Runtime-owned,
 
 ## 5. Initial tests
 
-test_knowledge_graph.py covers valid source-backed relations, foreign-key rejection for missing sources, domain-scoped concept queries and JSON attributes, confidence and temporal-window validation, and source digest validation.
+test_knowledge_graph.py covers valid source-backed relations, foreign-key rejection for missing sources, domain-scoped concept queries and JSON attributes, confidence and temporal-window validation, source digest validation, bounded traversal limits, cycle handling, and invalid roots.
 
 ## 6. Next milestones
 
