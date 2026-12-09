@@ -43,10 +43,22 @@ class PhysicalQuantity:
 
     @property
     def dimension(self) -> Dimension:
-        try:
-            return _UNIT_DIMENSIONS[self.unit]
-        except KeyError as exc:
-            raise ValueError(f"unsupported unit: {self.unit}") from exc
+        return _parse_dimension(self.unit)
+
+
+def _parse_dimension(unit: str) -> Dimension:
+    if unit == "1":
+        return _ZERO
+    result = [Fraction(0)] * 7
+    for token in unit.split("*"):
+        symbol, separator, exponent_text = token.partition("^")
+        base = _UNIT_DIMENSIONS.get(symbol)
+        if base is None:
+            raise ValueError(f"unsupported unit: {symbol}")
+        exponent = Fraction(exponent_text) if separator else Fraction(1)
+        for index, power in enumerate(base):
+            result[index] += power * exponent
+    return tuple(result)
 
 
 def quantity(value: int | float | str | Fraction, unit: str) -> PhysicalQuantity:
