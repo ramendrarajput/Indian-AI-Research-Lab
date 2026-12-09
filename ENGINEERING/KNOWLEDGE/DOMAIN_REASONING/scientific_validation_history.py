@@ -101,9 +101,10 @@ class SQLiteScientificValidationHistory:
                 (event_id,),
             ).fetchone()
             if existing:
-                expected = (model_id, timestamp, status, report_digest)
-                if tuple(existing[:4]) != expected:
-                    raise ValueError("event_id already exists with different content")
+                expected = (model_id, status, report_digest)
+                if (existing[0], existing[2], existing[3]) != expected:
+                    raise ValueError("event_id already exists with different report content")
+                # Idempotent retry: preserve the first committed timestamp and chain link.
                 return self._row_event(connection, event_id)
 
             previous = connection.execute(
