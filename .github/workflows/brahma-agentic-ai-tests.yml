@@ -188,3 +188,7 @@ jobs:
       - name: Run Universal Knowledge Graph contract tests
         run: |
           python -m unittest -v ENGINEERING.KNOWLEDGE.test_knowledge_graph
+
+      - name: Run Universal Knowledge evidence model tests
+        run: |
+          python -m unittest -v ENGINEERING.KNOWLEDGE.test_knowledge_model
