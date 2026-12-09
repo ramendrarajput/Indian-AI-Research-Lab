@@ -24,6 +24,13 @@ class FakeKnowledgeGraph:
         self.calls.append(("evidence_context", start_concept_id, max_depth, max_nodes))
         return {"start_concept_id": start_concept_id, "items": [], "inference_performed": False}
 
+    def evidence_report(self, subject_id):
+        self.calls.append(("evidence_report", subject_id))
+        return {"subject_id": subject_id, "items": [
+            {"evidence_id": "e1", "source_id": "s1", "stance": "supports", "trust_level": "verified"},
+            {"evidence_id": "e2", "source_id": "s2", "stance": "refutes", "trust_level": "verified"},
+        ]}
+
 
 class AuthorizedKnowledgeGatewayTests(unittest.TestCase):
     def setUp(self):
@@ -100,6 +107,24 @@ class AuthorizedKnowledgeGatewayTests(unittest.TestCase):
         self.assertEqual(self.decisions[0]["action"], "knowledge.evidence_context.read")
         self.assertEqual(self.audit[0].action, "knowledge.evidence_context.read")
         self.assertEqual(self.graph.calls, [("evidence_context", "c-1", 2, 10)])
+
+    def test_conflict_analysis_requires_distinct_sael_permission(self):
+        result = self.gateway.analyze_evidence_conflicts(
+            "claim-1", principal_id="runtime:agent-1"
+        )
+        self.assertEqual(result["conflict_type"], "cross_source_disagreement")
+        self.assertEqual(self.decisions[0]["action"], "knowledge.evidence.conflict_analyze")
+        self.assertEqual(self.audit[0].action, "knowledge.evidence.conflict_analyze")
+        self.assertEqual(self.graph.calls, [("evidence_report", "claim-1")])
+
+    def test_denied_conflict_analysis_never_reaches_backend(self):
+        gateway = AuthorizedKnowledgeGateway(
+            knowledge_graph=self.graph, authorizer=lambda **_: False,
+            audit_sink=self.audit.append,
+        )
+        with self.assertRaises(PermissionError):
+            gateway.analyze_evidence_conflicts("claim-1", principal_id="runtime:agent-1")
+        self.assertEqual(self.graph.calls, [])
 
     def test_denied_evidence_context_never_reaches_backend(self):
         gateway = AuthorizedKnowledgeGateway(
