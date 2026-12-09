@@ -226,3 +226,5 @@ jobs:
 
       - name: Run safe mathematical expression tests
         run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_mathematical_expression
+      - name: Run deterministic equation validation tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_equation_validation
