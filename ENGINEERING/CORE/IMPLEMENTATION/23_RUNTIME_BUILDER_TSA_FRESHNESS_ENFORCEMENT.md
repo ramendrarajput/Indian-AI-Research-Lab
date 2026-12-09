@@ -80,3 +80,12 @@ The flag defaults to `False` for compatibility. This is an explicit deployment
 policy choice: a deployment must opt in and supply the complete trust
 composition; merely using an OIDC or signed-session protected bootstrap does
 not implicitly enable TSA freshness enforcement.
+
+## Provider-to-BootManager contract test
+
+The OIDC bootstrap integration suite also verifies that the dictionary returned by
+`ProtectedRuntimeBootstrapProvider` can be passed directly to
+`BootManager(**contract)`, preserving object identity for the injected checkpoint
+and TSA trust dependencies and retaining `require_checkpoint_freshness=True`.
+This validates configuration composition; it does not substitute for a full
+live Runtime boot with production checkpoint storage and an operational TSA.
