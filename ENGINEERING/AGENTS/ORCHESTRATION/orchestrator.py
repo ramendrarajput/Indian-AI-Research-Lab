@@ -146,7 +146,12 @@ class Orchestrator:
         objective: Any,
     ) -> None:
         """Initialize a new orchestration session."""
+        # Preserve the Runtime-owned SAEL facade across working-state reset.
+        # clear() intentionally drops it; initialization must rebind the same
+        # trusted reference rather than silently disabling Agent knowledge access.
+        knowledge_gateway = self.context.knowledge_gateway
         self.context.clear()
+        self.context.knowledge_gateway = knowledge_gateway
         self.context.observation = observation
         self.context.objective = objective
         self.state.transition_to(
