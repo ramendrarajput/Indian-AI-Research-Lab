@@ -1,0 +1,228 @@
+"""Project BRAHMA M5: source-backed, domain-neutral knowledge graph.
+
+This module is deliberately separate from MemoryEngine:
+- Memory preserves records and experiences.
+- KnowledgeGraph stores typed entities and claims with provenance.
+- Reasoners consume graph queries; this module does not perform inference.
+
+The initial backend is SQLite so the contract is executable without adding a
+new service dependency. All writes are parameterized and transactions are
+committed atomically.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterable
+
+
+def _required_text(value: str, field: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} must be a non-empty string.")
+    return value.strip()
+
+
+def _utc_iso(value: datetime) -> str:
+    if not isinstance(value, datetime) or value.tzinfo is None:
+        raise ValueError("timestamps must be timezone-aware.")
+    return value.astimezone(timezone.utc).isoformat()
+
+
+@dataclass(frozen=True, slots=True)
+class KnowledgeSource:
+    source_id: str
+    source_type: str
+    uri: str
+    title: str
+    content_hash: str
+    observed_at: datetime
+    trust_level: str = "unverified"
+
+    def __post_init__(self) -> None:
+        for name in ("source_id", "source_type", "uri", "title", "content_hash", "trust_level"):
+            object.__setattr__(self, name, _required_text(getattr(self, name), name))
+        if len(self.content_hash) != 64:
+            raise ValueError("content_hash must be a SHA-256 hex digest.")
+        try:
+            int(self.content_hash, 16)
+        except ValueError as exc:
+            raise ValueError("content_hash must be hexadecimal.") from exc
+        _utc_iso(self.observed_at)
+
+
+@dataclass(frozen=True, slots=True)
+class KnowledgeConcept:
+    concept_id: str
+    domain: str
+    concept_type: str
+    label: str
+    description: str = ""
+    attributes: dict | None = None
+
+    def __post_init__(self) -> None:
+        for name in ("concept_id", "domain", "concept_type", "label"):
+            object.__setattr__(self, name, _required_text(getattr(self, name), name))
+        if self.attributes is not None and not isinstance(self.attributes, dict):
+            raise TypeError("attributes must be a dictionary or None.")
+
+
+@dataclass(frozen=True, slots=True)
+class KnowledgeRelation:
+    relation_id: str
+    subject_id: str
+    predicate: str
+    object_id: str
+    source_id: str
+    confidence: float = 1.0
+    valid_from: datetime | None = None
+    valid_until: datetime | None = None
+
+    def __post_init__(self) -> None:
+        for name in ("relation_id", "subject_id", "predicate", "object_id", "source_id"):
+            object.__setattr__(self, name, _required_text(getattr(self, name), name))
+        if isinstance(self.confidence, bool) or not isinstance(self.confidence, (int, float)) or not 0.0 <= self.confidence <= 1.0:
+            raise ValueError("confidence must be between 0 and 1.")
+        if self.valid_from is not None:
+            _utc_iso(self.valid_from)
+        if self.valid_until is not None:
+            _utc_iso(self.valid_until)
+        if self.valid_from and self.valid_until and self.valid_until < self.valid_from:
+            raise ValueError("valid_until cannot precede valid_from.")
+
+
+class SQLiteKnowledgeGraph:
+    """Persistent graph with explicit source provenance for every relation."""
+
+    def __init__(self, database: str | Path = "knowledge_graph.db") -> None:
+        self.database = str(database)
+        self._connection = sqlite3.connect(self.database, timeout=10.0)
+        self._connection.row_factory = sqlite3.Row
+        self._connection.execute("PRAGMA foreign_keys = ON")
+        self._connection.execute("PRAGMA busy_timeout = 10000")
+        self._create_schema()
+
+    def _create_schema(self) -> None:
+        with self._connection:
+            self._connection.executescript("""
+                CREATE TABLE IF NOT EXISTS knowledge_sources (
+                    source_id TEXT PRIMARY KEY,
+                    source_type TEXT NOT NULL,
+                    uri TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    content_hash TEXT NOT NULL,
+                    observed_at TEXT NOT NULL,
+                    trust_level TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS knowledge_concepts (
+                    concept_id TEXT PRIMARY KEY,
+                    domain TEXT NOT NULL,
+                    concept_type TEXT NOT NULL,
+                    label TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    attributes_json TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_concepts_domain_type
+                    ON knowledge_concepts(domain, concept_type);
+                CREATE TABLE IF NOT EXISTS knowledge_relations (
+                    relation_id TEXT PRIMARY KEY,
+                    subject_id TEXT NOT NULL REFERENCES knowledge_concepts(concept_id),
+                    predicate TEXT NOT NULL,
+                    object_id TEXT NOT NULL REFERENCES knowledge_concepts(concept_id),
+                    source_id TEXT NOT NULL REFERENCES knowledge_sources(source_id),
+                    confidence REAL NOT NULL CHECK(confidence >= 0 AND confidence <= 1),
+                    valid_from TEXT,
+                    valid_until TEXT,
+                    CHECK(valid_until IS NULL OR valid_from IS NULL OR valid_until >= valid_from)
+                );
+                CREATE INDEX IF NOT EXISTS idx_relations_subject
+                    ON knowledge_relations(subject_id, predicate);
+                CREATE INDEX IF NOT EXISTS idx_relations_object
+                    ON knowledge_relations(object_id, predicate);
+            """)
+
+    def add_source(self, source: KnowledgeSource) -> None:
+        if not isinstance(source, KnowledgeSource):
+            raise TypeError("source must be a KnowledgeSource.")
+        with self._connection:
+            self._connection.execute("""
+                INSERT INTO knowledge_sources
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(source_id) DO UPDATE SET
+                    source_type=excluded.source_type, uri=excluded.uri,
+                    title=excluded.title, content_hash=excluded.content_hash,
+                    observed_at=excluded.observed_at, trust_level=excluded.trust_level
+            """, (source.source_id, source.source_type, source.uri, source.title,
+                  source.content_hash, _utc_iso(source.observed_at), source.trust_level))
+
+    def add_concept(self, concept: KnowledgeConcept) -> None:
+        if not isinstance(concept, KnowledgeConcept):
+            raise TypeError("concept must be a KnowledgeConcept.")
+        with self._connection:
+            self._connection.execute("""
+                INSERT INTO knowledge_concepts VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(concept_id) DO UPDATE SET
+                    domain=excluded.domain, concept_type=excluded.concept_type,
+                    label=excluded.label, description=excluded.description,
+                    attributes_json=excluded.attributes_json
+            """, (concept.concept_id, concept.domain, concept.concept_type,
+                  concept.label, concept.description,
+                  json.dumps(concept.attributes or {}, sort_keys=True, ensure_ascii=False)))
+
+    def add_relation(self, relation: KnowledgeRelation) -> None:
+        if not isinstance(relation, KnowledgeRelation):
+            raise TypeError("relation must be a KnowledgeRelation.")
+        with self._connection:
+            self._connection.execute("""
+                INSERT INTO knowledge_relations VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (relation.relation_id, relation.subject_id, relation.predicate,
+                  relation.object_id, relation.source_id, float(relation.confidence),
+                  _utc_iso(relation.valid_from) if relation.valid_from else None,
+                  _utc_iso(relation.valid_until) if relation.valid_until else None))
+
+    def get_concept(self, concept_id: str) -> dict | None:
+        row = self._connection.execute(
+            "SELECT * FROM knowledge_concepts WHERE concept_id=?", (concept_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        result = dict(row)
+        result["attributes"] = json.loads(result.pop("attributes_json"))
+        return result
+
+    def relations_from(self, concept_id: str, predicate: str | None = None) -> list[dict]:
+        if predicate is None:
+            rows = self._connection.execute(
+                "SELECT * FROM knowledge_relations WHERE subject_id=? ORDER BY relation_id",
+                (concept_id,),
+            ).fetchall()
+        else:
+            rows = self._connection.execute(
+                "SELECT * FROM knowledge_relations WHERE subject_id=? AND predicate=? ORDER BY relation_id",
+                (concept_id, predicate),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def concepts_in_domain(self, domain: str) -> list[dict]:
+        rows = self._connection.execute(
+            "SELECT * FROM knowledge_concepts WHERE domain=? ORDER BY concept_id",
+            (_required_text(domain, "domain"),),
+        ).fetchall()
+        results = []
+        for row in rows:
+            item = dict(row)
+            item["attributes"] = json.loads(item.pop("attributes_json"))
+            results.append(item)
+        return results
+
+    def close(self) -> None:
+        self._connection.close()
+
+    def __enter__(self) -> "SQLiteKnowledgeGraph":
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback) -> None:
+        self.close()
