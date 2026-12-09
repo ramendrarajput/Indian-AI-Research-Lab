@@ -76,3 +76,15 @@ Run tests:
 ```bash
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_diagnostics
 ```
+
+## Scientific model validation orchestrator
+
+`scientific_model_orchestrator.py` coordinates the scientific model contract validator, standalone equality-constraint conflict analyzer, and unified diagnostics reporter. It preserves each stage's result and status in one report. A contract validation failure stops subsequent stages; later-stage errors are recorded and prevent a clean overall status.
+
+Overall statuses are `validation_failed`, `pipeline_failed`, `validation_findings`, and `validated_for_supplied_values`. The last status means only that configured checks found no issue for the supplied values. It does not establish physical truth or symbolic satisfiability.
+
+Run tests:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_orchestrator
+```
