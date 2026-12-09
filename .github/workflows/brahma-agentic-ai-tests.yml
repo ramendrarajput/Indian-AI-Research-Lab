@@ -243,3 +243,6 @@ jobs:
 
       - name: Run scientific model provenance tests
         run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_provenance
+
+      - name: Run scientific evidence freshness tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_evidence_freshness
