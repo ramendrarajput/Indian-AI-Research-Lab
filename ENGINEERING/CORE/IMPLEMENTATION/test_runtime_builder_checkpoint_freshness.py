@@ -258,5 +258,90 @@ class RuntimeBuilderCheckpointFreshnessTests(unittest.TestCase):
         registry.register.assert_not_called()
 
 
+    def test_real_builder_builds_runtime_and_registers_session_only_after_freshness(self):
+        builder = RuntimeBuilder()
+        registry = Mock()
+        registry.verify_integrity.return_value = None
+        checkpoint = Mock()
+        checkpoint.canonical_bytes.return_value = b"canonical-checkpoint"
+        checkpoint.signature = b"checkpoint-signature"
+        registry.verify_external_audit_checkpoint.return_value = checkpoint
+        freshness_verifier = Mock()
+        attestation = CheckpointTimestampAttestation(
+            authority_id="trusted-tsa",
+            checkpoint_hash="a" * 64,
+            timestamp=1_800_000_000,
+            nonce="full-builder-success",
+        )
+        provider = lambda received: (attestation, b"tsa-signature")
+        tsa_registry = Mock()
+        tsa_registry.verify_integrity.return_value = None
+        nonce_store = Mock()
+        nonce_store.consume.return_value = True
+
+        def bind(context, **kwargs):
+            context.session_registry = registry
+
+        with patch.object(builder, "_bind_authority_storage", side_effect=bind):
+            runtime = builder.build(
+                session_registry=registry,
+                session_lease=object(),
+                session_signature=b"lease-signature",
+                authenticated_principal=object(),
+                audit_checkpoint_store=object(),
+                audit_checkpoint_verifier=Mock(),
+                checkpoint_freshness_verifier=freshness_verifier,
+                timestamp_attestation_provider=provider,
+                tsa_key_registry=tsa_registry,
+                timestamp_nonce_replay_store=nonce_store,
+            )
+
+        self.assertIsNotNone(runtime.runtime_kernel)
+        freshness_verifier.verify.assert_called_once()
+        registry.register.assert_called_once_with(
+            unittest.mock.ANY, unittest.mock.ANY
+        )
+
+    def test_real_builder_does_not_register_session_when_pre_activation_freshness_fails(self):
+        builder = RuntimeBuilder()
+        registry = Mock()
+        registry.verify_integrity.return_value = None
+        checkpoint = Mock()
+        checkpoint.canonical_bytes.return_value = b"canonical-checkpoint"
+        checkpoint.signature = b"checkpoint-signature"
+        registry.verify_external_audit_checkpoint.return_value = checkpoint
+        freshness_verifier = Mock()
+        freshness_verifier.verify.side_effect = ValueError("TSA freshness rejected")
+        attestation = CheckpointTimestampAttestation(
+            authority_id="trusted-tsa",
+            checkpoint_hash="a" * 64,
+            timestamp=1_800_000_000,
+            nonce="full-builder-rejected",
+        )
+        tsa_registry = Mock()
+        tsa_registry.verify_integrity.return_value = None
+
+        def bind(context, **kwargs):
+            context.session_registry = registry
+
+        with patch.object(builder, "_bind_authority_storage", side_effect=bind):
+            with self.assertRaisesRegex(ValueError, "TSA freshness rejected"):
+                builder.build(
+                    session_registry=registry,
+                    session_lease=object(),
+                    session_signature=b"lease-signature",
+                    authenticated_principal=object(),
+                    audit_checkpoint_store=object(),
+                    audit_checkpoint_verifier=Mock(),
+                    checkpoint_freshness_verifier=freshness_verifier,
+                    timestamp_attestation_provider=lambda _: (attestation, b"tsa-signature"),
+                    tsa_key_registry=tsa_registry,
+                    timestamp_nonce_replay_store=Mock(),
+                )
+
+        freshness_verifier.verify.assert_called_once()
+        registry.register.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
