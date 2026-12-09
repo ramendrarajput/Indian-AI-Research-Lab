@@ -1,4 +1,12 @@
+import hashlib
+import tempfile
 import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+from ENGINEERING.KNOWLEDGE.knowledge_graph import (
+    KnowledgeConcept, KnowledgeSource, SQLiteKnowledgeGraph,
+)
 
 from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.dimensional_analysis import quantity
 from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.scientific_model_orchestrator import (
@@ -55,6 +63,45 @@ class TestScientificModelOrchestrator(unittest.TestCase):
         })
         self.assertEqual(report["status"], "validation_findings")
         self.assertGreater(report["summary"]["diagnostic_count"], 0)
+
+    def test_optional_knowledge_graph_provenance_stage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            graph = SQLiteKnowledgeGraph(Path(directory) / "knowledge.db")
+            try:
+                graph.add_source(KnowledgeSource(
+                    source_id="source-1", source_type="paper",
+                    uri="https://example.invalid/paper", title="Paper",
+                    content_hash=hashlib.sha256(b"paper").hexdigest(),
+                    observed_at=datetime.now(timezone.utc),
+                ))
+                graph.add_concept(KnowledgeConcept(
+                    concept_id="claim-1", domain="physics",
+                    concept_type="claim", label="Claim",
+                ))
+                graph.add_evidence(
+                    evidence_id="evidence-1", subject_id="claim-1",
+                    source_id="source-1",
+                    excerpt_sha256=hashlib.sha256(b"excerpt").hexdigest(),
+                )
+                model = {
+                    "model_id": "provenance-model",
+                    "variables": {"x": quantity("2", "m")},
+                    "equations": [{"equation_id": "eq-1", "lhs": "x", "rhs": "x"}],
+                    "provenance": [{
+                        "record_id": "eq-1", "subject_id": "claim-1",
+                        "evidence_refs": [{
+                            "evidence_id": "evidence-1", "source_id": "source-1"
+                        }],
+                    }],
+                }
+                report = orchestrate_scientific_model_validation(
+                    model, knowledge_graph=graph
+                )
+                self.assertEqual(report["provenance"]["status"], "all_references_verified")
+                self.assertEqual(report["summary"]["provenance_status"], "all_references_verified")
+                self.assertEqual(report["status"], "validated_for_supplied_values")
+            finally:
+                graph.close()
 
     def test_non_mapping_input_is_rejected(self):
         with self.assertRaises(TypeError):
