@@ -267,3 +267,9 @@ jobs:
 
       - name: Run scientific model dependency impact tests
         run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_dependency_impact
+
+      - name: Run scientific revalidation queue tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_revalidation_queue
+
+      - name: Run Runtime SAEL revalidation queue integration tests
+        run: python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_scientific_revalidation_queue
