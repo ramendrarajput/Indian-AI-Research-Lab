@@ -309,7 +309,7 @@ class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
                 database=os.path.join(directory, "authority.sqlite3"),
                 signature_verifier=Ed25519SnapshotVerifier(control_public),
                 clock=lambda: now,
-                maximum_lifetime_seconds=600,
+                maximum_lifetime_seconds=900,
             )
             lease_issuer = RuntimeSessionLeaseIssuer(
                 issuer="brahma-test-control-plane",
@@ -318,7 +318,7 @@ class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
                     "sign": lambda self, payload: control_private.sign(payload),
                 })(),
                 clock=lambda: now,
-                maximum_lifetime_seconds=600,
+                maximum_lifetime_seconds=900,
             )
 
             tsa_root = ed25519.Ed25519PrivateKey.generate()
@@ -425,13 +425,13 @@ class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
                 database=os.path.join(directory, "authority.sqlite3"),
                 signature_verifier=Ed25519SnapshotVerifier(control_public),
                 clock=lambda: now,
-                maximum_lifetime_seconds=600,
+                maximum_lifetime_seconds=900,
             )
             lease_issuer = RuntimeSessionLeaseIssuer(
                 issuer="brahma-test-control-plane", registry=registry,
                 signer=type("Signer", (), {
                     "sign": lambda self, payload: control_private.sign(payload),
-                })(), clock=lambda: now, maximum_lifetime_seconds=600,
+                })(), clock=lambda: now, maximum_lifetime_seconds=900,
             )
             tsa_root = ed25519.Ed25519PrivateKey.generate()
             tsa_private = ed25519.Ed25519PrivateKey.generate()
