@@ -104,6 +104,7 @@ class RuntimeContext:
                 principal=principal,
                 action=request["action"],
                 resource=request["resource"],
+                approval_reference=request.get("approval_reference"),
             ))
 
         queue = SQLiteScientificRevalidationQueue(
