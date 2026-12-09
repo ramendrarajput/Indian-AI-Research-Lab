@@ -39,6 +39,13 @@ class TestScientificValidationHistory(unittest.TestCase):
         self.assertEqual(self.store.get_event("event-1")["status"],
                          "validated_for_supplied_values")
 
+    def test_same_event_id_and_report_is_idempotent_on_retry(self):
+        first = self.store.append_report(self.report(), event_id="retry-1",
+                                         recorded_at=self.when)
+        second = self.store.append_report(self.report(), event_id="retry-1")
+        self.assertEqual(first["event_hash"], second["event_hash"])
+        self.assertEqual(len(self.store.list_events("model-A")), 1)
+
     def test_rejects_duplicate_event_id_with_different_payload(self):
         self.store.append_report(self.report(), event_id="event-1",
                                  recorded_at=self.when)
