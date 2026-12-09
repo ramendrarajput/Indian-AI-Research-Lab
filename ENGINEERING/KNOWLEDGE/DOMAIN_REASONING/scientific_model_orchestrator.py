@@ -30,7 +30,7 @@ def orchestrate_scientific_model_validation(model: Mapping[str, Any]) -> dict[st
     def run_stage(name: str, operation: Any) -> Any:
         try:
             result = operation()
-        except (TypeError, ValueError, ZeroDivisionError, KeyError) as exc:
+        except Exception as exc:
             stages.append({
                 "stage": name,
                 "status": "failed",
