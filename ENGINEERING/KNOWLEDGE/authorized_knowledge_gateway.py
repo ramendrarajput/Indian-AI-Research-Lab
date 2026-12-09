@@ -162,6 +162,19 @@ class AuthorizedKnowledgeGateway:
             kwargs={"max_depth": max_depth, "max_nodes": max_nodes},
         )
 
+    def evidence_context(
+        self, start_concept_id: str, *, principal_id: str,
+        max_depth: int = 2, max_nodes: int = 100,
+    ) -> Any:
+        """Retrieve bounded concepts and their evidence under one SAEL action."""
+        return self._invoke(
+            "evidence_context", principal_id=principal_id,
+            action="knowledge.evidence_context.read",
+            resource=f"knowledge/concept/{start_concept_id}/evidence-context",
+            args=(start_concept_id,),
+            kwargs={"max_depth": max_depth, "max_nodes": max_nodes},
+        )
+
     def evidence_report(self, subject_id: str, *, principal_id: str) -> Any:
         return self._invoke(
             "evidence_report", principal_id=principal_id,
