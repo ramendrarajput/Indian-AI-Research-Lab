@@ -188,3 +188,16 @@ Test with:
 ```bash
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_dependency_impact
 ```
+
+## Durable SAEL-gated scientific revalidation queue
+
+`scientific_revalidation_queue.py` persists planned revalidation jobs in SQLite and appends an enqueue transition to a separate job-event journal. Enqueue and queue reads are authorized through an injected authorizer; the Runtime binding `RuntimeContext.bind_scientific_revalidation_queue()` supplies the exact authenticated Runtime Principal and Kernel SecurityManager. Enqueue validates that the impact plan explicitly states `execution_started=false` and that each job has `execution_authorized=false`.
+
+Jobs are ordered by dependency priority and model ID. Idempotency is scoped per `(idempotency_key, model_id)`; reusing a key with a different plan hash is rejected. Queue entries are plans only. This module does not claim an execution lease, transition jobs to running, schedule background work, or execute scientific models. A separate SAEL-authorized executor, concurrency/lease protocol, retry policy, and validation-history completion handler remain future work. The current event journal records enqueue transitions only; it is not yet a tamper-evident hash chain.
+
+Tests:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_revalidation_queue
+python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_scientific_revalidation_queue
+```
