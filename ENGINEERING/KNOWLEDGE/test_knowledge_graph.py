@@ -193,6 +193,8 @@ class TestSQLiteKnowledgeGraph(unittest.TestCase):
             stance="supports", created_at=self.now,
         )
         self.assertTrue(self.graph.verify_integrity()["ok"])
+        # Simulate out-of-band tampering by disabling the guard in this test DB.
+        self.graph._connection.execute("DROP TRIGGER trg_evidence_immutable_update")
         self.graph._connection.execute(
             "UPDATE knowledge_evidence SET excerpt_sha256='tampered' "
             "WHERE evidence_id='integrity-evidence'"
@@ -200,6 +202,28 @@ class TestSQLiteKnowledgeGraph(unittest.TestCase):
         report = self.graph.verify_integrity()
         self.assertFalse(report["ok"])
         self.assertIn("invalid_evidence_hash:integrity-evidence", report["errors"])
+
+    def test_database_guards_evidence_append_only_and_subject_integrity(self):
+        args = dict(
+            evidence_id="guarded", subject_id="physics:mass", source_id="src-1",
+            excerpt_sha256=hashlib.sha256(b"guarded").hexdigest(),
+            stance="supports", created_at=self.now,
+        )
+        self.graph.add_evidence(**args)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.graph._connection.execute(
+                "UPDATE knowledge_evidence SET stance='refutes' WHERE evidence_id='guarded'"
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.graph._connection.execute(
+                "DELETE FROM knowledge_evidence WHERE evidence_id='guarded'"
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.graph._connection.execute(
+                "INSERT INTO knowledge_evidence VALUES (?, ?, ?, ?, ?, ?, ?)",
+                ("bad-subject", "missing", "src-1", hashlib.sha256(b"x").hexdigest(),
+                 "supports", 1.0, self.now.isoformat()),
+            )
 
     def test_source_requires_sha256_digest(self):
         with self.assertRaises(ValueError):
