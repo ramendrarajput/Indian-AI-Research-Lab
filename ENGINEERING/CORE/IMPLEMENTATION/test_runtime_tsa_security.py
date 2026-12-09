@@ -1,5 +1,6 @@
 """Tests for TSA key lifecycle facade and remote PostgreSQL nonce store."""
 import os
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -145,6 +146,42 @@ class TsaSecurityTests(unittest.TestCase):
                 )
 
 
+
+
+    def test_legacy_schema_v1_compromise_record_survives_schema_migration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, tsa = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
+            database = Path(directory) / "tsa-legacy.sqlite3"
+            registry = TimestampAuthorityKeyRegistry(
+                database=database, root_public_key=raw_public(root),
+            )
+            key = TimestampAuthorityKey(
+                "tsa-primary", 1, raw_public(tsa), 10, 500, "REGISTER", 100,
+            )
+            registry.register(record=key, root_signature=root.sign(key.to_audit_record().canonical_bytes()))
+            legacy_payload = json.dumps({
+                "schema_version": 1, "authority_id": "tsa-primary",
+                "key_version": 1, "compromised_at": 140,
+                "reason_code": "LEGACY_COMPROMISE",
+            }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            legacy_signature = root.sign(legacy_payload)
+            with sqlite3.connect(database) as connection:
+                connection.execute(
+                    "INSERT INTO tsa_key_compromise_events "
+                    "(authority_id,key_version,compromised_at,reason_code,payload,root_signature) "
+                    "VALUES (?,?,?,?,?,?)",
+                    ("tsa-primary", 1, 140, "LEGACY_COMPROMISE",
+                     legacy_payload, legacy_signature),
+                )
+            migrated = TimestampAuthorityKeyRegistry(
+                database=database, root_public_key=raw_public(root),
+            )
+            migrated.verify_integrity()
+            with self.assertRaisesRegex(ValueError, "quarantined due to compromise"):
+                migrated.verify_attestation(
+                    authority_id="tsa-primary", version=1, signed_at=120,
+                    payload=b"historical", signature=tsa.sign(b"historical"),
+                )
 
     def test_compromise_default_rejects_all_historical_attestations(self):
         with tempfile.TemporaryDirectory() as directory:
