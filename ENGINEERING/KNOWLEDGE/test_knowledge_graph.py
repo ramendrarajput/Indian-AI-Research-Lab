@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 import hashlib
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -143,6 +144,62 @@ class TestSQLiteKnowledgeGraph(unittest.TestCase):
             self.graph.add_evidence(**{**args, "stance": "refutes"})
         with self.assertRaises(KeyError):
             self.graph.add_evidence(**{**args, "evidence_id": "unknown", "subject_id": "missing"})
+
+    def test_legacy_database_migrates_additively_and_preserves_rows(self):
+        legacy_path = Path(self.temp.name) / "legacy.db"
+        legacy = sqlite3.connect(legacy_path)
+        legacy.executescript("""
+            CREATE TABLE knowledge_sources (
+                source_id TEXT PRIMARY KEY, source_type TEXT NOT NULL,
+                uri TEXT NOT NULL, title TEXT NOT NULL, content_hash TEXT NOT NULL,
+                observed_at TEXT NOT NULL, trust_level TEXT NOT NULL
+            );
+            CREATE TABLE knowledge_concepts (
+                concept_id TEXT PRIMARY KEY, domain TEXT NOT NULL,
+                concept_type TEXT NOT NULL, label TEXT NOT NULL,
+                description TEXT NOT NULL, attributes_json TEXT NOT NULL
+            );
+            CREATE TABLE knowledge_relations (
+                relation_id TEXT PRIMARY KEY, subject_id TEXT NOT NULL,
+                predicate TEXT NOT NULL, object_id TEXT NOT NULL,
+                source_id TEXT NOT NULL, confidence REAL NOT NULL,
+                valid_from TEXT, valid_until TEXT
+            );
+            INSERT INTO knowledge_sources VALUES
+                ('legacy-source','paper','urn:legacy','Legacy',
+                 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                 '2026-01-01T00:00:00+00:00','reviewed');
+            INSERT INTO knowledge_concepts VALUES
+                ('legacy:concept','legacy','entity','Legacy concept','', '{}');
+        """)
+        legacy.close()
+        migrated = SQLiteKnowledgeGraph(legacy_path)
+        try:
+            self.assertIsNotNone(migrated.get_concept("legacy:concept"))
+            self.assertEqual(migrated._connection.execute(
+                "SELECT source_id FROM knowledge_sources"
+            ).fetchone()[0], "legacy-source")
+            self.assertEqual(migrated._connection.execute(
+                "PRAGMA user_version"
+            ).fetchone()[0], 1)
+            self.assertEqual(migrated.evidence_report("legacy:concept")["items"], [])
+        finally:
+            migrated.close()
+
+    def test_integrity_check_detects_tampered_evidence_hash(self):
+        self.graph.add_evidence(
+            evidence_id="integrity-evidence", subject_id="physics:mass",
+            source_id="src-1", excerpt_sha256=hashlib.sha256(b"valid").hexdigest(),
+            stance="supports", created_at=self.now,
+        )
+        self.assertTrue(self.graph.verify_integrity()["ok"])
+        self.graph._connection.execute(
+            "UPDATE knowledge_evidence SET excerpt_sha256='tampered' "
+            "WHERE evidence_id='integrity-evidence'"
+        )
+        report = self.graph.verify_integrity()
+        self.assertFalse(report["ok"])
+        self.assertIn("invalid_evidence_hash:integrity-evidence", report["errors"])
 
     def test_source_requires_sha256_digest(self):
         with self.assertRaises(ValueError):
