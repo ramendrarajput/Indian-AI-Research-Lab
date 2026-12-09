@@ -158,6 +158,26 @@ class SQLiteKnowledgeGraph:
                 );
                 CREATE INDEX IF NOT EXISTS idx_evidence_subject
                     ON knowledge_evidence(subject_id, stance, evidence_id);
+                CREATE TRIGGER IF NOT EXISTS trg_evidence_subject_insert
+                BEFORE INSERT ON knowledge_evidence
+                WHEN NOT EXISTS (
+                    SELECT 1 FROM knowledge_concepts WHERE concept_id=NEW.subject_id
+                    UNION ALL
+                    SELECT 1 FROM knowledge_relations WHERE relation_id=NEW.subject_id
+                )
+                BEGIN
+                    SELECT RAISE(ABORT, 'evidence subject must exist');
+                END;
+                CREATE TRIGGER IF NOT EXISTS trg_evidence_immutable_update
+                BEFORE UPDATE ON knowledge_evidence
+                BEGIN
+                    SELECT RAISE(ABORT, 'evidence records are append-only');
+                END;
+                CREATE TRIGGER IF NOT EXISTS trg_evidence_immutable_delete
+                BEFORE DELETE ON knowledge_evidence
+                BEGIN
+                    SELECT RAISE(ABORT, 'evidence records are append-only');
+                END;
             """)
 
     def add_source(self, source: KnowledgeSource) -> None:
