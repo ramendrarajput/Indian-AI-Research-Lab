@@ -206,6 +206,57 @@ class SQLiteKnowledgeGraph:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def bounded_traversal(
+        self,
+        start_concept_id: str,
+        *,
+        max_depth: int = 2,
+        max_nodes: int = 100,
+    ) -> list[dict]:
+        """Return a deterministic breadth-first traversal of outgoing edges.
+
+        The root is included at depth 0. Each discovered concept is returned
+        once, with the relation that first reached it. Both depth and node
+        count are hard limits; this method never performs inference.
+        """
+        start_concept_id = _required_text(start_concept_id, "start_concept_id")
+        if isinstance(max_depth, bool) or not isinstance(max_depth, int) or not 0 <= max_depth <= 8:
+            raise ValueError("max_depth must be an integer between 0 and 8.")
+        if isinstance(max_nodes, bool) or not isinstance(max_nodes, int) or not 1 <= max_nodes <= 500:
+            raise ValueError("max_nodes must be an integer between 1 and 500.")
+
+        root = self.get_concept(start_concept_id)
+        if root is None:
+            raise KeyError(f"Unknown start concept: {start_concept_id}")
+
+        results = [{"depth": 0, "concept": root, "via_relation": None}]
+        visited = {start_concept_id}
+        frontier = [(start_concept_id, 0)]
+
+        while frontier and len(results) < max_nodes:
+            concept_id, depth = frontier.pop(0)
+            if depth >= max_depth:
+                continue
+            for relation in self.relations_from(concept_id):
+                target_id = relation["object_id"]
+                if target_id in visited:
+                    continue
+                target = self.get_concept(target_id)
+                if target is None:
+                    # Foreign keys should make this impossible; fail closed if
+                    # the database was modified outside this repository API.
+                    raise RuntimeError(f"Knowledge relation points to missing concept: {target_id}")
+                visited.add(target_id)
+                results.append({
+                    "depth": depth + 1,
+                    "concept": target,
+                    "via_relation": relation,
+                })
+                if len(results) >= max_nodes:
+                    break
+                frontier.append((target_id, depth + 1))
+        return results
+
     def concepts_in_domain(self, domain: str) -> list[dict]:
         rows = self._connection.execute(
             "SELECT * FROM knowledge_concepts WHERE domain=? ORDER BY concept_id",
