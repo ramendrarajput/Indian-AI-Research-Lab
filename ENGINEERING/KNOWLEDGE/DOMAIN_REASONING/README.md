@@ -88,3 +88,18 @@ Run tests:
 ```bash
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_orchestrator
 ```
+
+## Scientific model provenance and evidence binding
+
+`scientific_model_provenance.py` binds each declared equation or constraint record to a stable Knowledge Graph subject and one or more evidence/source ID pairs. It verifies that the exact pair exists in the source-linked evidence report and includes the graph's deterministic evidence assessment. Missing model-record bindings, dangling or mismatched references, and disputed support/refute evidence are surfaced as findings.
+
+This is provenance-link verification, not source authenticity verification, scientific claim validation, or truth adjudication. Trust labels and evidence confidence remain descriptive metadata; disputed evidence is never automatically resolved.
+
+The validation orchestrator accepts an optional `knowledge_graph` argument. When supplied, provenance binding runs as an additional stage and is included in the unified report. Without it, existing orchestrator behavior remains backward-compatible and the report marks provenance as `not_configured`.
+
+Run tests:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_provenance
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_orchestrator
+```
