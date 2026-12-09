@@ -38,3 +38,17 @@ Run tests:
 ```bash
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_validation
 ```
+
+## Scientific model dependency and constraint analysis
+
+The scientific model validator supports optional equation `produces` declarations. When present, the declared output must be a known variable and the equation LHS must be exactly that variable. RHS references become input dependencies. Duplicate producers are rejected.
+
+The validator derives an equation dependency graph, a deterministic topological order for acyclic graphs, detected dependency cycles, and a variable-to-consumer impact map. A cycle changes the overall model status to `dependency_cycle`; it is not silently treated as an ordinary numerical mismatch. Models without explicit producer declarations retain their expression-reference map but cannot infer producer-to-consumer edges.
+
+Constraints remain equality checks over supplied values. The graph describes declared data dependencies, not causality. Symbolic constraint solving, inequality constraints, and empirical validation remain out of scope.
+
+Run tests:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_validation
+```
