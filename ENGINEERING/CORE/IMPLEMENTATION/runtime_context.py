@@ -211,6 +211,43 @@ class RuntimeContext:
         self.register("knowledge_access_audit_store", audit_store)
         return facade
 
+    def bind_scientific_validation_history_access(
+        self, *, history: Any, principal: Any,
+        audit_database: str | Path = "scientific_validation_history_access_audit.db",
+    ) -> Any:
+        """Bind validation history behind the trusted Runtime Principal and SAEL."""
+        from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
+            AuthorizationRequest, Principal,
+        )
+        from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.scientific_validation_history_gateway import (
+            AuthorizedScientificValidationHistory,
+            SQLiteScientificHistoryAccessAuditStore,
+        )
+
+        trusted_principal = self.authenticated_principal
+        if not isinstance(principal, Principal) or not principal.authenticated:
+            raise PermissionError("Scientific history access requires an authenticated Principal.")
+        if trusted_principal is not principal:
+            raise PermissionError("Scientific history principal must be the exact authenticated Runtime Principal.")
+        if self.security_manager is None or self.security_manager.health() != "healthy":
+            raise RuntimeError("Kernel SecurityManager must be healthy before scientific history binding.")
+
+        def authorize(**request: Any) -> Any:
+            if request.get("principal_id") != principal.principal_id:
+                raise PermissionError("Requested principal does not match Runtime principal.")
+            return self.security_manager.authorize(AuthorizationRequest(
+                principal=principal, action=request["action"], resource=request["resource"],
+            ))
+
+        audit_store = SQLiteScientificHistoryAccessAuditStore(audit_database)
+        facade = AuthorizedScientificValidationHistory(
+            history=history, principal_id=principal.principal_id,
+            authorizer=authorize, audit_sink=audit_store,
+        )
+        self.register("scientific_validation_history_gateway", facade)
+        self.register("scientific_validation_history_access_audit_store", audit_store)
+        return facade
+
     def clear(self) -> None:
         self.state.clear()
         self.shared_objects.clear()
