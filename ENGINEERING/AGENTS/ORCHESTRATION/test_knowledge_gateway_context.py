@@ -17,6 +17,17 @@ class KnowledgeGatewayContextTests(unittest.TestCase):
         context.clear()
         self.assertIsNone(context.knowledge_gateway)
 
+    def test_orchestrator_initialize_preserves_runtime_gateway(self):
+        from ENGINEERING.AGENTS.ORCHESTRATION.orchestrator import Orchestrator
+
+        orchestrator = Orchestrator()
+        facade = object()
+        orchestrator.context.knowledge_gateway = facade
+        orchestrator.initialize(observation="observation", objective="objective")
+        self.assertIs(orchestrator.context.knowledge_gateway, facade)
+        self.assertEqual(orchestrator.context.observation, "observation")
+        self.assertEqual(orchestrator.context.objective, "objective")
+
 
 if __name__ == "__main__":
     unittest.main()
