@@ -16,7 +16,8 @@ from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.scientific_model_diagnostics import 
 
 
 def orchestrate_scientific_model_validation(
-    model: Mapping[str, Any], *, knowledge_graph: Any | None = None
+    model: Mapping[str, Any], *, knowledge_graph: Any | None = None,
+    evidence_max_age: Any = None, source_contents: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run model validation, explicit constraint analysis and diagnostics.
 
@@ -68,6 +69,7 @@ def orchestrate_scientific_model_validation(
         lambda: diagnose_scientific_model(model),
     )
     provenance = None
+    freshness = None
     if knowledge_graph is not None:
         from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.scientific_model_provenance import (
             bind_scientific_model_provenance,
@@ -76,6 +78,17 @@ def orchestrate_scientific_model_validation(
             "scientific_model_provenance",
             lambda: bind_scientific_model_provenance(model, knowledge_graph),
         )
+        from datetime import timedelta
+        from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.scientific_evidence_freshness import (
+            assess_scientific_evidence_freshness,
+        )
+        max_age = evidence_max_age if evidence_max_age is not None else timedelta(days=365)
+        freshness = run_stage(
+            "scientific_evidence_freshness",
+            lambda: assess_scientific_evidence_freshness(
+                model, knowledge_graph, max_age=max_age, source_contents=source_contents
+            ),
+        )
 
     failed_stages = [stage["stage"] for stage in stages if stage["status"] == "failed"]
     has_model_findings = (
@@ -83,6 +96,7 @@ def orchestrate_scientific_model_validation(
         or (diagnostics is not None and diagnostics["diagnostic_count"] > 0)
         or (constraint_analysis is not None and constraint_analysis["conflict_count"] > 0)
         or (provenance is not None and provenance["status"] != "all_references_verified")
+        or (freshness is not None and freshness["status"] != "evidence_fresh_for_policy")
     )
     if failed_stages:
         status = "pipeline_failed"
@@ -101,6 +115,7 @@ def orchestrate_scientific_model_validation(
         "constraint_analysis": constraint_analysis,
         "diagnostics": diagnostics,
         "provenance": provenance,
+        "evidence_freshness": freshness,
         "summary": {
             "equation_and_constraint_records": validation["record_count"],
             "failed_record_ids": validation["failed_record_ids"],
@@ -111,6 +126,7 @@ def orchestrate_scientific_model_validation(
                 diagnostics["diagnostic_count"] if diagnostics is not None else None
             ),
             "provenance_status": provenance["status"] if provenance is not None else "not_configured",
+            "evidence_freshness_status": freshness["status"] if freshness is not None else "not_configured",
         },
         "physical_truth_determined": False,
         "symbolic_satisfiability_proven": False,
