@@ -9,6 +9,9 @@ from ENGINEERING.KNOWLEDGE.knowledge_graph import (
 )
 
 from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.dimensional_analysis import quantity
+from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.scientific_validation_history import (
+    SQLiteScientificValidationHistory,
+)
 from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.scientific_model_orchestrator import (
     orchestrate_scientific_model_validation,
 )
@@ -112,6 +115,50 @@ class TestScientificModelOrchestrator(unittest.TestCase):
     def test_non_mapping_input_is_rejected(self):
         with self.assertRaises(TypeError):
             orchestrate_scientific_model_validation([])
+
+
+    def test_orchestrator_persists_completed_report_when_history_configured(self):
+        with tempfile.TemporaryDirectory() as directory:
+            history = SQLiteScientificValidationHistory(Path(directory) / "history.db")
+            report = orchestrate_scientific_model_validation({
+                "model_id": "persisted-model",
+                "variables": {"x": quantity("2", "m")},
+                "equations": [{"equation_id": "identity", "lhs": "x", "rhs": "x"}],
+            }, validation_history=history, history_event_id="run-001")
+            self.assertEqual(report["history_persistence"]["status"], "persisted")
+            self.assertEqual(report["stages"][-1]["stage"], "scientific_validation_history")
+            self.assertEqual(report["stages"][-1]["status"], "completed")
+            event = history.get_event("run-001")
+            self.assertEqual(event["report"]["status"], "validated_for_supplied_values")
+            self.assertTrue(history.verify_chain("persisted-model")["valid"])
+
+    def test_orchestrator_fails_closed_when_history_persistence_fails(self):
+        class BrokenHistory:
+            def append_report(self, report, *, event_id):
+                raise OSError("disk unavailable")
+
+        report = orchestrate_scientific_model_validation({
+            "model_id": "not-persisted",
+            "variables": {"x": quantity("2", "m")},
+            "equations": [{"equation_id": "identity", "lhs": "x", "rhs": "x"}],
+        }, validation_history=BrokenHistory(), history_event_id="run-fail")
+        self.assertEqual(report["status"], "pipeline_failed")
+        self.assertEqual(report["pipeline_status"], "failed")
+        self.assertEqual(report["history_persistence"]["status"], "failed")
+        self.assertEqual(report["stages"][-1]["stage"], "scientific_validation_history")
+        self.assertEqual(report["stages"][-1]["status"], "failed")
+
+    def test_orchestrator_persists_early_validation_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            history = SQLiteScientificValidationHistory(Path(directory) / "history.db")
+            report = orchestrate_scientific_model_validation({
+                "model_id": "invalid-persisted", "variables": {}, "equations": [],
+            }, validation_history=history, history_event_id="invalid-run")
+            self.assertEqual(report["status"], "validation_failed")
+            self.assertEqual(report["history_persistence"]["status"], "persisted")
+            self.assertEqual(history.get_event("invalid-run")["report"]["status"],
+                             "validation_failed")
+
 
 
 if __name__ == "__main__":
