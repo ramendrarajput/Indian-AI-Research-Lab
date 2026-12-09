@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any
+from uuid import uuid4
 
 from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.scientific_model_validation import (
     validate_scientific_model,
@@ -18,17 +19,57 @@ from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.scientific_model_diagnostics import 
 def orchestrate_scientific_model_validation(
     model: Mapping[str, Any], *, knowledge_graph: Any | None = None,
     evidence_max_age: Any = None, source_contents: Mapping[str, Any] | None = None,
+    validation_history: Any | None = None, history_event_id: str | None = None,
 ) -> dict[str, Any]:
-    """Run model validation, explicit constraint analysis and diagnostics.
+    """Run validation and optionally persist its report as an immutable event.
 
-    Each stage is isolated in the report. Any stage error makes the overall
-    pipeline fail closed; successful sub-stages are never presented as proof
-    that the full model is valid or physically true.
+    History persistence is opt-in. When configured, a persistence failure
+    changes the pipeline to failed: callers must not treat an unrecorded run
+    as a successfully completed auditable validation.
     """
     if not isinstance(model, Mapping):
         raise TypeError("model must be a mapping")
+    if validation_history is not None and not callable(
+        getattr(validation_history, "append_report", None)
+    ):
+        raise TypeError("validation_history must provide append_report(report, event_id=...)")
+    if history_event_id is not None and (
+        not isinstance(history_event_id, str) or not history_event_id.strip()
+    ):
+        raise ValueError("history_event_id must be a non-empty string")
 
     stages: list[dict[str, Any]] = []
+
+    def persist(report: dict[str, Any]) -> dict[str, Any]:
+        if validation_history is None:
+            return report
+        event_id = history_event_id or str(uuid4())
+        try:
+            event = validation_history.append_report(report, event_id=event_id)
+        except Exception as exc:
+            stages.append({
+                "stage": "scientific_validation_history",
+                "status": "failed",
+                "error_type": type(exc).__name__,
+                "error": str(exc),
+            })
+            report["status"] = "pipeline_failed"
+            report["pipeline_status"] = "failed"
+            report["failed_stages"] = list(report.get("failed_stages", [])) + [
+                "scientific_validation_history"
+            ]
+            report["history_persistence"] = {"status": "failed", "event_id": event_id}
+            report["stages"] = list(report.get("stages", [])) + stages
+            return report
+        stages.append({"stage": "scientific_validation_history", "status": "completed"})
+        report["history_persistence"] = {
+            "status": "persisted",
+            "event_id": event["event_id"],
+            "report_sha256": event["report_sha256"],
+            "event_hash": event["event_hash"],
+        }
+        report["stages"] = list(report.get("stages", [])) + stages
+        return report
 
     def run_stage(name: str, operation: Any) -> Any:
         try:
@@ -44,9 +85,11 @@ def orchestrate_scientific_model_validation(
         stages.append({"stage": name, "status": "completed"})
         return result
 
-    validation = run_stage("scientific_model_validation", lambda: validate_scientific_model(model))
+    validation = run_stage(
+        "scientific_model_validation", lambda: validate_scientific_model(model)
+    )
     if validation is None:
-        return {
+        report = {
             "model_id": model.get("model_id") if isinstance(model.get("model_id"), str) else None,
             "status": "validation_failed",
             "pipeline_status": "failed",
@@ -57,6 +100,7 @@ def orchestrate_scientific_model_validation(
             "diagnostics": None,
             "physical_truth_determined": False,
         }
+        return persist(report)
 
     constraint_analysis = run_stage(
         "constraint_conflict_analysis",
@@ -65,8 +109,7 @@ def orchestrate_scientific_model_validation(
         ),
     )
     diagnostics = run_stage(
-        "scientific_model_diagnostics",
-        lambda: diagnose_scientific_model(model),
+        "scientific_model_diagnostics", lambda: diagnose_scientific_model(model)
     )
     provenance = None
     freshness = None
@@ -105,7 +148,7 @@ def orchestrate_scientific_model_validation(
     else:
         status = "validated_for_supplied_values"
 
-    return {
+    report = {
         "model_id": validation["model_id"],
         "status": status,
         "pipeline_status": "failed" if failed_stages else "completed",
@@ -137,3 +180,4 @@ def orchestrate_scientific_model_validation(
             "a completed pipeline does not establish physical truth",
         ],
     }
+    return persist(report)
