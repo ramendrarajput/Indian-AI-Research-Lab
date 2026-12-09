@@ -176,3 +176,15 @@ Test with:
 ```bash
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_evidence_revalidation
 ```
+
+## Scientific model dependency impact propagation
+
+`scientific_model_dependency_impact.py` resolves direct and transitive model impact from a caller-supplied model registry. Direct dependencies are exact `(evidence_id, source_id)` pairs in each model's provenance entries; downstream dependencies are declared with `depends_on_models`. The resolver constructs reverse edges and performs bounded breadth-first propagation. Directly affected models receive priority 0; each dependency hop increases priority. Multiple independent evidence roots are preserved in each downstream model's `impacted_by_model_ids`.
+
+The resolver validates registry identity, rejects unknown model dependencies and malformed evidence references, bounds the number of affected models, and reports cycles. It returns a plan only: `execution_started` is false and every entry has `execution_authorized` false. Callers must retrieve the model registry from trusted storage, compare snapshots with `assess_evidence_change_impact()`, and obtain separate SAEL execution authorization before invoking revalidation. Priority is graph distance, not severity or scientific confidence.
+
+Test with:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_dependency_impact
+```
