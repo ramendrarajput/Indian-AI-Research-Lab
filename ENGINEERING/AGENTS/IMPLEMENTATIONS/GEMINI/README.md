@@ -352,3 +352,31 @@ Universal Intelligence remains.
 Architecture is not."*
 
 **Project BRAHMA**
+
+---
+
+# SECURITY BOUNDARY STATUS
+
+The current `GeminiExecutor` implements the abstract `AgentExecutor`
+interface and sends the supplied plan to the Gemini API through
+`client.models.generate_content()`. Its current `execute()` implementation
+does not independently require a Runtime Session Registry or invoke a Kernel
+SAEL authorization checkpoint. Its `execute_step()` delegates to
+`execute()` and therefore does not add a per-step authorization boundary.
+
+Consequently, a `GeminiAgent` constructed directly with this executor must
+not be considered security-enforced merely because it uses the CORE
+`UniversalAgent` architecture. Protected tool, device, storage, or external
+action execution must be routed through a Runtime-owned enforcement adapter.
+A model-generation request is not itself proof that a downstream action was
+authorized.
+
+Before package-wide enforcement is claimed, the adapter integration must
+verify the authenticated Principal, active Runtime session, exact action and
+resource scope immediately before protected side effects. Revocation must be
+rechecked between independently executable steps. The adapter must fail
+closed when trusted Runtime security context is missing; AgentContext metadata
+is not an authority source.
+
+This section records the current implementation boundary. It does not claim
+that the Gemini provider adapter or all future provider executors are secured.

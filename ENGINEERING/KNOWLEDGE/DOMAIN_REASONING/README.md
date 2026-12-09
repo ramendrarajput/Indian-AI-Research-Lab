@@ -1,0 +1,90 @@
+# BRAHMA Domain Reasoning
+
+Domain adapters provide bounded, deterministic operations for specific knowledge domains. They are not autonomous agents and do not establish empirical truth.
+
+## Mathematical expression evaluation
+
+`mathematical_expression.py` evaluates a restricted Python AST grammar over exact-rational `PhysicalQuantity` values. Supported syntax is numeric constants, declared quantity variables, unary plus/minus, parentheses, addition, subtraction, multiplication, division, and bounded integer powers. Addition/subtraction require identical dimensions. Unknown variables, unsupported AST nodes, invalid units, excessive expression length/AST size/exponents, and division by zero fail closed.
+
+The evaluator never invokes `eval` or `exec`, and does not support function calls, imports, attributes, indexing, comprehensions, symbolic equation solving, unit conversion, or empirical validation. It returns a structured result including exact numerator/denominator, unit/dimension, evaluation mode, and limitations. Mathematical evaluation and dimensional consistency do not prove a physical model correct.
+
+Run tests:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_dimensional_analysis
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_mathematical_expression
+```
+
+## Deterministic equation validation
+
+`equation_validation.py` evaluates the left and right expressions using the restricted exact-rational expression evaluator and explicitly supplied `PhysicalQuantity` variables. It reports dimensional compatibility separately from numeric equality for those supplied values. It does not solve equations symbolically, infer missing variables, convert units, or establish empirical/physical truth.
+
+Statuses are `dimension_mismatch`, `satisfied_for_supplied_values`, and `not_satisfied_for_supplied_values`. A satisfied result applies only to the supplied values; it is not proof that a physical law is universally true.
+
+Run tests:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_equation_validation
+```
+
+## Scientific model validation
+
+`scientific_model_validation.py` validates a bounded model contract containing a model identifier, declared `PhysicalQuantity` variables, equations, and optional equality constraints. It checks variable declarations, duplicate record identifiers, expression references, and each record by reusing the restricted equation validator. The result includes per-record status and an expression dependency map.
+
+The initial contract deliberately supports equality constraints only. Its dependency graph represents referenced variables, not causality. Results apply only to supplied values; symbolic solving, inequality constraints, unit conversion, and empirical validation are not supported.
+
+Run tests:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_validation
+```
+
+## Scientific model dependency and constraint analysis
+
+The scientific model validator supports optional equation `produces` declarations. When present, the declared output must be a known variable and the equation LHS must be exactly that variable. RHS references become input dependencies. Duplicate producers are rejected.
+
+The validator derives an equation dependency graph, a deterministic topological order for acyclic graphs, detected dependency cycles, and a variable-to-consumer impact map. A cycle changes the overall model status to `dependency_cycle`; it is not silently treated as an ordinary numerical mismatch. Models without explicit producer declarations retain their expression-reference map but cannot infer producer-to-consumer edges.
+
+Constraints remain equality checks over supplied values. The graph describes declared data dependencies, not causality. Symbolic constraint solving, inequality constraints, and empirical validation remain out of scope.
+
+Run tests:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_validation
+```
+
+## Scientific constraint conflict analysis
+
+`constraint_conflict_analysis.py` evaluates declared equality constraints using the restricted equation evaluator and conservatively compares constraints that have the exact same normalized left-hand expression. It reports a conflict only when the corresponding right-hand values differ while having compatible dimensions.
+
+This is intentionally not a symbolic theorem prover: algebraically equivalent but differently written LHS expressions are not unified, inequalities and interval constraints are not supported, and no-conflict output is not proof of global satisfiability.
+
+Run tests:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_constraint_conflict_analysis
+```
+
+## Unified scientific model diagnostics
+
+`scientific_model_diagnostics.py` composes the existing scientific-model validator into a machine-readable diagnostic report. It emits stable finding codes for dependency cycles, dimensional mismatches, equations that fail for supplied values, and conservative equality-constraint conflicts. Each finding includes severity, affected record IDs, variable references and an explanatory message. The report also includes root-cause groupings and a variable-to-consumer impact map.
+
+Constraint conflicts are reported only when both compared equalities are dimensionally valid and their right-hand values differ. This remains a bounded check over identical LHS expression strings; it is not symbolic satisfiability analysis or causal inference. Findings apply only to supplied variable values and do not establish empirical or physical truth.
+
+Run tests:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_diagnostics
+```
+
+## Scientific model validation orchestrator
+
+`scientific_model_orchestrator.py` coordinates the scientific model contract validator, standalone equality-constraint conflict analyzer, and unified diagnostics reporter. It preserves each stage's result and status in one report. A contract validation failure stops subsequent stages; later-stage errors are recorded and prevent a clean overall status.
+
+Overall statuses are `validation_failed`, `pipeline_failed`, `validation_findings`, and `validated_for_supplied_values`. The last status means only that configured checks found no issue for the supplied values. It does not establish physical truth or symbolic satisfiability.
+
+Run tests:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_orchestrator
+```

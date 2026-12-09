@@ -11,20 +11,26 @@ from __future__ import annotations
 import logging
 
 from .runtime_context import RuntimeContext
+from ENGINEERING.CORE.EVENTBUS.publisher import EventPublisher
+from ENGINEERING.CORE.EVENTBUS.event_type import EventType
 
 logger = logging.getLogger(__name__)
 
 
-class StartupSequence:
+class StartupSequence(EventPublisher):
     """Executes the BRAHMA Runtime startup pipeline."""
 
     def __init__(self, context: RuntimeContext):
+        super().__init__(source='runtime.startup')
         self.context = context
+        if context.event_bus is not None:
+            self.attach_bus(context.event_bus)
 
     def execute(self) -> None:
         logger.info("=" * 70)
         logger.info("BRAHMA Runtime Startup Sequence")
         logger.info("=" * 70)
+        self._publish_if_available(EventType.RUNTIME_BOOT, {'session_id': self.context.metadata.session_id})
         self._validate_environment()
         self._load_configuration()
         self._initialize_registries()
@@ -35,7 +41,12 @@ class StartupSequence:
         self._initialize_memory()
         self._initialize_lifecycle()
         self._initialize_runtime_kernel()
-        logger.info("Startup sequence completed successfully.")
+        self._publish_if_available(EventType.RUNTIME_READY, {'session_id': self.context.metadata.session_id})
+        logger.info('Startup sequence completed successfully.')
+
+    def _publish_if_available(self, event_type: EventType, payload: dict) -> None:
+        if self._event_bus is not None:
+            self.publish(event_type, payload)
 
     def _validate_environment(self) -> None:
         logger.info("Step 1 : Validating environment...")
@@ -63,6 +74,8 @@ class StartupSequence:
 
     def _initialize_event_bus(self) -> None:
         logger.info("Step 7 : Initializing event bus...")
+        if self.context.event_bus is None or self.context.event_bus.is_stopped:
+            raise RuntimeError("Event Bus is unavailable; Runtime startup is blocked.")
 
     def _initialize_memory(self) -> None:
         logger.info("Step 8 : Initializing memory...")

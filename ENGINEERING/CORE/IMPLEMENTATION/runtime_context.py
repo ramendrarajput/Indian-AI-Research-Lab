@@ -11,6 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
+from pathlib import Path
+from uuid import uuid4
 
 
 @dataclass(slots=True)
@@ -18,7 +20,8 @@ class RuntimeMetadata:
     runtime_name: str = "BRAHMA Runtime"
     runtime_version: str = "1.0.0"
     started_at: datetime = field(default_factory=datetime.utcnow)
-    session_id: str = ""
+    # Unique Runtime instance identifier; an identifier is not authentication.
+    session_id: str = field(default_factory=lambda: str(uuid4()))
 
 
 @dataclass(slots=True)
@@ -38,6 +41,8 @@ class RuntimeContext:
     event_bus: Any = None
     lifecycle_manager: Any = None
     runtime_kernel: Any = None
+    # Protected Orchestrator bound after Kernel security initialization.
+    orchestrator: Any = None
     scheduler: Any = None
     cache: Any = None
 
@@ -48,6 +53,14 @@ class RuntimeContext:
 
     # Single Kernel security enforcement point.
     security_manager: Any = None
+    # Principal returned by the trusted authentication boundary; never inferred from Runtime input.
+    authenticated_principal: Any = None
+    # Signed Runtime session lease registry; injected by trusted bootstrap.
+    session_registry: Any = None
+    # Durable task journal; shares the Session Registry database when bound.
+    task_state_store: Any = None
+    # Runtime-bound Agent capability service; never expose its signing secret to Agents.
+    agent_capability_service: Any = None
     storage_manager: Any = None
 
     state: dict[str, Any] = field(default_factory=dict)
@@ -65,6 +78,168 @@ class RuntimeContext:
     def resolve(self, name: str) -> Any:
         return self.shared_objects.get(name)
 
+    def bind_memory_access(
+        self,
+        *,
+        memory: Any,
+        principal: Any,
+        audit_database: str | Path = "memory_read_audit.db",
+        mutation_audit_database: str | Path = "memory_mutation_audit.db",
+        write_audit_database: str | Path = "memory_write_audit.db",
+        provenance_keyring: Any = None,
+        provenance_secret_provider: Any = None,
+        authenticated_revocation_controller: Any = None,
+    ) -> Any:
+        """Bind the Memory facade using a trusted principal and Kernel SAEL.
+
+        The caller must supply the authenticated principal obtained from the
+        Runtime's trusted authentication/bootstrap boundary. No principal is
+        inferred from agent-controlled input. An unconfigured SecurityManager
+        remains deny-by-default because it has no matching policy rules.
+        """
+        from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
+            AuthorizationRequest,
+            Principal,
+        )
+        from ENGINEERING.MEMORY.memory_access_facade import MemoryAccessFacade
+        from ENGINEERING.AGENTS.ORCHESTRATION.authorized_memory_gateway import (
+            SQLiteMemoryReadAuditStore,
+            SQLiteMemoryMutationAuditStore,
+        )
+        from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import (
+            SQLiteMemoryWriteAuditStore,
+            TrustedMemoryWriteReconciler,
+            HMACProvenanceKeyring,
+        )
+
+        if not isinstance(principal, Principal):
+            raise TypeError("principal must be a trusted SecurityManager Principal")
+        if not principal.authenticated:
+            raise PermissionError("Memory access requires an authenticated principal")
+        if self.security_manager is None:
+            raise RuntimeError("Kernel SecurityManager is unavailable")
+        if self.security_manager.health() != "healthy":
+            raise RuntimeError("Kernel SecurityManager is not healthy")
+
+        if provenance_keyring is not None and provenance_secret_provider is not None:
+            raise ValueError("Supply either provenance_keyring or provenance_secret_provider, not both.")
+        if authenticated_revocation_controller is not None and provenance_secret_provider is None:
+            raise ValueError("Authenticated revocation bootstrap requires a provenance secret provider.")
+        if provenance_secret_provider is not None:
+            provenance_keyring = HMACProvenanceKeyring.from_secret_provider(
+                provenance_secret_provider,
+                authenticated_revocation_controller=authenticated_revocation_controller,
+            )
+        elif authenticated_revocation_controller is not None:
+            raise ValueError("Authenticated revocation controller cannot be used without a secret provider.")
+        if not isinstance(provenance_keyring, HMACProvenanceKeyring):
+            raise TypeError("Runtime Memory binding requires a deployment-injected HMAC keyring or secret provider.")
+
+        def authorize(**request: Any) -> Any:
+            if request.get("principal_id") not in (None, principal.principal_id):
+                raise PermissionError("Requested principal does not match Runtime principal")
+            return self.security_manager.authorize(
+                AuthorizationRequest(
+                    principal=principal,
+                    action=request["action"],
+                    resource=request["resource"],
+                )
+            )
+
+        audit_store = SQLiteMemoryReadAuditStore(audit_database)
+        mutation_audit_store = SQLiteMemoryMutationAuditStore(mutation_audit_database)
+        write_audit_store = SQLiteMemoryWriteAuditStore(write_audit_database)
+        write_reconciler = TrustedMemoryWriteReconciler(
+            memory=memory, audit_store=write_audit_store,
+            provenance_keyring=provenance_keyring,
+        )
+        facade = MemoryAccessFacade(
+            memory=memory,
+            principal_id=principal.principal_id,
+            read_authorizer=authorize,
+            write_authorizer=authorize,
+            audit_sink=audit_store,
+            mutation_authorizer=authorize,
+            mutation_audit=mutation_audit_store,
+            write_audit_sink=write_audit_store,
+            provenance_keyring=provenance_keyring,
+        )
+        self.memory_manager = facade
+        self.register("memory_access_facade", facade)
+        self.register("provenance_keyring", provenance_keyring)
+        if authenticated_revocation_controller is not None:
+            self.register("authenticated_revocation_controller", authenticated_revocation_controller)
+        self.register("memory_read_audit_store", audit_store)
+        self.register("memory_mutation_audit_store", mutation_audit_store)
+        self.register("memory_write_audit_store", write_audit_store)
+        self.register("memory_write_reconciler", write_reconciler)
+        return facade
+
+    def bind_knowledge_access(
+        self, *, knowledge_graph: Any, principal: Any,
+        audit_database: str | Path = "knowledge_access_audit.db",
+    ) -> Any:
+        """Bind Knowledge Graph access to the trusted Runtime Principal and SAEL."""
+        from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
+            AuthorizationRequest, Principal,
+        )
+        from ENGINEERING.KNOWLEDGE.authorized_knowledge_gateway import (
+            AuthorizedKnowledgeGateway, SQLiteKnowledgeAccessAuditStore,
+        )
+
+        trusted_principal = self.authenticated_principal
+        if not isinstance(principal, Principal) or not principal.authenticated:
+            raise PermissionError("Knowledge access requires an authenticated SecurityManager Principal.")
+        if trusted_principal is not principal:
+            raise PermissionError("Knowledge principal must be the exact authenticated Runtime Principal.")
+        if self.security_manager is None or self.security_manager.health() != "healthy":
+            raise RuntimeError("Kernel SecurityManager must be healthy before Knowledge binding.")
+
+        def authorize(**request: Any) -> Any:
+            if request.get("principal_id") != principal.principal_id:
+                raise PermissionError("Requested principal does not match Runtime principal.")
+            return self.security_manager.authorize(AuthorizationRequest(
+                principal=principal, action=request["action"], resource=request["resource"],
+            ))
+
+        audit_store = SQLiteKnowledgeAccessAuditStore(audit_database)
+        facade = AuthorizedKnowledgeGateway(
+            knowledge_graph=knowledge_graph, authorizer=authorize,
+            audit_sink=audit_store,
+        )
+        self.register("knowledge_access_gateway", facade)
+        self.register("knowledge_access_audit_store", audit_store)
+        return facade
+
     def clear(self) -> None:
         self.state.clear()
         self.shared_objects.clear()
+
+    def bind_agent_capabilities(self, *, authority: Any) -> Any:
+        """Bind a deployment-owned capability signer to trusted Runtime identity.
+
+        The signing authority is injected by trusted bootstrap. It is never
+        registered in the Agent registry or exposed as an Agent dependency.
+        """
+        from .agent_capability import AgentCapabilityAuthority
+        from .agent_capability_service import AgentCapabilityService
+        from .security_manager import Principal
+
+        principal = self.authenticated_principal
+        if not isinstance(principal, Principal) or not principal.authenticated:
+            raise PermissionError("Agent capability binding requires the trusted Runtime Principal.")
+        if self.session_registry is None:
+            raise PermissionError("Agent capability binding requires a signed Runtime Session Registry.")
+        if self.security_manager is None or self.security_manager.health() != "healthy":
+            raise RuntimeError("Kernel SecurityManager must be healthy before capability binding.")
+        if not isinstance(authority, AgentCapabilityAuthority):
+            raise TypeError("A deployment-owned AgentCapabilityAuthority is required.")
+        service = AgentCapabilityService(
+            authority=authority, principal=principal,
+            security_manager=self.security_manager,
+            session_registry=self.session_registry,
+            session_id=self.metadata.session_id,
+        )
+        self.agent_capability_service = service
+        self.register("agent_capability_service", service)
+        return service

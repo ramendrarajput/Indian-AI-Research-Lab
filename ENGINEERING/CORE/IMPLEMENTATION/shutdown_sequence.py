@@ -116,10 +116,8 @@ class ShutdownSequence:
 
         logger.info("Step 4 : Stopping Event Bus...")
 
-        # TODO:
-        # Stop dispatcher
-        # Drain queues
-        # Finish pending events
+        if self.context.event_bus is not None:
+            self.context.event_bus.stop()
 
     # -------------------------------------------------------------------------
 

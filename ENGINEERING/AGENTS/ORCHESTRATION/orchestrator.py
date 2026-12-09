@@ -7,43 +7,34 @@ File:
     orchestrator.py
 
 Purpose:
-    Central orchestration engine responsible for coordinating the
-    complete cognitive lifecycle of Project BRAHMA.
+    Coordinate the cognitive lifecycle while keeping execution authority
+    outside the reasoning and planning components.
 
-Description:
-    The Orchestrator never performs cognition.
-
-    It coordinates cognition.
-
-    It governs:
-
-        • State
-        • Context
-        • Strategy
-        • Pipeline
-        • Agent Coordination
-
-Author:
-    Project BRAHMA
+Security:
+    Execution is deny-by-default. A Runtime-provided authorization callback
+    must explicitly approve a plan before agent.execute() is called.
 ===============================================================================
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 from .orchestration_state import (
     OrchestrationState,
     OrchestrationStateMachine,
 )
 
-from .orchestration_context import (
-    OrchestrationContext,
-)
+from .orchestration_context import OrchestrationContext
 
 from .orchestration_strategy import (
     OrchestrationStrategy,
     DEFAULT_STRATEGY,
+)
+
+from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
+    AuthorizationRequest,
+    Principal,
 )
 
 from .orchestration_pipeline import (
@@ -52,37 +43,101 @@ from .orchestration_pipeline import (
 )
 
 
-# =============================================================================
-# Universal Orchestrator
-# =============================================================================
+ExecutionAuthorizer = Callable[..., Any]
+
 
 class Orchestrator:
-    """
-    Universal Cognitive Orchestrator.
-
-    Responsible for coordinating the complete intelligence pipeline.
-    """
-
-    # -------------------------------------------------------------------------
+    """Coordinate cognition; never grant execution authority itself."""
 
     def __init__(
         self,
         *,
         strategy: OrchestrationStrategy = DEFAULT_STRATEGY,
         pipeline: OrchestrationPipeline = DEFAULT_PIPELINE,
+        execution_authorizer: ExecutionAuthorizer | None = None,
+        session_registry: Any = None,
+        runtime_session_id: str | None = None,
+        principal_id: str | None = None,
+        agent_capability_service: Any = None,
+        capability_action: str = "agent.execute",
+        capability_resource: str | None = None,
     ) -> None:
-
         self.state = OrchestrationStateMachine()
-
         self.context = OrchestrationContext()
-
         self.strategy = strategy
-
         self.pipeline = pipeline
+        # No authorizer means no permission to execute. The Runtime must
+        # connect this hook to its Security & Authority Enforcement Layer.
+        self.execution_authorizer = execution_authorizer
+        self.session_registry = session_registry
+        self.runtime_session_id = runtime_session_id
+        self.principal_id = principal_id
+        self.agent_capability_service = agent_capability_service
+        self.capability_action = capability_action
+        self.capability_resource = capability_resource
 
-    # =========================================================================
-    # Lifecycle
-    # =========================================================================
+    @classmethod
+    def from_runtime_context(
+        cls,
+        runtime_context: Any,
+        *,
+        principal: Principal,
+        resource: str,
+        strategy: OrchestrationStrategy = DEFAULT_STRATEGY,
+        pipeline: OrchestrationPipeline = DEFAULT_PIPELINE,
+    ) -> "Orchestrator":
+        """Bind to the Runtime's SAEL; identity/resource are trusted bootstrap inputs."""
+        if not isinstance(principal, Principal) or not principal.authenticated:
+            raise PermissionError("Orchestration requires an authenticated trusted Principal.")
+        runtime_principal = getattr(runtime_context, "authenticated_principal", None)
+        if not isinstance(runtime_principal, Principal) or not runtime_principal.authenticated:
+            raise PermissionError("Runtime context has no trusted authenticated Principal.")
+        if (runtime_principal.principal_id != principal.principal_id
+                or runtime_principal.permissions != principal.permissions):
+            raise PermissionError("Orchestrator Principal must match the trusted Runtime Principal.")
+        principal = runtime_principal
+        security_manager = getattr(runtime_context, "security_manager", None)
+        if security_manager is None:
+            raise RuntimeError(
+                "Cannot bind Orchestrator: Runtime has no SecurityManager."
+            )
+        session_id = getattr(getattr(runtime_context, "metadata", None), "session_id", "")
+        if not isinstance(session_id, str) or not session_id.strip():
+            raise RuntimeError("Runtime metadata must provide a non-empty session_id.")
+        session_registry = getattr(runtime_context, "session_registry", None)
+        if session_registry is None:
+            raise RuntimeError("Runtime session registry is required for authenticated orchestration.")
+        checker = getattr(session_registry, "assert_active", None)
+        if not callable(checker):
+            raise TypeError("Runtime session registry must provide assert_active().")
+        checker(session_id=session_id, principal_id=principal.principal_id)
+
+        def authorize_execution(**_kwargs: Any):
+            return security_manager.authorize(
+                AuthorizationRequest(
+                    principal=principal,
+                    action="agent.execute",
+                    resource=resource,
+                )
+            )
+
+        instance = cls(
+            strategy=strategy,
+            pipeline=pipeline,
+            execution_authorizer=authorize_execution,
+            session_registry=session_registry,
+            runtime_session_id=session_id,
+            principal_id=principal.principal_id,
+            agent_capability_service=getattr(runtime_context, "agent_capability_service", None),
+            capability_action="agent.execute",
+            capability_resource=resource,
+        )
+        # Only the SAEL facade registered by trusted Runtime bootstrap is exposed.
+        # Never copy the Knowledge Graph backend or SQLite connection into Agent context.
+        resolver = getattr(runtime_context, "resolve", None)
+        if callable(resolver):
+            instance.context.knowledge_gateway = resolver("knowledge_access_gateway")
+        return instance
 
     def initialize(
         self,
@@ -90,200 +145,189 @@ class Orchestrator:
         observation: Any,
         objective: Any,
     ) -> None:
-        """
-        Initialize a new orchestration session.
-        """
-
+        """Initialize a new orchestration session."""
+        # Preserve the Runtime-owned SAEL facade across working-state reset.
+        # clear() intentionally drops it; initialization must rebind the same
+        # trusted reference rather than silently disabling Agent knowledge access.
+        knowledge_gateway = self.context.knowledge_gateway
         self.context.clear()
-
+        self.context.knowledge_gateway = knowledge_gateway
         self.context.observation = observation
-
         self.context.objective = objective
-
         self.state.transition_to(
             OrchestrationState.INITIALIZED,
             "Orchestration initialized.",
         )
-
-    # =========================================================================
-    # State Helpers
-    # =========================================================================
 
     def transition(
         self,
         state: OrchestrationState,
         description: str = "",
     ) -> None:
+        self.state.transition_to(state, description)
 
-        self.state.transition_to(
-            state,
-            description,
-        )
+    def _authorize_execution(self, agent: Any, capability_token: str | None = None) -> None:
+        """Fail closed unless an external policy boundary explicitly allows."""
+        capability_service = self.agent_capability_service
+        capability_scope = None
+        if capability_service is not None:
+            identity = getattr(agent, "identity", None)
+            agent_id = getattr(identity, "uid", None)
+            if not isinstance(agent_id, str) or not agent_id.strip() or agent_id != agent_id.strip():
+                raise PermissionError("Execution denied: Agent has no canonical AgentIdentity.uid.")
+            if not isinstance(capability_token, str) or not capability_token:
+                raise PermissionError("Execution denied: Runtime-bound Agent capability is required.")
+            resource = self.capability_resource
+            if not isinstance(resource, str) or not resource.strip():
+                raise PermissionError("Execution denied: capability resource is not configured.")
+            capability_scope = {"agent_id": agent_id, "action": self.capability_action, "resource": resource}
+            try:
+                capability_service.verify_for_use(capability_token, **capability_scope)
+            except Exception as exc:
+                raise PermissionError("Execution denied: Agent capability verification failed.") from exc
 
-    # =========================================================================
-    # Cognitive Coordination
-    # =========================================================================
+        authorizer = self.execution_authorizer
+        if authorizer is None:
+            raise PermissionError(
+                "Execution denied: no Security & Authority Enforcement "
+                "authorizer is configured."
+            )
 
-    def execute_pipeline(
-        self,
-        agent,
-    ):
-        """
-        Execute the configured cognitive pipeline.
+        if self.session_registry is not None:
+            if not self.runtime_session_id or not self.principal_id:
+                raise PermissionError("Execution denied: Runtime session identity is incomplete.")
+            self.session_registry.assert_active(
+                session_id=self.runtime_session_id,
+                principal_id=self.principal_id,
+            )
 
-        The supplied agent is expected to expose:
+        try:
+            allowed = authorizer(
+                agent=agent,
+                plan=self.context.planning,
+                objective=self.context.objective,
+                context=self.context,
+            )
+        except Exception as exc:
+            raise PermissionError(
+                "Execution denied: authorization check failed."
+            ) from exc
 
-            reason()
+        # SAEL authorize() returns an AuthorizationDecision; injected test or
+        # host callbacks may return a strict bool. Never use truthiness.
+        decision_allowed = getattr(allowed, "allowed", allowed)
+        if decision_allowed is not True:
+            raise PermissionError(
+                "Execution denied: the authorization policy did not "
+                "explicitly approve this plan."
+            )
 
-            plan()
+        def authorization_checkpoint():
+            if capability_service is not None:
+                try:
+                    capability_service.verify_for_use(capability_token, **capability_scope)
+                except Exception:
+                    return False
+            if self.session_registry is not None:
+                self.session_registry.assert_active(
+                    session_id=self.runtime_session_id,
+                    principal_id=self.principal_id,
+                )
+            current = authorizer(
+                agent=agent,
+                plan=self.context.planning,
+                objective=self.context.objective,
+                context=self.context,
+            )
+            return getattr(current, "allowed", current) is True
 
-            execute()
+        self.context.set_cancellation_check(authorization_checkpoint)
 
-            reflect()
-
-            learn()
-        """
-
+    def execute_pipeline(self, agent: Any, *, capability_token: str | None = None):
+        """Run enabled cognitive stages, gating execution through policy."""
         for step in self.pipeline:
-
             stage = step.stage
 
-            # -------------------------------------------------------------
-            # Observation
-            # -------------------------------------------------------------
-
             if stage.name == "OBSERVATION":
-
                 self.transition(
                     OrchestrationState.OBSERVING,
                     "Observation received.",
                 )
 
-            # -------------------------------------------------------------
-            # Reasoning
-            # -------------------------------------------------------------
-
             elif stage.name == "REASONING":
-
                 self.transition(
                     OrchestrationState.REASONING,
                     "Reasoning started.",
                 )
-
                 self.context.reasoning = agent.reason(
-
                     observation=self.context.observation,
-
                     objective=self.context.objective,
-
                     context=self.context,
-
                     memory=self.context.memory,
                 )
 
-            # -------------------------------------------------------------
-            # Planning
-            # -------------------------------------------------------------
-
             elif stage.name == "PLANNING":
-
                 self.transition(
                     OrchestrationState.PLANNING,
                     "Planning started.",
                 )
-
                 self.context.planning = agent.plan(
-
                     objective=self.context.objective,
-
                     understanding=self.context.reasoning,
-
                     context=self.context,
                 )
-
-            # -------------------------------------------------------------
-            # Execution
-            # -------------------------------------------------------------
 
             elif stage.name == "EXECUTION":
-
+                # Authorize before changing state or invoking any executor.
+                self._authorize_execution(agent, capability_token=capability_token)
                 self.transition(
                     OrchestrationState.EXECUTING,
-                    "Execution started.",
+                    "Execution authorized; execution started.",
                 )
-
+                # Re-check immediately before entering the executor. Agents can
+                # call context.raise_if_cancelled() at additional safe points.
+                self.context.raise_if_cancelled()
                 self.context.execution = agent.execute(
-
                     plan=self.context.planning,
-
                     context=self.context,
                 )
-
-            # -------------------------------------------------------------
-            # Reflection
-            # -------------------------------------------------------------
+                self.context.raise_if_cancelled()
 
             elif stage.name == "REFLECTION":
-
                 self.transition(
                     OrchestrationState.REFLECTING,
                     "Reflection started.",
                 )
-
                 self.context.reflection = agent.reflect(
-
                     objective=self.context.objective,
-
                     execution=self.context.execution,
                 )
 
-            # -------------------------------------------------------------
-            # Learning
-            # -------------------------------------------------------------
-
             elif stage.name == "LEARNING":
-
                 self.transition(
                     OrchestrationState.LEARNING,
                     "Learning started.",
                 )
-
                 self.context.learning = agent.learn(
-
                     reflection=self.context.reflection,
                 )
 
         self.transition(
-
             OrchestrationState.COMPLETED,
-
             "Pipeline completed.",
         )
-
         return self.context
 
-    # =========================================================================
-
     def reset(self) -> None:
-        """
-        Reset orchestrator.
-        """
-
+        """Reset orchestrator state and context."""
         self.state.reset()
-
         self.context.clear()
-
-    # =========================================================================
 
     @property
     def current_state(self):
-
         return self.state.current_state
 
-    # =========================================================================
-
     def __repr__(self):
-
         return (
             "Orchestrator("
             f"state={self.current_state.name}, "

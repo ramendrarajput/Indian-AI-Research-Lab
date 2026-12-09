@@ -1,0 +1,214 @@
+"""Protected Runtime bootstrap composition tests."""
+
+import unittest
+import tempfile
+from pathlib import Path
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import Ed25519SnapshotVerifier
+from ENGINEERING.CORE.IMPLEMENTATION.agent_capability import AgentCapabilityAuthority
+from ENGINEERING.CORE.IMPLEMENTATION.runtime_session_registry import (
+    RuntimeSessionLease, RuntimeSessionRegistry,
+)
+from ENGINEERING.CORE.IMPLEMENTATION.security_manager import Principal, PolicyRule
+
+from ENGINEERING.CORE.IMPLEMENTATION.boot_manager import BootManager
+from ENGINEERING.CORE.IMPLEMENTATION.runtime_builder import RuntimeBuilder
+from ENGINEERING.CORE.IMPLEMENTATION.security_manager import SecurityManager
+
+
+class BootManagerSecurityBootstrapTests(unittest.TestCase):
+    def _protected_manager(self, directory, *, allow_execution=True):
+        now = 1_800_000_000
+        private_key = Ed25519PrivateKey.generate()
+        public_key = private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        registry = RuntimeSessionRegistry(
+            issuer="brahma-test-control-plane",
+            database=Path(directory) / "sessions.sqlite3",
+            signature_verifier=Ed25519SnapshotVerifier(public_key),
+            clock=lambda: now,
+            maximum_lifetime_seconds=600,
+        )
+        principal = Principal(
+            "principal:test",
+            frozenset({"agent.execute"}),
+            authenticated=True,
+        )
+        lease = RuntimeSessionLease(
+            issuer="brahma-test-control-plane",
+            session_id="session:test",
+            principal_id=principal.principal_id,
+            issued_at=now - 1,
+            expires_at=now + 300,
+            authority_epoch=registry.initialize_principal(
+                principal_id=principal.principal_id
+            ),
+            contract_version=2,
+        )
+        signature = private_key.sign(lease.canonical_bytes())
+        rules = (
+            [PolicyRule(
+                principal_id=principal.principal_id,
+                action="agent.execute",
+                resource="resource:test",
+            )]
+            if allow_execution else []
+        )
+        policy = SecurityManager(rules=rules)
+        return BootManager(
+            session_registry=registry,
+            session_lease=lease,
+            session_signature=signature,
+            authenticated_principal=principal,
+            capability_authority=AgentCapabilityAuthority(secret=b"k" * 32),
+            execution_resource="resource:test",
+            security_manager=policy,
+        ), registry, principal
+
+    def test_signed_bootstrap_executes_agent_and_revokes_session_on_shutdown(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager, registry, principal = self._protected_manager(directory)
+            manager.boot()
+            agent = _TestAgent("agent:trusted")
+            result = manager.execute_agent(
+                agent=agent, observation={"input": "hello"}, objective="respond",
+            )
+            self.assertEqual(result.execution, {"ok": True})
+            self.assertEqual(agent.execution_calls, 1)
+            session_id = manager.context.metadata.session_id
+            self.assertTrue(registry.is_active(
+                session_id=session_id, principal_id=principal.principal_id,
+            ))
+
+            manager.shutdown()
+            self.assertFalse(registry.is_active(
+                session_id=session_id, principal_id=principal.principal_id,
+            ))
+
+    def test_signed_bootstrap_denies_agent_when_policy_does_not_allow(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager, registry, principal = self._protected_manager(
+                directory, allow_execution=False,
+            )
+            manager.boot()
+            agent = _TestAgent("agent:trusted")
+            with self.assertRaisesRegex(PermissionError, "SAEL denied"):
+                manager.execute_agent(
+                    agent=agent, observation={"input": "hello"}, objective="respond",
+                )
+            self.assertEqual(agent.execution_calls, 0)
+            manager.shutdown()
+
+    def test_freshness_enforcement_requires_protected_bootstrap(self):
+        with self.assertRaisesRegex(ValueError, "requires protected Runtime"):
+            BootManager(require_checkpoint_freshness=True)
+
+    def test_protected_freshness_mode_rejects_missing_dependencies_early(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager, registry, principal = self._protected_manager(directory)
+            with self.assertRaisesRegex(ValueError, "audit_checkpoint_store"):
+                BootManager(
+                    session_registry=manager._session_registry,
+                    session_lease=manager._session_lease,
+                    session_signature=manager._session_signature,
+                    authenticated_principal=principal,
+                    capability_authority=manager._capability_authority,
+                    execution_resource=manager._execution_resource,
+                    security_manager=manager._security_manager,
+                    require_checkpoint_freshness=True,
+                )
+
+    def test_freshness_dependencies_are_passed_to_runtime_builder(self):
+        with tempfile.TemporaryDirectory() as directory:
+            manager, _, _ = self._protected_manager(directory)
+            marker = object()
+            manager._audit_checkpoint_store = marker
+            manager._audit_checkpoint_verifier = marker
+            manager._audit_key_registry = marker
+            manager._checkpoint_freshness_verifier = marker
+            manager._timestamp_attestation_provider = marker
+            manager._tsa_key_registry = marker
+            manager._timestamp_nonce_replay_store = marker
+            manager._require_checkpoint_freshness = True
+            captured = {}
+            class Builder:
+                def build(self, **kwargs):
+                    captured.update(kwargs)
+                    return type("Context", (), {})()
+            import ENGINEERING.CORE.IMPLEMENTATION.boot_manager as boot_module
+            original = boot_module.RuntimeBuilder
+            boot_module.RuntimeBuilder = Builder
+            try:
+                manager.boot()
+            except Exception:
+                # Runtime startup needs the full RuntimeContext contract; the builder
+                # capture is the assertion target for this narrow delegation test.
+                pass
+            finally:
+                boot_module.RuntimeBuilder = original
+            self.assertIs(captured["audit_checkpoint_store"], marker)
+            self.assertIs(captured["audit_checkpoint_verifier"], marker)
+            self.assertIs(captured["audit_key_registry"], marker)
+            self.assertIs(captured["checkpoint_freshness_verifier"], marker)
+            self.assertIs(captured["timestamp_attestation_provider"], marker)
+            self.assertIs(captured["tsa_key_registry"], marker)
+            self.assertIs(captured["timestamp_nonce_replay_store"], marker)
+            self.assertIs(captured["require_checkpoint_freshness"], True)
+
+    def test_partial_protected_bootstrap_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "Protected Runtime bootstrap requires"):
+            BootManager(execution_resource="resource:protected")
+
+    def test_protected_bootstrap_requires_injected_security_manager(self):
+        # A security manager alone must activate protected mode and be required
+        # with the rest of the deployment-owned bootstrap contract.
+        with self.assertRaisesRegex(ValueError, "Protected Runtime bootstrap requires"):
+            BootManager(security_manager=SecurityManager())
+
+    def test_unprotected_manager_cannot_execute_agent(self):
+        manager = BootManager()
+        with self.assertRaisesRegex(PermissionError, "protected Runtime bootstrap"):
+            manager.execute_agent(
+                agent=object(), observation="test", objective="test",
+            )
+
+    def test_runtime_builder_uses_injected_security_manager(self):
+        configured = SecurityManager()
+        context = RuntimeBuilder().build(security_manager=configured)
+        self.assertIs(context.security_manager, configured)
+
+    def test_runtime_builder_keeps_deny_by_default_manager_without_injection(self):
+        context = RuntimeBuilder().build()
+        self.assertIsInstance(context.security_manager, SecurityManager)
+        self.assertEqual(context.security_manager.health(), "unavailable")
+
+
+class _TestAgent:
+    def __init__(self, uid):
+        self.identity = type("Identity", (), {"uid": uid})()
+        self.execution_calls = 0
+
+    def reason(self, **kwargs):
+        return {"reasoning": "test"}
+
+    def plan(self, **kwargs):
+        return {"plan": "test"}
+
+    def execute(self, **kwargs):
+        self.execution_calls += 1
+        return {"ok": True}
+
+    def reflect(self, **kwargs):
+        return {"reflection": "test"}
+
+    def learn(self, **kwargs):
+        return {"learning": "test"}
+
+
+if __name__ == "__main__":
+    unittest.main()

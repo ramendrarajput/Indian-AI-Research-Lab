@@ -35,6 +35,7 @@ Future
 from __future__ import annotations
 
 from collections import defaultdict
+from collections import Counter
 from typing import DefaultDict
 
 from ENGINEERING.CORE.EVENTBUS.event import Event
@@ -62,6 +63,12 @@ class EventBus:
         #
 
         self._history: list[Event] = []
+        self._closed = False
+        self._statistics = {
+            "published_events": 0,
+            "events_by_type": Counter(),
+            "events_by_source": Counter(),
+        }
 
     # ==========================================================
     # Subscribe
@@ -117,7 +124,12 @@ class EventBus:
         # Store history
         #
 
+        if self._closed:
+            raise RuntimeError('EventBus is stopped; new events are rejected.')
         self._history.append(event)
+        self._statistics["published_events"] += 1
+        self._statistics["events_by_type"][event.event_type] += 1
+        self._statistics["events_by_source"][event.source] += 1
         from ENGINEERING.CORE.EVENTBUS.history import runtime_event_history
 
         runtime_event_history.add(event)
@@ -132,6 +144,14 @@ class EventBus:
         ):
 
             subscriber.handle_event(event)
+
+    def stop(self) -> None:
+        """Stop accepting new events."""
+        self._closed = True
+
+    @property
+    def is_stopped(self) -> bool:
+        return self._closed
 
     # ==========================================================
     # Queries
@@ -153,6 +173,11 @@ class EventBus:
     def clear_history(self) -> None:
 
         self._history.clear()
+        self._statistics = {
+            "published_events": 0,
+            "events_by_type": Counter(),
+            "events_by_source": Counter(),
+        }
 
     # ==========================================================
     # Statistics
@@ -179,6 +204,7 @@ class EventBus:
             "registered_events": len(self._subscribers),
 
             "history_size": len(self._history),
+            "is_stopped": self._closed,
 
             "subscriber_count": sum(
                 len(x)
@@ -214,6 +240,8 @@ class EventBus:
 
         "registered_events":
             len(self._subscribers),
+
+        "is_stopped": self._closed,
 
         "subscriber_count":
             sum(

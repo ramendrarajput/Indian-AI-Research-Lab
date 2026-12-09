@@ -108,6 +108,42 @@ class SecurityManagerTests(unittest.TestCase):
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.reason, "audit_sink_unavailable_fail_closed")
 
+
+    def test_revoked_authority_denies_subsequent_authorization(self):
+        self.manager.revoke_authority(
+            principal_id="agent:research",
+            action="memory.read",
+            resource="memory:public",
+        )
+        decision = self.manager.authorize(AuthorizationRequest(
+            self.principal, "memory.read", "memory:public"
+        ))
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reason, "authority_revoked")
+
+    def test_revocation_is_exact_to_principal_action_and_resource(self):
+        self.manager.revoke_authority(
+            principal_id="agent:research",
+            action="memory.read",
+            resource="memory:public",
+        )
+        other_resource = self.manager.authorize(AuthorizationRequest(
+            self.principal, "memory.read", "memory:other"
+        ))
+        self.assertFalse(other_resource.allowed)
+        self.assertEqual(other_resource.reason, "explicit_permission_or_policy_missing")
+        self.assertTrue(self.manager.is_authority_revoked(
+            principal_id="agent:research",
+            action="memory.read",
+            resource="memory:public",
+        ))
+
+    def test_revocation_requires_non_empty_identity_tuple(self):
+        with self.assertRaises(ValueError):
+            self.manager.revoke_authority(
+                principal_id="agent:research", action="", resource="memory:public"
+            )
+
     def test_audit_records_are_created(self):
         self.manager.authorize(AuthorizationRequest(
             self.principal, "memory.read", "memory:public"

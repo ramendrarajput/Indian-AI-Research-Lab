@@ -303,3 +303,455 @@ and cooperation into intelligence.
 It is a better architecture for cooperation."*
 
 **Project BRAHMA**
+
+---
+
+# SECURITY-GATED MEMORY INTEGRATION
+
+The orchestration package includes two explicit Memory trust boundaries:
+
+- `VerifiedMemoryGateway` accepts only verified execution records with task/agent identity, authorization reference, provenance, valid classification, and a positive injected `memory.write` decision.
+- `AuthorizedMemoryGateway` filters retrieved records by classification and a per-record `memory.read` decision. An allowed record is returned only after its audit event is successfully written.
+
+The gateways are adapters, not substitutes for Runtime bootstrap. The principal identity and SAEL authorizer must be supplied by trusted Runtime wiring; agent-generated content must never choose its own principal.
+
+Read details, schemas, persistence/migration behavior, and known limitations in [Memory Security, Classification & Deduplication](../../MEMORY/README.md).
+
+## Task execution and authorization boundary
+
+The orchestration execution gate authorizes an agent execution before it begins. Memory read/write authorization is a separate resource-level policy check. Passing one gate does not imply permission to access every Memory record or write arbitrary knowledge.
+
+## Known limitation
+
+Direct access to LongTermMemory and SQLite storage APIs is not yet universally routed through these gateways. Do not expose raw storage handles to untrusted agents. The next milestone is a Runtime-owned policy-aware Memory facade that mediates public reads/writes and emits durable audit events.
+
+## Verification
+
+Memory security tests:
+
+- `python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_verified_memory_gateway`
+- `python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_authorized_memory_gateway`
+- `python -m unittest -v ENGINEERING.MEMORY.test_memory_classification`
+- `python -m unittest -v ENGINEERING.MEMORY.test_memory_deduplication`
+
+The authoritative current CI result is the workflow run attached to the commit being reviewed. Historical failures must not be represented as passing verification.
+
+
+## Memory mutation capability boundary
+
+`MemoryAccessFacade` now exposes `update(record)` and `delete(uid)` in addition to authorized retrieval and verified writes. Update and delete require distinct Kernel SAEL actions (`memory.update` and `memory.delete`), are scoped to the record's current classification and UID, and write durable mutation audit events. The update operation rejects classification changes. Authorized reads return defensive copies so an Agent cannot mutate a Memory-owned object in place after a read.
+
+Runtime bootstrap registers `SQLiteMemoryMutationAuditStore` alongside the read audit store. Mutation events follow a `pending` → `success` / `failed` lifecycle. If a final event cannot be written after storage has changed, the pending event remains for reconciliation; this is not an atomic cross-database transaction.
+
+Focused tests: `ENGINEERING.MEMORY.test_memory_access_facade` and `ENGINEERING.CORE.IMPLEMENTATION.test_runtime_memory_access`. The full workflow must pass before this increment is marked CI-verified.
+
+## Retry-time Runtime Session revocation
+
+The coordinator revalidates its Runtime Session Registry and SAEL authorizer
+through the task context's cancellation checkpoint after an agent attempt
+fails and before retry/backoff proceeds. A regression test now simulates a
+provider failure that revokes the active session during the first attempt.
+With an idempotent task configured for three attempts, the expected behavior
+is that only the first attempt reaches the agent; the post-failure checkpoint
+observes revocation, marks the task cancelled/denied, and suppresses retries.
+
+This test establishes retry suppression at the coordinator's cooperative
+checkpoint. It does not forcibly stop a non-cooperative agent or roll back
+external side effects already performed during the failed attempt.
+
+### Durable cancellation after Runtime Session revocation
+
+A Runtime-bound regression test now covers the complete retry-denial lifecycle
+with the SQLite Task State Store. The first attempt revokes its own Runtime
+Session and raises a transient failure. The coordinator's post-failure
+cooperative authority checkpoint must prevent attempts two and three, return
+a cancelled result, persist the task as `CANCELLED`, and emit exactly one
+`STATE_CANCELLED` event. This verifies both execution suppression and the
+durable lifecycle outcome; it does not claim interruption of non-cooperative
+code or rollback of external effects from attempt one.
+### Crash recovery with prior Runtime Session identity
+
+A restart regression test now creates and claims a task bound to an explicit
+Runtime session ID and Principal ID, simulates revocation of that old session,
+then reopens the SQLite journal as a new Runtime instance. The interrupted
+RUNNING task must be quarantined as `RECONCILIATION_REQUIRED`; its original
+session and Principal bindings remain visible for audit, but even a claim
+using those same old identifiers must fail. A second recovery pass must not
+create duplicate quarantine events.
+
+This test verifies durable task-store behavior and preservation of identity
+metadata. The store does not independently consult the live Session Registry;
+Runtime startup and every recovery/reconciliation action must still validate
+the current session and fresh authorization through trusted Runtime wiring.
+
+
+### Recovery requires a fresh Runtime session
+
+Task reconciliation is a privileged Runtime operation. A coordinator must
+revalidate its currently authenticated Runtime session and Principal through
+the live Session Registry before accepting external outcome evidence, operator
+approval, or a fresh SAEL decision. The interrupted task's historical session
+and Principal bindings are retained for audit only; they are not credentials
+for recovery. Missing or inactive current-session context fails closed and the
+uncertain task remains in `RECONCILIATION_REQUIRED`.
+
+
+### Recovery session revalidation boundary
+
+The coordinator checks the currently authenticated Runtime session before
+trusted recovery verification and checks it again immediately before asking
+the durable Task State Store to reconcile the uncertain task. If the second
+check fails, reconciliation is denied and the task remains
+`RECONCILIATION_REQUIRED`. This narrows the revocation window but does not
+make Session Registry state and the SQLite task transition one atomic
+transaction: a revocation can still race after the final check. A strict
+cross-store guarantee requires a shared transaction boundary or a monotonic
+revocation fencing token enforced by the durable commit path.
+
+
+### Recovery commit uses a verified task snapshot
+
+The coordinator passes the attempt count and idempotency key from the task
+snapshot used during evidence, approval, and SAEL verification. The SQLite
+reconciliation update compares both values together with the
+`RECONCILIATION_REQUIRED` state inside its write transaction. If the task
+snapshot changed, the compare-and-set affects no row and no terminal audit
+event is written. This prevents stale recovery evidence from finalizing a
+newer task attempt or a task with a different idempotency identity.
+
+This compare-and-set does not make the Session Registry and Task State Store
+one atomic system. A strict revocation fence still requires a shared
+transactional authority or a fencing token checked by the durable commit path.
+
+### Monotonic Principal Revocation Epoch — design gate
+
+The current recovery path has two independent SQLite transaction boundaries:
+the Runtime Session Registry and the durable Task State Store. A final
+`assert_active()` immediately before reconciliation narrows the race window,
+but it cannot prevent a Principal revocation from committing between that
+check and the task-store commit.
+
+A Principal-scoped monotonic revocation epoch is the intended fencing token,
+but adding an epoch read to the coordinator alone would **not** close this
+race. The durable task transition must compare the expected epoch against the
+authoritative current epoch inside the same database transaction that writes
+`TASK_RECONCILED`.
+
+The implementation must therefore satisfy these requirements before this
+milestone is considered complete:
+
+1. **Versioned signed lease contract.** The signed Runtime lease must carry the
+   Principal authority epoch at issuance. The epoch must be covered by the
+   canonical signed payload; it must not be inferred from caller input or
+   silently assigned to an old signed lease at registration time.
+2. **Principal epoch ledger.** Maintain a durable, non-negative integer epoch
+   per Principal. A Principal-wide authority revocation increments it
+   monotonically and records its audit event in the same transaction.
+   Session-only revocation remains a separate operation and must not
+   accidentally invalidate every session for that Principal.
+3. **Admission and liveness.** Registration and every active-session check
+   must reject a lease whose signed epoch differs from the current Principal
+   epoch. Existing database migration must preserve current session state and
+   fail closed if epoch state is missing or inconsistent.
+4. **Atomic recovery fence.** The Session Registry epoch ledger and Task State
+   Store must share one SQLite database file and one transaction boundary for
+   the final recovery commit. The transaction must compare the captured
+   Principal epoch, task state, attempt count, and idempotency key before
+   updating the task and appending `TASK_RECONCILED`. A separate-database
+   callback or a second pre-commit read is not an atomic fence.
+5. **Trusted bootstrap wiring.** Runtime construction must ensure both stores
+   use the same authoritative database path. If a deployment cannot provide
+   that shared transaction boundary, strict revocation-fenced recovery must
+   remain disabled rather than claim a guarantee it cannot enforce.
+6. **Regression coverage.** Test signed-epoch tampering, stale-lease admission,
+   monotonic Principal-wide revocation, session-only revocation semantics,
+   migration of existing databases, and a concurrent revocation-versus-recovery
+   commit race. The race test must prove that either revocation commits first
+   and recovery is denied, or recovery commits first and revocation follows;
+   no stale-epoch recovery may commit after the revocation transaction.
+
+The existing `AuthorityRevocationStore` is a separate signed snapshot
+checkpoint for exact `(principal, action, resource)` tuples. Its global
+snapshot version is not a substitute for a Principal-scoped session epoch,
+and it is not currently part of the Task State Store transaction.
+
+**Status update:** the original design gate above has been superseded by the
+Registry epoch implementation and the atomic recovery transaction described
+below. RuntimeBuilder now accepts a trusted, preconstructed Session Registry
+and binds the Task State Store to that exact file-backed SQLite database.
+This does not create signing keys, issue leases, or authenticate Principals;
+those remain deployment-owned trust-boundary responsibilities.
+
+
+### Principal authority epoch — Registry primitives implemented
+
+The Runtime Session Registry now includes a signed `authority_epoch` field on
+`RuntimeSessionLease`, a durable per-Principal epoch ledger, and append-only
+Principal-wide revocation events. The epoch is included in canonical signed
+lease bytes. Registration rejects a lease whose signed epoch differs from the
+ledger; active-session checks reject sessions made stale by a Principal-wide
+epoch advance. `revoke_principal()` increments the epoch and appends its audit
+event inside one SQLite `BEGIN IMMEDIATE` transaction. Existing session
+databases are migrated additively, with pre-existing Principals initialized at
+epoch zero.
+
+Session-scoped `revoke(session_id=...)` remains distinct and does not advance
+the Principal epoch. The Task State Store now compares the captured epoch and
+session state in the same SQLite write transaction as the task transition and
+`TASK_RECONCILED` event. RuntimeBuilder supplies the shared file-backed
+database binding when a trusted Registry is injected.
+
+
+### Atomic Runtime authority-fenced recovery — implementation increment
+
+The Task State Store now exposes `reconcile_with_runtime_authority()`. It
+opens `BEGIN IMMEDIATE` on its SQLite database and, inside that same write
+transaction, checks the current Principal epoch, the Runtime session's
+Principal binding, ACTIVE state, expiry, and session epoch. Only then does it
+compare-and-set the task's `RECONCILIATION_REQUIRED` state, attempt count, and
+idempotency key, update the terminal outcome, and append `TASK_RECONCILED`.
+
+Principal-wide revocation and session revocation already use
+`BEGIN IMMEDIATE` through the Runtime Session Registry. When both stores
+share the same SQLite file, these write transactions serialize: if revocation
+commits first, stale recovery is denied; if recovery commits first, revocation
+follows it. The coordinator's trusted `from_runtime_context()` construction marks the
+coordinator as Runtime-bound. Normal execution setup remains usable even when
+the durable recovery database has not yet been configured. At the recovery
+boundary, Runtime-bound reconciliation fails closed unless both stores use the
+same file-backed database and the Registry exposes the required epoch-fencing
+primitives. It then reads the signed session's epoch and uses the fenced
+commit API; lightweight isolated test doubles remain outside this production
+trust boundary.
+
+Regression coverage now includes stale Principal epoch rejection, session
+revocation rejection, successful same-transaction task/audit finalization, and
+a concurrent Principal revocation-versus-recovery race. The concurrency test
+accepts only the two serialized outcomes described above.
+
+**Verification boundary:** this is a local SQLite transactional guarantee for
+components configured against the same database file. It is not distributed
+consensus across machines or independent databases. Trusted Runtime deployment
+wiring must actually inject the shared file-backed store; deployments that do
+not meet this requirement cannot claim atomic authority-fenced recovery.
+
+
+### RuntimeBuilder shared authority database binding
+
+`RuntimeBuilder.build(session_registry=...)` is now the supported composition
+point for the trusted session registry and durable task journal. It accepts an
+already constructed Session Registry from the deployment trust boundary,
+validates the Registry's database path and fencing primitives, and creates
+`SQLiteTaskStateStore` against that exact database file. An optional
+`authority_database` argument is an assertion of the expected path, not a
+second database selector; a mismatch is rejected. Supplying a database
+without a trusted Registry is also rejected.
+
+`RuntimeContext` exposes both `session_registry` and `task_state_store`.
+`OrchestrationCoordinator.from_runtime_context()` automatically adopts the
+Runtime-bound task store when the caller does not explicitly provide one.
+The builder deliberately does not generate signing keys, verify identities,
+issue leases, or manufacture authenticated Principals. A deployment must
+construct and inject a real trusted Registry and register a signed lease for
+the Runtime session before authenticated orchestration is bound.
+
+Tests cover same-file binding, mismatched database rejection, and rejection
+of a database path without an injected Registry.
+
+
+### Signed lease contract v2 and Runtime bootstrap
+
+The trusted control plane can use `RuntimeSessionLeaseIssuer` with its
+deployment-owned signer to issue a v2 lease. The canonical signed payload
+contains the Principal authority epoch and explicit contract version. The
+issuer uses the Registry's current epoch and enforces its maximum lifetime.
+The private signing key is injected and remains outside RuntimeBuilder.
+
+When a Session Registry is injected into `RuntimeBuilder.build()`, the
+builder requires the signed lease and raw signature, checks that the lease's
+session ID equals the Runtime metadata session ID, and registers it before
+exposing the Runtime-bound task store. This prevents a random Runtime UUID
+from being mistaken for a registered authenticated session. The caller of
+`OrchestrationCoordinator.from_runtime_context()` must still provide the
+trusted authenticated Principal; the coordinator's session check enforces
+that its Principal ID matches the signed lease.
+
+Lease contract version 1 is not accepted by the v2 canonicalizer. Existing
+SQLite rows are retained for audit/migration, but they are not silently
+upgraded into authenticated v2 leases. Deployments must explicitly reissue
+leases through the trusted control plane.
+
+### Coordinator Principal binding to trusted Runtime
+
+`OrchestrationCoordinator.from_runtime_context()` now treats its `principal`
+argument as a consistency assertion only. The authoritative Principal must
+already be present as `runtime_context.authenticated_principal`, populated by
+trusted Runtime bootstrap. Both canonical Principal ID and permissions must
+match; otherwise coordinator binding fails closed. The authorization closure
+captures the Runtime-owned Principal, preventing a caller from substituting a
+different authenticated Principal at coordinator construction.
+
+This change applies to `OrchestrationCoordinator`; other orchestration entry
+points (including the higher-level `Orchestrator`) require their own equivalent
+Runtime Principal binding review before being considered covered. Regression
+coverage and CI verification for this change are pending.
+
+### Trusted Principal binding in both orchestration entry points
+
+Both `OrchestrationCoordinator.from_runtime_context()` and
+`Orchestrator.from_runtime_context()` now require the authenticated Principal
+stored by trusted Runtime bootstrap. The Principal argument supplied to either
+factory is treated only as a consistency assertion: canonical ID and
+permissions must match the Runtime-owned Principal. The authorization closures
+capture the Runtime-owned identity. Missing or mismatched Runtime identity
+fails closed.
+
+Regression coverage in `test_runtime_sael_e2e.py` verifies that the
+higher-level Orchestrator rejects a substituted Principal and rejects a
+Runtime context without an authenticated Principal. Existing positive and
+negative execution-gate tests now initialize the trusted Runtime Principal
+explicitly.
+
+This closes the Principal-substitution gap at these two factory entry points;
+it does not yet establish that every direct constructor or alternate
+orchestration API is protected. Those surfaces require separate inventory and
+review. CI for these latest changes is pending.
+
+### Direct-construction authorization surface audit
+
+The direct constructors of `Orchestrator` and `OrchestrationCoordinator`
+remain available for trusted host embedding and tests. They do not establish a
+Runtime identity by themselves. A caller that supplies an execution-authorizer
+callback is therefore part of the trusted host boundary; such callbacks must
+never be sourced from an Agent, request payload, plugin, or other untrusted
+input. Direct instances without an explicit authorizer remain deny-by-default.
+
+For production Runtime-bound orchestration, use the corresponding
+`from_runtime_context()` factory. Those factories require the authenticated
+Principal stored by trusted Runtime bootstrap, verify its match with the
+consistency argument, validate the live Runtime session, and construct the
+SAEL callback from the Runtime SecurityManager.
+
+This audit found no basis to claim that arbitrary direct construction is
+cryptographically restricted: Python module-private conventions are not a
+security boundary against hostile in-process code. The trust model is therefore
+explicitly documented rather than relying on an unforgeable-looking module
+sentinel. Applications that load untrusted in-process extensions must isolate
+them at a process or service boundary and must not expose constructor access
+or authorizer injection.
+
+The two Runtime factories are the supported production path. The direct
+constructor path remains an embedding API whose callback provenance is the
+responsibility of the trusted host. Further hardening should focus on
+untrusted extension isolation and inventory of alternate public execution APIs.
+
+
+## Runtime execution-path integration audit — capability gate pending
+
+The Runtime security work currently has two distinct composition paths that must
+not be treated as interchangeable:
+
+- `ENGINEERING/CORE/IMPLEMENTATION/runtime_builder.py` constructs the
+  security-aware `ENGINEERING/CORE/IMPLEMENTATION/runtime_context.py`.
+  This context owns the trusted authenticated Principal, Kernel
+  `SecurityManager`, signed `Session Registry`, and optional
+  `AgentCapabilityService`. Its `bind_agent_capabilities(authority=...)`
+  method requires deployment-injected signing authority and trusted Runtime
+  identity.
+- The public `ENGINEERING/RUNTIME/runtime.py` imports
+  `ENGINEERING/RUNTIME/runtime_kernel.py`, whose context is the separate
+  `ENGINEERING/RUNTIME/runtime_context.py`. That context has legacy runtime
+  services and metadata, but does not expose the trusted Principal, signed
+  Session Registry, Kernel SecurityManager, or Agent capability service
+  contract.
+
+The higher-level `Orchestrator.from_runtime_context()` currently binds to the
+security-aware Core Implementation context. Its existing end-to-end tests
+exercise that context directly; they do not establish that the public
+`ENGINEERING/RUNTIME/Runtime` entry point builds and supplies the same trusted
+security dependencies.
+
+The public Runtime execution method also calls `self.orchestrator`, while
+the inspected `Runtime.__init__` and `boot` methods do not construct or bind
+that attribute. `RuntimeServices` exposes
+`context.orchestrator`, but service exposure alone is not an orchestrator
+construction or trusted security binding.
+
+### Required integration sequence
+
+1. Identify and designate the canonical Runtime composition root. Do not add
+   another parallel RuntimeContext or copy security state into the legacy
+   context as an ad-hoc bridge.
+2. Define one explicit bootstrap contract for authenticated Principal,
+   signed Runtime session, SecurityManager, capability signer/service, and
+   resource identity. These must be deployment-owned or Runtime-owned trusted
+   inputs, never Agent-controlled values.
+3. Construct the Orchestrator through the trusted Runtime factory and bind it
+   to the same context and lifecycle used by the public execution entry point.
+4. At the execution boundary, derive the canonical Agent identifier from
+   `AgentIdentity.uid`, use the exact Runtime-approved action/resource scope,
+   and verify the short-lived capability immediately before protected
+   execution. Missing service, identity, token, session, or policy approval
+   must deny execution in the protected mode.
+5. Add end-to-end tests that boot the designated public Runtime path and prove
+   allow, deny, expired/mismatched capability, session revocation, policy
+   revocation, and missing-bootstrap fail-closed behavior.
+6. Keep the legacy path explicitly unsupported for protected production
+   execution until it satisfies the same contract. Do not describe the
+   capability service as globally enforced before these tests pass.
+
+### Current status
+
+The capability primitive and Runtime-bound service exist, and the Core
+Implementation Orchestrator has a Runtime-bound SAEL gate. The capability
+service is not yet wired into the Orchestrator execution boundary, and the
+public Runtime composition path has not yet been shown to satisfy the trusted
+bootstrap contract. This is an integration gap, not a completed security
+guarantee. The next code change must implement the designated composition
+root and prove it with end-to-end tests rather than merely adding another
+authorization callback.
+
+
+### Scoped Agent capability verification at the Orchestrator boundary
+
+The Core Implementation `Orchestrator` now accepts an optional
+Runtime-bound `AgentCapabilityService` when constructed through
+`Orchestrator.from_runtime_context()`. When that service is present, the
+execution stage requires a capability token and verifies it against:
+
+- the canonical `agent.identity.uid` (not the display name);
+- the fixed Kernel action `agent.execute`; and
+- the exact resource supplied to the trusted Runtime Orchestrator factory.
+
+Capability verification occurs before the agent executor is entered. The
+Orchestrator's cooperative cancellation checkpoint also re-verifies the same
+token, live Runtime session, and current SAEL decision. A missing token,
+malformed/expired token, scope mismatch, session revocation, or policy denial
+blocks the protected execution path. The capability signing authority remains
+deployment-owned and is not passed to Agents.
+
+The existing SAEL authorizer remains active as a separate check. A capability
+does not replace policy evaluation, and the capability service is not
+automatically created by RuntimeBuilder: trusted deployment bootstrap must
+bind it explicitly with `RuntimeContext.bind_agent_capabilities(authority=...)`.
+
+The capability argument is currently an explicit
+`execute_pipeline(agent, capability_token=...)` input. The public
+`ENGINEERING/RUNTIME/Runtime` entry point has **not** yet been migrated to
+the Core Implementation Runtime composition root and does not yet issue or
+forward this token. Therefore this increment protects only Core Orchestrator
+instances whose Runtime context has the capability service bound; it does not
+establish universal enforcement across every BRAHMA execution path.
+
+Regression coverage has been added for missing capability, successful scoped
+use, Agent identity mismatch, and current-policy revocation after token
+issuance. CI status must be checked against the workflow run for the exact
+test commit before this increment is marked verified.
+
+
+### Agent-visible Knowledge Gateway binding
+
+The trusted `Orchestrator.from_runtime_context()` factory now resolves only the Runtime-registered `knowledge_access_gateway` and places that facade on `OrchestrationContext.knowledge_gateway`. Agent reasoning/planning/execution methods already receive this context, so they can request knowledge through the policy-checked facade. Task forks preserve the same facade reference (not a deep copy of the backend), while mutable task knowledge remains isolated. Context reset clears the facade; a new trusted Runtime binding is required before reuse. The raw SQLite graph and audit database connection are never placed in Agent context. This is an optional integration: contexts without a registered gateway expose no Knowledge access.
+
+
+Lifecycle correctness: Orchestrator initialization resets task working state but preserves the Runtime-owned Knowledge Gateway reference established by `from_runtime_context()`. Explicit `reset()` still clears the context and gateway; callers must create/rebind through trusted Runtime bootstrap before starting another orchestration. A regression test guards this distinction.

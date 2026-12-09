@@ -141,3 +141,387 @@ These tests are source-level unit tests. They do not establish full Runtime inte
 **Not yet implemented:** production authentication, durable audit, cryptographic approvals, secrets vault, complete enforcement across every runtime subsystem, sandboxing and external security assessment.
 
 Do not describe the Runtime as fully secured until these gaps are closed and verified.
+
+
+## 12. Memory access integration (current implementation)
+
+`RuntimeContext.bind_memory_access()` can bind a narrow `MemoryAccessFacade` to an authenticated `Principal`. The read and write authorizer closures construct `AuthorizationRequest` objects for the exact Memory action and resource and delegate to the Runtime Kernel `SecurityManager`. The facade uses separate SQLite-backed read and mutation audit sinks and is registered in RuntimeContext for controlled distribution.
+
+This is an explicit bootstrap method, not automatic default Runtime wiring. `RuntimeBuilder` still starts with no configured policy grants and no Memory facade. The authentication boundary must produce the Principal, bootstrap must supply policy rules and permissions, initialize the SecurityManager, then bind and distribute only the facade.
+
+The facade exposes `retrieve`, `store_verified`, `update`, `delete` and aggregate `summary`. Read access is individually authorized and durably audited. Update and delete use separate `memory.update` / `memory.delete` decisions and a SQLite mutation audit journal. Classification changes are rejected by the update API. Mutation intent is recorded before storage changes; a final outcome record follows the change. A failure to write the initial audit event blocks the mutation. The update/delete integration and full workflow passed in CI run #287. It does not expose public raw MemoryEngine or storage properties. This is an application-level capability boundary, not a Python sandbox: trusted code in the same process can still access raw objects if it is given them.
+
+Focused tests: `ENGINEERING.CORE.IMPLEMENTATION.test_runtime_memory_access` and `ENGINEERING.MEMORY.test_memory_access_facade`. System-wide enforcement remains incomplete until every Runtime consumer is migrated and direct raw APIs are kept inside trusted infrastructure.
+
+
+## 13. Authenticated durable Authority Revocation (2026-12-06)
+
+The implementation now includes
+`ENGINEERING/CORE/IMPLEMENTATION/authority_revocation.py`.
+
+- `AuthorityRevocationSnapshot` signs the canonical exact tuple
+  `(principal_id, action, resource)`, issuer, version and validity window.
+- Runtime verifies Ed25519 signatures with a deployment-injected public-key
+  verifier. The signing private key belongs to the trusted control plane and
+  must never be placed in an agent or Runtime configuration.
+- `AuthorityRevocationStore` persists the monotonic high-water mark and
+  revoked tuples in SQLite. It rejects invalid signatures, untrusted issuers,
+  expired/future snapshots, rollback and same-version equivocation.
+- Accepted revocations are merged monotonically. A later snapshot cannot
+  silently restore a previously revoked tuple.
+- `SecurityManager` can receive the store through the optional
+  `authority_revocation_store` constructor argument and checks it on every
+  authorization decision. Store read failures deny authorization.
+
+Processes configured with the same SQLite database can observe accepted
+revocations through SQLite's transactional locking and durable storage
+semantics. This is a shared-host/local-filesystem coordination mechanism, not
+distributed consensus; do not assume equivalent guarantees on arbitrary
+network filesystems.
+
+## 14. Cooperative execution cancellation checkpoints
+
+The orchestration context supports a trusted cancellation-check callback.
+The single-agent Orchestrator revalidates SAEL authority immediately before
+and after its execution stage. The multi-agent coordinator installs the same
+check on each task context before calling `agent.run()`, and checks again
+after the call returns.
+
+A cooperative Agent can call:
+
+```python
+task_context.raise_if_cancelled()
+```
+
+at safe points inside a long-running task. A revoked authority or failed
+checkpoint cancels the shared token and raises `InterruptedError`. Task
+contexts created by `fork_for_task()` retain the shared cancellation token
+and trusted checkpoint callback.
+
+This mechanism does **not** forcibly terminate arbitrary Python code or
+interrupt a blocking native call. Agents that do not call cooperative
+checkpoints can only be stopped at the orchestrator's before/after checks.
+External side effects already committed cannot be rolled back by cancellation.
+
+Focused verification:
+
+```bash
+python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_authority_revocation
+python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_runtime_sael_e2e
+```
+
+The multiprocessing test verifies that a separately spawned process reads
+the same revocation from the shared SQLite checkpoint. The cooperative
+execution test verifies that a task stops at a checkpoint after its authority
+is revoked during execution.
+
+These changes strengthen the SAEL integration but do not constitute a
+production security certification. Production rollout still requires
+controlled key provisioning/rotation, deployment-specific SQLite durability
+validation, monitoring, and independent security review.
+
+
+## 15. Revocation-aware retry suppression and task outcomes (2026-12-06)
+
+The multi-agent coordinator now performs an authority checkpoint after every
+failed Agent attempt, before it considers retrying or entering retry backoff.
+If SAEL no longer authorizes the exact task resource, the retry is suppressed
+immediately, even when the failed attempt was configured as idempotent.
+
+`AgentExecutionResult` distinguishes cancellation from ordinary
+failure through its explicit `cancelled` flag. Coordinator task-state
+persistence maps that outcome to `CANCELLED`, while ordinary execution
+errors remain `FAILED` and dependency-blocked work remains `SKIPPED`.
+Pending tasks stopped by an orchestration cancellation are also recorded as
+cancelled. This avoids reporting an authority revocation as a normal retryable
+failure.
+
+Focused regression coverage:
+```bash
+python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
+```
+
+The new regression test revokes the exact SAEL authority during a failing
+Agent attempt and asserts that the Agent is invoked once, no retry occurs,
+and the durable task state is `CANCELLED`. Existing bounded-retry and
+idempotency tests remain in the same test module.
+
+This remains cooperative enforcement: it prevents subsequent retries and
+recognizes revocation at safe checkpoints, but it cannot undo external side
+effects already performed by an Agent.
+
+
+## 16. Durable task identity and atomic execution claims (2026-12-06)
+
+The SQLite task journal now supports atomic schedule registration and
+single-winner execution claims:
+
+- `create_pending_batch()` registers a complete schedule in one
+  `BEGIN IMMEDIATE` transaction. If any task ID already exists, the entire
+  batch is rolled back and the existing task is not modified.
+- `claim_pending()` transitions only a fresh `PENDING` task with zero
+  attempts to `RUNNING` and records the claim in the append-only task
+  timeline in the same SQLite transaction.
+- The coordinator registers all task identities before starting execution
+  and rejects any reused task ID. A stale or competing claim is denied
+  without overwriting the pre-existing task state.
+- Retries occur inside the already claimed task execution and do not attempt
+  to claim the original task identity a second time.
+
+This provides a local SQLite single-claim gate for one task identity. It is
+not a general exactly-once guarantee for external side effects: a process
+may crash after a side effect but before durable success is recorded. Such
+interrupted work remains `RECONCILIATION_REQUIRED` and must be resolved
+using trusted external evidence and a fresh SAEL decision before any
+operator-approved recovery action. The idempotency key is a correlation
+identifier; it does not itself make an external API idempotent.
+
+Focused tests:
+```bash
+python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_state_store
+python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
+```
+
+
+## 17. Evidence-based Runtime task recovery (2026-12-06)
+
+Runtime restart recovery is quarantine-first and never replays an interrupted
+Agent automatically.
+
+- `mark_interrupted_running()` uses a SQLite `BEGIN IMMEDIATE` transaction
+  to move every `RUNNING` task to `RECONCILIATION_REQUIRED` and append a
+  `TASK_QUARANTINED` event. Repeated recovery scans do not duplicate the
+  quarantine event or reclassify an already quarantined task.
+- `reconcile_interrupted_task()` is a separate privileged coordinator
+  operation. It requires a trusted external-evidence verifier, an independent
+  operator-approval verifier, and a fresh SAEL authorizer. All three are
+  mandatory; missing, false, or throwing verifiers fail closed.
+- Recovery authorization is requested for the exact task resource with
+  action `task.reconcile`. The prior `agent.execute` decision is not reused.
+- The SQLite store uses an atomic compare-and-swap transition from
+  `RECONCILIATION_REQUIRED` to a terminal `SUCCEEDED` or `FAILED` state.
+  Concurrent or repeated reconciliation attempts cannot finalize the same
+  task twice. Evidence and approval references are retained in the task
+  timeline and state record.
+- Recovery does not execute the Agent, reset attempts, or return the task to
+  `PENDING`/ `RUNNING`. A task may be marked `FAILED` only when trusted
+  evidence establishes that outcome; uncertainty remains quarantined.
+
+The verifier callbacks are trusted infrastructure dependencies and must be
+injected only by Runtime bootstrap, never by an Agent, model output, prompt,
+or task payload. The current implementation stores evidence/approval
+references and verifier decisions, not the underlying external documents.
+Production deployments must bind references to immutable records in their
+evidence and approval systems, retain operator identity, and monitor denied
+reconciliation attempts.
+
+Focused tests:
+```bash
+python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_state_store
+python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
+```
+
+The tests cover restart quarantine, duplicate recovery scans, terminal-only
+state changes, durable audit references, missing verifier denial, invalid
+evidence denial, fresh SAEL action/resource checks, and no Agent replay.
+
+## 18. Monotonic task lifecycle and immutable identity (2026-12-06)
+
+The durable task journal now enforces an explicit state-transition policy inside a SQLite BEGIN IMMEDIATE transaction. Terminal states (SUCCEEDED, FAILED, CANCELLED, and SKIPPED) cannot be reopened through the generic record() API. A RECONCILIATION_REQUIRED task cannot be reset to an executable state; it must use the dedicated evidence/approval/SAEL reconciliation path.
+
+Once an idempotency key is assigned to a task ID, generic state updates cannot replace it. This prevents accidental rebinding of an existing task identity to a different external-side-effect key. Existing records retain their assigned key when callers omit the key on a later state update.
+
+This is a local durable-journal invariant, not a distributed exactly-once guarantee. External systems must still honor idempotency keys, and deployments must use a shared, reliable SQLite storage location with appropriate backup and concurrency practices.
+
+Focused tests:
+```bash
+python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_state_store
+python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
+```
+
+Regression coverage includes terminal-state replay rejection, immutable idempotency-key binding, and quarantine reopening rejection.
+
+## 19. Task claim identity and monotonic attempts (2026-12-06)
+
+The single-claim path now validates the registered idempotency key inside the same SQLite write transaction used to claim a PENDING task. A caller cannot claim a task using a different key from the one already registered. Task attempt counters are also monotonic: generic state updates cannot decrease the persisted attempt count.
+
+These checks close two mutation-path gaps beyond the generic state transition policy. They remain local journal guarantees; they do not make external side effects exactly-once and do not replace idempotency enforcement by downstream services.
+
+Regression tests cover claim-key mismatch rejection and attempt-counter rollback rejection.
+
+
+## 20. Runtime session and Principal binding for task claims (2026-12-06)
+
+`RuntimeMetadata.session_id` is now initialized with a fresh UUID for each newly
+constructed Runtime metadata object. This value is an instance identifier only;
+it is not a credential, signature, attestation, or proof of Runtime authenticity.
+
+The durable SQLite task journal now stores two ownership attributes on each
+newly registered task:
+
+- `orchestration_session_id`: the Runtime session identifier associated with
+  the schedule (or the direct orchestration context session when no Runtime
+  binding is configured);
+- `principal_id`: the authenticated Principal selected by trusted Runtime
+  bootstrap, when the coordinator is created through `from_runtime_context`.
+
+`claim_pending()` compares both values against the registered ownership in the
+same transaction that claims a fresh task. A different session or Principal
+cannot claim the pending task. Generic state transitions do not modify these
+ownership columns. Existing SQLite databases are migrated in place by adding
+the columns; legacy rows remain unowned and cannot be claimed by a new owned
+Runtime session.
+
+The coordinator's Runtime factory now requires an authenticated `Principal`
+and a non-empty Runtime session identifier. Direct, non-Runtime coordinator
+tests remain compatible and bind their task claims to the
+`OrchestrationContext.session_id` with no Principal owner.
+
+This is an ownership-consistency control, not cryptographic session
+authentication. The UUID is locally generated and the current implementation
+does not sign Runtime sessions, attest process identity, enforce expiry, or
+authenticate a distributed Runtime. Production deployments still need a
+trusted session issuer/attestation mechanism, session revocation/expiry, and
+a clear policy for quarantining tasks from previous sessions.
+
+Focused tests:
+```bash
+python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_state_store
+python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
+```
+
+## 21. Signed Runtime session leases, expiry and revocation (2026-12-06)
+
+A new `ENGINEERING/CORE/IMPLEMENTATION/runtime_session_registry.py` module
+implements a signed lease admission and local lifecycle registry. A lease
+binds a trusted issuer, session ID, Principal ID, issue time and expiry time.
+The Runtime verifies the canonical lease payload with an injected public-key
+signature verifier; the signing private key must remain in a separate trusted
+control plane.
+
+The registry enforces issuer and signature validation, current validity
+window, maximum lease lifetime, unique session registration, exact
+session/Principal matching, durable expiry state and irreversible explicit
+revocation state. Unknown, expired, revoked or Principal-mismatched sessions
+fail closed. SQLite transactions serialize lifecycle mutations for processes
+sharing the same trusted local database.
+
+Focused regression tests are in
+`ENGINEERING/CORE/IMPLEMENTATION/test_runtime_session_registry.py` and cover
+forged signatures, issuer mismatch, expired and overlong leases, Principal
+binding, durable expiry/revocation and duplicate registration.
+
+**Integration boundary:** this is a registry primitive, not yet a universal
+Runtime execution gate. `RuntimeMetadata.session_id` remains an identifier;
+`OrchestrationCoordinator.from_runtime_context()` currently binds task journal
+ownership to the Runtime session and authenticated Principal, but it does not
+yet require this signed lease registry on every task claim/checkpoint. Lease
+renewal, signing-key rotation, remote control-plane outage policy, audit/event
+integration, and enforcement across all Runtime subsystems remain open work.
+The local SQLite database is not distributed consensus. Production must not
+claim complete session authentication until those integration paths and
+failure modes are implemented and tested.
+
+Run focused tests:
+```bash
+python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_session_registry
+python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
+```
+
+## 22. Runtime Session Registry enforcement at Orchestration boundaries (2026-12-06)
+
+`RuntimeContext` now exposes an optional `session_registry` dependency intended
+for trusted Runtime bootstrap. `OrchestrationCoordinator.from_runtime_context()`
+requires a registry implementing `assert_active(session_id, principal_id)` and
+checks the current Runtime session and authenticated Principal before returning
+a coordinator. The coordinator re-checks the same lease at each SAEL execution
+authorization checkpoint, including cooperative pre/post Agent checkpoints.
+Unknown, expired, revoked, or Principal-mismatched leases therefore deny the
+next execution checkpoint before further Agent work can proceed.
+
+The coordinator tests use a revocable registry test double to prove that a
+lease revoked after bootstrap is denied at execution time, and that Runtime
+bootstrap without a registry fails closed. The signed lease primitive remains
+separately tested in
+`ENGINEERING/CORE/IMPLEMENTATION/test_runtime_session_registry.py`.
+
+This enforcement applies to the `OrchestrationCoordinator` factory path only.
+Other Runtime execution surfaces must be audited and wired to the same trusted
+registry before claiming universal Runtime session enforcement. The registry
+still relies on a locally durable SQLite revocation store; distributed
+revocation propagation, remote lease refresh, and trust-root rotation remain
+separate production requirements.
+
+## 23. Preserve session lease checks at cooperative checkpoints (2026-12-06)
+
+The Orchestration task cancellation callback now calls the common
+`_authorize_execution()` gate instead of invoking SAEL directly. This ensures
+each cooperative pre/post Agent checkpoint revalidates both the signed Runtime
+session lease and the current SAEL decision. A session revoked while an Agent
+is running is therefore denied when that Agent reaches its next cooperative
+checkpoint; the result is not reported as successful.
+
+A regression test now revokes the test lease from inside an Agent and verifies
+that the next checkpoint prevents successful completion. This is cooperative
+cancellation: it cannot forcibly stop an Agent that never yields to a
+checkpoint, and it cannot roll back external side effects already performed.
+The post-run checkpoint prevents a success result from being recorded after
+revocation, but it is not a substitute for tool-level authorization and
+idempotent/compensating side-effect design.
+
+## 18. Direct Agent execution boundary audit (2026-12-07)
+
+A source audit of the Agent package found that the coordinator's authenticated
+execution gate must not be treated as a universal Agent execution boundary.
+
+Observed paths:
+
+- `ENGINEERING/AGENTS/CORE/universal_agent.py` implements
+  `UniversalAgent.run()` as a direct cognitive pipeline:
+  observe → understand → plan → execute → reflect → learn. Its
+  `execute()` delegates to the configured `AgentExecutor`; this class
+  does not itself require a Runtime Session Registry or a Kernel SAEL
+  authorization decision.
+- `ENGINEERING/AGENTS/CORE/agent_executor.py` defines a generic abstract
+  `execute(plan, context=...)` interface. The interface alone does not
+  enforce session identity, authorization, or a pre-side-effect checkpoint.
+- `ENGINEERING/AGENTS/universal_agent.py` is a separate public façade
+  that delegates to the Orchestrator. Its security depends on the concrete
+  Orchestrator wiring and must be audited independently from the CORE
+  UniversalAgent implementation.
+- `ENGINEERING/AGENTS/ORCHESTRATION/orchestration_coordinator.py`
+  has an explicit Runtime-context binding path with authenticated Principal,
+  Session Registry validation and a SAEL authorizer. That protection applies
+  to executions routed through that configured coordinator, not automatically
+  to direct calls to other Agent/Executor interfaces.
+
+Required enforcement work:
+
+1. Define one Runtime-owned execution capability/context contract that
+   carries a trusted Principal, active session identity, exact action/resource
+   scope, and a callable authorization checkpoint. Agents must not construct
+   or replace this trusted context.
+2. Enforce the contract at the last trusted boundary before each Executor
+   side effect, not only in an Agent's public `run()` method. A wrapper or
+   Runtime-owned executor adapter should fail closed when the capability or
+   checkpoint is missing.
+3. Revalidate session activity and SAEL authority immediately before each
+   protected step; long-running executors must use cooperative checkpoints.
+4. Add tests for direct `UniversalAgent.run()`, direct
+   `AgentExecutor.execute()`, missing/mismatched Principal or session,
+   revocation between plan and execute, and revocation between executor
+   steps. Verify that no protected side effect occurs after denial.
+5. Audit the public façade's Orchestrator construction and every provider
+   executor implementation before claiming package-wide coverage.
+
+Current status: this is a documented integration gap, not a completed fix.
+The abstract Executor interface is extensible and provider-specific; changing
+it globally without inventorying implementations could break existing agents
+or create a false sense of security. Until the Runtime-owned enforcement
+adapter and bypass tests exist, direct Agent/Executor entry points must be
+treated as trusted-code-only interfaces and must not receive untrusted
+callers or raw protected capabilities.
+
+This audit does not establish a sandbox or forcibly interrupt non-cooperative
+code. External side effects already committed remain outside local rollback
+guarantees.

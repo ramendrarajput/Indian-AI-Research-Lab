@@ -1,0 +1,242 @@
+name: BRAHMA Agentic AI Tests
+
+on:
+  push:
+    branches:
+      - agentic-ai/execution-authorization-gate
+  pull_request:
+    paths:
+      - "ENGINEERING/AGENTS/ORCHESTRATION/**"
+      - "ENGINEERING/MEMORY/**"
+      - "ENGINEERING/KNOWLEDGE/**"
+      - "ENGINEERING/AGENTS/ORCHESTRATION/authorized_memory_gateway.py"
+      - "ENGINEERING/SECURITY/**"
+      - "ENGINEERING/MASTER_ARCHITECTURE.md"
+      - "ENGINEERING/DOCS/**"
+      - "ENGINEERING/CORE/IMPLEMENTATION/security_manager.py"
+      - "ENGINEERING/CORE/IMPLEMENTATION/runtime_context.py"
+      - "ENGINEERING/CORE/IMPLEMENTATION/**"
+      - ".github/workflows/brahma-agentic-ai-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  agentic-ai-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: brahma_test
+          POSTGRES_PASSWORD: brahma_test_password
+          POSTGRES_DB: brahma_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U brahma_test -d brahma_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      BRAHMA_TEST_POSTGRES_DSN: postgresql://brahma_test:brahma_test_password@localhost:5432/brahma_test
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install security verification dependency
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Install PostgreSQL test driver
+        run: |
+          python -m pip install "psycopg[binary]>=3.1,<4"
+
+      - name: Compile Agentic AI and SAEL modules
+        run: |
+          python -m compileall -q ENGINEERING/AGENTS/ORCHESTRATION
+          python -m compileall -q ENGINEERING/CORE/IMPLEMENTATION/security_manager.py
+          python -m compileall -q ENGINEERING/CORE/IMPLEMENTATION/runtime_context.py
+
+      - name: Compile Runtime, Event Bus, and Knowledge modules
+        run: |
+          python -m compileall -q ENGINEERING/CORE/IMPLEMENTATION
+          python -m compileall -q ENGINEERING/CORE/EVENTBUS
+          python -m compileall -q ENGINEERING/KNOWLEDGE
+
+      - name: Run authorization unit tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestrator_authorization
+
+      - name: Run Runtime to SAEL end-to-end tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_runtime_sael_e2e
+
+      - name: Run durable Authority Revocation tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_authority_revocation
+
+      - name: Run task decomposition tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_decomposer
+
+      - name: Run capability-safe task routing tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_routing_planner
+
+      - name: Run dependency-aware coordinator tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
+
+      - name: Run authenticated revocation snapshot tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_authenticated_revocation
+
+      - name: Run verified memory gateway security tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_verified_memory_gateway
+
+      - name: Run SAEL-authorized memory retrieval tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_authorized_memory_gateway
+
+      - name: Run durable Memory mutation audit tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_authorized_memory_gateway
+
+      - name: Run Memory classification and SQLite migration tests
+        run: |
+          python -m unittest -v ENGINEERING.MEMORY.test_memory_classification
+
+      - name: Run deterministic Memory deduplication tests
+        run: |
+          python -m unittest -v ENGINEERING.MEMORY.test_memory_deduplication
+
+      - name: Run policy-gated Memory facade tests
+        run: |
+          python -m unittest -v ENGINEERING.MEMORY.test_memory_access_facade
+
+      - name: Run Runtime to Memory SAEL integration tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_memory_access
+
+      - name: Run durable task state store tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_state_store
+
+      - name: Run coordinator durable task state integration tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
+
+      - name: Run Runtime and Event Bus integration tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_eventbus_integration
+
+
+      - name: Run durable Runtime session registry security tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_session_registry
+
+      - name: Run protected Runtime security lifecycle regressions
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_boot_manager_protected_rollback
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_oidc_real_lease_runtime_builder
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_protected_runtime_facade_integration
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_protected_bootstrap_oidc_integration
+
+      - name: Run complete Runtime lifecycle end-to-end tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_lifecycle_e2e
+
+
+      - name: Run trusted checkpoint freshness and TSA nonce replay tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_checkpoint_freshness
+
+      - name: Run RuntimeBuilder TSA freshness gate integration tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_builder_checkpoint_freshness
+
+      - name: Run RuntimeBuilder fail-closed freshness regression tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_builder_checkpoint_freshness
+
+      - name: Run HTTPS TSA provider contract tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_tsa_provider
+
+      - name: Run live PostgreSQL nonce concurrency integration test
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_tsa_security.TsaSecurityTests.test_postgresql_concurrent_duplicate_nonce_is_consumed_exactly_once
+
+      - name: Run TSA key lifecycle and remote nonce store tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_tsa_security
+
+      - name: Run TSA registry-bound freshness and provider v2 tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_checkpoint_freshness
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_tsa_provider
+
+      - name: Run Universal Knowledge Graph contract tests
+        run: |
+          python -m unittest -v ENGINEERING.KNOWLEDGE.test_knowledge_graph
+
+      - name: Run SAEL-authorized Knowledge Graph gateway tests
+        run: |
+          python -m unittest -v ENGINEERING.KNOWLEDGE.test_authorized_knowledge_gateway
+
+      - name: Run Runtime to Knowledge SAEL integration tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_knowledge_access
+
+      - name: Run Agent Knowledge Gateway context tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_knowledge_gateway_context
+
+      - name: Run Universal Knowledge evidence model tests
+        run: |
+          python -m unittest -v ENGINEERING.KNOWLEDGE.test_knowledge_model
+
+      - name: Run evidence assessment and reasoning contract tests
+        run: |
+          python -m unittest -v ENGINEERING.KNOWLEDGE.test_evidence_assessment
+          python -m unittest -v ENGINEERING.KNOWLEDGE.test_reasoning_contract
+
+      - name: Run cross-domain reasoning adapter tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.test_cross_domain_reasoning
+
+      - name: Run Knowledge conflict analysis tests
+        run: |
+          python -m unittest -v ENGINEERING.KNOWLEDGE.test_conflict_analysis
+          python -m unittest -v ENGINEERING.KNOWLEDGE.test_authorized_knowledge_gateway
+
+      - name: Run Knowledge reasoning orchestrator tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.test_reasoning_orchestrator
+
+      - name: Run deterministic dimensional analysis tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_dimensional_analysis
+
+      - name: Run safe mathematical expression tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_mathematical_expression
+      - name: Run deterministic equation validation tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_equation_validation
+
+      - name: Run scientific model validation tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_validation
+
+      - name: Run scientific constraint conflict tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_constraint_conflict_analysis
+
+      - name: Run scientific model diagnostics tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_diagnostics
+
+      - name: Run scientific model orchestrator tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_orchestrator

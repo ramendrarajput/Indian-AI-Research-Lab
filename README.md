@@ -1176,3 +1176,39 @@ Creator — Project BRAHMA
 - *Researcher by passion.*
 
 ---
+
+
+---
+
+# SAEL durable Authority Revocation (2026-12-06)
+
+The Security & Authority Enforcement Layer (SAEL) now supports an optional
+`AuthorityRevocationStore` integration for exact
+`(principal_id, action, resource)` revocation tuples.
+
+- The trusted control plane publishes versioned `AuthorityRevocationSnapshot`
+  payloads authenticated with Ed25519.
+- Runtime receives only an Ed25519 public-key verifier; signing keys remain
+  outside the Runtime trust boundary.
+- Accepted snapshots are stored in SQLite with a monotonic version checkpoint,
+  digest-based same-version equivocation detection, and irreversible union of
+  revoked tuples. Lower-version snapshots are rejected.
+- `SecurityManager.authorize()` consults the durable store on every protected
+  authorization decision. Store errors fail closed with
+  `authority_revocation_store_unavailable_fail_closed`.
+- Multiple Runtime processes can observe the same accepted revocations when
+  configured with the same trusted SQLite database on a filesystem that
+  supports SQLite locking and durability semantics.
+
+The existing `revoke_authority()` method remains a process-local emergency
+override. It is distinct from signed control-plane snapshots and is not a
+replacement for the durable store.
+
+This integration does not forcibly interrupt arbitrary in-flight Python
+execution. Cooperative cancellation tokens and execution checkpoints remain
+a separate Runtime lifecycle enhancement. SQLite sharing is not claimed to be
+a distributed consensus protocol or safe across filesystems that do not honor
+SQLite locking guarantees.
+
+Tests:
+`python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_authority_revocation`

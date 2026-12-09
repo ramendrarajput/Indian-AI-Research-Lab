@@ -502,3 +502,46 @@ Engineering organizes.
 Architecture preserves."*
 
 **Project BRAHMA Engineering Master Architecture**
+
+
+---
+
+# MEMORY TRUST AND GOVERNANCE ARCHITECTURE
+
+The Memory domain is a governed subsystem, not an unrestricted data container.
+
+## Classification
+
+Every new `MemoryRecord` has a validated `MemoryClassification`:
+
+- `INTERNAL`
+- `CONFIDENTIAL`
+- `RESTRICTED`
+
+SQLite persists classification and migrates legacy schemas using an `INTERNAL` compatibility default. Legacy content still requires review before broad access is granted.
+
+## Authorization boundaries
+
+- Agent execution authorization controls whether an agent may begin an execution.
+- Memory read authorization controls access to each candidate record.
+- Memory write authorization controls promotion of verified execution outcomes.
+- These permissions are distinct; one must never be inferred from another.
+
+The current gateways are `AuthorizedMemoryGateway` and `VerifiedMemoryGateway` under `ENGINEERING/AGENTS/ORCHESTRATION`. Trusted Runtime bootstrap must supply the principal and SAEL-backed authorizers.
+
+## Audit and deduplication
+
+Authorized Memory reads require a successful SQLite audit write before an allowed record is returned. Verified Memory writes receive a deterministic SHA-256 dedupe fingerprint over task identity, agent identity, source, normalized content and classification. SQLite uniqueness is the persistence-level collision boundary.
+
+## Explicit limitation
+
+This architecture is not yet a claim that every direct LongTermMemory or SQLite API is SAEL-protected. The next security milestone is a Runtime-owned policy-aware Memory facade that mediates every public operation and prevents untrusted Agents from receiving raw storage handles.
+
+Implementation details and current test status are maintained in [Memory Security, Classification & Deduplication](MEMORY/README.md).
+
+
+## Runtime-issued Memory capability
+
+The Runtime may issue `MemoryAccessFacade` as a narrow capability to Agents. It is bound to one authenticated Kernel `Principal` and delegates `memory.read` and `memory.write` authorization to the Kernel SecurityManager. It provides per-record audited retrieval, verified writes, SAEL-controlled updates and deletes with durable mutation-intent/outcome records, and aggregate summaries; raw storage handles are not part of its public interface. Updates cannot change a record's classification through the facade.
+
+The default RuntimeBuilder does not automatically bind this facade. Trusted authentication and policy bootstrap must occur first. Direct Memory APIs remain trusted-internal interfaces until all consumers have migrated. See [Runtime Memory Security](MEMORY/README.md).

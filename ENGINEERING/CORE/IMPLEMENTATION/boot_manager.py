@@ -36,6 +36,7 @@ import logging
 from .runtime_builder import RuntimeBuilder
 from .startup_sequence import StartupSequence
 from .shutdown_sequence import ShutdownSequence
+from ENGINEERING.AGENTS.ORCHESTRATION.orchestrator import Orchestrator
 
 logger = logging.getLogger(__name__)
 
@@ -47,9 +48,75 @@ class BootManager:
     Coordinates the complete runtime lifecycle.
     """
 
-    def __init__(self) -> None:
-
+    def __init__(
+        self, *, session_registry=None, session_lease=None,
+        session_signature: bytes | None = None, authenticated_principal=None,
+        capability_authority=None, execution_resource: str | None = None,
+        security_manager=None, audit_checkpoint_store=None,
+        audit_checkpoint_verifier=None, audit_key_registry=None,
+        checkpoint_freshness_verifier=None, timestamp_attestation_provider=None,
+        tsa_key_registry=None, timestamp_nonce_replay_store=None,
+        require_checkpoint_freshness: bool = False,
+    ) -> None:
         self.context = None
+        self._session_registry = session_registry
+        self._session_lease = session_lease
+        self._session_signature = session_signature
+        self._authenticated_principal = authenticated_principal
+        self._capability_authority = capability_authority
+        self._execution_resource = execution_resource
+        self._security_manager = security_manager
+        self._audit_checkpoint_store = audit_checkpoint_store
+        self._audit_checkpoint_verifier = audit_checkpoint_verifier
+        self._audit_key_registry = audit_key_registry
+        self._checkpoint_freshness_verifier = checkpoint_freshness_verifier
+        self._timestamp_attestation_provider = timestamp_attestation_provider
+        self._tsa_key_registry = tsa_key_registry
+        self._timestamp_nonce_replay_store = timestamp_nonce_replay_store
+        if not isinstance(require_checkpoint_freshness, bool):
+            raise TypeError("require_checkpoint_freshness must be a bool.")
+        self._require_checkpoint_freshness = require_checkpoint_freshness
+        self._secure_bootstrap = any(value is not None for value in (
+            session_registry, session_lease, session_signature,
+            authenticated_principal, capability_authority, execution_resource,
+            security_manager,
+        ))
+        if self._require_checkpoint_freshness and not self._secure_bootstrap:
+            raise ValueError("Checkpoint freshness enforcement requires protected Runtime bootstrap.")
+        if self._require_checkpoint_freshness:
+            required_freshness = {
+                "audit_checkpoint_store": self._audit_checkpoint_store,
+                "audit_checkpoint_verifier": self._audit_checkpoint_verifier,
+                "audit_key_registry": self._audit_key_registry,
+                "checkpoint_freshness_verifier": self._checkpoint_freshness_verifier,
+                "timestamp_attestation_provider": self._timestamp_attestation_provider,
+                "tsa_key_registry": self._tsa_key_registry,
+                "timestamp_nonce_replay_store": self._timestamp_nonce_replay_store,
+            }
+            missing_freshness = [
+                name for name, value in required_freshness.items() if value is None
+            ]
+            if missing_freshness:
+                raise ValueError(
+                    "Protected Runtime freshness enforcement requires: "
+                    + ", ".join(missing_freshness)
+                )
+        if self._secure_bootstrap and not all(value is not None for value in (
+            session_registry, session_lease, session_signature,
+            authenticated_principal, capability_authority, execution_resource,
+            security_manager,
+        )):
+            raise ValueError(
+                "Protected Runtime bootstrap requires a signed session registry, "
+                "lease, signature, authenticated Principal, capability authority, "
+                "SecurityManager, and trusted execution resource."
+            )
+        if execution_resource is not None and (
+            not isinstance(execution_resource, str)
+            or not execution_resource.strip()
+            or execution_resource != execution_resource.strip()
+        ):
+            raise ValueError("execution_resource must be a normalized non-empty string.")
 
     # =========================================================================
     # Public API
@@ -64,23 +131,62 @@ class BootManager:
         logger.info("PROJECT BRAHMA Runtime Boot")
         logger.info("=" * 80)
 
-        # ---------------------------------------------------------------------
-        # Build Runtime
-        # ---------------------------------------------------------------------
+        try:
+            # -----------------------------------------------------------------
+            # Build Runtime
+            # -----------------------------------------------------------------
+            if self._secure_bootstrap:
+                session_id = getattr(self._session_lease, "session_id", None)
+                self.context = RuntimeBuilder().build(
+                    session_registry=self._session_registry,
+                    session_lease=self._session_lease,
+                    session_signature=self._session_signature,
+                    authenticated_principal=self._authenticated_principal,
+                    session_id=session_id,
+                    security_manager=self._security_manager,
+                    audit_checkpoint_store=self._audit_checkpoint_store,
+                    audit_checkpoint_verifier=self._audit_checkpoint_verifier,
+                    audit_key_registry=self._audit_key_registry,
+                    checkpoint_freshness_verifier=self._checkpoint_freshness_verifier,
+                    timestamp_attestation_provider=self._timestamp_attestation_provider,
+                    tsa_key_registry=self._tsa_key_registry,
+                    timestamp_nonce_replay_store=self._timestamp_nonce_replay_store,
+                    require_checkpoint_freshness=self._require_checkpoint_freshness,
+                )
+            else:
+                self.context = RuntimeBuilder().build()
 
-        self.context = RuntimeBuilder().build()
+            # -----------------------------------------------------------------
+            # Startup
+            # -----------------------------------------------------------------
+            StartupSequence(self.context).execute()
 
-        # ---------------------------------------------------------------------
-        # Startup
-        # ---------------------------------------------------------------------
+            # Security dependencies are bound only after the Kernel SAEL is healthy.
+            if self._secure_bootstrap:
+                self.context.bind_agent_capabilities(
+                    authority=self._capability_authority
+                )
+                self.context.orchestrator = Orchestrator.from_runtime_context(
+                    self.context,
+                    principal=self._authenticated_principal,
+                    resource=self._execution_resource,
+                )
 
-        StartupSequence(self.context).execute()
-
-        # ---------------------------------------------------------------------
-        # Start Runtime Kernel
-        # ---------------------------------------------------------------------
-
-        self._start_runtime()
+            # Start only after every startup component and security binding succeeds.
+            self._start_runtime()
+        except Exception:
+            logger.exception('BRAHMA Runtime boot failed; attempting rollback.')
+            try:
+                if self._secure_bootstrap:
+                    self._revoke_runtime_session("runtime_boot_rollback")
+            except Exception:
+                logger.exception("Runtime session revocation failed during boot rollback.")
+            if self.context is not None:
+                try:
+                    ShutdownSequence(self.context).execute()
+                except Exception:
+                    logger.exception('Runtime rollback encountered an additional failure.')
+            raise
 
         logger.info("BRAHMA Runtime is now operational.")
 
@@ -101,9 +207,68 @@ class BootManager:
         logger.info("PROJECT BRAHMA Runtime Shutdown")
         logger.info("=" * 80)
 
+        revocation_error = None
+        if self._secure_bootstrap:
+            kernel = getattr(self.context, "runtime_kernel", None)
+            if kernel is not None:
+                kernel.shutdown()
+            try:
+                self._revoke_runtime_session("runtime_shutdown")
+            except Exception as exc:
+                revocation_error = exc
+
         ShutdownSequence(self.context).execute()
 
+        if revocation_error is not None:
+            raise RuntimeError(
+                "Runtime shutdown completed, but signed session revocation failed."
+            ) from revocation_error
+
         logger.info("BRAHMA Runtime stopped successfully.")
+
+    def _revoke_runtime_session(self, reason: str) -> None:
+        """Revoke the signed Runtime session through the trusted registry."""
+        context = self.context
+        if context is None:
+            return
+        registry = getattr(context, "session_registry", None)
+        session_id = getattr(getattr(context, "metadata", None), "session_id", None)
+        if registry is None or not callable(getattr(registry, "revoke", None)):
+            raise RuntimeError("Protected Runtime session registry cannot revoke sessions.")
+        if not isinstance(session_id, str) or not session_id.strip():
+            raise RuntimeError("Protected Runtime has no valid session identifier.")
+        registry.revoke(session_id=session_id, reason=reason)
+
+    def execute_agent(self, *, agent, observation, objective):
+        """Execute an Agent through the trusted Runtime capability boundary.
+
+        This API is available only when BootManager completed protected
+        bootstrap. Agent identity is derived from immutable AgentIdentity.uid.
+        """
+        context = self.context
+        if context is None or not self._secure_bootstrap:
+            raise PermissionError(
+                "Agent execution denied: protected Runtime bootstrap is not configured."
+            )
+        kernel = context.runtime_kernel
+        if kernel is None or not kernel.is_running:
+            raise RuntimeError("Runtime Kernel must be running before Agent execution.")
+        identity = getattr(agent, "identity", None)
+        agent_id = getattr(identity, "uid", None)
+        if not isinstance(agent_id, str) or not agent_id.strip() or agent_id != agent_id.strip():
+            raise PermissionError("Agent execution denied: canonical AgentIdentity.uid is required.")
+        service = getattr(context, "agent_capability_service", None)
+        orchestrator = getattr(context, "orchestrator", None)
+        if service is None or orchestrator is None:
+            raise PermissionError("Agent execution denied: Runtime security bindings are incomplete.")
+
+        token = service.issue(
+            agent_id=agent_id,
+            action="agent.execute",
+            resource=self._execution_resource,
+        )
+        orchestrator.initialize(observation=observation, objective=objective)
+        return orchestrator.execute_pipeline(agent, capability_token=token)
 
     # =========================================================================
 

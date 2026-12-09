@@ -116,14 +116,19 @@ class SecurityManager:
         rules: Iterable[PolicyRule] = (),
         approval_provider: Optional[ApprovalProvider] = None,
         audit_sink: Optional[AuditSink] = None,
+        authority_revocation_store=None,
     ) -> None:
         self._rules = tuple(rules)
         self._approval_provider = approval_provider
         self._audit_sink = audit_sink
+        self._authority_revocation_store = authority_revocation_store
         self._audit_records: list[AuditRecord] = []
         self._lock = RLock()
         self._initialized = False
         self._emergency_stop = False
+        # Process-local, monotonic deny overrides. Durable/distributed revocation
+        # is intentionally delegated to a trusted policy control plane.
+        self._revoked_authorities: set[tuple[str, str, str]] = set()
 
     def initialize(self) -> None:
         with self._lock:
@@ -149,12 +154,59 @@ class SecurityManager:
             resource="runtime", allowed=True, reason=reason
         ))
 
+
+    def revoke_authority(
+        self, *, principal_id: str, action: str, resource: str,
+        reason: str = "authority_revoked",
+    ) -> None:
+        """Deny a specific principal/action/resource tuple for this manager lifetime.
+
+        Revocations are monotonic in-process: there is deliberately no
+        agent-facing un-revoke method. Persist and distribute revocations
+        through the trusted control plane before using this in production.
+        """
+        values = (principal_id, action, resource)
+        if any(not isinstance(value, str) or not value.strip() for value in values):
+            raise ValueError("principal_id, action, and resource must be non-empty strings")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError("reason must be a non-empty string")
+        with self._lock:
+            self._revoked_authorities.add(values)
+        self._write_audit(AuditRecord(
+            principal_id=principal_id, action="security.authority_revoke",
+            resource=resource, allowed=True, reason=reason,
+        ))
+
+    def is_authority_revoked(
+        self, *, principal_id: str, action: str, resource: str,
+    ) -> bool:
+        """Return whether this exact authority tuple has been revoked."""
+        with self._lock:
+            return (principal_id, action, resource) in self._revoked_authorities
+
     def authorize(self, request: AuthorizationRequest) -> AuthorizationDecision:
         with self._lock:
             if not self._initialized:
                 return self._deny(request, "security_manager_not_initialized")
             if self._emergency_stop:
                 return self._deny(request, "emergency_stop_active")
+            if (
+                request.principal.principal_id, request.action, request.resource
+            ) in self._revoked_authorities:
+                return self._deny(request, "authority_revoked")
+            if self._authority_revocation_store is not None:
+                try:
+                    durably_revoked = self._authority_revocation_store.is_revoked(
+                        principal_id=request.principal.principal_id,
+                        action=request.action,
+                        resource=request.resource,
+                    )
+                except Exception:
+                    return self._deny(
+                        request, "authority_revocation_store_unavailable_fail_closed"
+                    )
+                if durably_revoked:
+                    return self._deny(request, "authority_revoked")
             if not request.principal.authenticated:
                 return self._deny(request, "principal_not_authenticated")
 
