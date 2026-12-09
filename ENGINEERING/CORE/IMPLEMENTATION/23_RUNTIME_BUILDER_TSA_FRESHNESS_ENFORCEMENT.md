@@ -112,3 +112,37 @@ nonce-store, and PostgreSQL concurrency tests. The integration fixtures use
 test-owned keys and local stores; production deployments must still provide
 independently operated trust roots, checkpoint storage, TSA service, and
 rollback-resistant nonce persistence.
+
+
+## TSA compromise quarantine and historical trust policy
+
+The TSA key registry supports a separate root-authorized, append-only compromise
+record for a specific authority key version. A compromise record is signed by
+the configured trust root, must refer to a previously registered key version,
+and is protected by SQLite UPDATE/DELETE immutability triggers. Registry
+integrity verification checks the canonical record bytes and root signature.
+
+The historical-attestation policy is explicit and signed as part of the
+compromise record:
+
+- `REJECT_ALL` is the default and permanently rejects every attestation
+  referencing the quarantined key version, including attestations whose
+  timestamp predates compromise discovery.
+- `PRESERVE_PRE_COMPROMISE` is an exceptional policy requiring a root-signed
+  `effective_at` timestamp no later than `compromised_at`. Only attestations
+  timestamped strictly before `effective_at` can proceed to the existing
+  key-validity and revocation checks. Attestations at or after that boundary
+  are rejected.
+
+This distinction separates discovery time from the estimated effective
+compromise time. The latter must be selected by an authorized incident
+response process; it must not be inferred automatically from a TSA-supplied
+timestamp. Production policy should prefer `REJECT_ALL` when compromise
+scope or onset cannot be established with high confidence.
+
+The current implementation records compromise quarantine in the TSA registry.
+It does not rotate the trust root or make an independent offline recovery
+authority appear automatically. Root rotation, trust-anchor distribution,
+recovery authorization, and deployment-wide cache invalidation remain separate
+deployment/security milestones. CI verification for the policy-specific tests
+must pass before this section is treated as release-verified.
