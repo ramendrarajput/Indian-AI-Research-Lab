@@ -51,7 +51,7 @@ def _dependency_analysis(records: list[dict[str, Any]]) -> tuple[
         dependencies = item["dependencies"]
         graph[record_id] = sorted({
             producers[name] for name in dependencies
-            if name in producers and producers[name] != record_id
+            if name in producers
         })
         for name in dependencies:
             consumers.setdefault(name, []).append(record_id)
