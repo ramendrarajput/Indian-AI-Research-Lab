@@ -20,7 +20,7 @@ KnowledgeSource identifies where a claim came from. It records source type, URI,
 
 KnowledgeConcept represents a domain-neutral entity with a stable concept ID, domain, type, label, description, and JSON attributes.
 
-KnowledgeRelation represents a directed subject–predicate–object assertion and requires a source ID. It includes a confidence value and optional validity interval. Confidence is descriptive metadata; it is not proof of truth.
+KnowledgeRelation represents a directed subject–predicate–object assertion and requires a source ID. It includes a confidence value and optional validity interval. Confidence is descriptive metadata; it is not proof of truth. The in-memory contract also supports source-linked `KnowledgeEvidence` with `SUPPORTS`, `REFUTES`, and `CONTEXT` stances. `evidence_report()` counts and lists evidence by stance, preserves source trust metadata, and flags support/refute coexistence without converting evidence into a truth score.
 
 ## 3. Persistence and integrity
 
@@ -41,7 +41,7 @@ test_knowledge_graph.py covers valid source-backed relations, foreign-key reject
 ## 6. Next milestones
 
 1. Add graph query contract and bounded traversal with cycle/depth limits.
-2. Add evidence aggregation and explicit conflicting-claim representation; never silently overwrite contradictory claims.
+2. Extend evidence reporting to persistent SQLite storage and model contradictory claims explicitly; never silently overwrite conflicting evidence.
 3. Add SAEL-authorized graph access and durable audit before agent exposure.
 4. Add import adapters that preserve document offsets and source hashes.
 5. Add cross-domain reasoning adapters that return claims with evidence and uncertainty.
