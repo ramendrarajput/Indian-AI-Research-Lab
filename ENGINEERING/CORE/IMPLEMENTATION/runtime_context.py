@@ -132,6 +132,25 @@ class RuntimeContext:
         self.register("scientific_revalidation_executor", executor)
         return executor
 
+    def bind_scientific_revalidation_service(
+        self, *, model_loader: Any, knowledge_graph: Any = None,
+        evidence_max_age: Any = None, source_contents_loader: Any = None,
+    ) -> Any:
+        """Bind the trusted validator to the Runtime's SAEL-protected history."""
+        from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.scientific_revalidation_service import (
+            ScientificRevalidationService,
+        )
+        history = self.resolve("scientific_validation_history_gateway")
+        if history is None:
+            raise RuntimeError("SAEL-protected scientific validation history must be bound first.")
+        service = ScientificRevalidationService(
+            model_loader=model_loader, validation_history=history,
+            knowledge_graph=knowledge_graph, evidence_max_age=evidence_max_age,
+            source_contents_loader=source_contents_loader,
+        )
+        self.register("scientific_revalidation_service", service)
+        return service
+
     def bind_memory_access(
         self,
         *,
