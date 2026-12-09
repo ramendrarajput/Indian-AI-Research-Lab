@@ -52,3 +52,15 @@ Run tests:
 ```bash
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_validation
 ```
+
+## Scientific constraint conflict analysis
+
+`constraint_conflict_analysis.py` evaluates declared equality constraints using the restricted equation evaluator and conservatively compares constraints that have the exact same normalized left-hand expression. It reports a conflict only when the corresponding right-hand values differ while having compatible dimensions.
+
+This is intentionally not a symbolic theorem prover: algebraically equivalent but differently written LHS expressions are not unified, inequalities and interval constraints are not supported, and no-conflict output is not proof of global satisfiability.
+
+Run tests:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_constraint_conflict_analysis
+```
