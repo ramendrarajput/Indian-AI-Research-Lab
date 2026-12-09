@@ -182,6 +182,17 @@ class AuthorizedKnowledgeGateway:
             args=(subject_id,),
         )
 
+    def analyze_evidence_conflicts(self, subject_id: str, *, principal_id: str) -> Any:
+        """Analyze source-linked evidence under a distinct SAEL permission."""
+        from ENGINEERING.KNOWLEDGE.conflict_analysis import analyze_evidence_conflicts
+        report = self._invoke(
+            "evidence_report", principal_id=principal_id,
+            action="knowledge.evidence.conflict_analyze",
+            resource=f"knowledge/evidence/{subject_id}/conflicts",
+            args=(subject_id,),
+        )
+        return analyze_evidence_conflicts(report)
+
     def add_source(self, source: Any, *, principal_id: str) -> Any:
         return self._invoke(
             "add_source", principal_id=principal_id, action="knowledge.source.write",
