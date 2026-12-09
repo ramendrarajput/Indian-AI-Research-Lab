@@ -264,3 +264,6 @@ jobs:
 
       - name: Run evidence-change scientific revalidation tests
         run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_evidence_revalidation
+
+      - name: Run scientific model dependency impact tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_dependency_impact
