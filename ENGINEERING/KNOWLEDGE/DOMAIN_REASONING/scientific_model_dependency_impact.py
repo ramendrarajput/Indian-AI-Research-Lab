@@ -93,10 +93,12 @@ def resolve_scientific_model_dependencies(
     priorities: dict[str, int] = {}
     causes: dict[str, set[str]] = {}
     queue: deque[tuple[str, int, str]] = deque()
+    visited_pairs: set[tuple[str, str]] = set()
     for model_id in sorted(direct):
         priorities[model_id] = 0
         causes[model_id] = {model_id}
         queue.append((model_id, 0, model_id))
+        visited_pairs.add((model_id, model_id))
 
     cycle_edges: list[dict[str, str]] = []
     while queue:
@@ -106,11 +108,12 @@ def resolve_scientific_model_dependencies(
             if dependent == root:
                 cycle_edges.append({"from_model_id": source, "to_model_id": dependent})
                 continue
-            if dependent in priorities and priorities[dependent] <= next_depth:
-                causes.setdefault(dependent, set()).add(root)
+            priorities[dependent] = min(priorities.get(dependent, next_depth), next_depth)
+            causes.setdefault(dependent, set()).add(root)
+            pair = (dependent, root)
+            if pair in visited_pairs:
                 continue
-            priorities[dependent] = next_depth
-            causes[dependent] = set(causes.get(dependent, set())) | {root}
+            visited_pairs.add(pair)
             queue.append((dependent, next_depth, root))
             if len(priorities) > max_models:
                 raise ValueError("impact exceeds max_models safety bound")
