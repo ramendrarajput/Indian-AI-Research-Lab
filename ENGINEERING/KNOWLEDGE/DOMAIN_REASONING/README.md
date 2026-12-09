@@ -14,3 +14,15 @@ Run tests:
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_dimensional_analysis
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_mathematical_expression
 ```
+
+## Deterministic equation validation
+
+`equation_validation.py` evaluates the left and right expressions using the restricted exact-rational expression evaluator and explicitly supplied `PhysicalQuantity` variables. It reports dimensional compatibility separately from numeric equality for those supplied values. It does not solve equations symbolically, infer missing variables, convert units, or establish empirical/physical truth.
+
+Statuses are `dimension_mismatch`, `satisfied_for_supplied_values`, and `not_satisfied_for_supplied_values`. A satisfied result applies only to the supplied values; it is not proof that a physical law is universally true.
+
+Run tests:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_equation_validation
+```
