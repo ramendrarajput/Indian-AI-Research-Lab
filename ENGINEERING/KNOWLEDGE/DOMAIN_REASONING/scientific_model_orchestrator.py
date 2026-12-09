@@ -59,7 +59,12 @@ def orchestrate_scientific_model_validation(
                 "scientific_validation_history"
             ]
             report["history_persistence"] = {"status": "failed", "event_id": event_id}
-            report["stages"] = list(report.get("stages", [])) + stages
+            report["stages"] = list(report.get("stages", [])) + [{
+                "stage": "scientific_validation_history",
+                "status": "failed",
+                "error_type": type(exc).__name__,
+                "error": str(exc),
+            }]
             return report
         stages.append({"stage": "scientific_validation_history", "status": "completed"})
         report["history_persistence"] = {
@@ -68,7 +73,9 @@ def orchestrate_scientific_model_validation(
             "report_sha256": event["report_sha256"],
             "event_hash": event["event_hash"],
         }
-        report["stages"] = list(report.get("stages", [])) + stages
+        report["stages"] = list(report.get("stages", [])) + [{
+            "stage": "scientific_validation_history", "status": "completed"
+        }]
         return report
 
     def run_stage(name: str, operation: Any) -> Any:
