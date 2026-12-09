@@ -64,3 +64,15 @@ Run tests:
 ```bash
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_constraint_conflict_analysis
 ```
+
+## Unified scientific model diagnostics
+
+`scientific_model_diagnostics.py` composes the existing scientific-model validator into a machine-readable diagnostic report. It emits stable finding codes for dependency cycles, dimensional mismatches, equations that fail for supplied values, and conservative equality-constraint conflicts. Each finding includes severity, affected record IDs, variable references and an explanatory message. The report also includes root-cause groupings and a variable-to-consumer impact map.
+
+Constraint conflicts are reported only when both compared equalities are dimensionally valid and their right-hand values differ. This remains a bounded check over identical LHS expression strings; it is not symbolic satisfiability analysis or causal inference. Findings apply only to supplied variable values and do not establish empirical or physical truth.
+
+Run tests:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_diagnostics
+```
