@@ -121,7 +121,7 @@ class Orchestrator:
                 )
             )
 
-        return cls(
+        instance = cls(
             strategy=strategy,
             pipeline=pipeline,
             execution_authorizer=authorize_execution,
@@ -132,6 +132,12 @@ class Orchestrator:
             capability_action="agent.execute",
             capability_resource=resource,
         )
+        # Only the SAEL facade registered by trusted Runtime bootstrap is exposed.
+        # Never copy the Knowledge Graph backend or SQLite connection into Agent context.
+        resolver = getattr(runtime_context, "resolve", None)
+        if callable(resolver):
+            instance.context.knowledge_gateway = resolver("knowledge_access_gateway")
+        return instance
 
     def initialize(
         self,
