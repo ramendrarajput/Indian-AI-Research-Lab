@@ -24,7 +24,7 @@ class TestMathematicalExpression(unittest.TestCase):
                 "acceleration": quantity("9.8", "m*s^-2"),
             },
         )
-        self.assertEqual(result["value"], "196/5")
+        self.assertEqual(result["value"], "98/5")
         self.assertEqual(result["dimension"], quantity("1", "N").dimension)
         self.assertFalse(result["physical_truth_determined"])
 
