@@ -237,3 +237,6 @@ jobs:
 
       - name: Run scientific model diagnostics tests
         run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_diagnostics
+
+      - name: Run scientific model orchestrator tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_orchestrator
