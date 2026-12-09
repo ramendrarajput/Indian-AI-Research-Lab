@@ -223,3 +223,6 @@ jobs:
 
       - name: Run deterministic dimensional analysis tests
         run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_dimensional_analysis
+
+      - name: Run safe mathematical expression tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_mathematical_expression
