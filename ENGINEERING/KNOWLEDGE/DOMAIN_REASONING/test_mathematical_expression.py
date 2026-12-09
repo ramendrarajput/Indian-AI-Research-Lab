@@ -1,3 +1,4 @@
+import json
 import unittest
 
 from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.dimensional_analysis import quantity
@@ -25,7 +26,8 @@ class TestMathematicalExpression(unittest.TestCase):
             },
         )
         self.assertEqual(result["value"], "98/5")
-        self.assertEqual(result["dimension"], quantity("1", "N").dimension)
+        self.assertEqual(result["dimension"], "kg*m*s^-2")
+        self.assertEqual(json.loads(json.dumps(result, allow_nan=False))["dimension"], "kg*m*s^-2")
         self.assertFalse(result["physical_truth_determined"])
 
     def test_addition_requires_matching_dimensions(self):
@@ -38,7 +40,8 @@ class TestMathematicalExpression(unittest.TestCase):
     def test_power_is_bounded_and_dimension_aware(self):
         result = evaluate_expression("length ** 2", {"length": quantity("3", "m")})
         self.assertEqual(result["value"], "9")
-        self.assertEqual(result["dimension"], quantity("1", "m*m").dimension)
+        self.assertEqual(result["dimension"], "m^2")
+        json.dumps(result, allow_nan=False)
         with self.assertRaises(ValueError):
             evaluate_expression("2 ** 13")
 
