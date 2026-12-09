@@ -103,7 +103,12 @@ class SQLiteKnowledgeGraph:
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA foreign_keys = ON")
         self._connection.execute("PRAGMA busy_timeout = 10000")
+        schema_version = self._connection.execute("PRAGMA user_version").fetchone()[0]
+        if schema_version > 1:
+            self._connection.close()
+            raise RuntimeError(f"Unsupported Knowledge Graph schema version: {schema_version}")
         self._create_schema()
+        self._connection.execute("PRAGMA user_version = 1")
 
     def _create_schema(self) -> None:
         with self._connection:
@@ -352,6 +357,54 @@ class SQLiteKnowledgeGraph:
             item["attributes"] = json.loads(item.pop("attributes_json"))
             results.append(item)
         return results
+
+    def verify_integrity(self) -> dict:
+        """Check relational and provenance integrity without modifying records."""
+        errors: list[str] = []
+        foreign_key_issues = self._connection.execute("PRAGMA foreign_key_check").fetchall()
+        if foreign_key_issues:
+            errors.append(f"foreign_key_violations:{len(foreign_key_issues)}")
+
+        for row in self._connection.execute(
+            "SELECT source_id, content_hash FROM knowledge_sources ORDER BY source_id"
+        ):
+            digest = row["content_hash"]
+            valid_hash = isinstance(digest, str) and len(digest) == 64
+            if valid_hash:
+                try:
+                    int(digest, 16)
+                except ValueError:
+                    valid_hash = False
+            if not valid_hash:
+                errors.append(f"invalid_source_hash:{row['source_id']}")
+
+        for row in self._connection.execute(
+            "SELECT evidence_id, subject_id, excerpt_sha256, created_at FROM knowledge_evidence ORDER BY evidence_id"
+        ):
+            digest = row["excerpt_sha256"]
+            valid_hash = isinstance(digest, str) and len(digest) == 64
+            if valid_hash:
+                try:
+                    int(digest, 16)
+                except ValueError:
+                    valid_hash = False
+            if not valid_hash:
+                errors.append(f"invalid_evidence_hash:{row['evidence_id']}")
+            subject_exists = self._connection.execute(
+                "SELECT 1 FROM knowledge_concepts WHERE concept_id=? UNION ALL "
+                "SELECT 1 FROM knowledge_relations WHERE relation_id=? LIMIT 1",
+                (row["subject_id"], row["subject_id"]),
+            ).fetchone()
+            if subject_exists is None:
+                errors.append(f"missing_evidence_subject:{row['evidence_id']}")
+            try:
+                datetime.fromisoformat(row["created_at"])
+            except (TypeError, ValueError):
+                errors.append(f"invalid_evidence_timestamp:{row['evidence_id']}")
+
+        return {"ok": not errors, "schema_version": self._connection.execute(
+            "PRAGMA user_version"
+        ).fetchone()[0], "errors": errors}
 
     def close(self) -> None:
         self._connection.close()
