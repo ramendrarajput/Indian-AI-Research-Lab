@@ -246,3 +246,6 @@ jobs:
 
       - name: Run scientific evidence freshness tests
         run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_evidence_freshness
+
+      - name: Run evidence change impact tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_evidence_change_impact
