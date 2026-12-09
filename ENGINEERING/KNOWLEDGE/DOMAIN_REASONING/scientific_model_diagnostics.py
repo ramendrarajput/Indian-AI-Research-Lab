@@ -58,8 +58,15 @@ def diagnose_scientific_model(model: Mapping[str, Any]) -> dict[str, Any]:
     for lhs, group in sorted(by_lhs.items()):
         for index, first in enumerate(group):
             for second in group[index + 1:]:
-                a = first["validation"]["right"]
-                b = second["validation"]["right"]
+                first_validation = first["validation"]
+                second_validation = second["validation"]
+                if (
+                    first_validation["status"] == "dimension_mismatch"
+                    or second_validation["status"] == "dimension_mismatch"
+                ):
+                    continue
+                a = first_validation["right"]
+                b = second_validation["right"]
                 if a["dimension"] != b["dimension"]:
                     continue
                 av = Fraction(a["value_numerator"], a["value_denominator"])
