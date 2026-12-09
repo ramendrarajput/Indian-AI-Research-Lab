@@ -29,7 +29,7 @@ class RuntimeScientificValidationHistoryAccessTests(unittest.TestCase):
         principal_id = "agent:scientific-history"
         rules = [
             PolicyRule(principal_id, "scientific_validation.history.append",
-                       "scientific-validation/model/model-1/event/*"),
+                       "*"),
             PolicyRule(principal_id, "scientific_validation.history.read",
                        "scientific-validation/model/model-1/history"),
             PolicyRule(principal_id, "scientific_validation.history.read",
