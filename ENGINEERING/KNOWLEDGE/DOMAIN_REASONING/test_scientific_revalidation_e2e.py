@@ -86,7 +86,7 @@ class ScientificRevalidationEndToEndTests(unittest.TestCase):
 
             executor = ScientificRevalidationExecutor(queue=queue, runner=service)
             result = executor.execute_next(approval_reference=approval)
-            self.assertEqual(result["status"], "completed")
+            self.assertEqual(result["status"], "completed", msg=repr(result))
             self.assertEqual(result["result"]["model_id"], "model-e2e")
             self.assertEqual(
                 result["result"]["pipeline_status"], "completed"
