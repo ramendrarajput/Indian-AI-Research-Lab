@@ -121,7 +121,8 @@ def evaluate_expression(
         "value_denominator": result.value.denominator,
         "value": str(result.value),
         "unit": result.unit,
-        "dimension": result.dimension,
+        # Canonical text keeps exact rational exponents while remaining JSON-safe.
+        "dimension": _format_dimension(result.dimension),
         "expression": expression,
         "evaluation_mode": "restricted_ast_exact_rational",
         "physical_truth_determined": False,
