@@ -1,14 +1,80 @@
 """RuntimeBuilder integration contract tests for mandatory TSA freshness gates."""
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import Mock, patch
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_builder import RuntimeBuilder
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_checkpoint_freshness import (
-    CheckpointTimestampAttestation,
+    CheckpointTimestampAttestation, RuntimeCheckpointFreshnessVerifier,
+    TimestampNonceReplayStore,
+)
+from ENGINEERING.CORE.IMPLEMENTATION.runtime_tsa_security import (
+    TimestampAuthorityKey, TimestampAuthorityKeyRegistry,
 )
 
 
 class RuntimeBuilderCheckpointFreshnessTests(unittest.TestCase):
+    def test_runtime_builder_freshness_gate_with_real_root_signed_tsa_registry(self):
+        now = 1_800_000_000
+        with tempfile.TemporaryDirectory() as directory:
+            root = Ed25519PrivateKey.generate()
+            tsa = Ed25519PrivateKey.generate()
+            raw_public = lambda key: key.public_key().public_bytes(
+                encoding=serialization.Encoding.Raw,
+                format=serialization.PublicFormat.Raw,
+            )
+            registry = TimestampAuthorityKeyRegistry(
+                database=Path(directory) / "tsa-registry.sqlite3",
+                root_public_key=raw_public(root),
+                clock=lambda: now,
+            )
+            key_record = TimestampAuthorityKey(
+                "trusted-tsa", 1, raw_public(tsa), now - 60, now + 3600,
+                "REGISTER", now,
+            )
+            registry.register(
+                record=key_record,
+                root_signature=root.sign(key_record.to_audit_record().canonical_bytes()),
+            )
+            registry.verify_integrity()
+
+            nonce_store = TimestampNonceReplayStore(Path(directory) / "nonce.sqlite3")
+            verifier = RuntimeCheckpointFreshnessVerifier(
+                authority_id="trusted-tsa",
+                authority_public_key=None,
+                maximum_age_seconds=300,
+                maximum_future_skew_seconds=15,
+                nonce_replay_store=nonce_store,
+                authority_key_registry=registry,
+            )
+            checkpoint = Mock()
+            checkpoint.canonical_bytes.return_value = b"actual-canonical-checkpoint"
+            checkpoint.signature = b"checkpoint-signature"
+
+            def provider(received_checkpoint):
+                payload = received_checkpoint.canonical_bytes()
+                digest = verifier.checkpoint_digest(payload, received_checkpoint.signature)
+                attestation = CheckpointTimestampAttestation(
+                    authority_id="trusted-tsa",
+                    checkpoint_hash=digest,
+                    timestamp=now,
+                    nonce="builder-integration-nonce",
+                    key_version=1,
+                )
+                return attestation, tsa.sign(attestation.canonical_bytes())
+
+            RuntimeBuilder._verify_checkpoint_freshness(
+                registry, checkpoint, verifier, provider,
+            )
+            with self.assertRaisesRegex(ValueError, "replay"):
+                RuntimeBuilder._verify_checkpoint_freshness(
+                    registry, checkpoint, verifier, provider,
+                )
+
     def test_freshness_gate_requires_both_verifier_and_provider(self):
         registry = Mock()
         checkpoint = Mock()
