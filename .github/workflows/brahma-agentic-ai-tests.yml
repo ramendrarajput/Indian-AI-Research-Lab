@@ -238,6 +238,10 @@ jobs:
       - name: Run scientific model diagnostics tests
         run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_diagnostics
 
+
+      - name: Run end-to-end scientific revalidation pipeline tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_revalidation_e2e
+
       - name: Run scientific model orchestrator tests
         run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_orchestrator
 
@@ -285,6 +289,3 @@ jobs:
 
       - name: Run Runtime scientific revalidation service tests
         run: python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_scientific_revalidation_service
-
-      - name: Run end-to-end scientific revalidation pipeline tests
-        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_revalidation_e2e
