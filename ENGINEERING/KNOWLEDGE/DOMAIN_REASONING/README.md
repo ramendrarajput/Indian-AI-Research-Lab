@@ -103,3 +103,18 @@ Run tests:
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_provenance
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_orchestrator
 ```
+
+## Scientific evidence freshness and source integrity
+
+`scientific_evidence_freshness.py` assesses the age of source records referenced by a model and optionally verifies recorded source SHA-256 hashes against caller-supplied source bytes. It flags stale observations, future or malformed timestamps, unresolved evidence references, missing sources, invalid hashes, and content-hash mismatches.
+
+The default policy window is 365 days and can be overridden with `max_age`. The Knowledge Graph stores source hashes and excerpt hashes, not source content bytes. Therefore source hashes are only cryptographically checked when `source_contents` is supplied; excerpt hashes cannot be re-computed through this interface. `observed_at` is the time the source was recorded, not a verified publication or revision date.
+
+The scientific model orchestrator runs this as an additional stage whenever a Knowledge Graph is supplied. It accepts `evidence_max_age` and optional `source_contents`, and includes freshness status in the unified report. Freshness is a configurable policy signal, not a measure of source quality, relevance, or scientific truth.
+
+Run tests:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_evidence_freshness
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_orchestrator
+```
