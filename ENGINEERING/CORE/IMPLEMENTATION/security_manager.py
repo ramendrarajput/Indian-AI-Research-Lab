@@ -108,6 +108,7 @@ class SecurityManager:
         "security.permission_change",
         "system.execute_physical_action",
         "external.send_sensitive",
+        "scientific_validation.revalidation.execute",
     })
 
     def __init__(
