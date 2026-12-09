@@ -26,3 +26,15 @@ Run tests:
 ```bash
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_equation_validation
 ```
+
+## Scientific model validation
+
+`scientific_model_validation.py` validates a bounded model contract containing a model identifier, declared `PhysicalQuantity` variables, equations, and optional equality constraints. It checks variable declarations, duplicate record identifiers, expression references, and each record by reusing the restricted equation validator. The result includes per-record status and an expression dependency map.
+
+The initial contract deliberately supports equality constraints only. Its dependency graph represents referenced variables, not causality. Results apply only to supplied values; symbolic solving, inequality constraints, unit conversion, and empirical validation are not supported.
+
+Run tests:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_validation
+```
