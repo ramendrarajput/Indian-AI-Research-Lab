@@ -189,6 +189,10 @@ jobs:
         run: |
           python -m unittest -v ENGINEERING.KNOWLEDGE.test_knowledge_graph
 
+      - name: Run SAEL-authorized Knowledge Graph gateway tests
+        run: |
+          python -m unittest -v ENGINEERING.KNOWLEDGE.test_authorized_knowledge_gateway
+
       - name: Run Universal Knowledge evidence model tests
         run: |
           python -m unittest -v ENGINEERING.KNOWLEDGE.test_knowledge_model
