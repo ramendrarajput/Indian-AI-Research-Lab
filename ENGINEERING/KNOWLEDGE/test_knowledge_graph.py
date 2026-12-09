@@ -174,6 +174,25 @@ class TestSQLiteKnowledgeGraph(unittest.TestCase):
         self.assertFalse(context["inference_performed"])
 
 
+    def test_evidence_assessment_classifies_disagreement_without_truth_score(self):
+        self.graph.add_relation(KnowledgeRelation(
+            "rel-assessment", "physics:mass", "related_to", "biology:cell", "src-1",
+        ))
+        self.graph.add_evidence(
+            evidence_id="assessment-support", subject_id="rel-assessment", source_id="src-1",
+            excerpt_sha256=hashlib.sha256(b"supports").hexdigest(), stance="supports",
+            confidence=0.8, created_at=self.now,
+        )
+        self.graph.add_evidence(
+            evidence_id="assessment-refute", subject_id="rel-assessment", source_id="src-1",
+            excerpt_sha256=hashlib.sha256(b"refutes").hexdigest(), stance="refutes",
+            confidence=0.5, created_at=self.now,
+        )
+        result = self.graph.evidence_assessment("rel-assessment")
+        self.assertEqual(result["evidence_state"], "disputed")
+        self.assertFalse(result["truth_determined"])
+        self.assertFalse(result["inference_performed"])
+
     def test_legacy_database_migrates_additively_and_preserves_rows(self):
         legacy_path = Path(self.temp.name) / "legacy.db"
         legacy = sqlite3.connect(legacy_path)
