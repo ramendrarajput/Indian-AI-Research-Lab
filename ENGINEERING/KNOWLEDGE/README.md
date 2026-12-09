@@ -1,0 +1,50 @@
+# BRAHMA M5 — Universal Knowledge System Foundation
+
+**Status:** Initial implementation committed; CI verification required.  
+**Scope:** Typed concepts, typed relations, source provenance, temporal validity, and a replaceable SQLite-backed graph store.
+
+## 1. Boundary with existing systems
+
+BRAHMA already has a Universal Memory Engine. This module does not replace or duplicate it.
+
+- **Memory** preserves records, experiences, and retrieved content.
+- **Knowledge Graph** represents explicit concepts and source-backed relationships.
+- **Reasoning** consumes knowledge and evaluates claims; it does not own graph persistence.
+- **Runtime / SAEL** remains responsible for identity, authorization, and controlled access.
+
+The first implementation is intentionally a storage foundation, not a reasoning engine or autonomous learner.
+
+## 2. Core objects
+
+KnowledgeSource identifies where a claim came from. It records source type, URI, title, SHA-256 content digest, observation time, and a trust label. A trust label is metadata, not an authorization decision.
+
+KnowledgeConcept represents a domain-neutral entity with a stable concept ID, domain, type, label, description, and JSON attributes.
+
+KnowledgeRelation represents a directed subject–predicate–object assertion and requires a source ID. It includes a confidence value and optional validity interval. Confidence is descriptive metadata; it is not proof of truth.
+
+## 3. Persistence and integrity
+
+SQLiteKnowledgeGraph provides source, concept, and relation tables; foreign-key enforcement; parameterized SQL; indexes for domain and relation traversal; timezone-aware timestamps; confidence and validity-window validation.
+
+The current implementation supports basic concept lookup, domain listing, and outgoing relation queries. It does not yet implement graph traversal, inference, entity resolution, conflict resolution, vector search, or distributed storage.
+
+## 4. Trust and security boundary
+
+Knowledge imported from documents, websites, model outputs, repositories, or tools is untrusted input. Storing a relation does not authorize an action and does not make the claim true.
+
+Before production use, graph operations must be exposed through a Runtime-owned, SAEL-authorized facade. Direct SQLite access is an internal implementation detail and must not be handed to agents or laboratories. Source trust review, durable access audit, tenant/lab scoping, and tamper-evident provenance are follow-up gates.
+
+## 5. Initial tests
+
+test_knowledge_graph.py covers valid source-backed relations, foreign-key rejection for missing sources, domain-scoped concept queries and JSON attributes, confidence and temporal-window validation, and source digest validation.
+
+## 6. Next milestones
+
+1. Add graph query contract and bounded traversal with cycle/depth limits.
+2. Add evidence aggregation and explicit conflicting-claim representation; never silently overwrite contradictory claims.
+3. Add SAEL-authorized graph access and durable audit before agent exposure.
+4. Add import adapters that preserve document offsets and source hashes.
+5. Add cross-domain reasoning adapters that return claims with evidence and uncertainty.
+6. Add migration/versioning and a storage interface before introducing another backend.
+
+A feature is not considered complete until tests, security review, and documentation agree with the implementation.
