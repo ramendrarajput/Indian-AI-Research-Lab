@@ -204,3 +204,8 @@ jobs:
       - name: Run Universal Knowledge evidence model tests
         run: |
           python -m unittest -v ENGINEERING.KNOWLEDGE.test_knowledge_model
+
+      - name: Run evidence assessment and reasoning contract tests
+        run: |
+          python -m unittest -v ENGINEERING.KNOWLEDGE.test_evidence_assessment
+          python -m unittest -v ENGINEERING.KNOWLEDGE.test_reasoning_contract
