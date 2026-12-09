@@ -249,3 +249,9 @@ jobs:
 
       - name: Run evidence change impact tests
         run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_evidence_change_impact
+
+      - name: Run append-only scientific validation history tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_validation_history
+
+      - name: Run scientific validation history orchestrator integration tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_orchestrator
