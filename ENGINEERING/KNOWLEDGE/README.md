@@ -53,3 +53,6 @@ A feature is not considered complete until tests, security review, and documenta
 ## SAEL access boundary
 
 `AuthorizedKnowledgeGateway` is the policy-checked application boundary for agent access to the SQLite Knowledge Graph. It requires a trusted Runtime principal, a callable SAEL authorizer, and an audit sink. Authorization and audit must both succeed before backend access; exceptions and audit failures deny access. Returned values are deep-copied so callers cannot mutate backend-owned objects. The gateway deliberately exposes no raw SQLite connection. Production wiring must derive principal identity from protected Runtime context, not agent input, and use a durable audit sink.
+
+
+Runtime binding: `RuntimeContext.bind_knowledge_access()` requires the exact authenticated `SecurityManager.Principal` object already installed as `RuntimeContext.authenticated_principal`, a healthy Kernel SecurityManager, and deployment-provided SQLite backend/audit path. Authorization requests are evaluated through Kernel SAEL; each decision is durably audited before backend access. Agent-provided principal IDs cannot replace the Runtime identity.
