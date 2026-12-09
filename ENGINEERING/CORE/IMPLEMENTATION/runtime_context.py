@@ -78,6 +78,40 @@ class RuntimeContext:
     def resolve(self, name: str) -> Any:
         return self.shared_objects.get(name)
 
+    def bind_scientific_revalidation_queue(
+        self, *, database: str | Path, principal: Any,
+    ) -> Any:
+        """Bind the durable revalidation queue to the trusted Runtime Principal."""
+        from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
+            Principal,
+        )
+        from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.scientific_revalidation_queue import (
+            SQLiteScientificRevalidationQueue,
+        )
+
+        if not isinstance(principal, Principal) or not principal.authenticated:
+            raise PermissionError("Revalidation queue requires an authenticated Principal.")
+        if self.authenticated_principal is not principal:
+            raise PermissionError("Queue principal must be the exact authenticated Runtime Principal.")
+        if self.security_manager is None or self.security_manager.health() != "healthy":
+            raise RuntimeError("Kernel SecurityManager must be healthy before queue binding.")
+
+        def authorize(**request: Any) -> Any:
+            if request.get("principal_id") != principal.principal_id:
+                raise PermissionError("Requested principal does not match Runtime principal.")
+            from ENGINEERING.CORE.IMPLEMENTATION.security_manager import AuthorizationRequest
+            return self.security_manager.authorize(AuthorizationRequest(
+                principal=principal,
+                action=request["action"],
+                resource=request["resource"],
+            ))
+
+        queue = SQLiteScientificRevalidationQueue(
+            database, authorizer=authorize, principal_id=principal.principal_id,
+        )
+        self.register("scientific_revalidation_queue", queue)
+        return queue
+
     def bind_memory_access(
         self,
         *,
