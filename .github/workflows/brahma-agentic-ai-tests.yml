@@ -261,3 +261,6 @@ jobs:
 
       - name: Run Runtime scientific validation history access tests
         run: python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_scientific_validation_history_access
+
+      - name: Run evidence-change scientific revalidation tests
+        run: python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_evidence_revalidation
