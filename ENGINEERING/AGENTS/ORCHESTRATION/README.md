@@ -747,3 +747,8 @@ Regression coverage has been added for missing capability, successful scoped
 use, Agent identity mismatch, and current-policy revocation after token
 issuance. CI status must be checked against the workflow run for the exact
 test commit before this increment is marked verified.
+
+
+### Agent-visible Knowledge Gateway binding
+
+The trusted `Orchestrator.from_runtime_context()` factory now resolves only the Runtime-registered `knowledge_access_gateway` and places that facade on `OrchestrationContext.knowledge_gateway`. Agent reasoning/planning/execution methods already receive this context, so they can request knowledge through the policy-checked facade. Task forks preserve the same facade reference (not a deep copy of the backend), while mutable task knowledge remains isolated. Context reset clears the facade; a new trusted Runtime binding is required before reuse. The raw SQLite graph and audit database connection are never placed in Agent context. This is an optional integration: contexts without a registered gateway expose no Knowledge access.
