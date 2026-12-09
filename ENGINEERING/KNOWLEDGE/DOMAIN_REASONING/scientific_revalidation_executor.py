@@ -1,0 +1,155 @@
+"""SAEL-approved lease executor for the scientific revalidation queue."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable
+from uuid import uuid4
+
+
+class ScientificRevalidationExecutor:
+    """Claims one queue job atomically and runs a trusted Runtime callback.
+
+    The queue database is shared; execution authorization is requested for every
+    claim and requires a human approval reference through SecurityManager.
+    """
+
+    def __init__(self, *, queue: Any, runner: Callable[[dict[str, Any]], Any]):
+        if queue is None or not callable(runner):
+            raise TypeError("queue and trusted runner are required")
+        self.queue = queue
+        self.runner = runner
+        with self.queue._connect() as connection:
+            columns = {row[1] for row in connection.execute(
+                "PRAGMA table_info(scientific_revalidation_jobs)"
+            )}
+            migrations = {
+                "lease_owner": "ALTER TABLE scientific_revalidation_jobs ADD COLUMN lease_owner TEXT",
+                "lease_expires_at": "ALTER TABLE scientific_revalidation_jobs ADD COLUMN lease_expires_at TEXT",
+                "attempt_count": "ALTER TABLE scientific_revalidation_jobs ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0",
+                "max_attempts": "ALTER TABLE scientific_revalidation_jobs ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 3",
+                "result_json": "ALTER TABLE scientific_revalidation_jobs ADD COLUMN result_json TEXT",
+                "last_error": "ALTER TABLE scientific_revalidation_jobs ADD COLUMN last_error TEXT",
+            }
+            for name, sql in migrations.items():
+                if name not in columns:
+                    connection.execute(sql)
+
+    def _authorize(self, action: str, resource: str, approval_reference: str | None = None):
+        decision = self.queue.authorizer(
+            principal_id=self.queue.principal_id,
+            action=action,
+            resource=resource,
+            approval_reference=approval_reference,
+        )
+        if not bool(getattr(decision, "allowed", decision)):
+            raise PermissionError(f"SAEL denied {action} on {resource}")
+
+    def claim_next(
+        self, *, approval_reference: str, lease_seconds: int = 120,
+        max_attempts: int = 3,
+    ) -> dict[str, Any] | None:
+        if not isinstance(approval_reference, str) or not approval_reference.strip():
+            raise PermissionError("human approval reference is required")
+        if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or not 5 <= lease_seconds <= 3600:
+            raise ValueError("lease_seconds must be from 5 to 3600")
+        if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or not 1 <= max_attempts <= 10:
+            raise ValueError("max_attempts must be from 1 to 10")
+
+        now = datetime.now(timezone.utc)
+        now_text = now.isoformat()
+        with self.queue._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            expired = db.execute(
+                "SELECT * FROM scientific_revalidation_jobs WHERE status='running' AND lease_expires_at <= ?",
+                (now_text,),
+            ).fetchall()
+            for old in expired:
+                status = "dead_letter" if old["attempt_count"] >= old["max_attempts"] else "queued"
+                db.execute(
+                    "UPDATE scientific_revalidation_jobs SET status=?, lease_owner=NULL, lease_expires_at=NULL, last_error='execution_lease_expired' WHERE job_id=?",
+                    (status, old["job_id"]),
+                )
+                db.execute(
+                    "INSERT INTO scientific_revalidation_job_events (job_id,event_type,previous_status,new_status,principal_id,authorization_reason,created_at) VALUES (?,?,?,?,?,?,?)",
+                    (old["job_id"], "lease_expired", "running", status, self.queue.principal_id, "lease_recovery", now_text),
+                )
+            row = db.execute(
+                "SELECT * FROM scientific_revalidation_jobs WHERE status='queued' ORDER BY priority, created_at, job_id LIMIT 1"
+            ).fetchone()
+            if row is None:
+                return None
+            resource = "scientific-validation/model/{}/revalidation-execution".format(row["model_id"])
+            self._authorize("scientific_validation.revalidation.execute", resource, approval_reference)
+            owner = str(uuid4())
+            expiry = (now + timedelta(seconds=lease_seconds)).isoformat()
+            updated = db.execute(
+                "UPDATE scientific_revalidation_jobs SET status='running', lease_owner=?, lease_expires_at=?, attempt_count=attempt_count+1, max_attempts=? WHERE job_id=? AND status='queued'",
+                (owner, expiry, max_attempts, row["job_id"]),
+            ).rowcount
+            if updated != 1:
+                raise RuntimeError("atomic claim lost; retry")
+            db.execute(
+                "INSERT INTO scientific_revalidation_job_events (job_id,event_type,previous_status,new_status,principal_id,authorization_reason,created_at) VALUES (?,?,?,?,?,?,?)",
+                (row["job_id"], "claimed", "queued", "running", self.queue.principal_id, "sael_approved_execution", now_text),
+            )
+            job = dict(db.execute(
+                "SELECT * FROM scientific_revalidation_jobs WHERE job_id=?", (row["job_id"],)
+            ).fetchone())
+            job["plan"] = json.loads(job["plan_json"])
+            return job
+
+    def _finish(self, job: dict[str, Any], *, status: str, event: str,
+                reason: str, result: Any = None, error: str | None = None):
+        job_id = job["job_id"]
+        now = datetime.now(timezone.utc).isoformat()
+        with self.queue._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT * FROM scientific_revalidation_jobs WHERE job_id=?", (job_id,)
+            ).fetchone()
+            if row is None or row["status"] != "running" or row["lease_owner"] != job["lease_owner"]:
+                raise PermissionError("worker no longer owns this execution lease")
+            if row["lease_expires_at"] <= now:
+                raise PermissionError("execution lease expired before completion")
+            db.execute(
+                "UPDATE scientific_revalidation_jobs SET status=?, result_json=?, last_error=?, lease_owner=NULL, lease_expires_at=NULL WHERE job_id=?",
+                (status, json.dumps(result, sort_keys=True, separators=(",", ":"), ensure_ascii=False) if result is not None else None,
+                 error[:2000] if error else None, job_id),
+            )
+            db.execute(
+                "INSERT INTO scientific_revalidation_job_events (job_id,event_type,previous_status,new_status,principal_id,authorization_reason,created_at) VALUES (?,?,?,?,?,?,?)",
+                (job_id, event, "running", status, self.queue.principal_id, reason, now),
+            )
+            return dict(db.execute(
+                "SELECT * FROM scientific_revalidation_jobs WHERE job_id=?", (job_id,)
+            ).fetchone())
+
+    def execute_next(
+        self, *, approval_reference: str, lease_seconds: int = 120,
+        max_attempts: int = 3,
+    ) -> dict[str, Any] | None:
+        job = self.claim_next(
+            approval_reference=approval_reference,
+            lease_seconds=lease_seconds,
+            max_attempts=max_attempts,
+        )
+        if job is None:
+            return None
+        try:
+            result = self.runner(job["plan"])
+        except Exception as exc:
+            retryable = job["attempt_count"] < job["max_attempts"]
+            status = "queued" if retryable else "dead_letter"
+            finished = self._finish(
+                job, status=status, event="execution_failed",
+                reason="retryable_failure" if retryable else "retry_exhausted",
+                error="{}: {}".format(type(exc).__name__, exc),
+            )
+            return {"status": status, "job": finished, "error": str(exc)}
+        finished = self._finish(
+            job, status="completed", event="completed",
+            reason="lease_owner_completed", result=result,
+        )
+        return {"status": "completed", "job": finished, "result": result}
