@@ -72,6 +72,30 @@ class AuditSigningKeyRegistryTests(unittest.TestCase):
         )
         self.registry.verify_integrity()
 
+
+    def test_revocation_recorded_before_registration_is_rejected(self):
+        record = self.record(1, "REGISTER", self.signing)
+        self.registry.register_key(record=record, root_signature=self.root.sign(record.canonical_bytes()))
+        retroactive = self.record(1, "REVOKE", self.signing, recorded_at=self.now - 1)
+        with self.assertRaisesRegex(ValueError, "timestamps must be monotonic"):
+            self.registry.revoke_key(
+                record=retroactive,
+                root_signature=self.root.sign(retroactive.canonical_bytes()),
+            )
+
+    def test_rotation_event_cannot_predate_prior_revocation(self):
+        first = self.record(1, "REGISTER", self.signing)
+        self.registry.register_key(record=first, root_signature=self.root.sign(first.canonical_bytes()))
+        revoke = self.record(1, "REVOKE", self.signing, recorded_at=self.now + 10)
+        self.registry.revoke_key(record=revoke, root_signature=self.root.sign(revoke.canonical_bytes()))
+        replacement = Ed25519PrivateKey.generate()
+        retroactive = self.record(2, "REGISTER", replacement, recorded_at=self.now + 9)
+        with self.assertRaisesRegex(ValueError, "timestamps must be monotonic"):
+            self.registry.register_key(
+                record=retroactive,
+                root_signature=self.root.sign(retroactive.canonical_bytes()),
+            )
+
     def test_invalid_root_signature_is_rejected(self):
         record = self.record(1, "REGISTER", self.signing)
         other_root = Ed25519PrivateKey.generate()
