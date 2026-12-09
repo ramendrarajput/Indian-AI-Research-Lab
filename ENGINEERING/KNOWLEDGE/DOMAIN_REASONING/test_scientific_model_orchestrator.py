@@ -20,11 +20,15 @@ class TestScientificModelOrchestrator(unittest.TestCase):
     def test_conflicting_constraints_are_in_unified_result(self):
         report = orchestrate_scientific_model_validation({
             "model_id": "conflict",
-            "variables": {"x": quantity("1", "m")},
+            "variables": {
+                "x": quantity("1", "m"),
+                "y": quantity("1", "m"),
+                "z": quantity("2", "m"),
+            },
             "equations": [{"equation_id": "identity", "lhs": "x", "rhs": "x"}],
             "constraints": [
-                {"constraint_id": "c1", "lhs": "x", "rhs": "1"},
-                {"constraint_id": "c2", "lhs": "x", "rhs": "2"},
+                {"constraint_id": "c1", "lhs": "x", "rhs": "y"},
+                {"constraint_id": "c2", "lhs": "x", "rhs": "z"},
             ],
         })
         self.assertEqual(report["status"], "validation_findings")
