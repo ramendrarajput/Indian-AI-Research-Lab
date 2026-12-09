@@ -143,3 +143,16 @@ Run tests:
 ```bash
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_validation_history
 ```
+
+## Orchestrator integration with validation history
+
+`orchestrate_scientific_model_validation()` now accepts an optional `validation_history` store and optional caller-supplied `history_event_id`. When configured, it persists both completed reports and early contract-validation failures as immutable events. Successful persistence adds a `history_persistence` receipt containing the event ID and hashes. If persistence fails, the returned report is changed to `pipeline_failed` and the history stage is marked failed; callers must not treat the run as successfully audited. Without a history store, the orchestrator remains backward-compatible and does not persist automatically. The report snapshot is stored before the persistence receipt is attached, avoiding a self-referential digest.
+
+The history store is a persistence primitive, not yet a Runtime-bound SAEL service. Production integration must provide a trusted, protected database path and mediate access through a Runtime-owned authorization facade. The hash chain is tamper-evident only relative to a trusted external chain-head anchor.
+
+Run integration tests:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_model_orchestrator
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_validation_history
+```
