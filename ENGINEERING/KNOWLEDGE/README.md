@@ -24,7 +24,7 @@ KnowledgeRelation represents a directed subject–predicate–object assertion a
 
 ## 3. Persistence and integrity
 
-SQLiteKnowledgeGraph provides source, concept, relation, and evidence tables; additive schema versioning via SQLite user_version; foreign-key enforcement; parameterized SQL; indexes for domain, relation traversal, and evidence lookup; timezone-aware timestamps; confidence and validity-window validation. verify_integrity() checks foreign-key consistency, source/evidence SHA-256 formatting, evidence subject existence, and evidence timestamps without mutating records. Evidence records are append-only by evidence ID: exact replay is idempotent and conflicting reuse is rejected.
+SQLiteKnowledgeGraph provides source, concept, relation, and evidence tables; additive schema versioning via SQLite user_version; foreign-key enforcement; parameterized SQL; indexes for domain, relation traversal, and evidence lookup; timezone-aware timestamps; confidence and validity-window validation. verify_integrity() checks foreign-key consistency, source/evidence SHA-256 formatting, evidence subject existence, and evidence timestamps without mutating records. Evidence records are append-only by evidence ID: exact replay is idempotent and conflicting reuse is rejected. SQLite triggers also reject evidence updates/deletes and inserts whose subject is neither an existing concept nor relation. These guards protect against accidental SQL writes; they are not a substitute for filesystem/database access controls against a privileged operator.
 
 The current implementation supports basic concept lookup, domain listing, outgoing relation queries, and deterministic breadth-first traversal with hard depth/node limits and cycle detection. Traversal is retrieval only; it does not perform inference. Entity resolution, conflict resolution, vector search, and distributed storage remain out of scope.
 
@@ -36,7 +36,7 @@ Before production use, graph operations must be exposed through a Runtime-owned,
 
 ## 5. Initial tests
 
-test_knowledge_graph.py covers source-backed relations, foreign-key rejection, domain queries, confidence/time validation, bounded traversal, cycle handling, source digest validation, persistent evidence disagreement, immutable evidence IDs, additive legacy-database migration, integrity detection, and unknown-subject rejection.
+test_knowledge_graph.py covers source-backed relations, foreign-key rejection, domain queries, confidence/time validation, bounded traversal, cycle handling, source digest validation, persistent evidence disagreement, immutable evidence IDs, additive legacy-database migration, integrity detection, unknown-subject rejection, and database-level append-only guards.
 
 ## 6. Next milestones
 
