@@ -149,6 +149,19 @@ class AuthorizedKnowledgeGateway:
             args=args,
         )
 
+    def bounded_traversal(
+        self, start_concept_id: str, *, principal_id: str,
+        max_depth: int = 2, max_nodes: int = 100,
+    ) -> Any:
+        """Retrieve a bounded graph neighborhood after SAEL authorization."""
+        return self._invoke(
+            "bounded_traversal", principal_id=principal_id,
+            action="knowledge.graph.traverse",
+            resource=f"knowledge/concept/{start_concept_id}/neighborhood",
+            args=(start_concept_id,),
+            kwargs={"max_depth": max_depth, "max_nodes": max_nodes},
+        )
+
     def evidence_report(self, subject_id: str, *, principal_id: str) -> Any:
         return self._invoke(
             "evidence_report", principal_id=principal_id,
