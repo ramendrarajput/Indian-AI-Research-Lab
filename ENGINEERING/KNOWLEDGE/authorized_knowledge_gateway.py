@@ -21,6 +21,57 @@ class KnowledgeAccessAudit:
     timestamp: datetime
 
 
+import sqlite3
+from pathlib import Path
+
+
+class SQLiteKnowledgeAccessAuditStore:
+    """Durable fail-closed audit sink for Runtime Knowledge access decisions."""
+
+    def __init__(self, database: str | Path) -> None:
+        self.database = str(database)
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS knowledge_access_audit (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    principal_id TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    resource TEXT NOT NULL,
+                    allowed INTEGER NOT NULL,
+                    reason TEXT NOT NULL,
+                    timestamp TEXT NOT NULL
+                )
+            """)
+
+    def __call__(self, record: KnowledgeAccessAudit) -> None:
+        if not isinstance(record, KnowledgeAccessAudit):
+            raise TypeError("record must be KnowledgeAccessAudit")
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("""
+                INSERT INTO knowledge_access_audit
+                (principal_id, action, resource, allowed, reason, timestamp)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (record.principal_id, record.action, record.resource,
+                  int(record.allowed), record.reason, record.timestamp.isoformat()))
+
+    def list_records(self, *, principal_id: str | None = None) -> list[KnowledgeAccessAudit]:
+        query = "SELECT principal_id, action, resource, allowed, reason, timestamp FROM knowledge_access_audit"
+        params: tuple[Any, ...] = ()
+        if principal_id is not None:
+            if not isinstance(principal_id, str) or not principal_id.strip():
+                raise ValueError("principal_id must be non-empty")
+            query += " WHERE principal_id=?"
+            params = (principal_id,)
+        query += " ORDER BY id"
+        with sqlite3.connect(self.database) as connection:
+            rows = connection.execute(query, params).fetchall()
+        return [KnowledgeAccessAudit(
+            principal_id=row[0], action=row[1], resource=row[2],
+            allowed=bool(row[3]), reason=row[4],
+            timestamp=datetime.fromisoformat(row[5]),
+        ) for row in rows]
+
+
 class AuthorizedKnowledgeGateway:
     """Expose a small policy-checked surface; never expose the backend handle."""
 
