@@ -164,3 +164,15 @@ python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_val
 `RuntimeContext.bind_scientific_validation_history_access()` binds the facade only to the exact authenticated Runtime `Principal` and a healthy Kernel `SecurityManager`. It registers the facade as `scientific_validation_history_gateway` and the durable access audit as `scientific_validation_history_access_audit_store`. Agents should receive only this facade, never the raw SQLite store. To persist orchestrator reports under SAEL, pass the Runtime-bound facade as `validation_history` to `orchestrate_scientific_model_validation()`.
 
 The binding is explicit, not automatic in `RuntimeBuilder`. Deployment bootstrap must supply the trusted principal, narrow SAEL policies, and protected database paths. Current `PolicyRule` matching is exact-resource or global wildcard; use exact resource grants where practical and do not treat wildcard grants as least-privilege policy. Runtime SAEL access tests cover allow, deny, spoofed identity, unhealthy manager, and audit durability.
+
+## Explicit evidence-change revalidation
+
+`scientific_evidence_revalidation.py` compares the previous and current freshness snapshots using the existing `assess_evidence_change_impact()` implementation. It checks both snapshots belong to the supplied model. If no evidence change is detected, it returns `no_revalidation_required` and creates no validation event. If a change is detected, it invokes the existing scientific validation orchestrator, adds previous/new event lineage and persists the resulting report through the supplied history facade. A persistence failure is returned as `revalidation_persistence_failed`, never as an audited success.
+
+This is an explicitly invoked workflow, not a background watcher: changing Knowledge Graph evidence does not itself launch execution. The caller must authorize the revalidation operation before invoking it and must supply a Runtime/SAEL-bound history facade. The workflow does not yet resolve model dependencies from the Knowledge Graph or schedule downstream Agents. It also cannot prove scientific truth; it validates only the supplied model and evidence snapshots.
+
+Test with:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_evidence_revalidation
+```
