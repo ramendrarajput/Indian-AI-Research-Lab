@@ -15,7 +15,9 @@ from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.scientific_model_diagnostics import 
 )
 
 
-def orchestrate_scientific_model_validation(model: Mapping[str, Any]) -> dict[str, Any]:
+def orchestrate_scientific_model_validation(
+    model: Mapping[str, Any], *, knowledge_graph: Any | None = None
+) -> dict[str, Any]:
     """Run model validation, explicit constraint analysis and diagnostics.
 
     Each stage is isolated in the report. Any stage error makes the overall
@@ -65,12 +67,22 @@ def orchestrate_scientific_model_validation(model: Mapping[str, Any]) -> dict[st
         "scientific_model_diagnostics",
         lambda: diagnose_scientific_model(model),
     )
+    provenance = None
+    if knowledge_graph is not None:
+        from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.scientific_model_provenance import (
+            bind_scientific_model_provenance,
+        )
+        provenance = run_stage(
+            "scientific_model_provenance",
+            lambda: bind_scientific_model_provenance(model, knowledge_graph),
+        )
 
     failed_stages = [stage["stage"] for stage in stages if stage["status"] == "failed"]
     has_model_findings = (
         validation["status"] != "consistent_for_supplied_values"
         or (diagnostics is not None and diagnostics["diagnostic_count"] > 0)
         or (constraint_analysis is not None and constraint_analysis["conflict_count"] > 0)
+        or (provenance is not None and provenance["status"] != "all_references_verified")
     )
     if failed_stages:
         status = "pipeline_failed"
@@ -88,6 +100,7 @@ def orchestrate_scientific_model_validation(model: Mapping[str, Any]) -> dict[st
         "validation": validation,
         "constraint_analysis": constraint_analysis,
         "diagnostics": diagnostics,
+        "provenance": provenance,
         "summary": {
             "equation_and_constraint_records": validation["record_count"],
             "failed_record_ids": validation["failed_record_ids"],
@@ -97,6 +110,7 @@ def orchestrate_scientific_model_validation(model: Mapping[str, Any]) -> dict[st
             "diagnostic_count": (
                 diagnostics["diagnostic_count"] if diagnostics is not None else None
             ),
+            "provenance_status": provenance["status"] if provenance is not None else "not_configured",
         },
         "physical_truth_determined": False,
         "symbolic_satisfiability_proven": False,
