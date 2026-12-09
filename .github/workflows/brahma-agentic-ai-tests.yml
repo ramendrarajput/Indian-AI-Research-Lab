@@ -212,3 +212,8 @@ jobs:
 
       - name: Run cross-domain reasoning adapter tests
         run: python -m unittest -v ENGINEERING.KNOWLEDGE.test_cross_domain_reasoning
+
+      - name: Run Knowledge conflict analysis tests
+        run: |
+          python -m unittest -v ENGINEERING.KNOWLEDGE.test_conflict_analysis
+          python -m unittest -v ENGINEERING.KNOWLEDGE.test_authorized_knowledge_gateway
