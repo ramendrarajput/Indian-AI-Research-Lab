@@ -64,9 +64,22 @@ class ScientificRevalidationService:
         )
         persistence = report.get("history_persistence", {})
         if persistence.get("status") != "persisted":
-            raise RuntimeError("scientific validation report was not durably persisted")
+            failed = report.get("stages", [])
+            failed = [
+                {"stage": item.get("stage"), "error_type": item.get("error_type"),
+                 "error": item.get("error")}
+                for item in failed if item.get("status") == "failed"
+            ]
+            raise RuntimeError(
+                "scientific validation report was not durably persisted; "
+                f"pipeline_status={report.get('pipeline_status')!r}; "
+                f"failed_stages={failed!r}"
+            )
         if report.get("pipeline_status") != "completed":
-            raise RuntimeError("scientific validation pipeline did not complete")
+            raise RuntimeError(
+                "scientific validation pipeline did not complete; "
+                f"stages={report.get('stages', [])!r}"
+            )
         return {
             "model_id": model_id,
             "validation_status": report["status"],
