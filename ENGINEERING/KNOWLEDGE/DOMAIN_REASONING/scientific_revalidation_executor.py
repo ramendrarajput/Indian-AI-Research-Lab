@@ -103,6 +103,10 @@ class ScientificRevalidationExecutor:
     def _finish(self, job: dict[str, Any], *, status: str, event: str,
                 reason: str, result: Any = None, error: str | None = None):
         job_id = job["job_id"]
+        self._authorize(
+            "scientific_validation.revalidation.complete",
+            "scientific-validation/revalidation-job/{}".format(job_id),
+        )
         now = datetime.now(timezone.utc).isoformat()
         with self.queue._connect() as db:
             db.execute("BEGIN IMMEDIATE")
