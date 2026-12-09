@@ -214,6 +214,42 @@ class KnowledgeGraph:
         with self._lock:
             return tuple(e for e in self._evidence.values() if e.subject_id == subject_id)
 
+    def evidence_report(self, subject_id: str) -> dict[str, Any]:
+        """Aggregate evidence metadata without collapsing disagreement into a verdict.
+
+        Counts each stance and returns deterministic source-linked evidence
+        records. The report intentionally does not compute a truth score.
+        """
+        _non_empty(subject_id, "subject_id")
+        with self._lock:
+            if subject_id not in self._nodes and subject_id not in self._relations:
+                raise ValueError("Evidence subject must reference an existing node or relation.")
+            evidence = sorted(
+                (item for item in self._evidence.values() if item.subject_id == subject_id),
+                key=lambda item: item.evidence_id,
+            )
+            counts = {stance.value: 0 for stance in EvidenceStance}
+            for item in evidence:
+                counts[item.stance.value] += 1
+            return {
+                "subject_id": subject_id,
+                "counts_by_stance": counts,
+                "has_disagreement": counts[EvidenceStance.SUPPORTS.value] > 0
+                    and counts[EvidenceStance.REFUTES.value] > 0,
+                "items": [
+                    {
+                        "evidence_id": item.evidence_id,
+                        "source_id": item.source.source_id,
+                        "source_trust_level": item.source.trust_level.value,
+                        "excerpt_sha256": item.excerpt_sha256,
+                        "stance": item.stance.value,
+                        "confidence": float(item.confidence),
+                        "created_at": item.created_at.astimezone(timezone.utc).isoformat(),
+                    }
+                    for item in evidence
+                ],
+            }
+
     def summary(self) -> dict[str, int]:
         with self._lock:
             return {"nodes": len(self._nodes), "relations": len(self._relations),
