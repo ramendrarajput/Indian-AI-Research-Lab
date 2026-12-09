@@ -219,6 +219,14 @@ class SQLiteKnowledgeGraph:
                   _utc_iso(relation.valid_from) if relation.valid_from else None,
                   _utc_iso(relation.valid_until) if relation.valid_until else None))
 
+    def get_source(self, source_id: str) -> dict | None:
+        """Return source metadata for integrity and freshness assessment."""
+        source_id = _required_text(source_id, "source_id")
+        row = self._connection.execute(
+            "SELECT * FROM knowledge_sources WHERE source_id=?", (source_id,)
+        ).fetchone()
+        return dict(row) if row is not None else None
+
     def get_concept(self, concept_id: str) -> dict | None:
         row = self._connection.execute(
             "SELECT * FROM knowledge_concepts WHERE concept_id=?", (concept_id,)
