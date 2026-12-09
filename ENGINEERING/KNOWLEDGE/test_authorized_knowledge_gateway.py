@@ -16,6 +16,10 @@ class FakeKnowledgeGraph:
     def add_concept(self, concept):
         self.calls.append(("add_concept", concept.concept_id))
 
+    def bounded_traversal(self, start_concept_id, *, max_depth=2, max_nodes=100):
+        self.calls.append(("bounded_traversal", start_concept_id, max_depth, max_nodes))
+        return [{"depth": 0, "concept_id": start_concept_id}]
+
 
 class AuthorizedKnowledgeGatewayTests(unittest.TestCase):
     def setUp(self):
@@ -63,6 +67,25 @@ class AuthorizedKnowledgeGatewayTests(unittest.TestCase):
         self.gateway.add_concept(concept, principal_id="runtime:agent-1")
         self.assertEqual(self.graph.calls, [("add_concept", concept.concept_id)])
         self.assertEqual(self.decisions[0]["action"], "knowledge.concept.write")
+
+
+    def test_bounded_traversal_is_authorized_and_audited(self):
+        result = self.gateway.bounded_traversal(
+            "c-1", principal_id="runtime:agent-1", max_depth=3, max_nodes=25
+        )
+        self.assertEqual(result, [{"depth": 0, "concept_id": "c-1"}])
+        self.assertEqual(self.graph.calls, [("bounded_traversal", "c-1", 3, 25)])
+        self.assertEqual(self.decisions[0]["action"], "knowledge.graph.traverse")
+        self.assertEqual(self.audit[0].action, "knowledge.graph.traverse")
+
+    def test_denied_bounded_traversal_never_reaches_backend(self):
+        gateway = AuthorizedKnowledgeGateway(
+            knowledge_graph=self.graph, authorizer=lambda **_: False,
+            audit_sink=self.audit.append,
+        )
+        with self.assertRaises(PermissionError):
+            gateway.bounded_traversal("c-1", principal_id="runtime:agent-1")
+        self.assertEqual(self.graph.calls, [])
 
 
 if __name__ == "__main__":
