@@ -3,29 +3,39 @@ import base64
 import hashlib
 import json
 import unittest
+import tempfile
+from pathlib import Path
 
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from ENGINEERING.CORE.IMPLEMENTATION.runtime_checkpoint_freshness import CheckpointTimestampAttestation
+from ENGINEERING.CORE.IMPLEMENTATION.runtime_checkpoint_freshness import (
+    CheckpointTimestampAttestation, RuntimeCheckpointFreshnessVerifier,
+    TimestampNonceReplayStore,
+)
 from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.scientific_revalidation_tsa_binding import (
     TsaBoundExternalAnchorAdapter,
 )
 
 
-class FakeVerifier:
-    def __init__(self):
-        self.calls = []
-    def verify(self, **kwargs):
-        self.calls.append(kwargs)
-        if kwargs["attestation"].nonce == "replayed":
-            raise ValueError("Timestamp attestation nonce replay detected.")
-
-
 class TsaBindingTests(unittest.TestCase):
     def setUp(self):
         self.remote = {}
-        self.verifier = FakeVerifier()
         self.private = Ed25519PrivateKey.generate()
+        self.tsa_private = Ed25519PrivateKey.generate()
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tempdir.cleanup)
+        tsa_public = self.tsa_private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        self.nonce_store = TimestampNonceReplayStore(
+            Path(self.tempdir.name) / "nonce.sqlite3",
+        )
+        self.verifier = RuntimeCheckpointFreshnessVerifier(
+            authority_id="tsa-primary", authority_public_key=tsa_public,
+            maximum_age_seconds=20, nonce_replay_store=self.nonce_store,
+        )
         self.record = {
             "anchor_key": "job:1",
             "event_sequence": 1,
@@ -50,7 +60,7 @@ class TsaBindingTests(unittest.TestCase):
             attestation = CheckpointTimestampAttestation(
                 "tsa-primary", digest, 100, nonce, 1, 1,
             )
-            return attestation, b"t" * 64
+            return attestation, self.tsa_private.sign(attestation.canonical_bytes())
         return TsaBoundExternalAnchorAdapter(
             anchor_writer=lambda record: self.remote.update({record["anchor_key"]: dict(record)}) or {
                 "anchor_id": record["anchor_key"], "record_sha256": record["record_sha256"],
@@ -68,8 +78,7 @@ class TsaBindingTests(unittest.TestCase):
         self.assertIn("tsa_attestation", self.remote["job:1"])
         verified = adapter.read("job:1")
         self.assertNotIn("tsa_attestation", verified)
-        self.assertEqual(len(self.verifier.calls), 1)
-        self.assertEqual(self.verifier.calls[0]["now"], 105)
+        self.assertEqual(verified["record_sha256"], self.record["record_sha256"])
 
     def test_missing_tsa_attestation_fails_closed(self):
         self.remote["job:1"] = dict(self.record)
@@ -77,9 +86,42 @@ class TsaBindingTests(unittest.TestCase):
             self.adapter().read("job:1")
 
     def test_replay_rejection_propagates(self):
-        self.adapter("replayed").write(self.record)
+        adapter = self.adapter("replayed")
+        adapter.write(self.record)
+        adapter.read("job:1")
         with self.assertRaisesRegex(ValueError, "replay"):
-            self.adapter("replayed").read("job:1")
+            adapter.read("job:1")
+
+    def test_wrong_checkpoint_imprint_is_rejected(self):
+        adapter = self.adapter()
+        adapter.write(self.record)
+        stored = self.remote["job:1"]["tsa_attestation"]
+        stored["checkpoint_hash"] = "0" * 64
+        attestation = CheckpointTimestampAttestation(
+            stored["authority_id"], stored["checkpoint_hash"],
+            stored["timestamp"], stored["nonce"], stored["policy_version"],
+            stored["key_version"],
+        )
+        stored["signature"] = base64.b64encode(
+            self.tsa_private.sign(attestation.canonical_bytes())
+        ).decode("ascii")
+        with self.assertRaisesRegex(ValueError, "not bound to this checkpoint"):
+            adapter.read("job:1")
+
+    def test_stale_tsa_timestamp_is_rejected(self):
+        adapter = self.adapter()
+        adapter.write(self.record)
+        stored = self.remote["job:1"]["tsa_attestation"]
+        stale = CheckpointTimestampAttestation(
+            stored["authority_id"], stored["checkpoint_hash"],
+            50, stored["nonce"], stored["policy_version"], stored["key_version"],
+        )
+        stored["timestamp"] = 50
+        stored["signature"] = base64.b64encode(
+            self.tsa_private.sign(stale.canonical_bytes())
+        ).decode("ascii")
+        with self.assertRaisesRegex(ValueError, "stale"):
+            adapter.read("job:1")
 
 
 if __name__ == "__main__":
