@@ -90,42 +90,66 @@ class SQLiteScientificRevalidationQueue:
         if not isinstance(idempotency_key, str) or not idempotency_key.strip():
             raise ValueError("idempotency_key must be a non-empty string")
 
-        results = []
-        for item in sorted(plan, key=lambda value: (value.get("priority", 0), value.get("model_id", ""))):
+        prepared = []
+        seen_models = set()
+        for item in plan:
             if not isinstance(item, Mapping):
                 raise TypeError("each revalidation plan entry must be a mapping")
             model_id = item.get("model_id")
             priority = item.get("priority")
             if not isinstance(model_id, str) or not model_id.strip():
                 raise ValueError("plan model_id must be a non-empty string")
+            if model_id in seen_models:
+                raise ValueError(f"duplicate model_id in revalidation plan: {model_id}")
+            seen_models.add(model_id)
             if isinstance(priority, bool) or not isinstance(priority, int) or priority < 0:
                 raise ValueError("plan priority must be a non-negative integer")
             if item.get("execution_authorized") is not False:
                 raise ValueError("impact plan entries must not claim execution authorization")
+            plan_json = _canonical(dict(item))
+            prepared.append({
+                "model_id": model_id,
+                "priority": priority,
+                "plan_json": plan_json,
+                "plan_hash": hashlib.sha256(plan_json.encode("utf-8")).hexdigest(),
+                "idempotency_key": hashlib.sha256(
+                    f"{idempotency_key}:{model_id}".encode()
+                ).hexdigest(),
+            })
+
+        prepared.sort(key=lambda value: (value["priority"], value["model_id"]))
+        # Authorize the complete batch before opening a write transaction. A denied
+        # model therefore cannot leave earlier models partially enqueued.
+        for item in prepared:
             self._authorize(
                 action="scientific_validation.revalidation.enqueue",
-                resource=self._job_resource(model_id),
+                resource=self._job_resource(item["model_id"]),
             )
-            scoped_key = hashlib.sha256(f"{idempotency_key}:{model_id}".encode()).hexdigest()
-            plan_json = _canonical(dict(item))
-            plan_hash = hashlib.sha256(plan_json.encode("utf-8")).hexdigest()
-            now = datetime.now(timezone.utc).isoformat()
-            with self._connect() as connection:
+
+        results = []
+        # One transaction covers every model and journal row. Any conflict or
+        # database error rolls the entire batch back.
+        with self._connect() as connection:
+            for item in prepared:
                 existing = connection.execute(
                     "SELECT * FROM scientific_revalidation_jobs WHERE idempotency_key=?",
-                    (scoped_key,),
+                    (item["idempotency_key"],),
                 ).fetchone()
                 if existing:
-                    if existing["plan_sha256"] != plan_hash:
+                    if existing["plan_sha256"] != item["plan_hash"]:
                         raise ValueError("idempotency key reused with a different plan")
                     results.append(dict(existing) | {"created": False})
                     continue
+
                 job_id = str(uuid4())
+                now = datetime.now(timezone.utc).isoformat()
                 connection.execute(
                     """INSERT INTO scientific_revalidation_jobs
                     (job_id,idempotency_key,model_id,priority,plan_json,plan_sha256,status,created_at)
                     VALUES (?,?,?,?,?,?,?,?)""",
-                    (job_id, scoped_key, model_id, priority, plan_json, plan_hash, "queued", now),
+                    (job_id, item["idempotency_key"], item["model_id"],
+                     item["priority"], item["plan_json"], item["plan_hash"],
+                     "queued", now),
                 )
                 connection.execute(
                     """INSERT INTO scientific_revalidation_job_events
@@ -135,9 +159,11 @@ class SQLiteScientificRevalidationQueue:
                      "sael_authorized", now),
                 )
                 row = connection.execute(
-                    "SELECT * FROM scientific_revalidation_jobs WHERE job_id=?", (job_id,)
+                    "SELECT * FROM scientific_revalidation_jobs WHERE job_id=?",
+                    (job_id,),
                 ).fetchone()
                 results.append(dict(row) | {"created": True})
+
         return {
             "status": "queued" if results else "empty_plan",
             "jobs": results,
