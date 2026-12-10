@@ -1,3 +1,5 @@
+import hashlib
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -155,6 +157,91 @@ class TestScientificRevalidationQueue(unittest.TestCase):
             self.queue.enqueue_plan(plan, idempotency_key="bad-priority")
         with self.assertRaises(ValueError):
             self.queue.enqueue_plan(self.plan(), idempotency_key="")
+
+    def test_legacy_hash_chain_survives_lease_generation_migration(self):
+        database = Path(self.temp.name) / "legacy.db"
+        job_id = "legacy-job-001"
+        created_at = "2025-01-02T03:04:05+00:00"
+        with sqlite3.connect(database) as db:
+            db.executescript("""
+                CREATE TABLE scientific_revalidation_jobs (
+                    job_id TEXT PRIMARY KEY,
+                    idempotency_key TEXT NOT NULL UNIQUE,
+                    model_id TEXT NOT NULL,
+                    priority INTEGER NOT NULL,
+                    plan_json TEXT NOT NULL,
+                    plan_sha256 TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE scientific_revalidation_job_events (
+                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                    job_id TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    previous_status TEXT,
+                    new_status TEXT NOT NULL,
+                    principal_id TEXT NOT NULL,
+                    authorization_reason TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    previous_event_hash TEXT,
+                    event_hash TEXT,
+                    FOREIGN KEY(job_id) REFERENCES scientific_revalidation_jobs(job_id)
+                );
+            """)
+            db.execute(
+                """INSERT INTO scientific_revalidation_jobs
+                VALUES (?,?,?,?,?,?,?,?)""",
+                (job_id, "legacy-key", "legacy-model", 0, "{}", "legacy-plan-hash",
+                 "queued", created_at),
+            )
+            legacy_event = {
+                "sequence": 1, "job_id": job_id, "event_type": "enqueued",
+                "previous_status": None, "new_status": "queued",
+                "principal_id": "agent:legacy",
+                "authorization_reason": "sael_authorized",
+                "created_at": created_at, "previous_event_hash": None,
+            }
+            legacy_hash = hashlib.sha256(json.dumps(
+                legacy_event, sort_keys=True, separators=(",", ":"),
+                ensure_ascii=False, allow_nan=False,
+            ).encode("utf-8")).hexdigest()
+            db.execute(
+                """INSERT INTO scientific_revalidation_job_events
+                (job_id,event_type,previous_status,new_status,principal_id,
+                 authorization_reason,created_at,previous_event_hash,event_hash)
+                VALUES (?,?,?,?,?,?,?,?,?)""",
+                (job_id, "enqueued", None, "queued", "agent:legacy",
+                 "sael_authorized", created_at, None, legacy_hash),
+            )
+
+        migrated = SQLiteScientificRevalidationQueue(
+            database, principal_id="agent:migrator", authorizer=self.authorize
+        )
+        self.assertTrue(migrated.verify_event_chain(job_id=job_id)["valid"])
+        with sqlite3.connect(database) as db:
+            columns = {row[1] for row in db.execute(
+                "PRAGMA table_info(scientific_revalidation_job_events)"
+            )}
+            self.assertIn("lease_generation", columns)
+            row = db.execute(
+                "SELECT lease_generation,event_hash FROM scientific_revalidation_job_events"
+            ).fetchone()
+            self.assertEqual(row[0], 0)
+            self.assertEqual(row[1], legacy_hash)
+
+        # Reopening must be idempotent: no rows are added and old hashes stay byte-for-byte.
+        SQLiteScientificRevalidationQueue(
+            database, principal_id="agent:migrator", authorizer=self.authorize
+        )
+        with sqlite3.connect(database) as db:
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM scientific_revalidation_job_events"
+            ).fetchone()[0], 1)
+            self.assertEqual(db.execute(
+                "SELECT event_hash FROM scientific_revalidation_job_events"
+            ).fetchone()[0], legacy_hash)
+
+
 
 
 if __name__ == "__main__":
