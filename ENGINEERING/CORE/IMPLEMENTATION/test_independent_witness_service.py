@@ -783,6 +783,49 @@ class RecoveryExecutionStateMachineTests(unittest.TestCase):
             authorization_id="recovery-auth-1"
         ))
 
+    def test_protected_orchestrator_blocks_executor_when_tsa_gate_fails(self):
+        self._consume()
+        class Registry:
+            def verify_checkpoint_signature(self, **kwargs):
+                return None
+        executor_calls = []
+        with self.assertRaisesRegex(PermissionError, "TSA freshness"):
+            self.service.execute_protected_recovery(
+                authorization_id="recovery-auth-1", bundle=self.bundle,
+                idempotency_key="tsa-blocked-idem", now=101,
+                attestation=self._valid_attestation(Registry()),
+                witness_key_registry=Registry(),
+                external_checkpoint_verifier=lambda *args: True,
+                tsa_freshness_verifier=lambda *args: False,
+                executor=lambda **kwargs: executor_calls.append(kwargs),
+            )
+        self.assertEqual(executor_calls, [])
+        self.assertIsNone(self.service.get_recovery_execution_state(
+            authorization_id="recovery-auth-1"
+        ))
+
+    def test_protected_orchestrator_rejects_attestation_sequence_mismatch(self):
+        self._consume()
+        class Registry:
+            def verify_checkpoint_signature(self, **kwargs):
+                return None
+        attestation = self._valid_attestation(Registry())
+        attestation["sequence"] = 8
+        executor_calls = []
+        with self.assertRaisesRegex(PermissionError, "sequence"):
+            self.service.execute_protected_recovery(
+                authorization_id="recovery-auth-1", bundle=self.bundle,
+                idempotency_key="sequence-mismatch-idem", now=101,
+                attestation=attestation, witness_key_registry=Registry(),
+                external_checkpoint_verifier=lambda *args: True,
+                tsa_freshness_verifier=lambda *args: True,
+                executor=lambda **kwargs: executor_calls.append(kwargs),
+            )
+        self.assertEqual(executor_calls, [])
+        self.assertIsNone(self.service.get_recovery_execution_state(
+            authorization_id="recovery-auth-1"
+        ))
+
     def test_protected_orchestrator_quarantines_executor_failure(self):
         self._consume()
         class Registry:
