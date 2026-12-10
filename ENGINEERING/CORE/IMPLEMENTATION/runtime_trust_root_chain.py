@@ -99,6 +99,26 @@ class TrustRootTransitionChain:
             ).fetchone()
         return self._bootstrap if row is None else bytes(row[0])
 
+    def root_for_timestamp(self, timestamp: int) -> bytes:
+        """Resolve the root authorized at a signed record's trusted timestamp."""
+        if isinstance(timestamp, bool) or not isinstance(timestamp, int):
+            raise ValueError("Trust-root lookup timestamp must be an integer.")
+        self.verify_integrity()
+        with sqlite3.connect(self._database) as connection:
+            row = connection.execute(
+                "SELECT new_root_public_key FROM trust_root_transitions "
+                "WHERE effective_at <= ? ORDER BY sequence DESC LIMIT 1",
+                (timestamp,),
+            ).fetchone()
+        return self._bootstrap if row is None else bytes(row[0])
+
+    def verify_signature(self, *, payload: bytes, signature: bytes, signed_at: int) -> None:
+        """Verify a root-authorized record against the root active at signed_at."""
+        try:
+            _raw_key(self.root_for_timestamp(signed_at)).verify(signature, payload)
+        except InvalidSignature as error:
+            raise ValueError("Trust-root chain signature verification failed.") from error
+
     def append_transition(self, *, transition: TrustRootTransition,
                           old_root_signature: bytes, new_root_signature: bytes) -> str:
         payload = transition.canonical_bytes()
