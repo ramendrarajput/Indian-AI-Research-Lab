@@ -54,7 +54,8 @@ class SQLiteExternalCheckpointStore:
         head_hash = checkpoint.get("head_hash")
         if (isinstance(event_count, bool) or not isinstance(event_count, int)
                 or event_count < 0 or not isinstance(head_hash, str)
-                or len(head_hash) != 64):
+                or len(head_hash) != 64
+                or any(char not in "0123456789abcdef" for char in head_hash)):
             raise ValueError("External checkpoint sequence or head hash is invalid.")
         encoded = _canonical(checkpoint).decode("utf-8")
         with sqlite3.connect(self.database, timeout=10.0) as db:
