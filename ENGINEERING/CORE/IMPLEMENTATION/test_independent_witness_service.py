@@ -91,5 +91,43 @@ class IndependentWitnessServiceTests(unittest.TestCase):
             self.service.attest_bundle(bundle=older, nonce=second["nonce"], now=103)
 
 
+    def test_registered_witness_key_is_required_to_match_signer(self):
+        class Registry:
+            def resolve_public_key(self, *, key_id, now=None):
+                self.last_lookup = (key_id, now)
+                return self.key
+        registry = Registry()
+        registry.key = self.service.public_key_bytes()
+        service = IndependentWitnessService(
+            database=Path(self.temp.name) / "registered.sqlite",
+            key_id="witness-key-v2", signing_key=self.key,
+            key_version=2, key_registry=registry,
+        )
+        challenge = service.issue_challenge(now=200)
+        record = service.attest_bundle(bundle=self.bundle, nonce=challenge["nonce"], now=201)
+        self.assertEqual(record["key_version"], 2)
+        self.assertEqual(registry.last_lookup, ("witness-key-v2", 201))
+
+    def test_registered_witness_key_mismatch_fails_closed(self):
+        class Registry:
+            def resolve_public_key(self, *, key_id, now=None):
+                return b"x" * 32
+        service = IndependentWitnessService(
+            database=Path(self.temp.name) / "mismatch.sqlite",
+            key_id="witness-key-v2", signing_key=self.key,
+            key_version=2, key_registry=Registry(),
+        )
+        challenge = service.issue_challenge(now=200)
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            service.attest_bundle(bundle=self.bundle, nonce=challenge["nonce"], now=201)
+
+    def test_rejects_invalid_witness_key_version(self):
+        with self.assertRaisesRegex(ValueError, "positive integer"):
+            IndependentWitnessService(
+                database=Path(self.temp.name) / "invalid.sqlite",
+                key_id="witness-key-v1", signing_key=self.key, key_version=0,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
