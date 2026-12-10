@@ -234,5 +234,54 @@ class IndependentWitnessServiceTests(unittest.TestCase):
             )
 
 
+    def test_dual_control_authorization_is_consumed_exactly_once(self):
+        import hashlib
+        digest = hashlib.sha256(json.dumps(
+            self.bundle, sort_keys=True, separators=(",", ":")
+        ).encode()).hexdigest()
+        authorization = {"authorization_id": "recovery-req-001", "expires_at": 500,
+            "approvals": [
+                {"authority_id": "security", "bundle_sha256": digest, "sequence": 4,
+                 "approved_at": 200, "expires_at": 500, "signature": "sig-a"},
+                {"authority_id": "recovery", "bundle_sha256": digest, "sequence": 4,
+                 "approved_at": 201, "expires_at": 500, "signature": "sig-b"},
+            ]}
+        verifier = lambda approval: approval["signature"] in {"sig-a", "sig-b"}
+        result = self.service.consume_dual_control_recovery_authorization(
+            authorization=authorization, bundle=self.bundle,
+            approval_verifier=verifier, now=250,
+        )
+        self.assertTrue(result["consumed"])
+        with self.assertRaisesRegex(PermissionError, "already been consumed"):
+            self.service.consume_dual_control_recovery_authorization(
+                authorization=authorization, bundle=self.bundle,
+                approval_verifier=verifier, now=251,
+            )
+
+    def test_consumption_rejects_same_authorization_id_for_other_bundle(self):
+        import hashlib
+        digest = hashlib.sha256(json.dumps(
+            self.bundle, sort_keys=True, separators=(",", ":")
+        ).encode()).hexdigest()
+        authorization = {"authorization_id": "recovery-req-002", "expires_at": 500,
+            "approvals": [
+                {"authority_id": "security", "bundle_sha256": digest, "sequence": 4,
+                 "approved_at": 200, "expires_at": 500, "signature": "sig"},
+                {"authority_id": "recovery", "bundle_sha256": digest, "sequence": 4,
+                 "approved_at": 200, "expires_at": 500, "signature": "sig"},
+            ]}
+        verifier = lambda approval: True
+        self.service.consume_dual_control_recovery_authorization(
+            authorization=authorization, bundle=self.bundle,
+            approval_verifier=verifier, now=250,
+        )
+        other = {"checkpoint": {"sequence": 5, "current_root_sha256": "b" * 64}}
+        with self.assertRaisesRegex(ValueError, "does not bind"):
+            self.service.consume_dual_control_recovery_authorization(
+                authorization=authorization, bundle=other,
+                approval_verifier=verifier, now=251,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
