@@ -294,6 +294,63 @@ class IndependentWitnessService:
         return {"valid": True, "events_verified": len(rows),
                 "head_hash": previous_hash}
 
+    def create_recovery_audit_checkpoint(self, *, generated_at: int | None = None) -> dict:
+        """Create a signed, portable checkpoint for external anchoring of the audit chain."""
+        created_at = int(time.time()) if generated_at is None else generated_at
+        if isinstance(created_at, bool) or not isinstance(created_at, int):
+            raise ValueError("Audit checkpoint timestamp must be an integer.")
+        audit = self.verify_recovery_authorization_audit()
+        payload = {
+            "schema_version": 1,
+            "checkpoint_type": "RECOVERY_AUTHORIZATION_AUDIT_HEAD",
+            "event_count": audit["events_verified"],
+            "head_hash": audit["head_hash"],
+            "generated_at": created_at,
+            "key_id": self.key_id,
+            "key_version": self.key_version,
+        }
+        signature = self.signing_key.sign(_canonical(payload))
+        return {**payload, "signature": base64.b64encode(signature).decode("ascii")}
+
+    @staticmethod
+    def verify_recovery_audit_checkpoint(*, checkpoint: dict, key_registry) -> None:
+        """Verify an exported audit-head checkpoint using historical key-version rules."""
+        if not isinstance(checkpoint, dict):
+            raise ValueError("Recovery audit checkpoint must be an object.")
+        try:
+            payload = {
+                "schema_version": checkpoint["schema_version"],
+                "checkpoint_type": checkpoint["checkpoint_type"],
+                "event_count": checkpoint["event_count"],
+                "head_hash": checkpoint["head_hash"],
+                "generated_at": checkpoint["generated_at"],
+                "key_id": checkpoint["key_id"],
+                "key_version": checkpoint["key_version"],
+            }
+            signature = base64.b64decode(checkpoint["signature"], validate=True)
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError("Recovery audit checkpoint encoding is invalid.") from error
+        if (payload["schema_version"] != 1
+                or payload["checkpoint_type"] != "RECOVERY_AUTHORIZATION_AUDIT_HEAD"
+                or isinstance(payload["event_count"], bool)
+                or not isinstance(payload["event_count"], int) or payload["event_count"] < 0
+                or not isinstance(payload["head_hash"], str)
+                or len(payload["head_hash"]) != 64
+                or isinstance(payload["generated_at"], bool)
+                or not isinstance(payload["generated_at"], int)
+                or not isinstance(payload["key_id"], str) or not payload["key_id"]
+                or isinstance(payload["key_version"], bool)
+                or not isinstance(payload["key_version"], int) or payload["key_version"] < 1
+                or len(signature) != 64):
+            raise ValueError("Recovery audit checkpoint fields are invalid.")
+        if not callable(getattr(key_registry, "verify_checkpoint_signature", None)):
+            raise ValueError("Audit checkpoint key registry lacks historical verification.")
+        key_registry.verify_checkpoint_signature(
+            key_id=payload["key_id"], version=payload["key_version"],
+            signed_at=payload["generated_at"], payload=_canonical(payload),
+            signature=signature,
+        )
+
     @staticmethod
     def verify_attestation(*, attestation: dict, key_registry) -> None:
         """Verify current or historical witness attestations through the root-authorized registry."""
