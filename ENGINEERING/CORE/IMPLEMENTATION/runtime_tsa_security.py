@@ -73,13 +73,19 @@ class TimestampAuthorityKeyRegistry:
     """TSA lifecycle facade with root-signed emergency compromise quarantine."""
 
     def __init__(self, *, database, root_public_key: bytes,
-                 clock: Callable[[], int] | None = None) -> None:
+                 clock: Callable[[], int] | None = None,
+                 trust_root_chain=None,
+                 root_signature_timestamp_resolver: Callable[[bytes, bytes, int], int] | None = None) -> None:
         self._registry = AuditSigningKeyRegistry(
             database=database, root_public_key=root_public_key, clock=clock,
+            trust_root_chain=trust_root_chain,
+            root_signature_timestamp_resolver=root_signature_timestamp_resolver,
         )
         if not isinstance(root_public_key, bytes) or len(root_public_key) != 32:
             raise ValueError("A raw Ed25519 trust-root public key is required.")
         self._root = Ed25519PublicKey.from_public_bytes(root_public_key)
+        self._trust_root_chain = trust_root_chain
+        self._root_timestamp_resolver = root_signature_timestamp_resolver
         self._database = str(database)
         with sqlite3.connect(self._database) as connection:
             existing = connection.execute(
@@ -142,10 +148,10 @@ class TimestampAuthorityKeyRegistry:
                    root_signature: bytes) -> None:
         """Permanently quarantine a key version after suspected/confirmed compromise."""
         payload = record.canonical_bytes()
-        try:
-            self._root.verify(root_signature, payload)
-        except (InvalidSignature, TypeError) as error:
-            raise ValueError("TSA compromise root authorization is invalid.") from error
+        self._verify_root_payload(
+            payload, root_signature, record.compromised_at,
+            error_message="TSA compromise root authorization is invalid.",
+        )
         with sqlite3.connect(self._database) as connection:
             known = connection.execute(
                 "SELECT 1 FROM audit_signing_key_events "
@@ -172,10 +178,11 @@ class TimestampAuthorityKeyRegistry:
                 (authority_id, version),
             ).fetchone()
         if row is not None:
-            try:
-                self._root.verify(bytes(row[3]), bytes(row[2]))
-            except (InvalidSignature, TypeError) as error:
-                raise RuntimeError("TSA compromise registry authorization is invalid.") from error
+            self._verify_root_payload(
+                bytes(row[2]), bytes(row[3]), row[0] if False else self._recorded_time_from_payload(bytes(row[2])),
+                error_message="TSA compromise registry authorization is invalid.",
+                runtime_error=True,
+            )
             if row[0] == "REJECT_ALL" or signed_at >= row[1]:
                 raise ValueError("TSA key version is quarantined due to compromise.")
             # Historical preservation is permitted only before the root-authorized
@@ -184,6 +191,32 @@ class TimestampAuthorityKeyRegistry:
             key_id=authority_id, version=version, signed_at=signed_at,
             payload=payload, signature=signature,
         )
+
+    def _recorded_time_from_payload(self, payload: bytes) -> int:
+        try:
+            decoded = json.loads(payload.decode("utf-8"))
+            value = decoded.get("compromised_at")
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise ValueError
+            return value
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError, AttributeError) as error:
+            raise RuntimeError("TSA compromise record has no valid timestamp metadata.") from error
+
+    def _verify_root_payload(self, payload: bytes, signature: bytes, recorded_at: int,
+                             *, error_message: str, runtime_error: bool = False) -> None:
+        try:
+            if self._trust_root_chain is not None:
+                trusted_at = self._root_timestamp_resolver(payload, signature, recorded_at)
+                if isinstance(trusted_at, bool) or not isinstance(trusted_at, int):
+                    raise ValueError("Trusted root-signature timestamp resolver returned an invalid time.")
+                self._trust_root_chain.verify_signature(
+                    payload=payload, signature=signature, signed_at=trusted_at,
+                )
+            else:
+                self._root.verify(signature, payload)
+        except (InvalidSignature, TypeError, ValueError) as error:
+            exception = RuntimeError if runtime_error else ValueError
+            raise exception(error_message) from error
 
     def verify_integrity(self) -> None:
         self._registry.verify_integrity()
@@ -223,10 +256,11 @@ class TimestampAuthorityKeyRegistry:
                     raise RuntimeError("TSA compromise registry row does not match its signed record.")
             else:
                 raise RuntimeError("Unsupported TSA compromise record schema version.")
-            try:
-                self._root.verify(bytes(signature), bytes(payload))
-            except (InvalidSignature, TypeError) as error:
-                raise RuntimeError("TSA compromise registry root signature is invalid.") from error
+            self._verify_root_payload(
+                bytes(payload), bytes(signature), compromised_at,
+                error_message="TSA compromise registry root signature is invalid.",
+                runtime_error=True,
+            )
 
 
 class PostgreSQLTimestampNonceReplayStore:
