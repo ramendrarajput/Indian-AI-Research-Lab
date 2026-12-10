@@ -123,6 +123,7 @@ class TestScientificRevalidationExecutor(unittest.TestCase):
                 reason="stale_worker", result={"ok": True},
             )
         self.assertNotEqual(old["lease_owner"], new["lease_owner"])
+        self.assertEqual(new["lease_generation"], old["lease_generation"] + 1)
 
     def test_non_finite_runner_result_cannot_complete_job(self):
         executor = ScientificRevalidationExecutor(
