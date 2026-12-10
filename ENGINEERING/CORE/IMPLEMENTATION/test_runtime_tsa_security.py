@@ -16,6 +16,7 @@ from ENGINEERING.CORE.IMPLEMENTATION.runtime_checkpoint_freshness import (
     CheckpointTimestampAttestation, RuntimeCheckpointFreshnessVerifier,
     TimestampNonceReplayStore,
 )
+from ENGINEERING.CORE.IMPLEMENTATION.runtime_trust_root_chain import TrustRootTransition, TrustRootTransitionChain
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_tsa_security import (
     PostgreSQLTimestampNonceReplayStore, TimestampAuthorityKey,
     TimestampAuthorityKeyCompromise, TimestampAuthorityKeyRegistry,
@@ -464,6 +465,90 @@ class TsaSecurityTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='trigger'"
                 )}
             self.assertNotIn("tsa_key_compromise_no_delete", triggers)
+
+
+
+    def test_tsa_registry_uses_rotated_root_for_new_lifecycle_and_compromise_records(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root1 = Ed25519PrivateKey.generate()
+            root2 = Ed25519PrivateKey.generate()
+            chain = TrustRootTransitionChain(
+                database=Path(directory) / "trust-chain.sqlite3",
+                bootstrap_root_public_key=raw_public(root1),
+            )
+            transition = TrustRootTransition(
+                sequence=1,
+                previous_root_sha256=chain.root_digest(raw_public(root1)),
+                new_root_public_key=raw_public(root2),
+                effective_at=200,
+                recorded_at=200,
+            )
+            transition_payload = transition.canonical_bytes()
+            chain.append_transition(
+                transition=transition,
+                old_root_signature=root1.sign(transition_payload),
+                new_root_signature=root2.sign(transition_payload),
+            )
+            resolver = lambda payload, signature, claimed_at: claimed_at
+            registry = TimestampAuthorityKeyRegistry(
+                database=Path(directory) / "tsa-keys.sqlite3",
+                root_public_key=raw_public(root1),
+                trust_root_chain=chain,
+                root_signature_timestamp_resolver=resolver,
+                clock=lambda: 300,
+            )
+            tsa = Ed25519PrivateKey.generate()
+            key = TimestampAuthorityKey(
+                "tsa-rotated-root", 1, raw_public(tsa), 250, 600, "REGISTER", 250,
+            )
+            registry.register(
+                record=key,
+                root_signature=root2.sign(key.to_audit_record().canonical_bytes()),
+            )
+            compromise = TimestampAuthorityKeyCompromise(
+                "tsa-rotated-root", 1, 300, "TEST_COMPROMISE", "REJECT_ALL", None,
+            )
+            registry.compromise(
+                record=compromise,
+                root_signature=root2.sign(compromise.canonical_bytes()),
+            )
+            registry.verify_integrity()
+            with self.assertRaisesRegex(ValueError, "quarantined due to compromise"):
+                registry.verify_attestation(
+                    authority_id="tsa-rotated-root", version=1,
+                    signed_at=275, payload=b"tsa-attestation", signature=tsa.sign(b"tsa-attestation"),
+                )
+
+    def test_tsa_registry_rejects_root_signature_from_wrong_transition_epoch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root1 = Ed25519PrivateKey.generate()
+            root2 = Ed25519PrivateKey.generate()
+            chain = TrustRootTransitionChain(
+                database=Path(directory) / "trust-chain.sqlite3",
+                bootstrap_root_public_key=raw_public(root1),
+            )
+            transition = TrustRootTransition(
+                1, chain.root_digest(raw_public(root1)), raw_public(root2), 200, 200,
+            )
+            payload = transition.canonical_bytes()
+            chain.append_transition(
+                transition=transition, old_root_signature=root1.sign(payload),
+                new_root_signature=root2.sign(payload),
+            )
+            registry = TimestampAuthorityKeyRegistry(
+                database=Path(directory) / "tsa-keys.sqlite3",
+                root_public_key=raw_public(root1), trust_root_chain=chain,
+                root_signature_timestamp_resolver=lambda payload, signature, claimed: claimed,
+            )
+            tsa = Ed25519PrivateKey.generate()
+            key = TimestampAuthorityKey(
+                "tsa-wrong-epoch", 1, raw_public(tsa), 250, 600, "REGISTER", 250,
+            )
+            with self.assertRaisesRegex(ValueError, "Trust-root chain signature verification failed"):
+                registry.register(
+                    record=key,
+                    root_signature=root1.sign(key.to_audit_record().canonical_bytes()),
+                )
 
 
 
