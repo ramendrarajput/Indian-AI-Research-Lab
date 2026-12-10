@@ -503,6 +503,68 @@ class IndependentWitnessService:
             "started_at": now, "updated_at": now,
         }
 
+    def execute_protected_recovery(
+        self, *, authorization_id: str, bundle: dict, idempotency_key: str,
+        now: int, attestation: dict, witness_key_registry,
+        external_checkpoint_verifier, tsa_freshness_verifier, executor,
+    ) -> dict:
+        """Verify all recovery gates, persist start, execute once, and persist result.
+
+        External checkpoint and TSA verifiers are injected trusted adapters. Each
+        must return exactly True; missing or ambiguous verifier results fail closed.
+        An executor exception quarantines the started operation for reconciliation.
+        """
+        for name, callback in (
+            ("external_checkpoint_verifier", external_checkpoint_verifier),
+            ("tsa_freshness_verifier", tsa_freshness_verifier),
+            ("executor", executor),
+        ):
+            if not callable(callback):
+                raise TypeError(f"{name} must be callable.")
+        digest = _bundle_digest(bundle)
+        if not isinstance(attestation, dict):
+            raise ValueError("Witness attestation must be an object.")
+        if attestation.get("bundle_sha256") != digest:
+            raise PermissionError("Witness attestation does not bind the exact recovery bundle.")
+        try:
+            sequence = bundle["checkpoint"]["sequence"]
+        except (KeyError, TypeError) as error:
+            raise ValueError("Recovery bundle checkpoint sequence is missing.") from error
+        if attestation.get("sequence") != sequence:
+            raise PermissionError("Witness attestation sequence does not match the recovery bundle.")
+        self.verify_attestation(
+            attestation=attestation, key_registry=witness_key_registry,
+        )
+        if external_checkpoint_verifier(bundle, attestation, now) is not True:
+            raise PermissionError("External recovery checkpoint verification failed.")
+        if tsa_freshness_verifier(bundle, attestation, now) is not True:
+            raise PermissionError("TSA freshness verification failed.")
+
+        started = self.begin_recovery_execution(
+            authorization_id=authorization_id, bundle=bundle,
+            idempotency_key=idempotency_key, now=now,
+        )
+        try:
+            result = executor(bundle=bundle, idempotency_key=idempotency_key)
+            if not isinstance(result, dict):
+                raise TypeError("Recovery executor must return a result object.")
+            result_digest = hashlib.sha256(_canonical(result)).hexdigest()
+            return self.complete_recovery_execution(
+                authorization_id=authorization_id, bundle=bundle,
+                result_digest=result_digest, now=now,
+            )
+        except Exception as error:
+            current = self.get_recovery_execution_state(
+                authorization_id=authorization_id,
+            )
+            if current is not None and current["state"] == "EXECUTION_STARTED":
+                self.require_recovery_reconciliation(
+                    authorization_id=authorization_id,
+                    reason=f"protected recovery executor failed: {type(error).__name__}",
+                    now=now,
+                )
+            raise
+
     def complete_recovery_execution(
         self, *, authorization_id: str, bundle: dict,
         result_digest: str, now: int,
