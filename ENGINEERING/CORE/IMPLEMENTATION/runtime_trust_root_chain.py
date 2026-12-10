@@ -296,7 +296,7 @@ class TrustRootTransitionChain:
     def verify_witnessed_recovery_bundle(
         bundle: dict, *, pinned_bootstrap_root: bytes,
         witness_public_key: bytes, witness_record: dict,
-        expected_min_sequence: int = 0,
+        expected_nonce: str, expected_min_sequence: int = 0,
     ) -> dict:
         """Verify a recovery bundle plus an independently signed anti-rollback witness.
 
@@ -304,6 +304,9 @@ class TrustRootTransitionChain:
         The witness record binds the exact canonical bundle digest and sequence.
         """
         _raw_key(witness_public_key)
+        if (not isinstance(expected_nonce, str) or not expected_nonce
+                or len(expected_nonce) > 256):
+            raise ValueError("Expected independent witness challenge is invalid.")
         verified = TrustRootTransitionChain.verify_recovery_bundle(
             bundle, pinned_bootstrap_root=pinned_bootstrap_root,
             expected_min_sequence=expected_min_sequence,
@@ -314,6 +317,7 @@ class TrustRootTransitionChain:
             sequence = witness_record["sequence"]
             witnessed_at = witness_record["witnessed_at"]
             bundle_sha256 = witness_record["bundle_sha256"]
+            nonce = witness_record["nonce"]
             signature = base64.b64decode(witness_record["signature"], validate=True)
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError("Independent witness record encoding is invalid.") from error
@@ -329,9 +333,11 @@ class TrustRootTransitionChain:
         calculated_digest = hashlib.sha256(canonical_bundle).hexdigest()
         if bundle_sha256 != calculated_digest:
             raise ValueError("Independent witness does not bind this recovery bundle.")
+        if nonce != expected_nonce:
+            raise ValueError("Independent witness challenge does not match.")
         witness_payload = json.dumps({
             "schema_version": 1, "bundle_sha256": calculated_digest,
-            "sequence": sequence, "witnessed_at": witnessed_at,
+            "sequence": sequence, "witnessed_at": witnessed_at, "nonce": nonce,
         }, sort_keys=True, separators=(",", ":")).encode("utf-8")
         try:
             _raw_key(witness_public_key).verify(signature, witness_payload)
