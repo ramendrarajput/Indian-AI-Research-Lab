@@ -400,16 +400,37 @@ class ProtectedBootstrapOIDCIntegrationTests(unittest.TestCase):
             )
             manager = BootManager(**provider())
             manager.boot()
+            self.assertIs(manager.context.session_registry, registry)
+            self.assertEqual(
+                manager.context.authenticated_principal.principal_id,
+                "principal:subject-7",
+            )
+            self.assertTrue(manager.context.runtime_kernel.is_running)
+            self.assertIsNotNone(manager.context.orchestrator)
             self.assertTrue(registry.is_active(
                 session_id="session-real-lifecycle",
                 principal_id="principal:subject-7",
             ))
             self.assertEqual(nonce_counter["value"], 2)
+            self.assertEqual(
+                [event["event_type"] for event in registry.list_events(
+                    session_id="session-real-lifecycle",
+                )],
+                ["SESSION_REGISTERED"],
+            )
+
             manager.shutdown()
+            self.assertFalse(manager.context.runtime_kernel.is_running)
             self.assertFalse(registry.is_active(
                 session_id="session-real-lifecycle",
                 principal_id="principal:subject-7",
             ))
+            self.assertEqual(
+                [event["event_type"] for event in registry.list_events(
+                    session_id="session-real-lifecycle",
+                )],
+                ["SESSION_REGISTERED", "SESSION_REVOKED"],
+            )
 
     def test_real_bootstrap_does_not_register_session_when_tsa_provider_fails(self):
         with tempfile.TemporaryDirectory() as directory:
