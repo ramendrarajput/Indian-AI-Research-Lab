@@ -182,5 +182,54 @@ class TsaBindingTests(unittest.TestCase):
         )
 
 
+    def test_real_queue_rejects_tampered_tsa_attestation(self):
+        from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.scientific_revalidation_queue import (
+            SQLiteScientificRevalidationQueue,
+        )
+
+        queue = SQLiteScientificRevalidationQueue(
+            Path(self.tempdir.name) / "tamper-queue.db",
+            authorizer=lambda **request: True,
+            principal_id="test:tsa-tamper",
+        )
+        queued = queue.enqueue_plan(
+            {
+                "execution_started": False,
+                "revalidation_plan": [{
+                    "model_id": "model-tamper",
+                    "priority": 0,
+                    "execution_authorized": False,
+                    "revalidation_required": True,
+                }],
+            },
+            idempotency_key="tsa-e2e-tamper",
+        )
+        job_id = queued["jobs"][0]["job_id"]
+        adapter = self.adapter(nonce="tamper-unique-nonce")
+        published = queue.publish_signed_external_integrity_anchor(
+            job_id=job_id,
+            key_id="publisher-key-2",
+            signing_key=self.private,
+            anchor_writer=adapter.write,
+        )
+        sequence = published["record"]["event_sequence"]
+        anchor_key = published["record"]["anchor_key"]
+        self.remote[anchor_key]["tsa_attestation"]["signature"] = base64.b64encode(
+            b"\x00" * 64
+        ).decode("ascii")
+        public_bytes = self.private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+
+        with self.assertRaisesRegex(ValueError, "signature is invalid"):
+            queue.verify_signed_external_integrity_anchor(
+                job_id=job_id,
+                event_sequence=sequence,
+                anchor_reader=adapter.read,
+                public_key_resolver=lambda _: public_bytes,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
