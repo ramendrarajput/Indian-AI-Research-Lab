@@ -123,6 +123,20 @@ class TestScientificRevalidationExecutor(unittest.TestCase):
             )
         self.assertNotEqual(old["lease_owner"], new["lease_owner"])
 
+    def test_non_finite_runner_result_cannot_complete_job(self):
+        executor = ScientificRevalidationExecutor(
+            queue=self.queue, runner=lambda plan: {"confidence": float("nan")},
+        )
+        result = executor.execute_next(approval_reference="human-approved")
+        self.assertEqual(result["status"], "queued")
+        self.assertIn("Out of range float values", result["error"])
+        with sqlite3.connect(self.queue.database) as db:
+            row = db.execute(
+                "SELECT status, result_json FROM scientific_revalidation_jobs WHERE job_id=?",
+                (result["job"]["job_id"],),
+            ).fetchone()
+        self.assertEqual(row[0], "queued")
+        self.assertIsNone(row[1])
     def test_empty_queue_returns_none(self):
         executor = ScientificRevalidationExecutor(
             queue=self.queue, runner=lambda plan: {"ok": True},
