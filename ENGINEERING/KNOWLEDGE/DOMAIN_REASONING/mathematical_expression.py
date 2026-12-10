@@ -23,6 +23,17 @@ MAX_AST_NODES = 128
 MAX_ABS_EXPONENT = 12
 
 
+def _format_base_dimension(dimension) -> str:
+    """Serialize dimensions using SI base symbols, never derived-unit aliases."""
+    symbols = ("kg", "m", "s", "A", "K", "mol", "cd")
+    parts = [
+        symbol if exponent == 1 else f"{symbol}^{exponent}"
+        for symbol, exponent in zip(symbols, dimension)
+        if exponent
+    ]
+    return "*".join(parts) if parts else "1"
+
+
 def _same_dimension(left: PhysicalQuantity, right: PhysicalQuantity) -> None:
     if left.dimension != right.dimension:
         raise ValueError("addition and subtraction require matching dimensions")
@@ -122,7 +133,7 @@ def evaluate_expression(
         "value": str(result.value),
         "unit": result.unit,
         # Canonical text keeps exact rational exponents while remaining JSON-safe.
-        "dimension": _format_dimension(result.dimension),
+        "dimension": _format_base_dimension(result.dimension),
         "expression": expression,
         "evaluation_mode": "restricted_ast_exact_rational",
         "physical_truth_determined": False,
