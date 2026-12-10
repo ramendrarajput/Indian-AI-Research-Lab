@@ -257,3 +257,16 @@ Run:
 ```bash
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_revalidation_e2e
 ```
+
+## Atomic scientific revalidation batch enqueue
+
+`SQLiteScientificRevalidationQueue.enqueue_plan()` now validates the complete plan, rejects duplicate model IDs, and obtains SAEL enqueue authorization for every model before opening the write transaction. All job rows and their initial journal events are inserted in one SQLite transaction, so a denied model or database/uniqueness failure cannot leave a partially enqueued batch. Existing idempotency semantics remain model-scoped: replaying the same key and identical model plan returns the existing job, while reuse with changed plan content fails closed. Enqueueing remains planning-only and never grants execution authority.
+
+Regression coverage includes denial on a later model in a multi-model plan and duplicate model IDs. This is atomic within the configured SQLite database; it does not provide distributed transaction semantics across databases or hosts.
+
+Run:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_revalidation_queue
+python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_scientific_revalidation_queue
+```
