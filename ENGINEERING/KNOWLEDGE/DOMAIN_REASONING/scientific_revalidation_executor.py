@@ -71,6 +71,14 @@ class ScientificRevalidationExecutor:
             # including the no-queued-job/dead-letter path.
             authorized_expired_ids = set()
             for old in expired:
+                integrity = self.queue._verify_event_chain_in_connection(
+                    db, job_id=old["job_id"]
+                )
+                if not integrity["valid"]:
+                    raise RuntimeError(
+                        "revalidation event journal integrity check failed at sequence "
+                        f"{integrity.get('failed_sequence')}"
+                    )
                 resource = "scientific-validation/model/{}/revalidation-execution".format(old["model_id"])
                 self._authorize(
                     "scientific_validation.revalidation.execute",
@@ -94,6 +102,14 @@ class ScientificRevalidationExecutor:
             ).fetchone()
             if row is None:
                 return None
+            integrity = self.queue._verify_event_chain_in_connection(
+                db, job_id=row["job_id"]
+            )
+            if not integrity["valid"]:
+                raise RuntimeError(
+                    "revalidation event journal integrity check failed at sequence "
+                    f"{integrity.get('failed_sequence')}"
+                )
             resource = "scientific-validation/model/{}/revalidation-execution".format(row["model_id"])
             if row["job_id"] not in authorized_expired_ids:
                 self._authorize("scientific_validation.revalidation.execute", resource, approval_reference)
