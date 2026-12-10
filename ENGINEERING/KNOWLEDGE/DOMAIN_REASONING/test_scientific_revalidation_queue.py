@@ -2,6 +2,7 @@ import hashlib
 import json
 import sqlite3
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -157,6 +158,88 @@ class TestScientificRevalidationQueue(unittest.TestCase):
             self.queue.enqueue_plan(plan, idempotency_key="bad-priority")
         with self.assertRaises(ValueError):
             self.queue.enqueue_plan(self.plan(), idempotency_key="")
+
+    def test_schema_migration_rolls_back_when_version_update_fails(self):
+        database = Path(self.temp.name) / "migration-rollback.db"
+        # A legacy event table without lease_generation forces an ALTER during migration.
+        with sqlite3.connect(database) as db:
+            db.executescript("""
+                CREATE TABLE scientific_revalidation_jobs (
+                    job_id TEXT PRIMARY KEY,
+                    idempotency_key TEXT NOT NULL UNIQUE,
+                    model_id TEXT NOT NULL,
+                    priority INTEGER NOT NULL,
+                    plan_json TEXT NOT NULL,
+                    plan_sha256 TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE scientific_revalidation_job_events (
+                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                    job_id TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    previous_status TEXT,
+                    new_status TEXT NOT NULL,
+                    principal_id TEXT NOT NULL,
+                    authorization_reason TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    previous_event_hash TEXT,
+                    event_hash TEXT
+                );
+                CREATE TABLE scientific_revalidation_schema_metadata (
+                    singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+                    schema_version INTEGER NOT NULL CHECK (schema_version >= 0)
+                );
+                INSERT INTO scientific_revalidation_schema_metadata VALUES (1, 0);
+                CREATE TRIGGER reject_schema_version_update
+                BEFORE UPDATE OF schema_version ON scientific_revalidation_schema_metadata
+                BEGIN SELECT RAISE(ABORT, 'injected migration failure'); END;
+            """)
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "injected migration failure"):
+            SQLiteScientificRevalidationQueue(
+                database, principal_id="agent:migrator", authorizer=self.authorize
+            )
+        with sqlite3.connect(database) as db:
+            columns = {row[1] for row in db.execute(
+                "PRAGMA table_info(scientific_revalidation_job_events)"
+            )}
+            version = db.execute(
+                "SELECT schema_version FROM scientific_revalidation_schema_metadata"
+            ).fetchone()[0]
+        self.assertNotIn("lease_generation", columns)
+        self.assertEqual(version, 0)
+
+    def test_concurrent_schema_initialization_is_serialized(self):
+        database = Path(self.temp.name) / "concurrent-init.db"
+        barrier = threading.Barrier(6)
+        successes = []
+        failures = []
+
+        def initialize(index):
+            try:
+                barrier.wait(timeout=5)
+                queue = SQLiteScientificRevalidationQueue(
+                    database, principal_id=f"agent:init-{index}",
+                    authorizer=self.authorize
+                )
+                successes.append(queue)
+            except Exception as exc:  # surfaced below with the original exception
+                failures.append(exc)
+
+        threads = [threading.Thread(target=initialize, args=(i,)) for i in range(6)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+        self.assertTrue(all(not thread.is_alive() for thread in threads))
+        self.assertEqual(failures, [])
+        self.assertEqual(len(successes), 6)
+        with sqlite3.connect(database) as db:
+            version = db.execute(
+                "SELECT schema_version FROM scientific_revalidation_schema_metadata "
+                "WHERE singleton_id=1"
+            ).fetchone()[0]
+        self.assertEqual(version, SQLiteScientificRevalidationQueue.SCHEMA_VERSION)
 
     def test_future_schema_version_is_rejected_without_downgrade(self):
         database = Path(self.temp.name) / "future-schema.db"
