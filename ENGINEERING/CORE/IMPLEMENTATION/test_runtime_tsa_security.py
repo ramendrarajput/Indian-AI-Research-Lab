@@ -438,5 +438,34 @@ class TsaSecurityTests(unittest.TestCase):
             )
 
 
+    def test_reopen_does_not_repair_missing_tsa_compromise_trigger(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, tsa = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
+            database = Path(directory) / "tsa-trigger-tamper.sqlite3"
+            registry = TimestampAuthorityKeyRegistry(
+                database=database, root_public_key=raw_public(root),
+            )
+            key = TimestampAuthorityKey(
+                "tsa-primary", 1, raw_public(tsa), 10, 500, "REGISTER", 100,
+            )
+            registry.register(
+                record=key,
+                root_signature=root.sign(key.to_audit_record().canonical_bytes()),
+            )
+            with sqlite3.connect(database) as connection:
+                connection.execute("DROP TRIGGER tsa_key_compromise_no_delete")
+            reopened = TimestampAuthorityKeyRegistry(
+                database=database, root_public_key=raw_public(root),
+            )
+            with self.assertRaisesRegex(RuntimeError, "immutability triggers are missing"):
+                reopened.verify_integrity()
+            with sqlite3.connect(database) as connection:
+                triggers = {row[0] for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='trigger'"
+                )}
+            self.assertNotIn("tsa_key_compromise_no_delete", triggers)
+
+
+
 if __name__ == "__main__":
     unittest.main()
