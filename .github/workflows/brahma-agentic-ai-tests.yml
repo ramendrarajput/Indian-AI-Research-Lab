@@ -180,6 +180,9 @@ jobs:
         run: |
           python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_tsa_security
 
+      - name: Run Independent Witness PostgreSQL checkpoint tests
+        run: python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_independent_witness_service
+
       - name: Run TSA registry-bound freshness and provider v2 tests
         run: |
           python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_checkpoint_freshness
