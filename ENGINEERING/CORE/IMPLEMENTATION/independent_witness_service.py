@@ -532,6 +532,10 @@ class IndependentWitnessService:
             raise ValueError("Recovery bundle checkpoint sequence is missing.") from error
         if attestation.get("sequence") != sequence:
             raise PermissionError("Witness attestation sequence does not match the recovery bundle.")
+        witnessed_at = attestation.get("witnessed_at")
+        if (isinstance(witnessed_at, bool) or not isinstance(witnessed_at, int)
+                or witnessed_at < 0 or witnessed_at > now):
+            raise PermissionError("Witness attestation timestamp is invalid or in the future.")
         self.verify_attestation(
             attestation=attestation, key_registry=witness_key_registry,
         )
