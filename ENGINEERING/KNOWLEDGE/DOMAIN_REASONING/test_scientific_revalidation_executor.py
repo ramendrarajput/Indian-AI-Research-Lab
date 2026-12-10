@@ -188,7 +188,12 @@ class TestScientificRevalidationExecutor(unittest.TestCase):
         events = self.queue.list_events(job_id=old["job_id"])
         self.assertEqual(
             [event["lease_generation"] for event in events],
-            [0, old["lease_generation"], new["lease_generation"]],
+            [
+                0,
+                old["lease_generation"],
+                old["lease_generation"],  # lease-expiry recovery event
+                new["lease_generation"],
+            ],
         )
 
     def test_non_finite_runner_result_cannot_complete_job(self):
