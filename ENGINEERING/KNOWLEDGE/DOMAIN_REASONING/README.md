@@ -6,7 +6,7 @@ Domain adapters provide bounded, deterministic operations for specific knowledge
 
 `mathematical_expression.py` evaluates a restricted Python AST grammar over exact-rational `PhysicalQuantity` values. Supported syntax is numeric constants, declared quantity variables, unary plus/minus, parentheses, addition, subtraction, multiplication, division, and bounded integer powers. Addition/subtraction require identical dimensions. Unknown variables, unsupported AST nodes, invalid units, excessive expression length/AST size/exponents, and division by zero fail closed.
 
-The evaluator never invokes `eval` or `exec`, and does not support function calls, imports, attributes, indexing, comprehensions, symbolic equation solving, unit conversion, or empirical validation. It returns a structured result including exact numerator/denominator, unit/dimension, evaluation mode, and limitations. Mathematical evaluation and dimensional consistency do not prove a physical model correct.
+The evaluator never invokes `eval` or `exec`, and does not support function calls, imports, attributes, indexing, comprehensions, symbolic equation solving, unit conversion, or empirical validation. It returns a structured result including exact numerator/denominator, unit, canonical SI base-dimension string (for example `kg*m*s^-2`), evaluation mode, and limitations. The `unit` field may retain a recognized derived-unit alias such as `N`; the `dimension` field always uses the seven SI base dimensions so equivalent derived and base-unit expressions serialize consistently. Mathematical evaluation and dimensional consistency do not prove a physical model correct.
 
 Run tests:
 
