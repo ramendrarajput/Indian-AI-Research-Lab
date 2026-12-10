@@ -63,6 +63,15 @@ class IndependentWitnessService:
                     witnessed_at INTEGER NOT NULL
                 )
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS consumed_recovery_authorizations (
+                    authorization_id TEXT PRIMARY KEY,
+                    bundle_sha256 TEXT NOT NULL,
+                    sequence INTEGER NOT NULL,
+                    consumed_at INTEGER NOT NULL,
+                    expires_at INTEGER NOT NULL
+                )
+            """)
 
     def public_key_bytes(self) -> bytes:
         return self.signing_key.public_key().public_bytes(
@@ -194,6 +203,36 @@ class IndependentWitnessService:
         return {"authorized": True, "bundle_sha256": digest,
                 "sequence": sequence, "authorities": sorted(authorities),
                 "expires_at": expires_at}
+
+
+    def consume_dual_control_recovery_authorization(
+        self, *, authorization: dict, bundle: dict, approval_verifier, now: int,
+    ) -> dict:
+        """Verify and atomically consume a dual-control authorization exactly once."""
+        if not isinstance(authorization, dict):
+            raise ValueError("Recovery authorization must be an object.")
+        authorization_id = authorization.get("authorization_id")
+        if (not isinstance(authorization_id, str) or not authorization_id.strip()
+                or authorization_id != authorization_id.strip() or len(authorization_id) > 256):
+            raise ValueError("Recovery authorization_id is invalid.")
+        verified = self.verify_dual_control_recovery_authorization(
+            authorization=authorization, bundle=bundle,
+            approval_verifier=approval_verifier, now=now,
+        )
+        try:
+            with sqlite3.connect(self.database, timeout=10.0) as db:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute(
+                    """INSERT INTO consumed_recovery_authorizations
+                       (authorization_id,bundle_sha256,sequence,consumed_at,expires_at)
+                       VALUES(?,?,?,?,?)""",
+                    (authorization_id, verified["bundle_sha256"], verified["sequence"],
+                     now, verified["expires_at"]),
+                )
+        except sqlite3.IntegrityError as error:
+            raise PermissionError("Recovery authorization has already been consumed.") from error
+        return {**verified, "authorization_id": authorization_id,
+                "consumed_at": now, "consumed": True}
 
     @staticmethod
     def verify_attestation(*, attestation: dict, key_registry) -> None:
