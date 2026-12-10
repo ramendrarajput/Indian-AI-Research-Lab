@@ -54,6 +54,9 @@ class AuditSigningKeyRegistry:
         self._database = str(database)
         Path(self._database).parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as connection:
+            existing = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='audit_signing_key_events'"
+            ).fetchone() is not None
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS audit_signing_key_events (
                     event_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -65,13 +68,16 @@ class AuditSigningKeyRegistry:
                     UNIQUE(key_id, key_version, action)
                 )
             """)
-            for action in ("UPDATE", "DELETE"):
-                connection.execute(f"""
-                    CREATE TRIGGER IF NOT EXISTS audit_signing_key_events_no_{action.lower()}
-                    BEFORE {action} ON audit_signing_key_events BEGIN
-                        SELECT RAISE(ABORT, 'audit signing key history is immutable');
-                    END
-                """)
+            # Never auto-repair a missing immutability trigger on an existing
+            # ledger: its absence is tamper evidence and must remain observable.
+            if not existing:
+                for action in ("UPDATE", "DELETE"):
+                    connection.execute(f"""
+                        CREATE TRIGGER audit_signing_key_events_no_{action.lower()}
+                        BEFORE {action} ON audit_signing_key_events BEGIN
+                            SELECT RAISE(ABORT, 'audit signing key history is immutable');
+                        END
+                    """)
 
     def register_key(self, *, record: AuditSigningKeyRecord, root_signature: bytes) -> None:
         if record.action != "REGISTER":
