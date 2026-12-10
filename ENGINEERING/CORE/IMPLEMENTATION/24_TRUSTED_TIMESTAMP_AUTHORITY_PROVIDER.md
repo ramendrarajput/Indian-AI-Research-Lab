@@ -69,3 +69,20 @@ control plane (for example, a separately administered HSM-backed service). A
 witness record stored only beside the SQLite database does not provide independent
 rollback protection. The verifier validates evidence; it does not itself operate
 the remote witness service or restore a database.
+
+
+## Independent Witness Service Core
+
+`independent_witness_service.py` provides a transport-agnostic SQLite-backed
+service core. It issues expiring one-time challenges, atomically consumes them
+inside an immediate transaction, signs a canonical recovery-bundle digest,
+and enforces a non-decreasing trust-root sequence. The signing key is injected
+by the deployment and should be held by a separately administered KMS/HSM.
+
+This is not yet a network server, authenticated API, HSM integration, or a
+complete disaster-recovery orchestrator. Production deployment must authenticate
+callers, protect challenge issuance and checkpoint state independently, configure
+backup/restore controls, and pin the witness public key and key-rotation policy
+outside the recovery database. Equal sequence checkpoints are currently allowed;
+deployment policy should decide whether exact duplicate bundle attestations
+are idempotent or should be rejected.
