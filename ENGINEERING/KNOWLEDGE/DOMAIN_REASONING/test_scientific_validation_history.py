@@ -70,6 +70,11 @@ class TestScientificValidationHistory(unittest.TestCase):
         self.store.append_report(self.report(), event_id="event-1",
                                  recorded_at=self.when)
         with sqlite3.connect(self.path) as connection:
+            # Simulate a privileged database operator bypassing the application
+            # append-only guard. The hash chain must still detect the tampering.
+            connection.execute(
+                "DROP TRIGGER trg_scientific_validation_no_update"
+            )
             connection.execute(
                 "UPDATE scientific_validation_events SET report_json=? WHERE event_id=?",
                 ('{"model_id":"model-A","status":"tampered"}', "event-1"),
