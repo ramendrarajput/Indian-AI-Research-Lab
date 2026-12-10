@@ -22,6 +22,8 @@ def _canonical(value: Any) -> str:
 class SQLiteScientificRevalidationQueue:
     """SQLite-backed idempotent queue with an append-only transition journal."""
 
+    SCHEMA_VERSION = 2
+
     def __init__(
         self,
         database: str | Path,
@@ -62,7 +64,35 @@ class SQLiteScientificRevalidationQueue:
                     lease_generation INTEGER NOT NULL DEFAULT 0,
                     FOREIGN KEY(job_id) REFERENCES scientific_revalidation_jobs(job_id)
                 );
+                CREATE TABLE IF NOT EXISTS scientific_revalidation_schema_metadata (
+                    singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+                    schema_version INTEGER NOT NULL CHECK (schema_version >= 0)
+                );
             """)
+            connection.execute(
+                "INSERT OR IGNORE INTO scientific_revalidation_schema_metadata "
+                "(singleton_id, schema_version) VALUES (1, 0)"
+            )
+            # Serialize schema upgrades. DDL, hash backfill, and version advancement
+            # commit together so an interrupted migration can safely be retried.
+            connection.execute("BEGIN IMMEDIATE")
+            version_row = connection.execute(
+                "SELECT schema_version FROM scientific_revalidation_schema_metadata "
+                "WHERE singleton_id=1"
+            ).fetchone()
+            if version_row is None:
+                raise RuntimeError("revalidation schema metadata is missing")
+            schema_version = version_row["schema_version"]
+            if isinstance(schema_version, bool) or not isinstance(schema_version, int):
+                raise RuntimeError("revalidation schema version is invalid")
+            if schema_version > self.SCHEMA_VERSION:
+                raise RuntimeError(
+                    f"revalidation database schema {schema_version} is newer than "
+                    f"supported version {self.SCHEMA_VERSION}"
+                )
+            if schema_version < 0:
+                raise RuntimeError("revalidation schema version is invalid")
+
             event_columns = {row[1] for row in connection.execute(
                 "PRAGMA table_info(scientific_revalidation_job_events)"
             )}
@@ -79,6 +109,11 @@ class SQLiteScientificRevalidationQueue:
                     "ALTER TABLE scientific_revalidation_job_events ADD COLUMN lease_generation INTEGER NOT NULL DEFAULT 0"
                 )
             self._backfill_event_hashes(connection)
+            connection.execute(
+                "UPDATE scientific_revalidation_schema_metadata SET schema_version=? "
+                "WHERE singleton_id=1",
+                (self.SCHEMA_VERSION,),
+            )
 
     @staticmethod
     def _event_digest(event: Mapping[str, Any]) -> str:
