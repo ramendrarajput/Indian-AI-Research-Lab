@@ -104,7 +104,7 @@ class TestScientificRevalidationQueue(unittest.TestCase):
 
     def test_non_finite_plan_payload_is_rejected_before_authorization_or_writes(self):
         plan = self.plan()
-        plan["metadata"] = {"confidence": float("nan")}
+        plan["revalidation_plan"][0]["metadata"] = {"confidence": float("nan")}
         before = len(self.decisions)
         with self.assertRaises(ValueError):
             self.queue.enqueue_plan(plan, idempotency_key="non-finite")
