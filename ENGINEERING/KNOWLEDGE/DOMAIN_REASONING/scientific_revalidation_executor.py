@@ -65,7 +65,18 @@ class ScientificRevalidationExecutor:
                 "SELECT * FROM scientific_revalidation_jobs WHERE status='running' AND lease_expires_at <= ?",
                 (now_text,),
             ).fetchall()
+            # Lease recovery is itself a privileged state transition. Authorize
+            # each affected model before changing any durable queue state,
+            # including the no-queued-job/dead-letter path.
+            authorized_expired_ids = set()
             for old in expired:
+                resource = "scientific-validation/model/{}/revalidation-execution".format(old["model_id"])
+                self._authorize(
+                    "scientific_validation.revalidation.execute",
+                    resource,
+                    approval_reference,
+                )
+                authorized_expired_ids.add(old["job_id"])
                 status = "dead_letter" if old["attempt_count"] >= old["max_attempts"] else "queued"
                 db.execute(
                     "UPDATE scientific_revalidation_jobs SET status=?, lease_owner=NULL, lease_expires_at=NULL, last_error='execution_lease_expired' WHERE job_id=?",
@@ -81,7 +92,8 @@ class ScientificRevalidationExecutor:
             if row is None:
                 return None
             resource = "scientific-validation/model/{}/revalidation-execution".format(row["model_id"])
-            self._authorize("scientific_validation.revalidation.execute", resource, approval_reference)
+            if row["job_id"] not in authorized_expired_ids:
+                self._authorize("scientific_validation.revalidation.execute", resource, approval_reference)
             owner = str(uuid4())
             expiry = (now + timedelta(seconds=lease_seconds)).isoformat()
             updated = db.execute(
