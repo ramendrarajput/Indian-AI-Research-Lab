@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import json
 import sqlite3
@@ -5,6 +6,9 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.scientific_revalidation_queue import (
     SQLiteScientificRevalidationQueue,
@@ -52,6 +56,83 @@ class TestScientificRevalidationQueue(unittest.TestCase):
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]["event_type"], "enqueued")
         self.assertEqual(events[0]["new_status"], "queued")
+
+    def test_signed_external_anchor_publish_and_verify(self):
+        result = self.queue.enqueue_plan(self.plan(), idempotency_key="signed-anchor")
+        job_id = result["jobs"][0]["job_id"]
+        private_key = Ed25519PrivateKey.generate()
+        public_bytes = private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        store = {}
+        def writer(record):
+            store[record["anchor_key"]] = dict(record)
+            return {"anchor_id": "signed-store:1", "record_sha256": record["record_sha256"]}
+        published = self.queue.publish_signed_external_integrity_anchor(
+            job_id=job_id, key_id="test-key-1",
+            signing_key=private_key, anchor_writer=writer,
+        )
+        record = published["record"]
+        self.assertEqual(record["signature_algorithm"], "Ed25519")
+        verified = self.queue.verify_signed_external_integrity_anchor(
+            job_id=job_id, event_sequence=record["event_sequence"],
+            anchor_reader=store.get,
+            public_key_resolver=lambda key_id: public_bytes if key_id == "test-key-1" else (_ for _ in ()).throw(KeyError(key_id)),
+        )
+        self.assertTrue(verified["valid"])
+        self.assertEqual(verified["key_id"], "test-key-1")
+
+    def test_signed_external_anchor_rejects_wrong_key_and_signature_tampering(self):
+        result = self.queue.enqueue_plan(self.plan(), idempotency_key="signed-anchor-tamper")
+        job_id = result["jobs"][0]["job_id"]
+        signer = Ed25519PrivateKey.generate()
+        wrong = Ed25519PrivateKey.generate().public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        store = {}
+        published = self.queue.publish_signed_external_integrity_anchor(
+            job_id=job_id, key_id="trusted-key", signing_key=signer,
+            anchor_writer=lambda record: (
+                store.update({record["anchor_key"]: dict(record)})
+                or {"anchor_id": "signed-store:2", "record_sha256": record["record_sha256"]}
+            ),
+        )
+        seq = published["record"]["event_sequence"]
+        self.assertEqual(self.queue.verify_signed_external_integrity_anchor(
+            job_id=job_id, event_sequence=seq, anchor_reader=store.get,
+            public_key_resolver=lambda _: wrong,
+        )["reason"], "signature_invalid")
+        key = published["record"]["anchor_key"]
+        store[key]["signature"] = base64.b64encode(b"\x00" * 64).decode("ascii")
+        self.assertEqual(self.queue.verify_signed_external_integrity_anchor(
+            job_id=job_id, event_sequence=seq, anchor_reader=store.get,
+            public_key_resolver=lambda _: signer.public_key().public_bytes(
+                encoding=serialization.Encoding.Raw,
+                format=serialization.PublicFormat.Raw,
+            ),
+        )["reason"], "signature_invalid")
+
+    def test_signed_external_anchor_rejects_invalid_signature_encoding(self):
+        result = self.queue.enqueue_plan(self.plan(), idempotency_key="signed-anchor-bad-encoding")
+        job_id = result["jobs"][0]["job_id"]
+        signer = Ed25519PrivateKey.generate()
+        store = {}
+        published = self.queue.publish_signed_external_integrity_anchor(
+            job_id=job_id, key_id="test-key",
+            signing_key=signer,
+            anchor_writer=lambda record: (
+                store.update({record["anchor_key"]: dict(record)})
+                or {"anchor_id": "signed-store:3", "record_sha256": record["record_sha256"]}
+            ),
+        )
+        seq = published["record"]["event_sequence"]
+        store[published["record"]["anchor_key"]]["signature"] = "not-base64!"
+        self.assertEqual(self.queue.verify_signed_external_integrity_anchor(
+            job_id=job_id, event_sequence=seq, anchor_reader=store.get,
+            public_key_resolver=lambda _: b"\x00" * 32,
+        )["reason"], "signature_encoding_invalid")
 
     def test_external_anchor_publish_and_verify_round_trip(self):
         result = self.queue.enqueue_plan(self.plan(), idempotency_key="external-anchor")
