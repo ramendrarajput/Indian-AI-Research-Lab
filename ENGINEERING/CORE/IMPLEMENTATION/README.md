@@ -1530,3 +1530,28 @@ identity authentication, TSA freshness enforcement, or external backup.
 Regression coverage in `test_runtime_builder_checkpoint_freshness.py` includes
 required dependency absence, partial configuration, mismatched registry chain,
 integrity failure, and startup revalidation.
+
+
+## Independent Trust Root Recovery Bundles
+
+`TrustRootTransitionChain.export_recovery_bundle()` exports the pinned
+bootstrap public key, every canonical cross-signed transition, the current
+sequence and root digest, a digest over the transition history, and a
+checkpoint signed by the current root. The export verifies the local chain
+first and requires the current root's private key to sign the checkpoint.
+
+`verify_recovery_bundle()` independently reconstructs the complete
+transition history from a deployment-pinned bootstrap public key. It checks
+canonical payloads, contiguous sequence numbers, predecessor digests,
+monotonic effective/recorded times, both transition signatures, transition
+digests, current-root checkpoint signature, and an optional minimum sequence.
+
+The `expected_min_sequence` is only meaningful when obtained from storage
+outside the database and outside the recovery bundle—for example, an
+independently controlled append-only witness or offline recovery record.
+Passing zero provides cryptographic consistency but cannot detect restoration
+of an older, internally valid snapshot. This code exports and verifies bundles;
+it does not itself publish them to independent storage, manage offline key
+custody, or implement automatic database restore. Operators must retain
+multiple bundle generations, protect the pinned bootstrap key out of band,
+and test recovery procedures before relying on them operationally.
