@@ -1472,3 +1472,32 @@ key directly. Production rollout must pin the bootstrap root out of band,
 distribute transition records through independently controlled storage, and
 explicitly integrate verified current-root resolution into each registry.
 The local SQLite copy is not itself an independent trust anchor or backup.
+
+
+## RuntimeBuilder and StartupSequence trust-root enforcement
+
+RuntimeBuilder now accepts an optional shared `TrustRootTransitionChain`
+alongside the existing Audit and TSA registries. Supplying any trust-chain
+dependency requires the complete trio; both registries must expose and be
+bound to the exact same chain object. The builder verifies the transition
+chain, Audit registry, TSA registry, and current root before constructing
+Runtime dependencies. `require_trust_root_chain=True` makes this trio
+mandatory and rejects startup before context construction when absent.
+
+The verified chain and registry references are retained in RuntimeContext.
+StartupSequence repeats the integrity checks at environment validation before
+SecurityManager initialization, closing the gap between object construction
+and actual Runtime startup. This is an opt-in enforcement mode; existing
+legacy pinned-root deployments remain compatible until explicitly migrated.
+
+The timestamp resolver remains deployment-owned and must independently
+validate timestamp evidence bound to each root-signed payload/signature. A
+resolver that simply trusts the record's self-reported timestamp is not
+production-safe. The current RuntimeBuilder gate validates shared-chain
+identity and registry integrity; it does not provision trust roots, timestamp
+services, remote immutable backups, or deployment secrets.
+
+Regression coverage is added to
+`test_runtime_builder_checkpoint_freshness.py` for complete dependency
+binding, missing/partial configuration, mismatched registry chain, integrity
+failure, required-mode rejection, and StartupSequence revalidation.
