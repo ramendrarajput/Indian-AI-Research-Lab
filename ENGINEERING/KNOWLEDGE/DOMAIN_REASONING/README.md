@@ -460,3 +460,11 @@ IndependentWitnessService.publish_recovery_audit_checkpoint() accepts an indepen
 
 IndependentWitnessService.verify_latest_external_audit_checkpoint() retrieves the retained checkpoint and compares it against the local verified audit chain. It fails closed when no checkpoint exists or the local chain differs.
 
+
+
+### SQLite external checkpoint reference adapter
+
+The existing service includes SQLiteExternalCheckpointStore, a reference implementation of the external-store compare-and-swap contract. It serializes writers with BEGIN IMMEDIATE, persists the latest signed checkpoint, rejects lower event counts, rejects same-count/different-head equivocation, and supports read-back after process restart. It also permits an identical checkpoint to be re-submitted idempotently.
+
+This is a development/single-host reference adapter only. SQLite on the same host is not an independent trust domain and does not provide remote WORM guarantees, independent backup custody, or protection against an administrator rewriting both databases. Production must replace it with independently administered remote storage with atomic conditional writes and rollback-resistant version metadata.
+
