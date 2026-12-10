@@ -351,6 +351,53 @@ class IndependentWitnessService:
             signature=signature,
         )
 
+    def publish_recovery_audit_checkpoint(
+        self, *, external_store, key_registry, generated_at: int | None = None,
+    ) -> dict:
+        """Publish a signed audit head using an independently operated CAS store.
+
+        external_store must implement put_if_newer(checkpoint) and get_latest().
+        The store must enforce monotonic versions atomically across all writers.
+        """
+        if not callable(getattr(external_store, "put_if_newer", None)) or not callable(
+            getattr(external_store, "get_latest", None)
+        ):
+            raise ValueError("External checkpoint store lacks atomic put_if_newer/get_latest.")
+        checkpoint = self.create_recovery_audit_checkpoint(generated_at=generated_at)
+        self.verify_recovery_audit_checkpoint(
+            checkpoint=checkpoint, key_registry=key_registry,
+        )
+        stored = external_store.put_if_newer(checkpoint)
+        if stored is not True:
+            raise RuntimeError("External checkpoint publication was not accepted.")
+        retained = external_store.get_latest()
+        if retained != checkpoint:
+            raise RuntimeError("External checkpoint read-back does not match the published checkpoint.")
+        self.verify_recovery_audit_checkpoint(
+            checkpoint=retained, key_registry=key_registry,
+        )
+        return {
+            "published": True,
+            "event_count": checkpoint["event_count"],
+            "head_hash": checkpoint["head_hash"],
+            "generated_at": checkpoint["generated_at"],
+            "key_id": checkpoint["key_id"],
+            "key_version": checkpoint["key_version"],
+        }
+
+    def verify_latest_external_audit_checkpoint(
+        self, *, external_store, key_registry,
+    ) -> dict:
+        """Read and verify the independently retained checkpoint against local audit state."""
+        if not callable(getattr(external_store, "get_latest", None)):
+            raise ValueError("External checkpoint store lacks get_latest.")
+        checkpoint = external_store.get_latest()
+        if checkpoint is None:
+            raise ValueError("No independently retained recovery audit checkpoint exists.")
+        return self.verify_local_audit_against_external_checkpoint(
+            checkpoint=checkpoint, key_registry=key_registry,
+        )
+
     def verify_local_audit_against_external_checkpoint(
         self, *, checkpoint: dict, key_registry,
     ) -> dict:
