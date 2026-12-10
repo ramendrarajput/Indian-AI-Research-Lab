@@ -68,13 +68,20 @@ class TestScientificModelDependencyImpact(unittest.TestCase):
             changed_evidence_refs=[{"evidence_id": "e-1", "source_id": "s-1"}],
         )
         self.assertEqual(result["affected_model_ids"], ["model-A", "model-D", "model-B", "model-C"])
+        # Independent evidence roots remain independent: model-D is not an
+        # upstream dependency of model-A, so it must not be attributed as a
+        # cause of model-B or model-C.
+        self.assertEqual(
+            result["revalidation_plan"][1]["impacted_by_model_ids"],
+            ["model-D"],
+        )
         self.assertEqual(
             result["revalidation_plan"][2]["impacted_by_model_ids"],
-            ["model-A", "model-D"],
+            ["model-A"],
         )
         self.assertEqual(
             result["revalidation_plan"][3]["impacted_by_model_ids"],
-            ["model-A", "model-D"],
+            ["model-A"],
         )
 
     def test_unknown_model_dependency_is_rejected(self):
