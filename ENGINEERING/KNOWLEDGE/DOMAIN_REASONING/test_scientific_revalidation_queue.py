@@ -53,6 +53,56 @@ class TestScientificRevalidationQueue(unittest.TestCase):
         self.assertEqual(events[0]["event_type"], "enqueued")
         self.assertEqual(events[0]["new_status"], "queued")
 
+    def test_integrity_checkpoint_verifies_and_remains_valid_after_append(self):
+        result = self.queue.enqueue_plan(self.plan(), idempotency_key="checkpoint-basic")
+        job_id = result["jobs"][0]["job_id"]
+        first = self.queue.create_integrity_checkpoint(job_id=job_id)
+        self.assertEqual(first["event_sequence"], 1)
+        verified = self.queue.verify_integrity_checkpoints(job_id=job_id)
+        self.assertTrue(verified["valid"])
+        self.assertEqual(verified["verified_checkpoints"], 1)
+
+        with self.queue._connect() as db:
+            self.queue.append_event(
+                db, job_id=job_id, event_type="test-transition",
+                previous_status="queued", new_status="queued",
+                principal_id="agent:planner", authorization_reason="test",
+                created_at="2026-12-10T12:00:00+00:00",
+            )
+        later = self.queue.verify_integrity_checkpoints(job_id=job_id)
+        self.assertTrue(later["valid"])
+        self.assertEqual(later["checkpointed_sequence"], 1)
+        self.assertEqual(later["chain"]["verified_events"], 2)
+
+        second = self.queue.create_integrity_checkpoint(job_id=job_id)
+        self.assertEqual(second["event_sequence"], 2)
+        self.assertEqual(self.queue.verify_integrity_checkpoints(job_id=job_id)["verified_checkpoints"], 2)
+
+    def test_integrity_checkpoint_rejects_tampered_checkpoint(self):
+        result = self.queue.enqueue_plan(self.plan(), idempotency_key="checkpoint-tamper")
+        job_id = result["jobs"][0]["job_id"]
+        self.queue.create_integrity_checkpoint(job_id=job_id)
+        with sqlite3.connect(self.queue.database) as db:
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "immutable"):
+                db.execute(
+                    "UPDATE scientific_revalidation_integrity_checkpoints "
+                    "SET head_hash='tampered' WHERE job_id=?", (job_id,)
+                )
+        self.assertTrue(self.queue.verify_integrity_checkpoints(job_id=job_id)["valid"])
+
+    def test_integrity_checkpoint_requires_valid_chain_and_nonempty_journal(self):
+        with self.assertRaisesRegex(ValueError, "empty event journal"):
+            self.queue.create_integrity_checkpoint(job_id="missing-job")
+        result = self.queue.enqueue_plan(self.plan(), idempotency_key="checkpoint-invalid")
+        job_id = result["jobs"][0]["job_id"]
+        with sqlite3.connect(self.queue.database) as db:
+            db.execute(
+                "UPDATE scientific_revalidation_job_events SET event_type='altered' WHERE job_id=?",
+                (job_id,),
+            )
+        with self.assertRaisesRegex(RuntimeError, "invalid event journal"):
+            self.queue.create_integrity_checkpoint(job_id=job_id)
+
     def test_event_hash_chain_detects_tampering(self):
         result = self.queue.enqueue_plan(self.plan(), idempotency_key="hash-chain")
         job_id = result["jobs"][0]["job_id"]
