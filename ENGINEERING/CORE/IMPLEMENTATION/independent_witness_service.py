@@ -913,6 +913,46 @@ class ProtectedRecoveryFacade:
         )
 
 
+class ProtectedRecoveryIPCHandler:
+    """Dispatch authenticated IPC envelopes into the typed recovery facade.
+
+    A transport adapter must authenticate OS peer credentials before calling
+    handle(); this class intentionally does not claim to provide a socket server.
+    """
+
+    _PAYLOAD_FIELDS = {
+        "authorization_id", "bundle", "idempotency_key", "now", "attestation",
+    }
+
+    def __init__(self, *, authenticator: RecoveryIPCAuthenticator,
+                 facade: ProtectedRecoveryFacade):
+        if not callable(getattr(authenticator, "verify_and_consume", None)):
+            raise TypeError("authenticator must support verify_and_consume().")
+        if not callable(getattr(facade, "execute", None)):
+            raise TypeError("facade must support execute().")
+        self._authenticator = authenticator
+        self._facade = facade
+
+    def handle(self, envelope: dict, *, now: int) -> dict:
+        authenticated = self._authenticator.verify_and_consume(envelope, now=now)
+        payload = authenticated["payload"]
+        if set(payload) != self._PAYLOAD_FIELDS:
+            raise PermissionError("Protected recovery IPC payload schema is invalid.")
+        request = RecoveryExecutionRequest(
+            authorization_id=payload["authorization_id"],
+            bundle=payload["bundle"],
+            idempotency_key=payload["idempotency_key"],
+            now=payload["now"],
+            attestation=payload["attestation"],
+        )
+        if request.now != now:
+            raise PermissionError("Recovery request clock does not match authenticated IPC time.")
+        result = self._facade.execute(request)
+        if not isinstance(result, dict):
+            raise TypeError("Protected recovery facade returned an invalid response.")
+        return {"status": "accepted", "principal": authenticated["principal"], "result": result}
+
+
 class RecoveryIPCAuthenticator:
     """Authenticate trusted-service IPC envelopes and persist nonce replay state.
 
