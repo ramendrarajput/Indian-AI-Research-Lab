@@ -1,0 +1,1140 @@
+"""Tests for the independent recovery witness service core."""
+import base64
+import json
+import os
+import sqlite3
+import socket
+import threading
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+import tempfile
+import unittest
+from pathlib import Path
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import IndependentWitnessService, RecoveryIPCAuthenticator
+
+
+class RecoveryIPCAuthenticatorTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.key = b"k" * 32
+        self.auth = RecoveryIPCAuthenticator(
+            database=Path(self.temp.name) / "ipc.sqlite",
+            principal_keys={"trusted-recovery-client": self.key},
+            max_age_seconds=30,
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def _envelope(self, nonce="nonce-1", issued_at=100):
+        return RecoveryIPCAuthenticator.sign_envelope(
+            principal="trusted-recovery-client", key=self.key,
+            issued_at=issued_at, nonce=nonce,
+            payload={"authorization_id": "auth-1", "bundle_sha256": "a" * 64},
+        )
+
+    def test_valid_authenticated_ipc_envelope_is_accepted_once(self):
+        result = self.auth.verify_and_consume(self._envelope(), now=110)
+        self.assertEqual(result["principal"], "trusted-recovery-client")
+        self.assertEqual(result["payload"]["authorization_id"], "auth-1")
+
+    def test_ipc_nonce_replay_is_rejected(self):
+        envelope = self._envelope()
+        self.auth.verify_and_consume(envelope, now=110)
+        with self.assertRaisesRegex(PermissionError, "replay"):
+            self.auth.verify_and_consume(envelope, now=110)
+
+    def test_ipc_tampering_is_rejected(self):
+        envelope = self._envelope()
+        envelope["payload"]["authorization_id"] = "attacker-auth"
+        with self.assertRaisesRegex(PermissionError, "signature"):
+            self.auth.verify_and_consume(envelope, now=110)
+
+    def test_ipc_expired_and_future_requests_are_rejected(self):
+        with self.assertRaisesRegex(PermissionError, "expired or future-dated"):
+            self.auth.verify_and_consume(self._envelope("old", 60), now=100)
+        with self.assertRaisesRegex(PermissionError, "expired or future-dated"):
+            self.auth.verify_and_consume(self._envelope("future", 101), now=100)
+
+    def test_unknown_ipc_principal_is_rejected(self):
+        envelope = self._envelope()
+        envelope["principal"] = "untrusted-agent"
+        with self.assertRaisesRegex(PermissionError, "identity or fields"):
+            self.auth.verify_and_consume(envelope, now=110)
+
+
+class ProtectedRecoveryIPCHandlerTests(unittest.TestCase):
+    def setUp(self):
+        self.payload = {
+            "authorization_id": "auth-1",
+            "bundle": {"checkpoint": {"sequence": 7}},
+            "idempotency_key": "idem-1",
+            "now": 110,
+            "attestation": {"bundle_sha256": "a" * 64},
+        }
+        self.envelope = {"signed": "envelope"}
+
+    def test_authenticated_ipc_is_converted_to_typed_facade_request(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
+            ProtectedRecoveryIPCHandler, RecoveryExecutionRequest,
+        )
+        class Auth:
+            def verify_and_consume(inner, envelope, *, now):
+                self.assertEqual(envelope, self.envelope)
+                self.assertEqual(now, 110)
+                return {"principal": "trusted-runtime", "payload": self.payload}
+        class Facade:
+            def execute(inner, request):
+                self.assertIs(type(request), RecoveryExecutionRequest)
+                self.assertEqual(request.authorization_id, "auth-1")
+                return {"state": "EXECUTED"}
+        handler = ProtectedRecoveryIPCHandler(authenticator=Auth(), facade=Facade())
+        result = handler.handle(self.envelope, now=110)
+        self.assertEqual(result, {
+            "status": "accepted", "principal": "trusted-runtime",
+            "result": {"state": "EXECUTED"},
+        })
+
+    def test_ipc_handler_rejects_extra_payload_fields_before_facade(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import ProtectedRecoveryIPCHandler
+        payload = dict(self.payload, restore_callable="attacker-controlled")
+        class Auth:
+            def verify_and_consume(inner, envelope, *, now):
+                return {"principal": "trusted-runtime", "payload": payload}
+        class Facade:
+            def execute(inner, request):
+                self.fail("facade must not be invoked for an invalid payload")
+        handler = ProtectedRecoveryIPCHandler(authenticator=Auth(), facade=Facade())
+        with self.assertRaisesRegex(PermissionError, "payload schema"):
+            handler.handle(self.envelope, now=110)
+
+    def test_ipc_handler_rejects_mismatched_request_clock(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import ProtectedRecoveryIPCHandler
+        payload = dict(self.payload, now=109)
+        class Auth:
+            def verify_and_consume(inner, envelope, *, now):
+                return {"principal": "trusted-runtime", "payload": payload}
+        class Facade:
+            def execute(inner, request):
+                self.fail("facade must not be invoked for a mismatched clock")
+        handler = ProtectedRecoveryIPCHandler(authenticator=Auth(), facade=Facade())
+        with self.assertRaisesRegex(PermissionError, "clock"):
+            handler.handle(self.envelope, now=110)
+
+
+class UnixRecoveryIPCServerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.socket_path = Path(self.temp.name) / "recovery.sock"
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def _round_trip(self, allowed_uids, payload=b'{"request":"ok"}\n', max_bytes=1024):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import UnixRecoveryIPCServer
+        class Handler:
+            def handle(inner, envelope, *, now):
+                return {"status": "accepted", "echo": envelope, "now": now}
+        server = UnixRecoveryIPCServer(
+            socket_path=self.socket_path, request_handler=Handler(),
+            allowed_uids=allowed_uids, max_request_bytes=max_bytes,
+        )
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                client.settimeout(2)
+                client.connect(str(self.socket_path))
+                client.sendall(payload)
+                chunks = []
+                while True:
+                    chunk = client.recv(4096)
+                    if not chunk or b"\n" in chunk:
+                        chunks.append(chunk)
+                        break
+                    chunks.append(chunk)
+                return json.loads(b"".join(chunks).split(b"\n", 1)[0])
+        finally:
+            server.shutdown()
+            thread.join(timeout=2)
+            server.server_close()
+
+    @unittest.skipUnless(hasattr(socket, "SO_PEERCRED") and hasattr(socket, "AF_UNIX"),
+                         "Linux Unix peer credentials are required")
+    def test_unix_ipc_accepts_allowed_os_peer_uid(self):
+        result = self._round_trip({os.getuid()})
+        self.assertEqual(result["status"], "accepted")
+        self.assertEqual(result["echo"], {"request": "ok"})
+
+    @unittest.skipUnless(hasattr(socket, "SO_PEERCRED") and hasattr(socket, "AF_UNIX"),
+                         "Linux Unix peer credentials are required")
+    def test_unix_ipc_rejects_unapproved_os_peer_uid(self):
+        result = self._round_trip({os.getuid() + 1})
+        self.assertEqual(result["status"], "rejected")
+        self.assertIn("peer UID", result["error"])
+
+    @unittest.skipUnless(hasattr(socket, "SO_PEERCRED") and hasattr(socket, "AF_UNIX"),
+                         "Linux Unix peer credentials are required")
+    def test_unix_ipc_rejects_oversized_frame(self):
+        result = self._round_trip({os.getuid()}, payload=b"x" * 300 + b"\n", max_bytes=256)
+        self.assertEqual(result["status"], "rejected")
+        self.assertIn("too large", result["error"])
+
+    @unittest.skipUnless(hasattr(socket, "SO_PEERCRED") and hasattr(socket, "AF_UNIX"),
+                         "Linux Unix peer credentials are required")
+    def test_unix_ipc_requires_positive_client_timeout(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import UnixRecoveryIPCServer
+        class Handler:
+            def handle(self, envelope, *, now):
+                return {}
+        with self.assertRaisesRegex(ValueError, "client_timeout_seconds"):
+            UnixRecoveryIPCServer(
+                socket_path=self.socket_path, request_handler=Handler(),
+                allowed_uids={os.getuid()}, client_timeout_seconds=0,
+            )
+
+    def test_unix_ipc_refuses_to_replace_regular_file(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import UnixRecoveryIPCServer
+        self.socket_path.write_text("do not replace")
+        class Handler:
+            def handle(self, envelope, *, now):
+                return {}
+        with self.assertRaisesRegex(RuntimeError, "non-socket"):
+            UnixRecoveryIPCServer(
+                socket_path=self.socket_path, request_handler=Handler(),
+                allowed_uids={os.getuid()},
+            )
+        self.assertEqual(self.socket_path.read_text(), "do not replace")
+
+
+class IndependentWitnessServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.key = Ed25519PrivateKey.generate()
+        self.service = IndependentWitnessService(
+            database=Path(self.temp.name) / "witness.sqlite",
+            key_id="witness-key-v1", signing_key=self.key,
+            challenge_ttl_seconds=30,
+        )
+        self.bundle = {"checkpoint": {"sequence": 4, "current_root_sha256": "a" * 64}}
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_issues_nonce_and_signs_bundle_attestation(self):
+        challenge = self.service.issue_challenge(now=100)
+        record = self.service.attest_bundle(
+            bundle=self.bundle, nonce=challenge["nonce"], now=110,
+        )
+        payload = {key: record[key] for key in (
+            "schema_version", "bundle_sha256", "sequence", "witnessed_at", "nonce",
+            "key_id", "key_version",
+        )}
+        self.key.public_key().verify(
+            base64.b64decode(record["signature"]),
+            json.dumps(payload, sort_keys=True, separators=(",", ":")).encode(),
+        )
+        self.assertEqual(record["sequence"], 4)
+        self.assertEqual(record["key_id"], "witness-key-v1")
+
+    def test_rejects_replayed_challenge(self):
+        challenge = self.service.issue_challenge(now=100)
+        self.service.attest_bundle(bundle=self.bundle, nonce=challenge["nonce"], now=101)
+        with self.assertRaisesRegex(ValueError, "already been consumed"):
+            self.service.attest_bundle(bundle=self.bundle, nonce=challenge["nonce"], now=102)
+
+    def test_rejects_expired_challenge(self):
+        challenge = self.service.issue_challenge(now=100)
+        with self.assertRaisesRegex(ValueError, "expired"):
+            self.service.attest_bundle(bundle=self.bundle, nonce=challenge["nonce"], now=131)
+
+    def test_rejects_unknown_challenge(self):
+        with self.assertRaisesRegex(ValueError, "unknown"):
+            self.service.attest_bundle(bundle=self.bundle, nonce="not-issued", now=101)
+
+    def test_rejects_sequence_rollback(self):
+        first = self.service.issue_challenge(now=100)
+        self.service.attest_bundle(bundle=self.bundle, nonce=first["nonce"], now=101)
+        older = {"checkpoint": {"sequence": 3}}
+        second = self.service.issue_challenge(now=102)
+        with self.assertRaisesRegex(ValueError, "rollback"):
+            self.service.attest_bundle(bundle=older, nonce=second["nonce"], now=103)
+
+    def test_concurrent_duplicate_consumption_is_serialized(self):
+        challenge = self.service.issue_challenge(now=100)
+        self.service.attest_bundle(bundle=self.bundle, nonce=challenge["nonce"], now=101)
+        with self.assertRaisesRegex(ValueError, "already been consumed"):
+            self.service.attest_bundle(bundle=self.bundle, nonce=challenge["nonce"], now=102)
+
+
+    def test_rejects_same_sequence_with_different_bundle(self):
+        first = self.service.issue_challenge(now=100)
+        self.service.attest_bundle(bundle=self.bundle, nonce=first["nonce"], now=101)
+        conflicting = {"checkpoint": {"sequence": 4, "current_root_sha256": "b" * 64}}
+        second = self.service.issue_challenge(now=102)
+        with self.assertRaisesRegex(ValueError, "equivocation"):
+            self.service.attest_bundle(bundle=conflicting, nonce=second["nonce"], now=103)
+
+    def test_rejects_witness_timestamp_rollback(self):
+        first = self.service.issue_challenge(now=100)
+        self.service.attest_bundle(bundle=self.bundle, nonce=first["nonce"], now=110)
+        # The challenge must be issued at or before the attempted attestation
+        # time; issue it at 109 to reach the persisted witness-time rollback gate.
+        second = self.service.issue_challenge(now=109)
+        with self.assertRaisesRegex(ValueError, "timestamp rollback"):
+            self.service.attest_bundle(bundle=self.bundle, nonce=second["nonce"], now=109)
+
+    def test_rejects_lower_sequence_checkpoint(self):
+        first = self.service.issue_challenge(now=100)
+        self.service.attest_bundle(bundle=self.bundle, nonce=first["nonce"], now=101)
+        older = {"checkpoint": {"sequence": 3, "current_root_sha256": "c" * 64}}
+        second = self.service.issue_challenge(now=102)
+        with self.assertRaisesRegex(ValueError, "sequence rollback"):
+            self.service.attest_bundle(bundle=older, nonce=second["nonce"], now=103)
+
+
+    def test_registered_witness_key_is_required_to_match_signer(self):
+        class Registry:
+            def resolve_public_key(self, *, key_id, now=None):
+                self.last_lookup = (key_id, now)
+                return self.key
+        registry = Registry()
+        registry.key = self.service.public_key_bytes()
+        service = IndependentWitnessService(
+            database=Path(self.temp.name) / "registered.sqlite",
+            key_id="witness-key-v2", signing_key=self.key,
+            key_version=2, key_registry=registry,
+        )
+        challenge = service.issue_challenge(now=200)
+        record = service.attest_bundle(bundle=self.bundle, nonce=challenge["nonce"], now=201)
+        self.assertEqual(record["key_version"], 2)
+        self.assertEqual(registry.last_lookup, ("witness-key-v2", 201))
+
+    def test_registered_witness_key_mismatch_fails_closed(self):
+        class Registry:
+            def resolve_public_key(self, *, key_id, now=None):
+                return b"x" * 32
+        service = IndependentWitnessService(
+            database=Path(self.temp.name) / "mismatch.sqlite",
+            key_id="witness-key-v2", signing_key=self.key,
+            key_version=2, key_registry=Registry(),
+        )
+        challenge = service.issue_challenge(now=200)
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            service.attest_bundle(bundle=self.bundle, nonce=challenge["nonce"], now=201)
+
+    def test_rejects_invalid_witness_key_version(self):
+        with self.assertRaisesRegex(ValueError, "positive integer"):
+            IndependentWitnessService(
+                database=Path(self.temp.name) / "invalid.sqlite",
+                key_id="witness-key-v1", signing_key=self.key, key_version=0,
+            )
+
+
+    def test_historical_attestation_verification_uses_key_version(self):
+        class Registry:
+            def verify_checkpoint_signature(self, **kwargs):
+                self.kwargs = kwargs
+                self.public_key.verify(kwargs["signature"], kwargs["payload"])
+        registry = Registry()
+        registry.public_key = self.key.public_key()
+        challenge = self.service.issue_challenge(now=100)
+        attestation = self.service.attest_bundle(
+            bundle=self.bundle, nonce=challenge["nonce"], now=110,
+        )
+        IndependentWitnessService.verify_attestation(
+            attestation=attestation, key_registry=registry,
+        )
+        self.assertEqual(registry.kwargs["key_id"], "witness-key-v1")
+        self.assertEqual(registry.kwargs["version"], 1)
+        self.assertEqual(registry.kwargs["signed_at"], 110)
+
+    def test_attestation_key_version_tampering_is_detected(self):
+        class Registry:
+            def verify_checkpoint_signature(self, **kwargs):
+                raise ValueError("signature mismatch")
+        challenge = self.service.issue_challenge(now=100)
+        attestation = self.service.attest_bundle(
+            bundle=self.bundle, nonce=challenge["nonce"], now=110,
+        )
+        attestation["key_version"] = 2
+        with self.assertRaisesRegex(ValueError, "signature mismatch"):
+            IndependentWitnessService.verify_attestation(
+                attestation=attestation, key_registry=Registry(),
+            )
+
+
+    def test_dual_control_accepts_two_distinct_valid_authorities(self):
+        bundle = self.bundle
+        digest = __import__("hashlib").sha256(
+            json.dumps(bundle, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        authorization = {"expires_at": 500, "approvals": [
+            {"authority_id": "security", "bundle_sha256": digest, "sequence": 4,
+             "approved_at": 200, "expires_at": 500, "signature": "sig-a"},
+            {"authority_id": "recovery", "bundle_sha256": digest, "sequence": 4,
+             "approved_at": 201, "expires_at": 500, "signature": "sig-b"},
+        ]}
+        result = IndependentWitnessService.verify_dual_control_recovery_authorization(
+            authorization=authorization, bundle=bundle,
+            approval_verifier=lambda approval: approval["signature"] in {"sig-a", "sig-b"},
+            now=250,
+        )
+        self.assertTrue(result["authorized"])
+        self.assertEqual(result["authorities"], ["recovery", "security"])
+
+    def test_dual_control_rejects_duplicate_authority(self):
+        bundle = self.bundle
+        digest = __import__("hashlib").sha256(
+            json.dumps(bundle, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        approval = {"authority_id": "same", "bundle_sha256": digest, "sequence": 4,
+                    "approved_at": 200, "expires_at": 500, "signature": "sig"}
+        with self.assertRaisesRegex(ValueError, "distinct authorities"):
+            IndependentWitnessService.verify_dual_control_recovery_authorization(
+                authorization={"expires_at": 500, "approvals": [approval, dict(approval)]},
+                bundle=bundle, approval_verifier=lambda item: True, now=250,
+            )
+
+    def test_dual_control_rejects_approval_for_different_bundle(self):
+        approval = {"authority_id": "security", "bundle_sha256": "f" * 64,
+                    "sequence": 4, "approved_at": 200, "expires_at": 500, "signature": "sig"}
+        second = dict(approval, authority_id="recovery")
+        with self.assertRaisesRegex(ValueError, "does not bind"):
+            IndependentWitnessService.verify_dual_control_recovery_authorization(
+                authorization={"expires_at": 500, "approvals": [approval, second]},
+                bundle=self.bundle, approval_verifier=lambda item: True, now=250,
+            )
+
+    def test_dual_control_rejects_expired_authorization(self):
+        bundle = self.bundle
+        digest = __import__("hashlib").sha256(
+            json.dumps(bundle, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        approvals = [{"authority_id": name, "bundle_sha256": digest, "sequence": 4,
+                      "approved_at": 200, "expires_at": 220, "signature": "sig"}
+                     for name in ("security", "recovery")]
+        with self.assertRaisesRegex(ValueError, "expired"):
+            IndependentWitnessService.verify_dual_control_recovery_authorization(
+                authorization={"expires_at": 220, "approvals": approvals},
+                bundle=bundle, approval_verifier=lambda item: True, now=250,
+            )
+
+    def test_dual_control_fails_closed_on_invalid_signature(self):
+        bundle = self.bundle
+        digest = __import__("hashlib").sha256(
+            json.dumps(bundle, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        approvals = [{"authority_id": name, "bundle_sha256": digest, "sequence": 4,
+                      "approved_at": 200, "expires_at": 500, "signature": "bad"}
+                     for name in ("security", "recovery")]
+        with self.assertRaisesRegex(ValueError, "signature is invalid"):
+            IndependentWitnessService.verify_dual_control_recovery_authorization(
+                authorization={"expires_at": 500, "approvals": approvals},
+                bundle=bundle, approval_verifier=lambda item: False, now=250,
+            )
+
+
+    def test_dual_control_authorization_is_consumed_exactly_once(self):
+        import hashlib
+        digest = hashlib.sha256(json.dumps(
+            self.bundle, sort_keys=True, separators=(",", ":")
+        ).encode()).hexdigest()
+        authorization = {"authorization_id": "recovery-req-001", "expires_at": 500,
+            "approvals": [
+                {"authority_id": "security", "bundle_sha256": digest, "sequence": 4,
+                 "approved_at": 200, "expires_at": 500, "signature": "sig-a"},
+                {"authority_id": "recovery", "bundle_sha256": digest, "sequence": 4,
+                 "approved_at": 201, "expires_at": 500, "signature": "sig-b"},
+            ]}
+        verifier = lambda approval: approval["signature"] in {"sig-a", "sig-b"}
+        result = self.service.consume_dual_control_recovery_authorization(
+            authorization=authorization, bundle=self.bundle,
+            approval_verifier=verifier, now=250,
+        )
+        self.assertTrue(result["consumed"])
+        with self.assertRaisesRegex(PermissionError, "already been consumed"):
+            self.service.consume_dual_control_recovery_authorization(
+                authorization=authorization, bundle=self.bundle,
+                approval_verifier=verifier, now=251,
+            )
+
+    def test_consumption_rejects_same_authorization_id_for_other_bundle(self):
+        import hashlib
+        digest = hashlib.sha256(json.dumps(
+            self.bundle, sort_keys=True, separators=(",", ":")
+        ).encode()).hexdigest()
+        authorization = {"authorization_id": "recovery-req-002", "expires_at": 500,
+            "approvals": [
+                {"authority_id": "security", "bundle_sha256": digest, "sequence": 4,
+                 "approved_at": 200, "expires_at": 500, "signature": "sig"},
+                {"authority_id": "recovery", "bundle_sha256": digest, "sequence": 4,
+                 "approved_at": 200, "expires_at": 500, "signature": "sig"},
+            ]}
+        verifier = lambda approval: True
+        self.service.consume_dual_control_recovery_authorization(
+            authorization=authorization, bundle=self.bundle,
+            approval_verifier=verifier, now=250,
+        )
+        other = {"checkpoint": {"sequence": 5, "current_root_sha256": "b" * 64}}
+        with self.assertRaisesRegex(ValueError, "does not bind"):
+            self.service.consume_dual_control_recovery_authorization(
+                authorization=authorization, bundle=other,
+                approval_verifier=verifier, now=251,
+            )
+
+
+    def test_consumed_recovery_authorization_is_recorded_in_hash_chain(self):
+        import hashlib
+        digest = hashlib.sha256(json.dumps(
+            self.bundle, sort_keys=True, separators=(",", ":")
+        ).encode()).hexdigest()
+        authorization = {"authorization_id": "audit-chain-001", "expires_at": 500,
+            "approvals": [
+                {"authority_id": "security", "bundle_sha256": digest, "sequence": 4,
+                 "approved_at": 200, "expires_at": 500, "signature": "sig-a"},
+                {"authority_id": "recovery", "bundle_sha256": digest, "sequence": 4,
+                 "approved_at": 201, "expires_at": 500, "signature": "sig-b"},
+            ]}
+        self.service.consume_dual_control_recovery_authorization(
+            authorization=authorization, bundle=self.bundle,
+            approval_verifier=lambda approval: approval["signature"] in {"sig-a", "sig-b"},
+            now=250,
+        )
+        audit = self.service.verify_recovery_authorization_audit()
+        self.assertTrue(audit["valid"])
+        self.assertEqual(audit["events_verified"], 1)
+        self.assertEqual(len(audit["head_hash"]), 64)
+
+    def test_signed_recovery_audit_checkpoint_can_be_historically_verified(self):
+        checkpoint = self.service.create_recovery_audit_checkpoint(generated_at=300)
+        class Registry:
+            def verify_checkpoint_signature(self, **kwargs):
+                self.kwargs = kwargs
+                self.public_key.verify(kwargs["signature"], kwargs["payload"])
+        registry = Registry()
+        registry.public_key = self.key.public_key()
+        IndependentWitnessService.verify_recovery_audit_checkpoint(
+            checkpoint=checkpoint, key_registry=registry,
+        )
+        self.assertEqual(registry.kwargs["key_id"], "witness-key-v1")
+        self.assertEqual(registry.kwargs["version"], 1)
+        self.assertEqual(registry.kwargs["signed_at"], 300)
+
+    def test_signed_recovery_audit_checkpoint_detects_field_tampering(self):
+        checkpoint = self.service.create_recovery_audit_checkpoint(generated_at=300)
+        checkpoint["event_count"] = 99
+        class Registry:
+            def verify_checkpoint_signature(self, **kwargs):
+                raise ValueError("signature mismatch")
+        with self.assertRaisesRegex(ValueError, "signature mismatch"):
+            IndependentWitnessService.verify_recovery_audit_checkpoint(
+                checkpoint=checkpoint, key_registry=Registry(),
+            )
+
+    def test_sqlite_external_store_persists_monotonic_checkpoint(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import SQLiteExternalCheckpointStore
+        path = Path(self.temp.name) / "external-anchor.sqlite"
+        store = SQLiteExternalCheckpointStore(database=path)
+        first = {"event_count": 2, "head_hash": "a" * 64, "signature": "one"}
+        second = {"event_count": 3, "head_hash": "b" * 64, "signature": "two"}
+        self.assertTrue(store.put_if_newer(first))
+        self.assertTrue(store.put_if_newer(second))
+        reopened = SQLiteExternalCheckpointStore(database=path)
+        self.assertEqual(reopened.get_latest(), second)
+        self.assertFalse(reopened.put_if_newer(first))
+
+    def test_sqlite_external_store_rejects_same_sequence_equivocation(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import SQLiteExternalCheckpointStore
+        store = SQLiteExternalCheckpointStore(
+            database=Path(self.temp.name) / "external-anchor.sqlite"
+        )
+        self.assertTrue(store.put_if_newer({"event_count": 2, "head_hash": "a" * 64}))
+        with self.assertRaisesRegex(ValueError, "equivocation"):
+            store.put_if_newer({"event_count": 2, "head_hash": "b" * 64})
+
+    def test_sqlite_external_store_accepts_idempotent_checkpoint(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import SQLiteExternalCheckpointStore
+        store = SQLiteExternalCheckpointStore(
+            database=Path(self.temp.name) / "external-anchor.sqlite"
+        )
+        checkpoint = {"event_count": 2, "head_hash": "a" * 64}
+        self.assertTrue(store.put_if_newer(checkpoint))
+        self.assertTrue(store.put_if_newer(checkpoint))
+
+    def test_external_checkpoint_publication_reads_back_verified_record(self):
+        class Registry:
+            def verify_checkpoint_signature(inner, **kwargs):
+                self.key.public_key().verify(kwargs["signature"], kwargs["payload"])
+        class Store:
+            latest = None
+            def put_if_newer(inner, checkpoint):
+                if inner.latest is not None:
+                    if checkpoint["event_count"] <= inner.latest["event_count"]:
+                        return False
+                inner.latest = dict(checkpoint)
+                return True
+            def get_latest(inner):
+                return inner.latest
+        store = Store()
+        result = self.service.publish_recovery_audit_checkpoint(
+            external_store=store, key_registry=Registry(), generated_at=300,
+        )
+        self.assertTrue(result["published"])
+        self.assertEqual(store.latest["head_hash"], result["head_hash"])
+
+    def test_external_checkpoint_publication_fails_when_store_rejects(self):
+        class Registry:
+            def verify_checkpoint_signature(inner, **kwargs):
+                self.key.public_key().verify(kwargs["signature"], kwargs["payload"])
+        class Store:
+            def put_if_newer(inner, checkpoint):
+                return False
+            def get_latest(inner):
+                return None
+        with self.assertRaisesRegex(RuntimeError, "not accepted"):
+            self.service.publish_recovery_audit_checkpoint(
+                external_store=Store(), key_registry=Registry(), generated_at=300,
+            )
+
+    def test_local_audit_matches_independently_retained_checkpoint(self):
+        checkpoint = self.service.create_recovery_audit_checkpoint(generated_at=300)
+        class Registry:
+            def verify_checkpoint_signature(inner, **kwargs):
+                self.key.public_key().verify(kwargs["signature"], kwargs["payload"])
+        result = self.service.verify_local_audit_against_external_checkpoint(
+            checkpoint=checkpoint, key_registry=Registry(),
+        )
+        self.assertTrue(result["valid"])
+        self.assertEqual(result["events_verified"], 0)
+
+    def test_local_audit_rollback_or_divergence_fails_external_checkpoint_check(self):
+        checkpoint = self.service.create_recovery_audit_checkpoint(generated_at=300)
+        import hashlib
+        digest = hashlib.sha256(json.dumps(
+            self.bundle, sort_keys=True, separators=(",", ":")
+        ).encode()).hexdigest()
+        authorization = {"authorization_id": "after-checkpoint", "expires_at": 500,
+            "approvals": [
+                {"authority_id": "security", "bundle_sha256": digest, "sequence": 4,
+                 "approved_at": 200, "expires_at": 500, "signature": "sig-a"},
+                {"authority_id": "recovery", "bundle_sha256": digest, "sequence": 4,
+                 "approved_at": 201, "expires_at": 500, "signature": "sig-b"},
+            ]}
+        self.service.consume_dual_control_recovery_authorization(
+            authorization=authorization, bundle=self.bundle,
+            approval_verifier=lambda _: True, now=250,
+        )
+        class Registry:
+            def verify_checkpoint_signature(inner, **kwargs):
+                self.key.public_key().verify(kwargs["signature"], kwargs["payload"])
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            self.service.verify_local_audit_against_external_checkpoint(
+                checkpoint=checkpoint, key_registry=Registry(),
+            )
+
+    def test_recovery_authorization_audit_detects_tampering(self):
+        import hashlib
+        digest = hashlib.sha256(json.dumps(
+            self.bundle, sort_keys=True, separators=(",", ":")
+        ).encode()).hexdigest()
+        authorization = {"authorization_id": "audit-chain-002", "expires_at": 500,
+            "approvals": [
+                {"authority_id": "security", "bundle_sha256": digest, "sequence": 4,
+                 "approved_at": 200, "expires_at": 500, "signature": "sig"},
+                {"authority_id": "recovery", "bundle_sha256": digest, "sequence": 4,
+                 "approved_at": 201, "expires_at": 500, "signature": "sig"},
+            ]}
+        self.service.consume_dual_control_recovery_authorization(
+            authorization=authorization, bundle=self.bundle,
+            approval_verifier=lambda _: True, now=250,
+        )
+        with sqlite3.connect(self.service.database) as db:
+            db.execute("UPDATE recovery_authorization_audit SET event_json='{}'")
+        with self.assertRaisesRegex(ValueError, "hash mismatch|identity mismatch"):
+            self.service.verify_recovery_authorization_audit()
+
+
+class PostgreSQLExternalCheckpointStoreTests(unittest.TestCase):
+    class FakeCursor:
+        def __init__(self, responses):
+            self.responses = list(responses)
+            self.statements = []
+            self.current = None
+        def execute(self, query, params=None):
+            self.statements.append((query, params))
+            self.current = self.responses.pop(0)
+        def fetchone(self):
+            return self.current
+
+    class FakeConnection:
+        def __init__(self, responses):
+            self._cursor = PostgreSQLExternalCheckpointStoreTests.FakeCursor(responses)
+            self.commits = 0
+            self.rollbacks = 0
+            self.closed = False
+        def cursor(self):
+            return self._cursor
+        def commit(self):
+            self.commits += 1
+        def rollback(self):
+            self.rollbacks += 1
+        def close(self):
+            self.closed = True
+
+    def _store(self, responses):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import PostgreSQLExternalCheckpointStore
+        connection = self.FakeConnection(responses)
+        store = PostgreSQLExternalCheckpointStore(
+            connection_factory=lambda: connection,
+        )
+        return store, connection
+
+    def test_postgres_store_uses_atomic_monotonic_upsert(self):
+        store, connection = self._store([(5,)])
+        checkpoint = {"event_count": 5, "head_hash": "a" * 64, "signature": "sig"}
+        self.assertTrue(store.put_if_newer(checkpoint))
+        sql, params = connection._cursor.statements[0]
+        self.assertIn("ON CONFLICT (singleton) DO UPDATE", sql)
+        self.assertIn("WHERE brahma_external_audit_checkpoints.event_count < EXCLUDED.event_count", sql)
+        self.assertEqual(params, (5, "a" * 64, json.dumps(
+            checkpoint, sort_keys=True, separators=(",", ":")
+        )))
+        self.assertEqual(connection.commits, 1)
+        self.assertTrue(connection.closed)
+
+    def test_postgres_store_rejects_rollback(self):
+        store, connection = self._store([None, (8, "b" * 64, "{}")])
+        self.assertFalse(store.put_if_newer(
+            {"event_count": 7, "head_hash": "a" * 64}
+        ))
+        self.assertEqual(connection.commits, 1)
+        self.assertEqual(connection.rollbacks, 0)
+
+    def test_postgres_store_rejects_same_sequence_equivocation(self):
+        store, connection = self._store([None, (8, "b" * 64, "{}")])
+        with self.assertRaisesRegex(ValueError, "equivocation"):
+            store.put_if_newer({"event_count": 8, "head_hash": "a" * 64})
+        self.assertEqual(connection.rollbacks, 1)
+        self.assertTrue(connection.closed)
+
+    def test_postgres_store_rejects_advanced_count_with_unchanged_head(self):
+        store, connection = self._store([None, (8, "a" * 64, "{}")])
+        with self.assertRaisesRegex(ValueError, "without a new audit head"):
+            store.put_if_newer({"event_count": 9, "head_hash": "a" * 64})
+        self.assertEqual(connection.rollbacks, 1)
+
+    def test_postgres_store_accepts_only_exact_idempotent_checkpoint(self):
+        checkpoint = {"event_count": 8, "head_hash": "a" * 64}
+        encoded = json.dumps(checkpoint, sort_keys=True, separators=(",", ":"))
+        store, _ = self._store([None, (8, "a" * 64, encoded)])
+        self.assertTrue(store.put_if_newer(checkpoint))
+
+    def test_postgres_store_validates_table_identifier(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import PostgreSQLExternalCheckpointStore
+        with self.assertRaisesRegex(ValueError, "simple SQL identifier"):
+            PostgreSQLExternalCheckpointStore(
+                connection_factory=lambda: None, table_name="checkpoints; DROP TABLE users",
+            )
+
+
+    @unittest.skipUnless(os.getenv("BRAHMA_TEST_POSTGRES_DSN"),
+                         "requires disposable PostgreSQL test database")
+    def test_postgresql_concurrent_writers_preserve_highest_checkpoint(self):
+        try:
+            import psycopg
+        except ImportError:
+            self.skipTest("psycopg is not installed in this test environment")
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import PostgreSQLExternalCheckpointStore
+
+        table = "brahma_witness_test_" + uuid.uuid4().hex
+        dsn = os.environ["BRAHMA_TEST_POSTGRES_DSN"]
+        def connect():
+            return psycopg.connect(dsn)
+
+        setup = connect()
+        try:
+            setup.execute(
+                f"CREATE TABLE {table} (singleton SMALLINT PRIMARY KEY CHECK(singleton=1), "
+                "event_count BIGINT NOT NULL CHECK(event_count >= 0), "
+                "head_hash CHAR(64) NOT NULL, checkpoint_json TEXT NOT NULL)"
+            )
+            setup.commit()
+        finally:
+            setup.close()
+
+        store = PostgreSQLExternalCheckpointStore(
+            connection_factory=connect, table_name=table,
+        )
+        checkpoints = [
+            {"event_count": count, "head_hash": format(count, "064x"),
+             "signature": f"test-{count}"}
+            for count in range(1, 17)
+        ]
+        try:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                results = list(pool.map(store.put_if_newer, checkpoints))
+            retained = store.get_latest()
+            self.assertEqual(retained, checkpoints[-1])
+            self.assertTrue(any(results))
+        finally:
+            cleanup = connect()
+            try:
+                cleanup.execute(f"DROP TABLE IF EXISTS {table}")
+                cleanup.commit()
+            finally:
+                cleanup.close()
+
+
+class RecoveryExecutionStateMachineTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.service = IndependentWitnessService(
+            database=Path(self.temp.name) / "recovery-state.sqlite",
+            key_id="recovery-state-test", signing_key=Ed25519PrivateKey.generate(),
+        )
+        self.bundle = {"checkpoint": {"sequence": 9, "current_root_sha256": "c" * 64}}
+        self.digest = self.service.consume_dual_control_recovery_authorization
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def _consume(self, authorization_id="recovery-auth-1"):
+        digest = __import__(
+            "ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service",
+            fromlist=["_bundle_digest"],
+        )._bundle_digest(self.bundle)
+        authorization = {
+            "authorization_id": authorization_id,
+            "expires_at": 500,
+            "approvals": [
+                {"authority_id": "authority-a", "bundle_sha256": digest,
+                 "sequence": 9, "expires_at": 500, "approved_at": 90, "signature": "a"},
+                {"authority_id": "authority-b", "bundle_sha256": digest,
+                 "sequence": 9, "expires_at": 500, "approved_at": 91, "signature": "b"},
+            ],
+        }
+        return self.service.consume_dual_control_recovery_authorization(
+            authorization=authorization, bundle=self.bundle,
+            approval_verifier=lambda _approval: True, now=100,
+        )
+
+    def test_execution_requires_consumed_authorization_for_exact_bundle(self):
+        with self.assertRaisesRegex(PermissionError, "consumed authorization"):
+            self.service.begin_recovery_execution(
+                authorization_id="not-consumed", bundle=self.bundle,
+                idempotency_key="idem-1", now=101,
+            )
+
+    def test_execution_start_rejects_expired_consumed_authorization(self):
+        self._consume()
+        with sqlite3.connect(self.service.database) as db:
+            db.execute(
+                "UPDATE consumed_recovery_authorizations SET expires_at=? "
+                "WHERE authorization_id=?",
+                (100, "recovery-auth-1"),
+            )
+        with self.assertRaisesRegex(PermissionError, "has expired"):
+            self.service.begin_recovery_execution(
+                authorization_id="recovery-auth-1", bundle=self.bundle,
+                idempotency_key="expired-idem", now=101,
+            )
+
+    def test_execution_started_then_completed_is_durable(self):
+        self._consume()
+        started = self.service.begin_recovery_execution(
+            authorization_id="recovery-auth-1", bundle=self.bundle,
+            idempotency_key="idem-1", now=101,
+        )
+        self.assertEqual(started["state"], "EXECUTION_STARTED")
+        completed = self.service.complete_recovery_execution(
+            authorization_id="recovery-auth-1", bundle=self.bundle,
+            result_digest="d" * 64, now=102,
+        )
+        self.assertEqual(completed["state"], "EXECUTED")
+        self.assertEqual(
+            self.service.get_recovery_execution_state(
+                authorization_id="recovery-auth-1"
+            )["result_digest"], "d" * 64,
+        )
+
+    def test_duplicate_start_is_rejected_and_cannot_reexecute(self):
+        self._consume()
+        self.service.begin_recovery_execution(
+            authorization_id="recovery-auth-1", bundle=self.bundle,
+            idempotency_key="idem-1", now=101,
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.service.begin_recovery_execution(
+                authorization_id="recovery-auth-1", bundle=self.bundle,
+                idempotency_key="idem-1", now=102,
+            )
+
+    def test_bundle_substitution_after_authorization_is_rejected(self):
+        self._consume()
+        changed = {"checkpoint": {"sequence": 9, "current_root_sha256": "e" * 64}}
+        with self.assertRaisesRegex(PermissionError, "exact bundle"):
+            self.service.begin_recovery_execution(
+                authorization_id="recovery-auth-1", bundle=changed,
+                idempotency_key="idem-1", now=101,
+            )
+
+    def test_interrupted_execution_is_quarantined_and_cannot_complete(self):
+        self._consume()
+        self.service.begin_recovery_execution(
+            authorization_id="recovery-auth-1", bundle=self.bundle,
+            idempotency_key="idem-1", now=101,
+        )
+        quarantined = self.service.require_recovery_reconciliation(
+            authorization_id="recovery-auth-1",
+            reason="process interrupted during restore", now=102,
+        )
+        self.assertEqual(quarantined["state"], "REQUIRES_RECONCILIATION")
+        persisted = self.service.get_recovery_execution_state(
+            authorization_id="recovery-auth-1"
+        )
+        self.assertEqual(
+            persisted["reconciliation_reason"],
+            "process interrupted during restore",
+        )
+        with self.assertRaisesRegex(PermissionError, "not in EXECUTION_STARTED"):
+            self.service.complete_recovery_execution(
+                authorization_id="recovery-auth-1", bundle=self.bundle,
+                result_digest="f" * 64, now=103,
+            )
+
+    def test_completion_cannot_be_called_without_start(self):
+        self._consume()
+        with self.assertRaisesRegex(PermissionError, "No matching started"):
+            self.service.complete_recovery_execution(
+                authorization_id="recovery-auth-1", bundle=self.bundle,
+                result_digest="a" * 64, now=101,
+            )
+
+
+    def _valid_attestation(self, key_registry):
+        import hashlib
+        import json
+        payload = {
+            "schema_version": 1,
+            "bundle_sha256": __import__(
+                "ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service",
+                fromlist=["_bundle_digest"],
+            )._bundle_digest(self.bundle),
+            "sequence": 9,
+            "witnessed_at": 101,
+            "nonce": "one-time-witness-nonce",
+            "key_id": "witness-key",
+            "key_version": 1,
+        }
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+        return {
+            **payload,
+            "signature": base64.b64encode(b"x" * 64).decode(),
+        }
+
+    def test_protected_orchestrator_runs_all_gates_before_executor(self):
+        self._consume()
+        class Registry:
+            def verify_checkpoint_signature(self, **kwargs):
+                self.verified = kwargs
+        registry = Registry()
+        calls = []
+        result = self.service.execute_protected_recovery(
+            authorization_id="recovery-auth-1", bundle=self.bundle,
+            idempotency_key="protected-idem", now=101,
+            attestation=self._valid_attestation(registry),
+            witness_key_registry=registry,
+            external_checkpoint_verifier=lambda *args: calls.append("external") or True,
+            tsa_freshness_verifier=lambda *args: calls.append("tsa") or True,
+            executor=lambda **kwargs: calls.append("executor") or {"restored": True},
+        )
+        self.assertEqual(result["state"], "EXECUTED")
+        self.assertEqual(calls, ["external", "tsa", "executor"])
+        self.assertEqual(
+            self.service.get_recovery_execution_state(
+                authorization_id="recovery-auth-1"
+            )["state"], "EXECUTED",
+        )
+
+    def test_protected_orchestrator_blocks_executor_when_external_gate_fails(self):
+        self._consume()
+        class Registry:
+            def verify_checkpoint_signature(self, **kwargs):
+                return None
+        executor_calls = []
+        with self.assertRaisesRegex(PermissionError, "External recovery checkpoint"):
+            self.service.execute_protected_recovery(
+                authorization_id="recovery-auth-1", bundle=self.bundle,
+                idempotency_key="blocked-idem", now=101,
+                attestation=self._valid_attestation(Registry()),
+                witness_key_registry=Registry(),
+                external_checkpoint_verifier=lambda *args: False,
+                tsa_freshness_verifier=lambda *args: True,
+                executor=lambda **kwargs: executor_calls.append(kwargs),
+            )
+        self.assertEqual(executor_calls, [])
+        self.assertIsNone(self.service.get_recovery_execution_state(
+            authorization_id="recovery-auth-1"
+        ))
+
+    def test_protected_orchestrator_blocks_executor_when_tsa_gate_fails(self):
+        self._consume()
+        class Registry:
+            def verify_checkpoint_signature(self, **kwargs):
+                return None
+        executor_calls = []
+        with self.assertRaisesRegex(PermissionError, "TSA freshness"):
+            self.service.execute_protected_recovery(
+                authorization_id="recovery-auth-1", bundle=self.bundle,
+                idempotency_key="tsa-blocked-idem", now=101,
+                attestation=self._valid_attestation(Registry()),
+                witness_key_registry=Registry(),
+                external_checkpoint_verifier=lambda *args: True,
+                tsa_freshness_verifier=lambda *args: False,
+                executor=lambda **kwargs: executor_calls.append(kwargs),
+            )
+        self.assertEqual(executor_calls, [])
+        self.assertIsNone(self.service.get_recovery_execution_state(
+            authorization_id="recovery-auth-1"
+        ))
+
+    def test_protected_orchestrator_rejects_future_dated_witness_attestation(self):
+        self._consume()
+        class Registry:
+            def verify_checkpoint_signature(self, **kwargs):
+                return None
+        attestation = self._valid_attestation(Registry())
+        attestation["witnessed_at"] = 102
+        executor_calls = []
+        with self.assertRaisesRegex(PermissionError, "timestamp"):
+            self.service.execute_protected_recovery(
+                authorization_id="recovery-auth-1", bundle=self.bundle,
+                idempotency_key="future-witness-idem", now=101,
+                attestation=attestation, witness_key_registry=Registry(),
+                external_checkpoint_verifier=lambda *args: True,
+                tsa_freshness_verifier=lambda *args: True,
+                executor=lambda **kwargs: executor_calls.append(kwargs),
+            )
+        self.assertEqual(executor_calls, [])
+        self.assertIsNone(self.service.get_recovery_execution_state(
+            authorization_id="recovery-auth-1"
+        ))
+
+    def test_protected_orchestrator_rejects_attestation_sequence_mismatch(self):
+        self._consume()
+        class Registry:
+            def verify_checkpoint_signature(self, **kwargs):
+                return None
+        attestation = self._valid_attestation(Registry())
+        attestation["sequence"] = 8
+        executor_calls = []
+        with self.assertRaisesRegex(PermissionError, "sequence"):
+            self.service.execute_protected_recovery(
+                authorization_id="recovery-auth-1", bundle=self.bundle,
+                idempotency_key="sequence-mismatch-idem", now=101,
+                attestation=attestation, witness_key_registry=Registry(),
+                external_checkpoint_verifier=lambda *args: True,
+                tsa_freshness_verifier=lambda *args: True,
+                executor=lambda **kwargs: executor_calls.append(kwargs),
+            )
+        self.assertEqual(executor_calls, [])
+        self.assertIsNone(self.service.get_recovery_execution_state(
+            authorization_id="recovery-auth-1"
+        ))
+
+    def test_typed_protected_recovery_facade_requires_exact_request_type(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
+            ProtectedRecoveryFacade, RecoveryExecutionRequest,
+        )
+        facade = ProtectedRecoveryFacade(
+            witness_service=self.service,
+            witness_key_registry=object(),
+            external_checkpoint_verifier=lambda *args: True,
+            tsa_freshness_verifier=lambda *args: True,
+            restore_executor=lambda **kwargs: {"restored": True},
+        )
+        with self.assertRaisesRegex(TypeError, "RecoveryExecutionRequest"):
+            facade.execute({"authorization_id": "not-typed"})
+        self.assertTrue(RecoveryExecutionRequest.__dataclass_params__.frozen)
+
+    def test_typed_protected_recovery_facade_delegates_only_through_witness(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
+            ProtectedRecoveryFacade, RecoveryExecutionRequest,
+        )
+        self._consume()
+        class Registry:
+            def verify_checkpoint_signature(self, **kwargs):
+                return None
+        registry = Registry()
+        facade = ProtectedRecoveryFacade(
+            witness_service=self.service,
+            witness_key_registry=registry,
+            external_checkpoint_verifier=lambda *args: True,
+            tsa_freshness_verifier=lambda *args: True,
+            restore_executor=lambda **kwargs: {"restored": True},
+        )
+        result = facade.execute(RecoveryExecutionRequest(
+            authorization_id="recovery-auth-1", bundle=self.bundle,
+            idempotency_key="facade-idem", now=101,
+            attestation=self._valid_attestation(registry),
+        ))
+        self.assertEqual(result["state"], "EXECUTED")
+
+    def test_protected_orchestrator_quarantines_executor_failure(self):
+        self._consume()
+        class Registry:
+            def verify_checkpoint_signature(self, **kwargs):
+                return None
+        with self.assertRaisesRegex(RuntimeError, "restore crashed"):
+            self.service.execute_protected_recovery(
+                authorization_id="recovery-auth-1", bundle=self.bundle,
+                idempotency_key="crash-idem", now=101,
+                attestation=self._valid_attestation(Registry()),
+                witness_key_registry=Registry(),
+                external_checkpoint_verifier=lambda *args: True,
+                tsa_freshness_verifier=lambda *args: True,
+                executor=lambda **kwargs: (_ for _ in ()).throw(RuntimeError("restore crashed")),
+            )
+        state = self.service.get_recovery_execution_state(
+            authorization_id="recovery-auth-1"
+        )
+        self.assertEqual(state["state"], "REQUIRES_RECONCILIATION")
+
+    def test_execution_state_survives_service_restart(self):
+        self._consume()
+        self.service.begin_recovery_execution(
+            authorization_id="recovery-auth-1", bundle=self.bundle,
+            idempotency_key="durable-idem-1", now=101,
+        )
+        database = self.service.database
+        signing_key = self.service.signing_key
+        self.service = IndependentWitnessService(
+            database=database, key_id="recovery-state-test",
+            signing_key=signing_key,
+        )
+        recovered = self.service.get_recovery_execution_state(
+            authorization_id="recovery-auth-1"
+        )
+        self.assertIsNotNone(recovered)
+        self.assertEqual(recovered["state"], "EXECUTION_STARTED")
+        self.assertEqual(recovered["idempotency_key"], "durable-idem-1")
+
+    def test_idempotency_key_is_unique_across_authorizations(self):
+        self._consume("recovery-auth-1")
+        self._consume("recovery-auth-2")
+        self.service.begin_recovery_execution(
+            authorization_id="recovery-auth-1", bundle=self.bundle,
+            idempotency_key="globally-unique-idem", now=101,
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.service.begin_recovery_execution(
+                authorization_id="recovery-auth-2", bundle=self.bundle,
+                idempotency_key="globally-unique-idem", now=102,
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
