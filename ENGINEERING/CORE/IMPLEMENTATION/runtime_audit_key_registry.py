@@ -87,6 +87,11 @@ class AuditSigningKeyRegistry:
                         END
                     """)
 
+    @property
+    def trust_root_chain(self):
+        """Configured trust-root chain, or None in legacy pinned-root mode."""
+        return self._trust_root_chain
+
     def register_key(self, *, record: AuditSigningKeyRecord, root_signature: bytes) -> None:
         if record.action != "REGISTER":
             raise ValueError("register_key requires a REGISTER record.")
@@ -108,7 +113,7 @@ class AuditSigningKeyRegistry:
     def revoke_key(self, *, record: AuditSigningKeyRecord, root_signature: bytes) -> None:
         if record.action != "REVOKE":
             raise ValueError("revoke_key requires a REVOKE record.")
-        self._verify_root(record.canonical_bytes(), root_signature)
+        self._verify_root(record.canonical_bytes(), root_signature, record.recorded_at)
         with self._connect() as connection:
             previous = connection.execute(
                 "SELECT key_version, action, public_key, valid_from, valid_until, recorded_at "
@@ -169,7 +174,7 @@ class AuditSigningKeyRegistry:
         if not rows:
             raise ValueError("Checkpoint references an unknown audit signing key version.")
         for row in rows:
-            self._verify_root(row[6], row[7])
+            self._verify_root(row[6], row[7], row[5])
             reconstructed = AuditSigningKeyRecord(
                 key_id, row[0], bytes(row[2]), row[3], row[4], row[1], row[5]
             ).canonical_bytes()
