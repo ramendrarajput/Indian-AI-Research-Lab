@@ -1501,3 +1501,32 @@ Regression coverage is added to
 `test_runtime_builder_checkpoint_freshness.py` for complete dependency
 binding, missing/partial configuration, mismatched registry chain, integrity
 failure, required-mode rejection, and StartupSequence revalidation.
+
+
+## RuntimeBuilder trust-root integrity gate
+
+`RuntimeBuilder.build()` accepts an optional shared `trust_root_chain`,
+`audit_key_registry`, and `tsa_key_registry`. When
+`require_trust_root_chain=True`, all three are mandatory. Before building the
+Runtime, the builder verifies the transition chain, confirms both registries
+are bound to that exact chain object, verifies each registry's integrity, and
+resolves the current root. Partial or mismatched configuration fails closed.
+The verified references and required-mode flag are retained in RuntimeContext.
+
+`StartupSequence._validate_environment()` repeats the trust-chain and registry
+integrity checks before continuing startup. This catches tampering or loss of
+integrity between initial construction and Runtime startup. The legacy mode
+remains unchanged when the new option is not enabled and no chain is supplied.
+
+The registries must be instantiated with the same `TrustRootTransitionChain`
+and a production-safe, independently trusted timestamp evidence resolver.
+The builder checks object binding and registry integrity; it does not itself
+validate the resolver's external TSA service configuration or prove that its
+timestamps are independently anchored. Production boot must keep the bootstrap
+public key pinned out of band and protect transition storage/nonce persistence
+independently. This gate is an integrity gate, not a replacement for trusted
+identity authentication, TSA freshness enforcement, or external backup.
+
+Regression coverage in `test_runtime_builder_checkpoint_freshness.py` includes
+required dependency absence, partial configuration, mismatched registry chain,
+integrity failure, and startup revalidation.
