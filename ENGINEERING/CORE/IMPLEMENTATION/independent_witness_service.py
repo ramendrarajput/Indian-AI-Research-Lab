@@ -482,13 +482,15 @@ class IndependentWitnessService:
         with sqlite3.connect(self.database, timeout=10.0) as db:
             db.execute("BEGIN IMMEDIATE")
             consumed = db.execute(
-                "SELECT bundle_sha256 FROM consumed_recovery_authorizations "
+                "SELECT bundle_sha256,expires_at FROM consumed_recovery_authorizations "
                 "WHERE authorization_id=?", (authorization_id,),
             ).fetchone()
             if consumed is None or consumed[0] != digest:
                 raise PermissionError(
                     "Recovery execution requires a consumed authorization for this exact bundle."
                 )
+            if now > consumed[1]:
+                raise PermissionError("Consumed recovery authorization has expired before execution start.")
             db.execute(
                 """INSERT INTO recovery_execution_states
                    (authorization_id,bundle_sha256,idempotency_key,state,started_at,updated_at)
