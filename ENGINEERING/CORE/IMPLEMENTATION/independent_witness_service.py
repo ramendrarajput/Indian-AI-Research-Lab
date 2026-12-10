@@ -72,6 +72,16 @@ class IndependentWitnessService:
                     expires_at INTEGER NOT NULL
                 )
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS recovery_authorization_audit (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    authorization_id TEXT NOT NULL UNIQUE,
+                    event_json TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL UNIQUE
+                )
+            """)
+
 
     def public_key_bytes(self) -> bytes:
         return self.signing_key.public_key().public_bytes(
@@ -222,6 +232,24 @@ class IndependentWitnessService:
         try:
             with sqlite3.connect(self.database, timeout=10.0) as db:
                 db.execute("BEGIN IMMEDIATE")
+                previous = db.execute(
+                    "SELECT event_hash FROM recovery_authorization_audit "
+                    "ORDER BY event_id DESC LIMIT 1"
+                ).fetchone()
+                previous_hash = previous[0] if previous else "0" * 64
+                event = {
+                    "event_type": "RECOVERY_AUTHORIZATION_CONSUMED",
+                    "authorization_id": authorization_id,
+                    "bundle_sha256": verified["bundle_sha256"],
+                    "sequence": verified["sequence"],
+                    "authorities": verified["authorities"],
+                    "consumed_at": now,
+                    "expires_at": verified["expires_at"],
+                }
+                event_json = _canonical(event).decode("utf-8")
+                event_hash = hashlib.sha256(
+                    previous_hash.encode("ascii") + event_json.encode("utf-8")
+                ).hexdigest()
                 db.execute(
                     """INSERT INTO consumed_recovery_authorizations
                        (authorization_id,bundle_sha256,sequence,consumed_at,expires_at)
@@ -229,10 +257,42 @@ class IndependentWitnessService:
                     (authorization_id, verified["bundle_sha256"], verified["sequence"],
                      now, verified["expires_at"]),
                 )
+                db.execute(
+                    """INSERT INTO recovery_authorization_audit
+                       (authorization_id,event_json,previous_hash,event_hash)
+                       VALUES(?,?,?,?)""",
+                    (authorization_id, event_json, previous_hash, event_hash),
+                )
         except sqlite3.IntegrityError as error:
             raise PermissionError("Recovery authorization has already been consumed.") from error
         return {**verified, "authorization_id": authorization_id,
                 "consumed_at": now, "consumed": True}
+
+    def verify_recovery_authorization_audit(self) -> dict:
+        """Verify the append-only hash chain for consumed recovery authorizations."""
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            rows = db.execute(
+                "SELECT authorization_id,event_json,previous_hash,event_hash "
+                "FROM recovery_authorization_audit ORDER BY event_id"
+            ).fetchall()
+        previous_hash = "0" * 64
+        for expected_id, event_json, stored_previous, stored_hash in rows:
+            if stored_previous != previous_hash:
+                raise ValueError("Recovery authorization audit chain predecessor mismatch.")
+            try:
+                event = json.loads(event_json)
+            except (TypeError, json.JSONDecodeError) as error:
+                raise ValueError("Recovery authorization audit event is invalid.") from error
+            if event.get("authorization_id") != expected_id:
+                raise ValueError("Recovery authorization audit identity mismatch.")
+            calculated = hashlib.sha256(
+                previous_hash.encode("ascii") + _canonical(event).decode("utf-8").encode("utf-8")
+            ).hexdigest()
+            if calculated != stored_hash:
+                raise ValueError("Recovery authorization audit hash mismatch.")
+            previous_hash = stored_hash
+        return {"valid": True, "events_verified": len(rows),
+                "head_hash": previous_hash}
 
     @staticmethod
     def verify_attestation(*, attestation: dict, key_registry) -> None:
