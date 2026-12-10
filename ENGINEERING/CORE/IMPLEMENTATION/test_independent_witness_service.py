@@ -29,6 +29,7 @@ class IndependentWitnessServiceTests(unittest.TestCase):
         )
         payload = {key: record[key] for key in (
             "schema_version", "bundle_sha256", "sequence", "witnessed_at", "nonce",
+            "key_id", "key_version",
         )}
         self.key.public_key().verify(
             base64.b64decode(record["signature"]),
@@ -126,6 +127,39 @@ class IndependentWitnessServiceTests(unittest.TestCase):
             IndependentWitnessService(
                 database=Path(self.temp.name) / "invalid.sqlite",
                 key_id="witness-key-v1", signing_key=self.key, key_version=0,
+            )
+
+
+    def test_historical_attestation_verification_uses_key_version(self):
+        class Registry:
+            def verify_checkpoint_signature(self, **kwargs):
+                self.kwargs = kwargs
+                self.public_key.verify(kwargs["signature"], kwargs["payload"])
+        registry = Registry()
+        registry.public_key = self.key.public_key()
+        challenge = self.service.issue_challenge(now=100)
+        attestation = self.service.attest_bundle(
+            bundle=self.bundle, nonce=challenge["nonce"], now=110,
+        )
+        IndependentWitnessService.verify_attestation(
+            attestation=attestation, key_registry=registry,
+        )
+        self.assertEqual(registry.kwargs["key_id"], "witness-key-v1")
+        self.assertEqual(registry.kwargs["version"], 1)
+        self.assertEqual(registry.kwargs["signed_at"], 110)
+
+    def test_attestation_key_version_tampering_is_detected(self):
+        class Registry:
+            def verify_checkpoint_signature(self, **kwargs):
+                raise ValueError("signature mismatch")
+        challenge = self.service.issue_challenge(now=100)
+        attestation = self.service.attest_bundle(
+            bundle=self.bundle, nonce=challenge["nonce"], now=110,
+        )
+        attestation["key_version"] = 2
+        with self.assertRaisesRegex(ValueError, "signature mismatch"):
+            IndependentWitnessService.verify_attestation(
+                attestation=attestation, key_registry=Registry(),
             )
 
 
