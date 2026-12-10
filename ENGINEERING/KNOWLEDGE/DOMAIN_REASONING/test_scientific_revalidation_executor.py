@@ -67,6 +67,14 @@ class TestScientificRevalidationExecutor(unittest.TestCase):
         second = executor.execute_next(approval_reference="human-approved", max_attempts=2)
         self.assertEqual(second["status"], "dead_letter")
         self.assertEqual(second["job"]["attempt_count"], 2)
+        job_id = second["job"]["job_id"]
+        chain = self.queue.verify_event_chain(job_id=job_id)
+        self.assertTrue(chain["valid"])
+        self.assertEqual(chain["verified_events"], 5)
+        self.assertEqual(
+            [event["event_type"] for event in self.queue.list_events(job_id=job_id)],
+            ["enqueued", "claimed", "execution_failed", "claimed", "execution_failed"],
+        )
 
     def test_lease_expiry_recovery_requeues_or_dead_letters(self):
         executor = ScientificRevalidationExecutor(
