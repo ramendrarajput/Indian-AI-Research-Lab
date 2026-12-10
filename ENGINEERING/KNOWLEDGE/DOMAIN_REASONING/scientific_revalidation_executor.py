@@ -96,6 +96,7 @@ class ScientificRevalidationExecutor:
                     previous_status="running", new_status=status,
                     principal_id=self.queue.principal_id,
                     authorization_reason="lease_recovery", created_at=now_text,
+                    lease_generation=old["lease_generation"],
                 )
             row = db.execute(
                 "SELECT * FROM scientific_revalidation_jobs WHERE status='queued' ORDER BY priority, created_at, job_id LIMIT 1"
@@ -126,6 +127,7 @@ class ScientificRevalidationExecutor:
                 previous_status="queued", new_status="running",
                 principal_id=self.queue.principal_id,
                 authorization_reason="sael_approved_execution", created_at=now_text,
+                lease_generation=row["lease_generation"] + 1,
             )
             job = dict(db.execute(
                 "SELECT * FROM scientific_revalidation_jobs WHERE job_id=?", (row["job_id"],)
@@ -175,6 +177,7 @@ class ScientificRevalidationExecutor:
                 previous_status="running", new_status=status,
                 principal_id=self.queue.principal_id,
                 authorization_reason=reason, created_at=now,
+                lease_generation=job["lease_generation"],
             )
             return dict(db.execute(
                 "SELECT * FROM scientific_revalidation_jobs WHERE job_id=?", (job_id,)
