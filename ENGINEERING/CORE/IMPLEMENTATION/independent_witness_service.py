@@ -135,7 +135,8 @@ class IndependentWitnessService:
             payload = {
                 "schema_version": 1, "bundle_sha256": digest,
                 "sequence": root_sequence, "witnessed_at": witnessed_at,
-                "nonce": nonce,
+                "nonce": nonce, "key_id": self.key_id,
+                "key_version": self.key_version,
             }
             signature = self.signing_key.sign(_canonical(payload))
             db.execute("""
@@ -147,6 +148,46 @@ class IndependentWitnessService:
                     witnessed_at=excluded.witnessed_at
             """, (root_sequence, digest, witnessed_at))
         return {
-            **payload, "key_id": self.key_id, "key_version": self.key_version,
-            "signature": base64.b64encode(signature).decode("ascii"),
+            **payload, "signature": base64.b64encode(signature).decode("ascii"),
         }
+
+    @staticmethod
+    def verify_attestation(*, attestation: dict, key_registry) -> None:
+        """Verify current or historical witness attestations through the root-authorized registry."""
+        if not isinstance(attestation, dict):
+            raise ValueError("Witness attestation must be an object.")
+        try:
+            key_id = attestation["key_id"]
+            key_version = attestation["key_version"]
+            signed_at = attestation["witnessed_at"]
+            signature = base64.b64decode(attestation["signature"], validate=True)
+            payload = {
+                "schema_version": attestation["schema_version"],
+                "bundle_sha256": attestation["bundle_sha256"],
+                "sequence": attestation["sequence"],
+                "witnessed_at": signed_at,
+                "nonce": attestation["nonce"],
+                "key_id": key_id,
+                "key_version": key_version,
+            }
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError("Witness attestation encoding is invalid.") from error
+        if (not isinstance(key_id, str) or not key_id
+                or isinstance(key_version, bool) or not isinstance(key_version, int)
+                or key_version < 1 or isinstance(signed_at, bool)
+                or not isinstance(signed_at, int) or len(signature) != 64):
+            raise ValueError("Witness attestation key reference or signature is invalid.")
+        if payload["schema_version"] != 1:
+            raise ValueError("Unsupported witness attestation schema version.")
+        if (not isinstance(payload["bundle_sha256"], str)
+                or len(payload["bundle_sha256"]) != 64
+                or isinstance(payload["sequence"], bool)
+                or not isinstance(payload["sequence"], int) or payload["sequence"] < 0
+                or not isinstance(payload["nonce"], str) or not payload["nonce"]):
+            raise ValueError("Witness attestation payload fields are invalid.")
+        if not callable(getattr(key_registry, "verify_checkpoint_signature", None)):
+            raise ValueError("Witness key registry does not support historical signature verification.")
+        key_registry.verify_checkpoint_signature(
+            key_id=key_id, version=key_version, signed_at=signed_at,
+            payload=_canonical(payload), signature=signature,
+        )
