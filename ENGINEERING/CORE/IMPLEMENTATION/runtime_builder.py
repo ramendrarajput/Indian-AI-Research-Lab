@@ -75,6 +75,8 @@ class RuntimeBuilder:
                 )
         context = RuntimeContext()
         context.trust_root_chain = trust_root_chain
+        context.audit_key_registry = audit_key_registry
+        context.tsa_key_registry = tsa_key_registry
         context.require_trust_root_chain = require_trust_root_chain
         self._initialize_metadata(context)
         if session_id is not None:
