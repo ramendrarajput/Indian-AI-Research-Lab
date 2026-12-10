@@ -27,6 +27,7 @@ class ScientificRevalidationExecutor:
             migrations = {
                 "lease_owner": "ALTER TABLE scientific_revalidation_jobs ADD COLUMN lease_owner TEXT",
                 "lease_expires_at": "ALTER TABLE scientific_revalidation_jobs ADD COLUMN lease_expires_at TEXT",
+                "lease_generation": "ALTER TABLE scientific_revalidation_jobs ADD COLUMN lease_generation INTEGER NOT NULL DEFAULT 0",
                 "attempt_count": "ALTER TABLE scientific_revalidation_jobs ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0",
                 "max_attempts": "ALTER TABLE scientific_revalidation_jobs ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 3",
                 "result_json": "ALTER TABLE scientific_revalidation_jobs ADD COLUMN result_json TEXT",
@@ -97,7 +98,7 @@ class ScientificRevalidationExecutor:
             owner = str(uuid4())
             expiry = (now + timedelta(seconds=lease_seconds)).isoformat()
             updated = db.execute(
-                "UPDATE scientific_revalidation_jobs SET status='running', lease_owner=?, lease_expires_at=?, attempt_count=attempt_count+1, max_attempts=? WHERE job_id=? AND status='queued'",
+                "UPDATE scientific_revalidation_jobs SET status='running', lease_owner=?, lease_expires_at=?, lease_generation=lease_generation+1, attempt_count=attempt_count+1, max_attempts=? WHERE job_id=? AND status='queued'",
                 (owner, expiry, max_attempts, row["job_id"]),
             ).rowcount
             if updated != 1:
@@ -125,7 +126,12 @@ class ScientificRevalidationExecutor:
             row = db.execute(
                 "SELECT * FROM scientific_revalidation_jobs WHERE job_id=?", (job_id,)
             ).fetchone()
-            if row is None or row["status"] != "running" or row["lease_owner"] != job["lease_owner"]:
+            if (
+                row is None
+                or row["status"] != "running"
+                or row["lease_owner"] != job["lease_owner"]
+                or row["lease_generation"] != job["lease_generation"]
+            ):
                 raise PermissionError("worker no longer owns this execution lease")
             if row["lease_expires_at"] <= now:
                 raise PermissionError("execution lease expired before completion")
@@ -139,9 +145,11 @@ class ScientificRevalidationExecutor:
                 if result is not None else None
             )
             db.execute(
-                "UPDATE scientific_revalidation_jobs SET status=?, result_json=?, last_error=?, lease_owner=NULL, lease_expires_at=NULL WHERE job_id=?",
-                (status, result_json, error[:2000] if error else None, job_id),
+                "UPDATE scientific_revalidation_jobs SET status=?, result_json=?, last_error=?, lease_owner=NULL, lease_expires_at=NULL WHERE job_id=? AND status='running' AND lease_owner=? AND lease_generation=?",
+                (status, result_json, error[:2000] if error else None, job_id, job["lease_owner"], job["lease_generation"]),
             )
+            if db.execute("SELECT changes()").fetchone()[0] != 1:
+                raise PermissionError("lease fencing rejected stale completion")
             db.execute(
                 "INSERT INTO scientific_revalidation_job_events (job_id,event_type,previous_status,new_status,principal_id,authorization_reason,created_at) VALUES (?,?,?,?,?,?,?)",
                 (job_id, event, "running", status, self.queue.principal_id, reason, now),
