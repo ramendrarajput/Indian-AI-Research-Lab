@@ -134,3 +134,17 @@ pass the injected authority-signature verifier. This component validates
 approval evidence only; the deployment must supply a verifier backed by separate
 authority keys and enforce one-time authorization consumption at the recovery
 executor boundary.
+
+
+### One-time recovery authorization consumption
+
+`IndependentWitnessService.consume_dual_control_recovery_authorization()`
+verifies the dual-control evidence and inserts its unique
+`authorization_id` into a durable SQLite consumption table under
+`BEGIN IMMEDIATE`. A repeated authorization ID is rejected by the database
+primary-key constraint, preventing concurrent duplicate consumption within
+this service database. The caller must consume authorization immediately before
+the protected recovery operation and bind the returned authorization ID to its
+recovery audit record. This method is not yet wired into RuntimeBuilder; the
+RuntimeBuilder currently validates trust-root and checkpoint freshness during
+bootstrap, not a recovery authorization workflow.
