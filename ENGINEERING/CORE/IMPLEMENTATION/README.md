@@ -1596,3 +1596,49 @@ rollback controls. A PostgreSQL database is not automatically WORM storage;
 administrators able to rewrite or restore its data remain inside the trust
 boundary. Keep the witness signing key outside this database and independently
 protect the database's backup and administrative plane.
+
+### Runtime Recovery Enforcement integration boundary (audit finding)
+
+The current RuntimeBuilder enforces external audit-checkpoint verification and,
+when configured, TSA freshness during Runtime construction/activation. It does
+not itself execute recovery operations. The Independent Witness Service
+currently exposes bundle attestation, Dual-Control authorization consumption,
+and tamper-evident recovery-authorization audit APIs, but inspection of the
+RuntimeBuilder and protected Runtime facade contracts found no existing
+recovery-specific execution hook that composes those checks.
+
+Do not attach recovery authorization to the ordinary agent `execute()`
+dispatch: that would conflate agent task execution with privileged state
+restoration. The next integration must introduce or reuse a narrowly scoped
+recovery operation boundary, and its caller must not be able to bypass the
+gate by invoking the underlying restore implementation directly.
+
+Required recovery gate order:
+
+1. Validate the recovery bundle schema and compute its canonical SHA-256.
+2. Verify the exact bundle's two distinct Dual-Control approvals and consume
+   the authorization exactly once.
+3. Verify the Independent Witness attestation signature, nonce/challenge,
+   key identity/version, bundle digest, and checkpoint sequence.
+4. Verify the signed external audit checkpoint against the local append-only
+   recovery authorization audit; reject rollback, divergence, or equivocation.
+5. Verify checkpoint-bound TSA freshness against the configured trust-root
+   chain and remote nonce replay store.
+6. Only then invoke the recovery executor with the exact verified bundle.
+   Any missing dependency, verification error, stale evidence, or failed
+   audit append must prevent the executor from being called.
+
+The authorization consumption/audit transaction and the restore side effect
+cannot be treated as one atomic database transaction. The integration must
+therefore define a durable recovery state machine (for example,
+`AUTHORIZED -> EXECUTION_STARTED -> EXECUTED`, with an explicit
+`FAILED/REQUIRES_RECONCILIATION` outcome), idempotency key, and crash-recovery
+semantics before enabling production restores. A process crash after
+authorization consumption but before restore completion must never silently
+re-enable the same authorization or leave the caller believing the restore
+completed.
+
+This is an architecture boundary and implementation gap, not a claim that
+Runtime Recovery Enforcement is already active. The next code milestone is to
+implement the recovery-only executor facade and its fail-closed state machine,
+then test bypass attempts, replay, crash windows, and end-to-end restore gating.
