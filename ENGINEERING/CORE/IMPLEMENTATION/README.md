@@ -1443,3 +1443,32 @@ restoration from an untrusted backup. It also does not implement a trust-root
 rotation protocol. Trust-root rotation remains a separate future milestone
 requiring a cross-signed root-transition record and explicit out-of-band trust
 bootstrap.
+
+
+### Cross-signed Runtime trust-root continuity
+
+`runtime_trust_root_chain.py` introduces a small trust-root transition primitive
+anchored to a deployment-pinned bootstrap Ed25519 public key. A transition
+requires both (1) a signature by the currently trusted old root authorizing the
+canonical transition payload and (2) a signature by the proposed new root,
+proving possession of its private key. Each transition binds the SHA-256 digest
+of its predecessor root, a contiguous sequence number, and monotonic effective
+and recorded timestamps. The chain verifies every historical transition from
+the bootstrap root before returning the current root.
+
+The local SQLite transition ledger uses UPDATE/DELETE triggers and verifies
+canonical row-to-payload equality, both signatures, predecessor linkage,
+sequence continuity, transition digests, and SQLite quick_check. Existing
+databases with missing immutability triggers are not silently repaired; the
+integrity gate fails closed. Tests cover successful single and multiple
+rotations, wrong old-root signature, missing new-root proof-of-possession,
+stale predecessor, sequence gap, non-monotonic timestamps, trigger removal,
+and row tampering after simulated trigger bypass.
+
+This component is a trust-chain primitive, not yet a migration of the existing
+AuditSigningKeyRegistry or TimestampAuthorityKeyRegistry to transition-based
+root resolution. Those registries still accept their configured root public
+key directly. Production rollout must pin the bootstrap root out of band,
+distribute transition records through independently controlled storage, and
+explicitly integrate verified current-root resolution into each registry.
+The local SQLite copy is not itself an independent trust anchor or backup.
