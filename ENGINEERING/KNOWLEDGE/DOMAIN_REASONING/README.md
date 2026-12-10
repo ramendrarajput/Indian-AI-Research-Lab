@@ -304,3 +304,12 @@ Schema version 3 adds `scientific_revalidation_integrity_checkpoints`. A trusted
 Checkpoint creation requires the distinct SAEL action `scientific_validation.revalidation.queue.checkpoint`; verification uses the existing queue-read authorization. Configure a narrow policy for the checkpoint action. These checkpoints are tamper-evident within the retained SQLite database, not an independent trust anchor: an operator able to replace the entire database or remove its triggers can rewrite both journal and checkpoints. Production deployments should export checkpoint digests to separately administered append-only storage or a signing service.
 
 Tests cover checkpoint creation, verification after later appends, immutable-row enforcement, and refusal to checkpoint empty or corrupted journals.
+
+
+## External integrity checkpoint anchoring
+
+The queue can export verified local checkpoints to a separately administered append-only store through adapter callbacks. `publish_external_integrity_anchor(job_id=..., anchor_writer=...)` requires the SAEL action `scientific_validation.revalidation.queue.anchor.publish`, verifies/creates the local checkpoint, emits a deterministic versioned record and validates the store receipt's anchor ID and SHA-256 digest. The adapter is responsible for durable append-only retention and authenticated transport. `verify_external_integrity_anchor(job_id=..., event_sequence=..., anchor_reader=...)` requires `scientific_validation.revalidation.queue.anchor.verify`, retrieves the remote record by deterministic key, checks its self-digest, and compares it byte-for-byte at the canonical data level with the local checkpoint.
+
+This is an integration boundary, not a built-in cloud service or digital-signature implementation. A production adapter must use a separately administered WORM/append-only store or signing service, protect credentials outside this repository, and return authenticated receipts. SHA-256 detects record alteration but does not prove who published it; for public-key authenticity, deploy a signing adapter (e.g. KMS/HSM-backed Ed25519) and verify its signature in the adapter before treating the remote receipt as trusted. Configure narrow SAEL policies for the publish and verify actions.
+
+Tests cover publish/verify round trip, missing remote anchors, remote tampering, and invalid writer receipts.
