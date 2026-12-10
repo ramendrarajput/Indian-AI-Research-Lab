@@ -69,13 +69,13 @@ class SQLiteScientificRevalidationQueue:
                     schema_version INTEGER NOT NULL CHECK (schema_version >= 0)
                 );
             """)
+            # Serialize schema upgrades. DDL, hash backfill, and version advancement
+            # commit together so an interrupted migration can safely be retried.
+            connection.execute("BEGIN IMMEDIATE")
             connection.execute(
                 "INSERT OR IGNORE INTO scientific_revalidation_schema_metadata "
                 "(singleton_id, schema_version) VALUES (1, 0)"
             )
-            # Serialize schema upgrades. DDL, hash backfill, and version advancement
-            # commit together so an interrupted migration can safely be retried.
-            connection.execute("BEGIN IMMEDIATE")
             version_row = connection.execute(
                 "SELECT schema_version FROM scientific_revalidation_schema_metadata "
                 "WHERE singleton_id=1"
