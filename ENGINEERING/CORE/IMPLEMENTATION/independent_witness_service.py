@@ -256,9 +256,20 @@ class IndependentWitnessService:
                     )),
                     started_at INTEGER NOT NULL,
                     updated_at INTEGER NOT NULL,
-                    result_digest TEXT
+                    result_digest TEXT,
+                    reconciliation_reason TEXT
                 )
             """)
+            execution_columns = {
+                row[1] for row in db.execute(
+                    "PRAGMA table_info(recovery_execution_states)"
+                ).fetchall()
+            }
+            if "reconciliation_reason" not in execution_columns:
+                db.execute(
+                    "ALTER TABLE recovery_execution_states "
+                    "ADD COLUMN reconciliation_reason TEXT"
+                )
 
 
     def public_key_bytes(self) -> bytes:
@@ -543,9 +554,9 @@ class IndependentWitnessService:
                 raise PermissionError("Only a started recovery can require reconciliation.")
             db.execute(
                 """UPDATE recovery_execution_states
-                   SET state='REQUIRES_RECONCILIATION',updated_at=?
+                   SET state='REQUIRES_RECONCILIATION',updated_at=?,reconciliation_reason=?
                    WHERE authorization_id=? AND state='EXECUTION_STARTED'""",
-                (now, authorization_id),
+                (now, reason.strip(), authorization_id),
             )
         return {
             "authorization_id": authorization_id, "bundle_sha256": row[0],
@@ -557,7 +568,8 @@ class IndependentWitnessService:
         """Read durable recovery execution state for crash reconciliation."""
         with sqlite3.connect(self.database, timeout=10.0) as db:
             row = db.execute(
-                """SELECT bundle_sha256,idempotency_key,state,started_at,updated_at,result_digest
+                """SELECT bundle_sha256,idempotency_key,state,started_at,updated_at,
+                          result_digest,reconciliation_reason
                    FROM recovery_execution_states WHERE authorization_id=?""",
                 (authorization_id,),
             ).fetchone()
@@ -567,6 +579,7 @@ class IndependentWitnessService:
             "authorization_id": authorization_id, "bundle_sha256": row[0],
             "idempotency_key": row[1], "state": row[2], "started_at": row[3],
             "updated_at": row[4], "result_digest": row[5],
+            "reconciliation_reason": row[6],
         }
 
     def verify_recovery_authorization_audit(self) -> dict:
