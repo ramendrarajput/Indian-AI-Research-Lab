@@ -35,12 +35,11 @@ class TsaBindingTests(unittest.TestCase):
             self.record, sort_keys=True, separators=(",", ":"),
         ).encode()).hexdigest()
         self.record["record_sha256"] = digest
-        unsigned = {**self.record, "signature_algorithm": "Ed25519", "key_id": "signer-1"}
         self.record.update({
             "signature_algorithm": "Ed25519",
             "key_id": "signer-1",
             "signature": base64.b64encode(self.private.sign(json.dumps(
-                unsigned, sort_keys=True, separators=(",", ":"),
+                self.record, sort_keys=True, separators=(",", ":"),
             ).encode())).decode(),
         })
 
