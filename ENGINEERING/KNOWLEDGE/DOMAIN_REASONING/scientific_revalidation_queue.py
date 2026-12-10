@@ -59,6 +59,7 @@ class SQLiteScientificRevalidationQueue:
                     created_at TEXT NOT NULL,
                     previous_event_hash TEXT,
                     event_hash TEXT,
+                    lease_generation INTEGER NOT NULL DEFAULT 0,
                     FOREIGN KEY(job_id) REFERENCES scientific_revalidation_jobs(job_id)
                 );
             """)
@@ -73,6 +74,10 @@ class SQLiteScientificRevalidationQueue:
                 connection.execute(
                     "ALTER TABLE scientific_revalidation_job_events ADD COLUMN event_hash TEXT"
                 )
+            if "lease_generation" not in event_columns:
+                connection.execute(
+                    "ALTER TABLE scientific_revalidation_job_events ADD COLUMN lease_generation INTEGER NOT NULL DEFAULT 0"
+                )
             self._backfill_event_hashes(connection)
 
     @staticmethod
@@ -81,7 +86,7 @@ class SQLiteScientificRevalidationQueue:
             key: event[key] for key in (
                 "sequence", "job_id", "event_type", "previous_status",
                 "new_status", "principal_id", "authorization_reason",
-                "created_at", "previous_event_hash",
+                "created_at", "previous_event_hash", "lease_generation",
             )
         }
         canonical = json.dumps(
@@ -130,7 +135,7 @@ class SQLiteScientificRevalidationQueue:
     def append_event(cls, connection, *, job_id: str, event_type: str,
                      previous_status: str | None, new_status: str,
                      principal_id: str, authorization_reason: str,
-                     created_at: str) -> None:
+                     created_at: str, lease_generation: int = 0) -> None:
         integrity = cls._verify_event_chain_in_connection(connection, job_id=job_id)
         if not integrity["valid"]:
             raise RuntimeError(
@@ -145,10 +150,10 @@ class SQLiteScientificRevalidationQueue:
         cursor = connection.execute(
             """INSERT INTO scientific_revalidation_job_events
             (job_id,event_type,previous_status,new_status,principal_id,authorization_reason,
-             created_at,previous_event_hash,event_hash)
-            VALUES (?,?,?,?,?,?,?,?,?)""",
+             created_at,previous_event_hash,event_hash,lease_generation)
+            VALUES (?,?,?,?,?,?,?,?,?,?)""",
             (job_id,event_type,previous_status,new_status,principal_id,
-             authorization_reason,created_at,previous_hash,"pending"),
+             authorization_reason,created_at,previous_hash,"pending",lease_generation),
         )
         sequence = cursor.lastrowid
         event = {
@@ -156,6 +161,7 @@ class SQLiteScientificRevalidationQueue:
             "previous_status": previous_status, "new_status": new_status,
             "principal_id": principal_id, "authorization_reason": authorization_reason,
             "created_at": created_at, "previous_event_hash": previous_hash,
+            "lease_generation": lease_generation,
         }
         digest = cls._event_digest(event)
         connection.execute(
