@@ -246,6 +246,19 @@ class IndependentWitnessService:
                     event_hash TEXT NOT NULL UNIQUE
                 )
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS recovery_execution_states (
+                    authorization_id TEXT PRIMARY KEY,
+                    bundle_sha256 TEXT NOT NULL,
+                    idempotency_key TEXT NOT NULL UNIQUE,
+                    state TEXT NOT NULL CHECK(state IN (
+                        'EXECUTION_STARTED', 'EXECUTED', 'REQUIRES_RECONCILIATION'
+                    )),
+                    started_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    result_digest TEXT
+                )
+            """)
 
 
     def public_key_bytes(self) -> bytes:
@@ -432,6 +445,129 @@ class IndependentWitnessService:
             raise PermissionError("Recovery authorization has already been consumed.") from error
         return {**verified, "authorization_id": authorization_id,
                 "consumed_at": now, "consumed": True}
+
+    def begin_recovery_execution(
+        self, *, authorization_id: str, bundle: dict,
+        idempotency_key: str, now: int,
+    ) -> dict:
+        """Durably move a consumed authorization into EXECUTION_STARTED exactly once.
+
+        This method deliberately does not execute the restore operation. A caller
+        must complete all witness, external-checkpoint and TSA gates before calling
+        it, then invoke the executor only after this transaction commits.
+        """
+        if (not isinstance(authorization_id, str) or not authorization_id.strip()
+                or authorization_id != authorization_id.strip()):
+            raise ValueError("Recovery authorization_id is invalid.")
+        if (not isinstance(idempotency_key, str) or not idempotency_key.strip()
+                or idempotency_key != idempotency_key.strip()
+                or len(idempotency_key) > 256):
+            raise ValueError("Recovery execution idempotency_key is invalid.")
+        if isinstance(now, bool) or not isinstance(now, int):
+            raise ValueError("Recovery execution timestamp is invalid.")
+        if not isinstance(bundle, dict):
+            raise ValueError("Recovery execution bundle must be an object.")
+        digest = _bundle_digest(bundle)
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            consumed = db.execute(
+                "SELECT bundle_sha256 FROM consumed_recovery_authorizations "
+                "WHERE authorization_id=?", (authorization_id,),
+            ).fetchone()
+            if consumed is None or consumed[0] != digest:
+                raise PermissionError(
+                    "Recovery execution requires a consumed authorization for this exact bundle."
+                )
+            db.execute(
+                """INSERT INTO recovery_execution_states
+                   (authorization_id,bundle_sha256,idempotency_key,state,started_at,updated_at)
+                   VALUES(?,?,?,'EXECUTION_STARTED',?,?)""",
+                (authorization_id, digest, idempotency_key, now, now),
+            )
+        return {
+            "authorization_id": authorization_id, "bundle_sha256": digest,
+            "idempotency_key": idempotency_key, "state": "EXECUTION_STARTED",
+            "started_at": now, "updated_at": now,
+        }
+
+    def complete_recovery_execution(
+        self, *, authorization_id: str, bundle: dict,
+        result_digest: str, now: int,
+    ) -> dict:
+        """Mark a started restore complete; never create or restart execution."""
+        if isinstance(now, bool) or not isinstance(now, int):
+            raise ValueError("Recovery execution timestamp is invalid.")
+        if (not isinstance(result_digest, str) or len(result_digest) != 64
+                or any(ch not in "0123456789abcdef" for ch in result_digest)):
+            raise ValueError("Recovery execution result digest is invalid.")
+        digest = _bundle_digest(bundle)
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT bundle_sha256,state FROM recovery_execution_states "
+                "WHERE authorization_id=?", (authorization_id,),
+            ).fetchone()
+            if row is None or row[0] != digest:
+                raise PermissionError("No matching started recovery execution exists.")
+            if row[1] != "EXECUTION_STARTED":
+                raise PermissionError("Recovery execution is not in EXECUTION_STARTED state.")
+            changed = db.execute(
+                """UPDATE recovery_execution_states
+                   SET state='EXECUTED',updated_at=?,result_digest=?
+                   WHERE authorization_id=? AND state='EXECUTION_STARTED'""",
+                (now, result_digest, authorization_id),
+            ).rowcount
+            if changed != 1:
+                raise PermissionError("Recovery execution state changed concurrently.")
+        return {
+            "authorization_id": authorization_id, "bundle_sha256": digest,
+            "state": "EXECUTED", "updated_at": now,
+            "result_digest": result_digest,
+        }
+
+    def require_recovery_reconciliation(
+        self, *, authorization_id: str, reason: str, now: int,
+    ) -> dict:
+        """Quarantine an interrupted/uncertain restore; it cannot be retried in place."""
+        if not isinstance(reason, str) or not reason.strip() or len(reason) > 1024:
+            raise ValueError("Recovery reconciliation reason is invalid.")
+        if isinstance(now, bool) or not isinstance(now, int):
+            raise ValueError("Recovery execution timestamp is invalid.")
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT bundle_sha256,state FROM recovery_execution_states "
+                "WHERE authorization_id=?", (authorization_id,),
+            ).fetchone()
+            if row is None or row[1] != "EXECUTION_STARTED":
+                raise PermissionError("Only a started recovery can require reconciliation.")
+            db.execute(
+                """UPDATE recovery_execution_states
+                   SET state='REQUIRES_RECONCILIATION',updated_at=?
+                   WHERE authorization_id=? AND state='EXECUTION_STARTED'""",
+                (now, authorization_id),
+            )
+        return {
+            "authorization_id": authorization_id, "bundle_sha256": row[0],
+            "state": "REQUIRES_RECONCILIATION", "updated_at": now,
+            "reason": reason,
+        }
+
+    def get_recovery_execution_state(self, *, authorization_id: str) -> dict | None:
+        """Read durable recovery execution state for crash reconciliation."""
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            row = db.execute(
+                """SELECT bundle_sha256,idempotency_key,state,started_at,updated_at,result_digest
+                   FROM recovery_execution_states WHERE authorization_id=?""",
+                (authorization_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "authorization_id": authorization_id, "bundle_sha256": row[0],
+            "idempotency_key": row[1], "state": row[2], "started_at": row[3],
+            "updated_at": row[4], "result_digest": row[5],
+        }
 
     def verify_recovery_authorization_audit(self) -> dict:
         """Verify the append-only hash chain for consumed recovery authorizations."""
