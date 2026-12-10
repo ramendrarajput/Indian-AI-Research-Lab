@@ -291,6 +291,55 @@ class TrustRootTransitionChain:
             "current_root_public_key": current, "generated_at": generated_at,
         }
 
+
+    @staticmethod
+    def verify_witnessed_recovery_bundle(
+        bundle: dict, *, pinned_bootstrap_root: bytes,
+        witness_public_key: bytes, witness_record: dict,
+        expected_min_sequence: int = 0,
+    ) -> dict:
+        """Verify a recovery bundle plus an independently signed anti-rollback witness.
+
+        The witness key must be provisioned outside the registry being recovered.
+        The witness record binds the exact canonical bundle digest and sequence.
+        """
+        _raw_key(witness_public_key)
+        verified = TrustRootTransitionChain.verify_recovery_bundle(
+            bundle, pinned_bootstrap_root=pinned_bootstrap_root,
+            expected_min_sequence=expected_min_sequence,
+        )
+        if not isinstance(witness_record, dict):
+            raise ValueError("Independent witness record is invalid.")
+        try:
+            sequence = witness_record["sequence"]
+            witnessed_at = witness_record["witnessed_at"]
+            bundle_sha256 = witness_record["bundle_sha256"]
+            signature = base64.b64decode(witness_record["signature"], validate=True)
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError("Independent witness record encoding is invalid.") from error
+        if (isinstance(sequence, bool) or not isinstance(sequence, int)
+                or isinstance(witnessed_at, bool) or not isinstance(witnessed_at, int)
+                or sequence != verified["sequence"]
+                or sequence < expected_min_sequence
+                or witnessed_at < verified["generated_at"]):
+            raise ValueError("Independent witness sequence or timestamp is invalid.")
+        canonical_bundle = json.dumps(
+            bundle, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")
+        calculated_digest = hashlib.sha256(canonical_bundle).hexdigest()
+        if bundle_sha256 != calculated_digest:
+            raise ValueError("Independent witness does not bind this recovery bundle.")
+        witness_payload = json.dumps({
+            "schema_version": 1, "bundle_sha256": calculated_digest,
+            "sequence": sequence, "witnessed_at": witnessed_at,
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        try:
+            _raw_key(witness_public_key).verify(signature, witness_payload)
+        except (InvalidSignature, TypeError, ValueError) as error:
+            raise ValueError("Independent recovery witness signature is invalid.") from error
+        return {**verified, "witnessed": True, "witnessed_at": witnessed_at,
+                "bundle_sha256": calculated_digest}
+
     def verify_integrity(self) -> None:
         with sqlite3.connect(self._database) as connection:
             self._verify_connection(connection)
