@@ -57,6 +57,8 @@ class TestScientificRevalidationQueue(unittest.TestCase):
         result = self.queue.enqueue_plan(self.plan(), idempotency_key="checkpoint-basic")
         job_id = result["jobs"][0]["job_id"]
         first = self.queue.create_integrity_checkpoint(job_id=job_id)
+        repeated = self.queue.create_integrity_checkpoint(job_id=job_id)
+        self.assertEqual(first, repeated)
         self.assertEqual(first["event_sequence"], 1)
         verified = self.queue.verify_integrity_checkpoints(job_id=job_id)
         self.assertTrue(verified["valid"])
