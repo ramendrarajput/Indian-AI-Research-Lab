@@ -181,5 +181,28 @@ class AuditSigningKeyRegistryTests(unittest.TestCase):
         self.registry.verify_integrity()
 
 
+    def test_reopen_does_not_repair_missing_immutability_trigger(self):
+        import sqlite3
+        record = self.record(1, "REGISTER", self.signing)
+        self.registry.register_key(
+            record=record, root_signature=self.root.sign(record.canonical_bytes()),
+        )
+        with sqlite3.connect(self.registry._database) as connection:
+            connection.execute("DROP TRIGGER audit_signing_key_events_no_update")
+        reopened = AuditSigningKeyRegistry(
+            database=self.registry._database,
+            root_public_key=raw_public(self.root),
+            clock=lambda: self.now,
+        )
+        with self.assertRaisesRegex(RuntimeError, "immutability triggers are missing"):
+            reopened.verify_integrity()
+        with sqlite3.connect(self.registry._database) as connection:
+            triggers = {row[0] for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='trigger'"
+            )}
+        self.assertNotIn("audit_signing_key_events_no_update", triggers)
+
+
+
 if __name__ == "__main__":
     unittest.main()
