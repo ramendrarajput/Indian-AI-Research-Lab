@@ -250,7 +250,7 @@ class RuntimeBuilder:
             raise TypeError("tsa_key_registry must implement verify_integrity().")
         if getattr(audit_key_registry, "trust_root_chain", None) is not trust_root_chain:
             raise ValueError("Audit registry is not bound to the Runtime trust-root chain.")
-        tsa_chain = getattr(tsa_key_registry, "_trust_root_chain", None)
+        tsa_chain = getattr(tsa_key_registry, "trust_root_chain", None)
         if tsa_chain is not trust_root_chain:
             raise ValueError("TSA registry is not bound to the Runtime trust-root chain.")
         trust_root_chain.verify_integrity()
