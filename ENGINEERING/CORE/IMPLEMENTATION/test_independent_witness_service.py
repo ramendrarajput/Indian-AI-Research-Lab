@@ -67,5 +67,29 @@ class IndependentWitnessServiceTests(unittest.TestCase):
             self.service.attest_bundle(bundle=self.bundle, nonce=challenge["nonce"], now=102)
 
 
+    def test_rejects_same_sequence_with_different_bundle(self):
+        first = self.service.issue_challenge(now=100)
+        self.service.attest_bundle(bundle=self.bundle, nonce=first["nonce"], now=101)
+        conflicting = {"checkpoint": {"sequence": 4, "current_root_sha256": "b" * 64}}
+        second = self.service.issue_challenge(now=102)
+        with self.assertRaisesRegex(ValueError, "equivocation"):
+            self.service.attest_bundle(bundle=conflicting, nonce=second["nonce"], now=103)
+
+    def test_rejects_witness_timestamp_rollback(self):
+        first = self.service.issue_challenge(now=100)
+        self.service.attest_bundle(bundle=self.bundle, nonce=first["nonce"], now=110)
+        second = self.service.issue_challenge(now=111)
+        with self.assertRaisesRegex(ValueError, "timestamp rollback"):
+            self.service.attest_bundle(bundle=self.bundle, nonce=second["nonce"], now=109)
+
+    def test_rejects_lower_sequence_checkpoint(self):
+        first = self.service.issue_challenge(now=100)
+        self.service.attest_bundle(bundle=self.bundle, nonce=first["nonce"], now=101)
+        older = {"checkpoint": {"sequence": 3, "current_root_sha256": "c" * 64}}
+        second = self.service.issue_challenge(now=102)
+        with self.assertRaisesRegex(ValueError, "sequence rollback"):
+            self.service.attest_bundle(bundle=older, nonce=second["nonce"], now=103)
+
+
 if __name__ == "__main__":
     unittest.main()
