@@ -163,5 +163,76 @@ class IndependentWitnessServiceTests(unittest.TestCase):
             )
 
 
+    def test_dual_control_accepts_two_distinct_valid_authorities(self):
+        bundle = self.bundle
+        digest = __import__("hashlib").sha256(
+            json.dumps(bundle, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        authorization = {"expires_at": 500, "approvals": [
+            {"authority_id": "security", "bundle_sha256": digest, "sequence": 4,
+             "approved_at": 200, "expires_at": 500, "signature": "sig-a"},
+            {"authority_id": "recovery", "bundle_sha256": digest, "sequence": 4,
+             "approved_at": 201, "expires_at": 500, "signature": "sig-b"},
+        ]}
+        result = IndependentWitnessService.verify_dual_control_recovery_authorization(
+            authorization=authorization, bundle=bundle,
+            approval_verifier=lambda approval: approval["signature"] in {"sig-a", "sig-b"},
+            now=250,
+        )
+        self.assertTrue(result["authorized"])
+        self.assertEqual(result["authorities"], ["recovery", "security"])
+
+    def test_dual_control_rejects_duplicate_authority(self):
+        bundle = self.bundle
+        digest = __import__("hashlib").sha256(
+            json.dumps(bundle, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        approval = {"authority_id": "same", "bundle_sha256": digest, "sequence": 4,
+                    "approved_at": 200, "expires_at": 500, "signature": "sig"}
+        with self.assertRaisesRegex(ValueError, "distinct authorities"):
+            IndependentWitnessService.verify_dual_control_recovery_authorization(
+                authorization={"expires_at": 500, "approvals": [approval, dict(approval)]},
+                bundle=bundle, approval_verifier=lambda item: True, now=250,
+            )
+
+    def test_dual_control_rejects_approval_for_different_bundle(self):
+        approval = {"authority_id": "security", "bundle_sha256": "f" * 64,
+                    "sequence": 4, "approved_at": 200, "expires_at": 500, "signature": "sig"}
+        second = dict(approval, authority_id="recovery")
+        with self.assertRaisesRegex(ValueError, "does not bind"):
+            IndependentWitnessService.verify_dual_control_recovery_authorization(
+                authorization={"expires_at": 500, "approvals": [approval, second]},
+                bundle=self.bundle, approval_verifier=lambda item: True, now=250,
+            )
+
+    def test_dual_control_rejects_expired_authorization(self):
+        bundle = self.bundle
+        digest = __import__("hashlib").sha256(
+            json.dumps(bundle, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        approvals = [{"authority_id": name, "bundle_sha256": digest, "sequence": 4,
+                      "approved_at": 200, "expires_at": 220, "signature": "sig"}
+                     for name in ("security", "recovery")]
+        with self.assertRaisesRegex(ValueError, "expired"):
+            IndependentWitnessService.verify_dual_control_recovery_authorization(
+                authorization={"expires_at": 220, "approvals": approvals},
+                bundle=bundle, approval_verifier=lambda item: True, now=250,
+            )
+
+    def test_dual_control_fails_closed_on_invalid_signature(self):
+        bundle = self.bundle
+        digest = __import__("hashlib").sha256(
+            json.dumps(bundle, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        approvals = [{"authority_id": name, "bundle_sha256": digest, "sequence": 4,
+                      "approved_at": 200, "expires_at": 500, "signature": "bad"}
+                     for name in ("security", "recovery")]
+        with self.assertRaisesRegex(ValueError, "signature is invalid"):
+            IndependentWitnessService.verify_dual_control_recovery_authorization(
+                authorization={"expires_at": 500, "approvals": approvals},
+                bundle=bundle, approval_verifier=lambda item: False, now=250,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
