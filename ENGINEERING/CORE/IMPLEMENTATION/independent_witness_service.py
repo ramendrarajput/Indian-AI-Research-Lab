@@ -72,6 +72,10 @@ class SQLiteExternalCheckpointStore:
                     if head_hash != old_hash:
                         raise ValueError("External checkpoint equivocation detected.")
                     return encoded == old_json
+                if head_hash == old_hash:
+                    raise ValueError(
+                        "External checkpoint sequence advanced without a new audit head."
+                    )
             db.execute("""
                 INSERT INTO external_audit_checkpoints
                     (singleton,event_count,head_hash,checkpoint_json)
