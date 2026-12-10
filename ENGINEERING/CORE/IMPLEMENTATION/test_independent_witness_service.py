@@ -631,6 +631,20 @@ class RecoveryExecutionStateMachineTests(unittest.TestCase):
                 idempotency_key="idem-1", now=101,
             )
 
+    def test_execution_start_rejects_expired_consumed_authorization(self):
+        self._consume()
+        with sqlite3.connect(self.service.database) as db:
+            db.execute(
+                "UPDATE consumed_recovery_authorizations SET expires_at=? "
+                "WHERE authorization_id=?",
+                (100, "recovery-auth-1"),
+            )
+        with self.assertRaisesRegex(PermissionError, "has expired"):
+            self.service.begin_recovery_execution(
+                authorization_id="recovery-auth-1", bundle=self.bundle,
+                idempotency_key="expired-idem", now=101,
+            )
+
     def test_execution_started_then_completed_is_durable(self):
         self._consume()
         started = self.service.begin_recovery_execution(
