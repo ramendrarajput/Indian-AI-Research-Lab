@@ -1,0 +1,132 @@
+"""SQLite-backed core for an independent BRAHMA recovery witness service.
+
+This module is transport-agnostic. Deploy behind an authenticated service boundary;
+keep the Ed25519 private key outside the recovery database (prefer HSM/KMS custody).
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import secrets
+import sqlite3
+import time
+from pathlib import Path
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+
+def _canonical(value: dict) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def _bundle_digest(bundle: dict) -> str:
+    if not isinstance(bundle, dict):
+        raise ValueError("Recovery bundle must be an object.")
+    return hashlib.sha256(_canonical(bundle)).hexdigest()
+
+
+class IndependentWitnessService:
+    """Issues one-time challenges and signs monotonic recovery checkpoints."""
+
+    def __init__(self, *, database: str | Path, key_id: str,
+                 signing_key: Ed25519PrivateKey, challenge_ttl_seconds: int = 120):
+        if not isinstance(key_id, str) or not key_id or len(key_id) > 128:
+            raise ValueError("Witness key id is invalid.")
+        if (isinstance(challenge_ttl_seconds, bool)
+                or not isinstance(challenge_ttl_seconds, int)
+                or not 1 <= challenge_ttl_seconds <= 3600):
+            raise ValueError("Challenge TTL must be between 1 and 3600 seconds.")
+        self.database = str(database)
+        self.key_id = key_id
+        self.signing_key = signing_key
+        self.challenge_ttl_seconds = challenge_ttl_seconds
+        Path(self.database).parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self.database) as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS witness_challenges (
+                    nonce TEXT PRIMARY KEY, issued_at INTEGER NOT NULL,
+                    expires_at INTEGER NOT NULL, consumed_at INTEGER
+                )
+            """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS witness_checkpoints (
+                    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                    root_sequence INTEGER NOT NULL, bundle_sha256 TEXT NOT NULL,
+                    witnessed_at INTEGER NOT NULL
+                )
+            """)
+
+    def public_key_bytes(self) -> bytes:
+        return self.signing_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+
+    def issue_challenge(self, *, now: int | None = None) -> dict:
+        issued_at = int(time.time()) if now is None else now
+        if isinstance(issued_at, bool) or not isinstance(issued_at, int):
+            raise ValueError("Challenge issue time must be an integer.")
+        nonce = secrets.token_urlsafe(32)
+        expires_at = issued_at + self.challenge_ttl_seconds
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                "INSERT INTO witness_challenges(nonce,issued_at,expires_at) VALUES(?,?,?)",
+                (nonce, issued_at, expires_at),
+            )
+        return {"nonce": nonce, "issued_at": issued_at, "expires_at": expires_at}
+
+    def attest_bundle(self, *, bundle: dict, nonce: str,
+                      now: int | None = None) -> dict:
+        witnessed_at = int(time.time()) if now is None else now
+        if isinstance(witnessed_at, bool) or not isinstance(witnessed_at, int):
+            raise ValueError("Witness timestamp must be an integer.")
+        digest = _bundle_digest(bundle)
+        try:
+            root_sequence = bundle["checkpoint"]["sequence"]
+        except (KeyError, TypeError) as error:
+            raise ValueError("Recovery bundle checkpoint is missing.") from error
+        if (isinstance(root_sequence, bool) or not isinstance(root_sequence, int)
+                or root_sequence < 0):
+            raise ValueError("Recovery bundle sequence is invalid.")
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            challenge = db.execute(
+                "SELECT issued_at,expires_at,consumed_at FROM witness_challenges WHERE nonce=?",
+                (nonce,),
+            ).fetchone()
+            if challenge is None:
+                raise ValueError("Witness challenge is unknown.")
+            issued_at, expires_at, consumed_at = challenge
+            if consumed_at is not None:
+                raise ValueError("Witness challenge has already been consumed.")
+            if witnessed_at < issued_at or witnessed_at > expires_at:
+                raise ValueError("Witness challenge has expired or timestamp is invalid.")
+            previous = db.execute(
+                "SELECT root_sequence FROM witness_checkpoints WHERE singleton=1"
+            ).fetchone()
+            if previous is not None and root_sequence < previous[0]:
+                raise ValueError("Recovery checkpoint sequence rollback detected.")
+            db.execute(
+                "UPDATE witness_challenges SET consumed_at=? WHERE nonce=? AND consumed_at IS NULL",
+                (witnessed_at, nonce),
+            )
+            payload = {
+                "schema_version": 1, "bundle_sha256": digest,
+                "sequence": root_sequence, "witnessed_at": witnessed_at,
+                "nonce": nonce,
+            }
+            signature = self.signing_key.sign(_canonical(payload))
+            db.execute("""
+                INSERT INTO witness_checkpoints(singleton,root_sequence,bundle_sha256,witnessed_at)
+                VALUES(1,?,?,?)
+                ON CONFLICT(singleton) DO UPDATE SET
+                    root_sequence=excluded.root_sequence,
+                    bundle_sha256=excluded.bundle_sha256,
+                    witnessed_at=excluded.witnessed_at
+            """, (root_sequence, digest, witnessed_at))
+        return {
+            **payload, "key_id": self.key_id,
+            "signature": base64.b64encode(signature).decode("ascii"),
+        }
