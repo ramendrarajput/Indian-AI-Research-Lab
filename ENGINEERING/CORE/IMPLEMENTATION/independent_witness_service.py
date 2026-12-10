@@ -1041,3 +1041,100 @@ class RecoveryIPCAuthenticator:
         except sqlite3.IntegrityError as error:
             raise PermissionError("Recovery IPC nonce replay detected.") from error
         return {"principal": principal, "payload": payload}
+
+
+class UnixRecoveryIPCServer:
+    """Bounded newline-JSON IPC server restricted by Linux peer UID.
+
+    Bind only to a private local socket path. This server deliberately fails
+    closed where SO_PEERCRED is unavailable; it is not a Windows transport.
+    """
+
+    def __init__(self, *, socket_path: str | Path,
+                 request_handler: ProtectedRecoveryIPCHandler,
+                 allowed_uids: set[int], max_request_bytes: int = 1_048_576):
+        import os
+        import socket
+        import socketserver
+        import stat
+        import struct
+
+        if not hasattr(socket, "SO_PEERCRED"):
+            raise RuntimeError("Unix recovery IPC requires Linux SO_PEERCRED support.")
+        if not isinstance(allowed_uids, set) or not allowed_uids:
+            raise ValueError("At least one explicitly allowed peer UID is required.")
+        if any(isinstance(uid, bool) or not isinstance(uid, int) or uid < 0 for uid in allowed_uids):
+            raise ValueError("Allowed peer UIDs must be non-negative integers.")
+        if isinstance(max_request_bytes, bool) or not isinstance(max_request_bytes, int) or max_request_bytes < 256:
+            raise ValueError("max_request_bytes must be an integer of at least 256.")
+        if not callable(getattr(request_handler, "handle", None)):
+            raise TypeError("request_handler must support handle().")
+        self.socket_path = str(socket_path)
+        self._request_handler = request_handler
+        self._allowed_uids = frozenset(allowed_uids)
+        self._max_request_bytes = max_request_bytes
+        parent = os.path.dirname(os.path.abspath(self.socket_path))
+        os.makedirs(parent, mode=0o700, exist_ok=True)
+        if os.path.lexists(self.socket_path):
+            mode = os.lstat(self.socket_path).st_mode
+            if not stat.S_ISSOCK(mode):
+                raise RuntimeError("Refusing to replace a non-socket path.")
+            raise RuntimeError("Socket path already exists; remove stale socket explicitly.")
+        outer = self
+
+        class _Server(socketserver.ThreadingUnixStreamServer):
+            daemon_threads = True
+            allow_reuse_address = False
+            request_queue_size = 16
+
+        class _Handler(socketserver.StreamRequestHandler):
+            def handle(self):
+                peer = self.request.getsockopt(
+                    socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"),
+                )
+                _pid, uid, _gid = struct.unpack("3i", peer)
+                if uid not in outer._allowed_uids:
+                    self._write({"status": "rejected", "error": "peer UID is not authorized"})
+                    return
+                raw = self.rfile.readline(outer._max_request_bytes + 1)
+                if not raw or len(raw) > outer._max_request_bytes or not raw.endswith(b"\\n"):
+                    self._write({"status": "rejected", "error": "request frame is invalid or too large"})
+                    return
+                try:
+                    envelope = json.loads(raw.decode("utf-8"))
+                    result = outer._request_handler.handle(envelope, now=int(time.time()))
+                    self._write(result)
+                except (ValueError, TypeError, PermissionError, UnicodeDecodeError) as error:
+                    self._write({"status": "rejected", "error": str(error)[:256]})
+                except Exception:
+                    self._write({"status": "error", "error": "internal recovery IPC failure"})
+
+            def _write(self, value):
+                data = _canonical(value) + b"\\n"
+                self.wfile.write(data)
+                self.wfile.flush()
+
+        self._server = _Server(self.socket_path, _Handler)
+        try:
+            os.chmod(self.socket_path, 0o600)
+            mode = os.lstat(self.socket_path).st_mode
+            if not stat.S_ISSOCK(mode):
+                raise RuntimeError("Bound IPC path is not a Unix socket.")
+        except Exception:
+            self._server.server_close()
+            if os.path.lexists(self.socket_path) and stat.S_ISSOCK(os.lstat(self.socket_path).st_mode):
+                os.unlink(self.socket_path)
+            raise
+
+    def serve_forever(self, poll_interval: float = 0.25):
+        self._server.serve_forever(poll_interval=poll_interval)
+
+    def shutdown(self):
+        self._server.shutdown()
+
+    def server_close(self):
+        import os
+        import stat
+        self._server.server_close()
+        if os.path.lexists(self.socket_path) and stat.S_ISSOCK(os.lstat(self.socket_path).st_mode):
+            os.unlink(self.socket_path)
