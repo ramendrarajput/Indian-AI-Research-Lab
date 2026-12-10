@@ -63,7 +63,7 @@ class ScientificRevalidationExecutor:
         with self.queue._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             expired = db.execute(
-                "SELECT * FROM scientific_revalidation_jobs WHERE status='running' AND lease_expires_at <= ?",
+                "SELECT * FROM scientific_revalidation_jobs WHERE status='running' AND lease_expires_at <= ? ORDER BY priority, created_at, job_id",
                 (now_text,),
             ).fetchall()
             # Lease recovery is itself a privileged state transition. Authorize
