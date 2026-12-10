@@ -158,6 +158,29 @@ class TestScientificRevalidationQueue(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.queue.enqueue_plan(self.plan(), idempotency_key="")
 
+    def test_future_schema_version_is_rejected_without_downgrade(self):
+        database = Path(self.temp.name) / "future-schema.db"
+        with sqlite3.connect(database) as db:
+            db.execute("""
+                CREATE TABLE scientific_revalidation_schema_metadata (
+                    singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+                    schema_version INTEGER NOT NULL CHECK (schema_version >= 0)
+                )
+            """)
+            db.execute(
+                "INSERT INTO scientific_revalidation_schema_metadata VALUES (1, ?)",
+                (SQLiteScientificRevalidationQueue.SCHEMA_VERSION + 1,),
+            )
+        with self.assertRaisesRegex(RuntimeError, "newer than supported"):
+            SQLiteScientificRevalidationQueue(
+                database, principal_id="agent:migrator", authorizer=self.authorize
+            )
+        with sqlite3.connect(database) as db:
+            version = db.execute(
+                "SELECT schema_version FROM scientific_revalidation_schema_metadata"
+            ).fetchone()[0]
+        self.assertEqual(version, SQLiteScientificRevalidationQueue.SCHEMA_VERSION + 1)
+
     def test_legacy_hash_chain_survives_lease_generation_migration(self):
         database = Path(self.temp.name) / "legacy.db"
         job_id = "legacy-job-001"
@@ -223,6 +246,11 @@ class TestScientificRevalidationQueue(unittest.TestCase):
                 "PRAGMA table_info(scientific_revalidation_job_events)"
             )}
             self.assertIn("lease_generation", columns)
+            schema_version = db.execute(
+                "SELECT schema_version FROM scientific_revalidation_schema_metadata "
+                "WHERE singleton_id=1"
+            ).fetchone()[0]
+            self.assertEqual(schema_version, SQLiteScientificRevalidationQueue.SCHEMA_VERSION)
             row = db.execute(
                 "SELECT lease_generation,event_hash FROM scientific_revalidation_job_events"
             ).fetchone()
