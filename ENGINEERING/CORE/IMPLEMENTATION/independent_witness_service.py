@@ -1,0 +1,1140 @@
+"""SQLite-backed core for an independent BRAHMA recovery witness service.
+
+This module is transport-agnostic. Deploy behind an authenticated service boundary;
+keep the Ed25519 private key outside the recovery database (prefer HSM/KMS custody).
+"""
+from __future__ import annotations
+
+import base64
+from dataclasses import dataclass
+import hashlib
+import json
+import secrets
+import sqlite3
+import time
+from pathlib import Path
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+
+def _canonical(value: dict) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def _bundle_digest(bundle: dict) -> str:
+    if not isinstance(bundle, dict):
+        raise ValueError("Recovery bundle must be an object.")
+    return hashlib.sha256(_canonical(bundle)).hexdigest()
+
+
+class SQLiteExternalCheckpointStore:
+    """Reference CAS store for development or single-host deployments.
+
+    Use a separately administered database and filesystem from the witness
+    service database. This adapter is not a substitute for remote WORM storage
+    or independently protected backup/sequence custody.
+    """
+
+    def __init__(self, *, database: str | Path):
+        self.database = str(database)
+        Path(self.database).parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self.database) as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS external_audit_checkpoints (
+                    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                    event_count INTEGER NOT NULL,
+                    head_hash TEXT NOT NULL,
+                    checkpoint_json TEXT NOT NULL
+                )
+            """)
+
+    def put_if_newer(self, checkpoint: dict) -> bool:
+        if not isinstance(checkpoint, dict):
+            raise ValueError("External checkpoint must be an object.")
+        event_count = checkpoint.get("event_count")
+        head_hash = checkpoint.get("head_hash")
+        if (isinstance(event_count, bool) or not isinstance(event_count, int)
+                or event_count < 0 or not isinstance(head_hash, str)
+                or len(head_hash) != 64
+                or any(char not in "0123456789abcdef" for char in head_hash)):
+            raise ValueError("External checkpoint sequence or head hash is invalid.")
+        encoded = _canonical(checkpoint).decode("utf-8")
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            previous = db.execute(
+                "SELECT event_count,head_hash,checkpoint_json "
+                "FROM external_audit_checkpoints WHERE singleton=1"
+            ).fetchone()
+            if previous is not None:
+                old_count, old_hash, old_json = previous
+                if event_count < old_count:
+                    return False
+                if event_count == old_count:
+                    if head_hash != old_hash:
+                        raise ValueError("External checkpoint equivocation detected.")
+                    return encoded == old_json
+                if head_hash == old_hash:
+                    raise ValueError(
+                        "External checkpoint sequence advanced without a new audit head."
+                    )
+            db.execute("""
+                INSERT INTO external_audit_checkpoints
+                    (singleton,event_count,head_hash,checkpoint_json)
+                VALUES (1,?,?,?)
+                ON CONFLICT(singleton) DO UPDATE SET
+                    event_count=excluded.event_count,
+                    head_hash=excluded.head_hash,
+                    checkpoint_json=excluded.checkpoint_json
+            """, (event_count, head_hash, encoded))
+        return True
+
+    def get_latest(self) -> dict | None:
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            row = db.execute(
+                "SELECT checkpoint_json FROM external_audit_checkpoints WHERE singleton=1"
+            ).fetchone()
+        return None if row is None else json.loads(row[0])
+
+
+class PostgreSQLExternalCheckpointStore:
+    """Remote monotonic checkpoint store backed by PostgreSQL.
+
+    The table is provisioned by a separate migration identity. Runtime callers
+    supply a trusted DB-API connection factory (for example psycopg.connect
+    with TLS certificate verification). A single atomic UPSERT arbitrates
+    concurrent writers; the subsequent read classifies stale, idempotent, and
+    equivocation attempts.
+    """
+
+    def __init__(self, *, connection_factory, table_name: str = "brahma_external_audit_checkpoints"):
+        if not callable(connection_factory):
+            raise TypeError("connection_factory must be callable.")
+        if not isinstance(table_name, str) or not table_name.isidentifier():
+            raise ValueError("table_name must be a simple SQL identifier.")
+        self._connect = connection_factory
+        self._table = table_name
+
+    @staticmethod
+    def _validate_checkpoint(checkpoint: dict) -> tuple[int, str, str]:
+        if not isinstance(checkpoint, dict):
+            raise ValueError("External checkpoint must be an object.")
+        event_count = checkpoint.get("event_count")
+        head_hash = checkpoint.get("head_hash")
+        if (isinstance(event_count, bool) or not isinstance(event_count, int)
+                or event_count < 0 or not isinstance(head_hash, str)
+                or len(head_hash) != 64
+                or any(char not in "0123456789abcdef" for char in head_hash)):
+            raise ValueError("External checkpoint sequence or head hash is invalid.")
+        return event_count, head_hash, _canonical(checkpoint).decode("utf-8")
+
+    def put_if_newer(self, checkpoint: dict) -> bool:
+        event_count, head_hash, encoded = self._validate_checkpoint(checkpoint)
+        connection = self._connect()
+        try:
+            cursor = connection.cursor()
+            cursor.execute(
+                f"INSERT INTO {self._table} "
+                "(singleton,event_count,head_hash,checkpoint_json) "
+                "VALUES (1,%s,%s,%s) "
+                "ON CONFLICT (singleton) DO UPDATE SET "
+                "event_count=EXCLUDED.event_count, head_hash=EXCLUDED.head_hash, "
+                "checkpoint_json=EXCLUDED.checkpoint_json "
+                f"WHERE {self._table}.event_count < EXCLUDED.event_count "
+                f"AND {self._table}.head_hash <> EXCLUDED.head_hash "
+                "RETURNING event_count",
+                (event_count, head_hash, encoded),
+            )
+            if cursor.fetchone() is not None:
+                connection.commit()
+                return True
+
+            cursor.execute(
+                f"SELECT event_count,head_hash,checkpoint_json "
+                f"FROM {self._table} WHERE singleton=1"
+            )
+            previous = cursor.fetchone()
+            if previous is None:
+                raise RuntimeError("PostgreSQL checkpoint upsert returned no row and no retained checkpoint exists.")
+            old_count, old_hash, old_json = previous
+            if event_count < old_count:
+                connection.commit()
+                return False
+            if event_count == old_count:
+                if head_hash != old_hash:
+                    raise ValueError("External checkpoint equivocation detected.")
+                connection.commit()
+                return encoded == old_json
+            if head_hash == old_hash:
+                raise ValueError(
+                    "External checkpoint sequence advanced without a new audit head."
+                )
+            raise RuntimeError("PostgreSQL checkpoint upsert was not accepted.")
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def get_latest(self) -> dict | None:
+        connection = self._connect()
+        try:
+            cursor = connection.cursor()
+            cursor.execute(
+                f"SELECT checkpoint_json FROM {self._table} WHERE singleton=1"
+            )
+            row = cursor.fetchone()
+            connection.commit()
+            return None if row is None else json.loads(row[0])
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+
+class IndependentWitnessService:
+    """Issues one-time challenges and signs monotonic recovery checkpoints."""
+
+    def __init__(self, *, database: str | Path, key_id: str,
+                 signing_key: Ed25519PrivateKey, challenge_ttl_seconds: int = 120,
+                 key_version: int = 1, key_registry=None):
+        if not isinstance(key_id, str) or not key_id or len(key_id) > 128:
+            raise ValueError("Witness key id is invalid.")
+        if (isinstance(challenge_ttl_seconds, bool)
+                or not isinstance(challenge_ttl_seconds, int)
+                or not 1 <= challenge_ttl_seconds <= 3600):
+            raise ValueError("Challenge TTL must be between 1 and 3600 seconds.")
+        if isinstance(key_version, bool) or not isinstance(key_version, int) or key_version < 1:
+            raise ValueError("Witness key version must be a positive integer.")
+        if key_registry is not None and not callable(getattr(key_registry, "resolve_public_key", None)):
+            raise ValueError("Witness key registry must expose resolve_public_key().")
+        self.database = str(database)
+        self.key_id = key_id
+        self.key_version = key_version
+        self.key_registry = key_registry
+        self.signing_key = signing_key
+        self.challenge_ttl_seconds = challenge_ttl_seconds
+        Path(self.database).parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self.database) as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS witness_challenges (
+                    nonce TEXT PRIMARY KEY, issued_at INTEGER NOT NULL,
+                    expires_at INTEGER NOT NULL, consumed_at INTEGER
+                )
+            """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS witness_checkpoints (
+                    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                    root_sequence INTEGER NOT NULL, bundle_sha256 TEXT NOT NULL,
+                    witnessed_at INTEGER NOT NULL
+                )
+            """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS consumed_recovery_authorizations (
+                    authorization_id TEXT PRIMARY KEY,
+                    bundle_sha256 TEXT NOT NULL,
+                    sequence INTEGER NOT NULL,
+                    consumed_at INTEGER NOT NULL,
+                    expires_at INTEGER NOT NULL
+                )
+            """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS recovery_authorization_audit (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    authorization_id TEXT NOT NULL UNIQUE,
+                    event_json TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL UNIQUE
+                )
+            """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS recovery_execution_states (
+                    authorization_id TEXT PRIMARY KEY,
+                    bundle_sha256 TEXT NOT NULL,
+                    idempotency_key TEXT NOT NULL UNIQUE,
+                    state TEXT NOT NULL CHECK(state IN (
+                        'EXECUTION_STARTED', 'EXECUTED', 'REQUIRES_RECONCILIATION'
+                    )),
+                    started_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    result_digest TEXT,
+                    reconciliation_reason TEXT
+                )
+            """)
+            execution_columns = {
+                row[1] for row in db.execute(
+                    "PRAGMA table_info(recovery_execution_states)"
+                ).fetchall()
+            }
+            if "reconciliation_reason" not in execution_columns:
+                db.execute(
+                    "ALTER TABLE recovery_execution_states "
+                    "ADD COLUMN reconciliation_reason TEXT"
+                )
+
+
+    def public_key_bytes(self) -> bytes:
+        return self.signing_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+
+    def issue_challenge(self, *, now: int | None = None) -> dict:
+        issued_at = int(time.time()) if now is None else now
+        if isinstance(issued_at, bool) or not isinstance(issued_at, int):
+            raise ValueError("Challenge issue time must be an integer.")
+        nonce = secrets.token_urlsafe(32)
+        expires_at = issued_at + self.challenge_ttl_seconds
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                "INSERT INTO witness_challenges(nonce,issued_at,expires_at) VALUES(?,?,?)",
+                (nonce, issued_at, expires_at),
+            )
+        return {"nonce": nonce, "issued_at": issued_at, "expires_at": expires_at}
+
+    def attest_bundle(self, *, bundle: dict, nonce: str,
+                      now: int | None = None) -> dict:
+        witnessed_at = int(time.time()) if now is None else now
+        if isinstance(witnessed_at, bool) or not isinstance(witnessed_at, int):
+            raise ValueError("Witness timestamp must be an integer.")
+        digest = _bundle_digest(bundle)
+        try:
+            root_sequence = bundle["checkpoint"]["sequence"]
+        except (KeyError, TypeError) as error:
+            raise ValueError("Recovery bundle checkpoint is missing.") from error
+        if (isinstance(root_sequence, bool) or not isinstance(root_sequence, int)
+                or root_sequence < 0):
+            raise ValueError("Recovery bundle sequence is invalid.")
+        if self.key_registry is not None:
+            registered_public_key = self.key_registry.resolve_public_key(
+                key_id=self.key_id, now=witnessed_at,
+            )
+            if registered_public_key != self.public_key_bytes():
+                raise ValueError("Witness signing key does not match the active registered key.")
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            challenge = db.execute(
+                "SELECT issued_at,expires_at,consumed_at FROM witness_challenges WHERE nonce=?",
+                (nonce,),
+            ).fetchone()
+            if challenge is None:
+                raise ValueError("Witness challenge is unknown.")
+            issued_at, expires_at, consumed_at = challenge
+            if consumed_at is not None:
+                raise ValueError("Witness challenge has already been consumed.")
+            if witnessed_at < issued_at or witnessed_at > expires_at:
+                raise ValueError("Witness challenge has expired or timestamp is invalid.")
+            previous = db.execute(
+                "SELECT root_sequence,bundle_sha256,witnessed_at "
+                "FROM witness_checkpoints WHERE singleton=1"
+            ).fetchone()
+            if previous is not None:
+                previous_sequence, previous_digest, previous_time = previous
+                if root_sequence < previous_sequence:
+                    raise ValueError("Recovery checkpoint sequence rollback detected.")
+                if root_sequence == previous_sequence and digest != previous_digest:
+                    raise ValueError("Checkpoint equivocation detected for existing sequence.")
+                if witnessed_at < previous_time:
+                    raise ValueError("Witness timestamp rollback detected.")
+            db.execute(
+                "UPDATE witness_challenges SET consumed_at=? WHERE nonce=? AND consumed_at IS NULL",
+                (witnessed_at, nonce),
+            )
+            payload = {
+                "schema_version": 1, "bundle_sha256": digest,
+                "sequence": root_sequence, "witnessed_at": witnessed_at,
+                "nonce": nonce, "key_id": self.key_id,
+                "key_version": self.key_version,
+            }
+            signature = self.signing_key.sign(_canonical(payload))
+            db.execute("""
+                INSERT INTO witness_checkpoints(singleton,root_sequence,bundle_sha256,witnessed_at)
+                VALUES(1,?,?,?)
+                ON CONFLICT(singleton) DO UPDATE SET
+                    root_sequence=excluded.root_sequence,
+                    bundle_sha256=excluded.bundle_sha256,
+                    witnessed_at=excluded.witnessed_at
+            """, (root_sequence, digest, witnessed_at))
+        return {
+            **payload, "signature": base64.b64encode(signature).decode("ascii"),
+        }
+
+
+    @staticmethod
+    def verify_dual_control_recovery_authorization(
+        *, authorization: dict, bundle: dict, approval_verifier, now: int,
+    ) -> dict:
+        """Require two distinct authority approvals over the exact recovery bundle."""
+        if not isinstance(authorization, dict) or not isinstance(bundle, dict):
+            raise ValueError("Recovery authorization and bundle must be objects.")
+        if isinstance(now, bool) or not isinstance(now, int):
+            raise ValueError("Recovery authorization verification time is invalid.")
+        if not callable(approval_verifier):
+            raise ValueError("Recovery approval verifier is unavailable.")
+        try:
+            digest = _bundle_digest(bundle)
+            sequence = bundle["checkpoint"]["sequence"]
+            expires_at = authorization["expires_at"]
+            approvals = authorization["approvals"]
+        except (KeyError, TypeError) as error:
+            raise ValueError("Recovery authorization is incomplete.") from error
+        if (isinstance(sequence, bool) or not isinstance(sequence, int)
+                or isinstance(expires_at, bool) or not isinstance(expires_at, int)
+                or now > expires_at or not isinstance(approvals, list)
+                or len(approvals) != 2):
+            raise ValueError("Recovery authorization is expired or must contain exactly two approvals.")
+        authorities = set()
+        for approval in approvals:
+            if not isinstance(approval, dict):
+                raise ValueError("Recovery approval record is invalid.")
+            authority_id = approval.get("authority_id")
+            if not isinstance(authority_id, str) or not authority_id or authority_id in authorities:
+                raise ValueError("Dual-control approvals must come from distinct authorities.")
+            if approval.get("bundle_sha256") != digest or approval.get("sequence") != sequence:
+                raise ValueError("Recovery approval does not bind this exact bundle and sequence.")
+            if approval.get("expires_at") != expires_at:
+                raise ValueError("Recovery approval expiry does not match authorization.")
+            if approval.get("approved_at") is None or approval["approved_at"] > expires_at or approval["approved_at"] > now:
+                raise ValueError("Recovery approval timestamp is invalid.")
+            if approval_verifier(approval) is not True:
+                raise ValueError("Recovery authority signature is invalid.")
+            authorities.add(authority_id)
+        return {"authorized": True, "bundle_sha256": digest,
+                "sequence": sequence, "authorities": sorted(authorities),
+                "expires_at": expires_at}
+
+
+    def consume_dual_control_recovery_authorization(
+        self, *, authorization: dict, bundle: dict, approval_verifier, now: int,
+    ) -> dict:
+        """Verify and atomically consume a dual-control authorization exactly once."""
+        if not isinstance(authorization, dict):
+            raise ValueError("Recovery authorization must be an object.")
+        authorization_id = authorization.get("authorization_id")
+        if (not isinstance(authorization_id, str) or not authorization_id.strip()
+                or authorization_id != authorization_id.strip() or len(authorization_id) > 256):
+            raise ValueError("Recovery authorization_id is invalid.")
+        verified = self.verify_dual_control_recovery_authorization(
+            authorization=authorization, bundle=bundle,
+            approval_verifier=approval_verifier, now=now,
+        )
+        try:
+            with sqlite3.connect(self.database, timeout=10.0) as db:
+                db.execute("BEGIN IMMEDIATE")
+                previous = db.execute(
+                    "SELECT event_hash FROM recovery_authorization_audit "
+                    "ORDER BY event_id DESC LIMIT 1"
+                ).fetchone()
+                previous_hash = previous[0] if previous else "0" * 64
+                event = {
+                    "event_type": "RECOVERY_AUTHORIZATION_CONSUMED",
+                    "authorization_id": authorization_id,
+                    "bundle_sha256": verified["bundle_sha256"],
+                    "sequence": verified["sequence"],
+                    "authorities": verified["authorities"],
+                    "consumed_at": now,
+                    "expires_at": verified["expires_at"],
+                }
+                event_json = _canonical(event).decode("utf-8")
+                event_hash = hashlib.sha256(
+                    previous_hash.encode("ascii") + event_json.encode("utf-8")
+                ).hexdigest()
+                db.execute(
+                    """INSERT INTO consumed_recovery_authorizations
+                       (authorization_id,bundle_sha256,sequence,consumed_at,expires_at)
+                       VALUES(?,?,?,?,?)""",
+                    (authorization_id, verified["bundle_sha256"], verified["sequence"],
+                     now, verified["expires_at"]),
+                )
+                db.execute(
+                    """INSERT INTO recovery_authorization_audit
+                       (authorization_id,event_json,previous_hash,event_hash)
+                       VALUES(?,?,?,?)""",
+                    (authorization_id, event_json, previous_hash, event_hash),
+                )
+        except sqlite3.IntegrityError as error:
+            raise PermissionError("Recovery authorization has already been consumed.") from error
+        return {**verified, "authorization_id": authorization_id,
+                "consumed_at": now, "consumed": True}
+
+    def begin_recovery_execution(
+        self, *, authorization_id: str, bundle: dict,
+        idempotency_key: str, now: int,
+    ) -> dict:
+        """Durably move a consumed authorization into EXECUTION_STARTED exactly once.
+
+        This method deliberately does not execute the restore operation. A caller
+        must complete all witness, external-checkpoint and TSA gates before calling
+        it, then invoke the executor only after this transaction commits.
+        """
+        if (not isinstance(authorization_id, str) or not authorization_id.strip()
+                or authorization_id != authorization_id.strip()):
+            raise ValueError("Recovery authorization_id is invalid.")
+        if (not isinstance(idempotency_key, str) or not idempotency_key.strip()
+                or idempotency_key != idempotency_key.strip()
+                or len(idempotency_key) > 256):
+            raise ValueError("Recovery execution idempotency_key is invalid.")
+        if isinstance(now, bool) or not isinstance(now, int):
+            raise ValueError("Recovery execution timestamp is invalid.")
+        if not isinstance(bundle, dict):
+            raise ValueError("Recovery execution bundle must be an object.")
+        digest = _bundle_digest(bundle)
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            consumed = db.execute(
+                "SELECT bundle_sha256,expires_at FROM consumed_recovery_authorizations "
+                "WHERE authorization_id=?", (authorization_id,),
+            ).fetchone()
+            if consumed is None or consumed[0] != digest:
+                raise PermissionError(
+                    "Recovery execution requires a consumed authorization for this exact bundle."
+                )
+            if now > consumed[1]:
+                raise PermissionError("Consumed recovery authorization has expired before execution start.")
+            db.execute(
+                """INSERT INTO recovery_execution_states
+                   (authorization_id,bundle_sha256,idempotency_key,state,started_at,updated_at)
+                   VALUES(?,?,?,'EXECUTION_STARTED',?,?)""",
+                (authorization_id, digest, idempotency_key, now, now),
+            )
+        return {
+            "authorization_id": authorization_id, "bundle_sha256": digest,
+            "idempotency_key": idempotency_key, "state": "EXECUTION_STARTED",
+            "started_at": now, "updated_at": now,
+        }
+
+    def execute_protected_recovery(
+        self, *, authorization_id: str, bundle: dict, idempotency_key: str,
+        now: int, attestation: dict, witness_key_registry,
+        external_checkpoint_verifier, tsa_freshness_verifier, executor,
+    ) -> dict:
+        """Verify all recovery gates, persist start, execute once, and persist result.
+
+        External checkpoint and TSA verifiers are injected trusted adapters. Each
+        must return exactly True; missing or ambiguous verifier results fail closed.
+        An executor exception quarantines the started operation for reconciliation.
+        """
+        for name, callback in (
+            ("external_checkpoint_verifier", external_checkpoint_verifier),
+            ("tsa_freshness_verifier", tsa_freshness_verifier),
+            ("executor", executor),
+        ):
+            if not callable(callback):
+                raise TypeError(f"{name} must be callable.")
+        digest = _bundle_digest(bundle)
+        if not isinstance(attestation, dict):
+            raise ValueError("Witness attestation must be an object.")
+        if attestation.get("bundle_sha256") != digest:
+            raise PermissionError("Witness attestation does not bind the exact recovery bundle.")
+        try:
+            sequence = bundle["checkpoint"]["sequence"]
+        except (KeyError, TypeError) as error:
+            raise ValueError("Recovery bundle checkpoint sequence is missing.") from error
+        if attestation.get("sequence") != sequence:
+            raise PermissionError("Witness attestation sequence does not match the recovery bundle.")
+        witnessed_at = attestation.get("witnessed_at")
+        if (isinstance(witnessed_at, bool) or not isinstance(witnessed_at, int)
+                or witnessed_at < 0 or witnessed_at > now):
+            raise PermissionError("Witness attestation timestamp is invalid or in the future.")
+        self.verify_attestation(
+            attestation=attestation, key_registry=witness_key_registry,
+        )
+        if external_checkpoint_verifier(bundle, attestation, now) is not True:
+            raise PermissionError("External recovery checkpoint verification failed.")
+        if tsa_freshness_verifier(bundle, attestation, now) is not True:
+            raise PermissionError("TSA freshness verification failed.")
+
+        started = self.begin_recovery_execution(
+            authorization_id=authorization_id, bundle=bundle,
+            idempotency_key=idempotency_key, now=now,
+        )
+        try:
+            result = executor(bundle=bundle, idempotency_key=idempotency_key)
+            if not isinstance(result, dict):
+                raise TypeError("Recovery executor must return a result object.")
+            result_digest = hashlib.sha256(_canonical(result)).hexdigest()
+            return self.complete_recovery_execution(
+                authorization_id=authorization_id, bundle=bundle,
+                result_digest=result_digest, now=now,
+            )
+        except Exception as error:
+            current = self.get_recovery_execution_state(
+                authorization_id=authorization_id,
+            )
+            if current is not None and current["state"] == "EXECUTION_STARTED":
+                self.require_recovery_reconciliation(
+                    authorization_id=authorization_id,
+                    reason=f"protected recovery executor failed: {type(error).__name__}",
+                    now=now,
+                )
+            raise
+
+    def complete_recovery_execution(
+        self, *, authorization_id: str, bundle: dict,
+        result_digest: str, now: int,
+    ) -> dict:
+        """Mark a started restore complete; never create or restart execution."""
+        if isinstance(now, bool) or not isinstance(now, int):
+            raise ValueError("Recovery execution timestamp is invalid.")
+        if (not isinstance(result_digest, str) or len(result_digest) != 64
+                or any(ch not in "0123456789abcdef" for ch in result_digest)):
+            raise ValueError("Recovery execution result digest is invalid.")
+        digest = _bundle_digest(bundle)
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT bundle_sha256,state FROM recovery_execution_states "
+                "WHERE authorization_id=?", (authorization_id,),
+            ).fetchone()
+            if row is None or row[0] != digest:
+                raise PermissionError("No matching started recovery execution exists.")
+            if row[1] != "EXECUTION_STARTED":
+                raise PermissionError("Recovery execution is not in EXECUTION_STARTED state.")
+            changed = db.execute(
+                """UPDATE recovery_execution_states
+                   SET state='EXECUTED',updated_at=?,result_digest=?
+                   WHERE authorization_id=? AND state='EXECUTION_STARTED'""",
+                (now, result_digest, authorization_id),
+            ).rowcount
+            if changed != 1:
+                raise PermissionError("Recovery execution state changed concurrently.")
+        return {
+            "authorization_id": authorization_id, "bundle_sha256": digest,
+            "state": "EXECUTED", "updated_at": now,
+            "result_digest": result_digest,
+        }
+
+    def require_recovery_reconciliation(
+        self, *, authorization_id: str, reason: str, now: int,
+    ) -> dict:
+        """Quarantine an interrupted/uncertain restore; it cannot be retried in place."""
+        if not isinstance(reason, str) or not reason.strip() or len(reason) > 1024:
+            raise ValueError("Recovery reconciliation reason is invalid.")
+        if isinstance(now, bool) or not isinstance(now, int):
+            raise ValueError("Recovery execution timestamp is invalid.")
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT bundle_sha256,state FROM recovery_execution_states "
+                "WHERE authorization_id=?", (authorization_id,),
+            ).fetchone()
+            if row is None or row[1] != "EXECUTION_STARTED":
+                raise PermissionError("Only a started recovery can require reconciliation.")
+            db.execute(
+                """UPDATE recovery_execution_states
+                   SET state='REQUIRES_RECONCILIATION',updated_at=?,reconciliation_reason=?
+                   WHERE authorization_id=? AND state='EXECUTION_STARTED'""",
+                (now, reason.strip(), authorization_id),
+            )
+        return {
+            "authorization_id": authorization_id, "bundle_sha256": row[0],
+            "state": "REQUIRES_RECONCILIATION", "updated_at": now,
+            "reason": reason,
+        }
+
+    def get_recovery_execution_state(self, *, authorization_id: str) -> dict | None:
+        """Read durable recovery execution state for crash reconciliation."""
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            row = db.execute(
+                """SELECT bundle_sha256,idempotency_key,state,started_at,updated_at,
+                          result_digest,reconciliation_reason
+                   FROM recovery_execution_states WHERE authorization_id=?""",
+                (authorization_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "authorization_id": authorization_id, "bundle_sha256": row[0],
+            "idempotency_key": row[1], "state": row[2], "started_at": row[3],
+            "updated_at": row[4], "result_digest": row[5],
+            "reconciliation_reason": row[6],
+        }
+
+    def verify_recovery_authorization_audit(self) -> dict:
+        """Verify the append-only hash chain for consumed recovery authorizations."""
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            rows = db.execute(
+                "SELECT authorization_id,event_json,previous_hash,event_hash "
+                "FROM recovery_authorization_audit ORDER BY event_id"
+            ).fetchall()
+        previous_hash = "0" * 64
+        for expected_id, event_json, stored_previous, stored_hash in rows:
+            if stored_previous != previous_hash:
+                raise ValueError("Recovery authorization audit chain predecessor mismatch.")
+            try:
+                event = json.loads(event_json)
+            except (TypeError, json.JSONDecodeError) as error:
+                raise ValueError("Recovery authorization audit event is invalid.") from error
+            if event.get("authorization_id") != expected_id:
+                raise ValueError("Recovery authorization audit identity mismatch.")
+            calculated = hashlib.sha256(
+                previous_hash.encode("ascii") + _canonical(event).decode("utf-8").encode("utf-8")
+            ).hexdigest()
+            if calculated != stored_hash:
+                raise ValueError("Recovery authorization audit hash mismatch.")
+            previous_hash = stored_hash
+        return {"valid": True, "events_verified": len(rows),
+                "head_hash": previous_hash}
+
+    def create_recovery_audit_checkpoint(self, *, generated_at: int | None = None) -> dict:
+        """Create a signed, portable checkpoint for external anchoring of the audit chain."""
+        created_at = int(time.time()) if generated_at is None else generated_at
+        if isinstance(created_at, bool) or not isinstance(created_at, int):
+            raise ValueError("Audit checkpoint timestamp must be an integer.")
+        audit = self.verify_recovery_authorization_audit()
+        payload = {
+            "schema_version": 1,
+            "checkpoint_type": "RECOVERY_AUTHORIZATION_AUDIT_HEAD",
+            "event_count": audit["events_verified"],
+            "head_hash": audit["head_hash"],
+            "generated_at": created_at,
+            "key_id": self.key_id,
+            "key_version": self.key_version,
+        }
+        signature = self.signing_key.sign(_canonical(payload))
+        return {**payload, "signature": base64.b64encode(signature).decode("ascii")}
+
+    @staticmethod
+    def verify_recovery_audit_checkpoint(*, checkpoint: dict, key_registry) -> None:
+        """Verify an exported audit-head checkpoint using historical key-version rules."""
+        if not isinstance(checkpoint, dict):
+            raise ValueError("Recovery audit checkpoint must be an object.")
+        try:
+            payload = {
+                "schema_version": checkpoint["schema_version"],
+                "checkpoint_type": checkpoint["checkpoint_type"],
+                "event_count": checkpoint["event_count"],
+                "head_hash": checkpoint["head_hash"],
+                "generated_at": checkpoint["generated_at"],
+                "key_id": checkpoint["key_id"],
+                "key_version": checkpoint["key_version"],
+            }
+            signature = base64.b64decode(checkpoint["signature"], validate=True)
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError("Recovery audit checkpoint encoding is invalid.") from error
+        if (payload["schema_version"] != 1
+                or payload["checkpoint_type"] != "RECOVERY_AUTHORIZATION_AUDIT_HEAD"
+                or isinstance(payload["event_count"], bool)
+                or not isinstance(payload["event_count"], int) or payload["event_count"] < 0
+                or not isinstance(payload["head_hash"], str)
+                or len(payload["head_hash"]) != 64
+                or isinstance(payload["generated_at"], bool)
+                or not isinstance(payload["generated_at"], int)
+                or not isinstance(payload["key_id"], str) or not payload["key_id"]
+                or isinstance(payload["key_version"], bool)
+                or not isinstance(payload["key_version"], int) or payload["key_version"] < 1
+                or len(signature) != 64):
+            raise ValueError("Recovery audit checkpoint fields are invalid.")
+        if not callable(getattr(key_registry, "verify_checkpoint_signature", None)):
+            raise ValueError("Audit checkpoint key registry lacks historical verification.")
+        key_registry.verify_checkpoint_signature(
+            key_id=payload["key_id"], version=payload["key_version"],
+            signed_at=payload["generated_at"], payload=_canonical(payload),
+            signature=signature,
+        )
+
+    def publish_recovery_audit_checkpoint(
+        self, *, external_store, key_registry, generated_at: int | None = None,
+    ) -> dict:
+        """Publish a signed audit head using an independently operated CAS store.
+
+        external_store must implement put_if_newer(checkpoint) and get_latest().
+        The store must enforce monotonic versions atomically across all writers.
+        """
+        if not callable(getattr(external_store, "put_if_newer", None)) or not callable(
+            getattr(external_store, "get_latest", None)
+        ):
+            raise ValueError("External checkpoint store lacks atomic put_if_newer/get_latest.")
+        checkpoint = self.create_recovery_audit_checkpoint(generated_at=generated_at)
+        self.verify_recovery_audit_checkpoint(
+            checkpoint=checkpoint, key_registry=key_registry,
+        )
+        stored = external_store.put_if_newer(checkpoint)
+        if stored is not True:
+            raise RuntimeError("External checkpoint publication was not accepted.")
+        retained = external_store.get_latest()
+        if retained != checkpoint:
+            raise RuntimeError("External checkpoint read-back does not match the published checkpoint.")
+        self.verify_recovery_audit_checkpoint(
+            checkpoint=retained, key_registry=key_registry,
+        )
+        return {
+            "published": True,
+            "event_count": checkpoint["event_count"],
+            "head_hash": checkpoint["head_hash"],
+            "generated_at": checkpoint["generated_at"],
+            "key_id": checkpoint["key_id"],
+            "key_version": checkpoint["key_version"],
+        }
+
+    def verify_latest_external_audit_checkpoint(
+        self, *, external_store, key_registry,
+    ) -> dict:
+        """Read and verify the independently retained checkpoint against local audit state."""
+        if not callable(getattr(external_store, "get_latest", None)):
+            raise ValueError("External checkpoint store lacks get_latest.")
+        checkpoint = external_store.get_latest()
+        if checkpoint is None:
+            raise ValueError("No independently retained recovery audit checkpoint exists.")
+        return self.verify_local_audit_against_external_checkpoint(
+            checkpoint=checkpoint, key_registry=key_registry,
+        )
+
+    def verify_local_audit_against_external_checkpoint(
+        self, *, checkpoint: dict, key_registry,
+    ) -> dict:
+        """Fail closed unless the verified local audit head exactly matches an independently retained checkpoint."""
+        self.verify_recovery_audit_checkpoint(
+            checkpoint=checkpoint, key_registry=key_registry,
+        )
+        local = self.verify_recovery_authorization_audit()
+        if (local["events_verified"] != checkpoint["event_count"]
+                or local["head_hash"] != checkpoint["head_hash"]):
+            raise ValueError(
+                "Local recovery audit does not match the independently retained checkpoint."
+            )
+        return {
+            "valid": True,
+            "events_verified": local["events_verified"],
+            "head_hash": local["head_hash"],
+            "checkpoint_generated_at": checkpoint["generated_at"],
+        }
+
+    @staticmethod
+    def verify_attestation(*, attestation: dict, key_registry) -> None:
+        """Verify current or historical witness attestations through the root-authorized registry."""
+        if not isinstance(attestation, dict):
+            raise ValueError("Witness attestation must be an object.")
+        try:
+            key_id = attestation["key_id"]
+            key_version = attestation["key_version"]
+            signed_at = attestation["witnessed_at"]
+            signature = base64.b64decode(attestation["signature"], validate=True)
+            payload = {
+                "schema_version": attestation["schema_version"],
+                "bundle_sha256": attestation["bundle_sha256"],
+                "sequence": attestation["sequence"],
+                "witnessed_at": signed_at,
+                "nonce": attestation["nonce"],
+                "key_id": key_id,
+                "key_version": key_version,
+            }
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError("Witness attestation encoding is invalid.") from error
+        if (not isinstance(key_id, str) or not key_id
+                or isinstance(key_version, bool) or not isinstance(key_version, int)
+                or key_version < 1 or isinstance(signed_at, bool)
+                or not isinstance(signed_at, int) or len(signature) != 64):
+            raise ValueError("Witness attestation key reference or signature is invalid.")
+        if payload["schema_version"] != 1:
+            raise ValueError("Unsupported witness attestation schema version.")
+        if (not isinstance(payload["bundle_sha256"], str)
+                or len(payload["bundle_sha256"]) != 64
+                or isinstance(payload["sequence"], bool)
+                or not isinstance(payload["sequence"], int) or payload["sequence"] < 0
+                or not isinstance(payload["nonce"], str) or not payload["nonce"]):
+            raise ValueError("Witness attestation payload fields are invalid.")
+        if not callable(getattr(key_registry, "verify_checkpoint_signature", None)):
+            raise ValueError("Witness key registry does not support historical signature verification.")
+        key_registry.verify_checkpoint_signature(
+            key_id=key_id, version=key_version, signed_at=signed_at,
+            payload=_canonical(payload), signature=signature,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class RecoveryExecutionRequest:
+    """Immutable typed input accepted by the protected recovery facade."""
+    authorization_id: str
+    bundle: dict
+    idempotency_key: str
+    now: int
+    attestation: dict
+
+
+class ProtectedRecoveryFacade:
+    """Narrow application boundary for privileged recovery execution.
+
+    Keep this facade in the trusted recovery service process. Do not inject the
+    underlying restore callable into Agents, RuntimeServices, or general tools.
+    Python object privacy is not a sandbox: deployment isolation and repository-
+    wide call-site controls are still required.
+    """
+
+    __slots__ = (
+        "_witness_service", "_witness_key_registry",
+        "_external_checkpoint_verifier", "_tsa_freshness_verifier",
+        "_restore_executor",
+    )
+
+    def __init__(
+        self, *, witness_service, witness_key_registry,
+        external_checkpoint_verifier, tsa_freshness_verifier,
+        restore_executor,
+    ):
+        required = {
+            "witness_service": witness_service,
+            "witness_key_registry": witness_key_registry,
+            "external_checkpoint_verifier": external_checkpoint_verifier,
+            "tsa_freshness_verifier": tsa_freshness_verifier,
+            "restore_executor": restore_executor,
+        }
+        missing = [name for name, value in required.items() if value is None]
+        if missing:
+            raise ValueError("Protected recovery facade requires: " + ", ".join(missing))
+        if not callable(external_checkpoint_verifier):
+            raise TypeError("external_checkpoint_verifier must be callable.")
+        if not callable(tsa_freshness_verifier):
+            raise TypeError("tsa_freshness_verifier must be callable.")
+        if not callable(restore_executor):
+            raise TypeError("restore_executor must be callable.")
+        if not callable(getattr(witness_service, "execute_protected_recovery", None)):
+            raise TypeError("witness_service does not support protected recovery orchestration.")
+        self._witness_service = witness_service
+        self._witness_key_registry = witness_key_registry
+        self._external_checkpoint_verifier = external_checkpoint_verifier
+        self._tsa_freshness_verifier = tsa_freshness_verifier
+        self._restore_executor = restore_executor
+
+    def execute(self, request: RecoveryExecutionRequest) -> dict:
+        if type(request) is not RecoveryExecutionRequest:
+            raise TypeError("Protected recovery requires a RecoveryExecutionRequest.")
+        return self._witness_service.execute_protected_recovery(
+            authorization_id=request.authorization_id,
+            bundle=request.bundle,
+            idempotency_key=request.idempotency_key,
+            now=request.now,
+            attestation=request.attestation,
+            witness_key_registry=self._witness_key_registry,
+            external_checkpoint_verifier=self._external_checkpoint_verifier,
+            tsa_freshness_verifier=self._tsa_freshness_verifier,
+            executor=self._restore_executor,
+        )
+
+
+class ProtectedRecoveryIPCHandler:
+    """Dispatch authenticated IPC envelopes into the typed recovery facade.
+
+    A transport adapter must authenticate OS peer credentials before calling
+    handle(); this class intentionally does not claim to provide a socket server.
+    """
+
+    _PAYLOAD_FIELDS = {
+        "authorization_id", "bundle", "idempotency_key", "now", "attestation",
+    }
+
+    def __init__(self, *, authenticator: RecoveryIPCAuthenticator,
+                 facade: ProtectedRecoveryFacade):
+        if not callable(getattr(authenticator, "verify_and_consume", None)):
+            raise TypeError("authenticator must support verify_and_consume().")
+        if not callable(getattr(facade, "execute", None)):
+            raise TypeError("facade must support execute().")
+        self._authenticator = authenticator
+        self._facade = facade
+
+    def handle(self, envelope: dict, *, now: int) -> dict:
+        authenticated = self._authenticator.verify_and_consume(envelope, now=now)
+        payload = authenticated["payload"]
+        if set(payload) != self._PAYLOAD_FIELDS:
+            raise PermissionError("Protected recovery IPC payload schema is invalid.")
+        request = RecoveryExecutionRequest(
+            authorization_id=payload["authorization_id"],
+            bundle=payload["bundle"],
+            idempotency_key=payload["idempotency_key"],
+            now=payload["now"],
+            attestation=payload["attestation"],
+        )
+        if request.now != now:
+            raise PermissionError("Recovery request clock does not match authenticated IPC time.")
+        result = self._facade.execute(request)
+        if not isinstance(result, dict):
+            raise TypeError("Protected recovery facade returned an invalid response.")
+        return {"status": "accepted", "principal": authenticated["principal"], "result": result}
+
+
+class RecoveryIPCAuthenticator:
+    """Authenticate trusted-service IPC envelopes and persist nonce replay state.
+
+    HMAC keys belong only to separately permissioned service identities. Never
+    provide these credentials to Agents, prompts, tools, or model-generated code.
+    """
+
+    def __init__(self, *, database: str | Path, principal_keys: dict[str, bytes],
+                 max_age_seconds: int = 30):
+        if not isinstance(principal_keys, dict) or not principal_keys:
+            raise ValueError("At least one trusted IPC principal key is required.")
+        if any(not isinstance(name, str) or not name or not isinstance(key, bytes) or len(key) < 32
+               for name, key in principal_keys.items()):
+            raise ValueError("IPC principal names and keys are invalid; keys require at least 32 bytes.")
+        if isinstance(max_age_seconds, bool) or not isinstance(max_age_seconds, int) or max_age_seconds <= 0:
+            raise ValueError("max_age_seconds must be a positive integer.")
+        self._keys = dict(principal_keys)
+        self.max_age_seconds = max_age_seconds
+        self.database = str(database)
+        Path(self.database).parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self.database) as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS recovery_ipc_nonces (
+                    principal TEXT NOT NULL,
+                    nonce TEXT NOT NULL,
+                    issued_at INTEGER NOT NULL,
+                    PRIMARY KEY(principal, nonce)
+                )
+            """)
+
+    @staticmethod
+    def signing_bytes(*, principal: str, issued_at: int, nonce: str, payload: dict) -> bytes:
+        return _canonical({
+            "principal": principal, "issued_at": issued_at,
+            "nonce": nonce, "payload": payload,
+        })
+
+    @classmethod
+    def sign_envelope(cls, *, principal: str, key: bytes, issued_at: int,
+                      nonce: str, payload: dict) -> dict:
+        import hmac
+        signature = hmac.new(
+            key, cls.signing_bytes(
+                principal=principal, issued_at=issued_at, nonce=nonce, payload=payload,
+            ), hashlib.sha256,
+        ).hexdigest()
+        return {
+            "principal": principal, "issued_at": issued_at,
+            "nonce": nonce, "payload": payload, "signature": signature,
+        }
+
+    def verify_and_consume(self, envelope: dict, *, now: int) -> dict:
+        import hmac
+        if not isinstance(envelope, dict) or set(envelope) != {
+            "principal", "issued_at", "nonce", "payload", "signature",
+        }:
+            raise PermissionError("Recovery IPC envelope schema is invalid.")
+        principal = envelope["principal"]
+        issued_at = envelope["issued_at"]
+        nonce = envelope["nonce"]
+        payload = envelope["payload"]
+        signature = envelope["signature"]
+        if (not isinstance(principal, str) or principal not in self._keys
+                or isinstance(issued_at, bool) or not isinstance(issued_at, int)
+                or isinstance(now, bool) or not isinstance(now, int)
+                or not isinstance(nonce, str) or not nonce or len(nonce) > 256
+                or not isinstance(payload, dict) or not isinstance(signature, str)):
+            raise PermissionError("Recovery IPC identity or fields are invalid.")
+        if issued_at > now or now - issued_at > self.max_age_seconds:
+            raise PermissionError("Recovery IPC request is expired or future-dated.")
+        expected = hmac.new(
+            self._keys[principal],
+            self.signing_bytes(
+                principal=principal, issued_at=issued_at, nonce=nonce, payload=payload,
+            ), hashlib.sha256,
+        ).hexdigest()
+        if not hmac.compare_digest(expected, signature):
+            raise PermissionError("Recovery IPC request signature is invalid.")
+        try:
+            with sqlite3.connect(self.database, timeout=10.0) as db:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute(
+                    "INSERT INTO recovery_ipc_nonces(principal,nonce,issued_at) VALUES (?,?,?)",
+                    (principal, nonce, issued_at),
+                )
+        except sqlite3.IntegrityError as error:
+            raise PermissionError("Recovery IPC nonce replay detected.") from error
+        return {"principal": principal, "payload": payload}
+
+
+class UnixRecoveryIPCServer:
+    """Bounded newline-JSON IPC server restricted by Linux peer UID.
+
+    Bind only to a private local socket path. This server deliberately fails
+    closed where SO_PEERCRED is unavailable; it is not a Windows transport.
+    """
+
+    def __init__(self, *, socket_path: str | Path,
+                 request_handler: ProtectedRecoveryIPCHandler,
+                 allowed_uids: set[int], max_request_bytes: int = 1_048_576,\n                 client_timeout_seconds: float = 5.0):
+        import os
+        import socket
+        import socketserver
+        import stat
+        import struct
+
+        if not hasattr(socket, "SO_PEERCRED"):
+            raise RuntimeError("Unix recovery IPC requires Linux SO_PEERCRED support.")
+        if not isinstance(allowed_uids, set) or not allowed_uids:
+            raise ValueError("At least one explicitly allowed peer UID is required.")
+        if any(isinstance(uid, bool) or not isinstance(uid, int) or uid < 0 for uid in allowed_uids):
+            raise ValueError("Allowed peer UIDs must be non-negative integers.")
+        if isinstance(max_request_bytes, bool) or not isinstance(max_request_bytes, int) or max_request_bytes < 256:
+            raise ValueError("max_request_bytes must be an integer of at least 256.")
+        if not callable(getattr(request_handler, "handle", None)):
+            raise TypeError("request_handler must support handle().")
+        self.socket_path = str(socket_path)
+        self._request_handler = request_handler
+        self._allowed_uids = frozenset(allowed_uids)
+        self._max_request_bytes = max_request_bytes
+        parent = os.path.dirname(os.path.abspath(self.socket_path))
+        os.makedirs(parent, mode=0o700, exist_ok=True)
+        if os.path.lexists(self.socket_path):
+            mode = os.lstat(self.socket_path).st_mode
+            if not stat.S_ISSOCK(mode):
+                raise RuntimeError("Refusing to replace a non-socket path.")
+            raise RuntimeError("Socket path already exists; remove stale socket explicitly.")
+        outer = self
+
+        class _Server(socketserver.ThreadingUnixStreamServer):
+            daemon_threads = True
+            allow_reuse_address = False
+            request_queue_size = 16
+
+        class _Handler(socketserver.StreamRequestHandler):
+            def handle(self):
+                peer = self.request.getsockopt(
+                    socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"),
+                )
+                _pid, uid, _gid = struct.unpack("3i", peer)
+                if uid not in outer._allowed_uids:
+                    self._write({"status": "rejected", "error": "peer UID is not authorized"})
+                    return
+                raw = self.rfile.readline(outer._max_request_bytes + 1)
+                if not raw or len(raw) > outer._max_request_bytes or not raw.endswith(b"\n"):
+                    self._write({"status": "rejected", "error": "request frame is invalid or too large"})
+                    return
+                try:
+                    envelope = json.loads(raw.decode("utf-8"))
+                    result = outer._request_handler.handle(envelope, now=int(time.time()))
+                    self._write(result)
+                except (ValueError, TypeError, PermissionError, UnicodeDecodeError) as error:
+                    self._write({"status": "rejected", "error": str(error)[:256]})
+                except Exception:
+                    self._write({"status": "error", "error": "internal recovery IPC failure"})
+
+            def _write(self, value):
+                data = _canonical(value) + b"\n"
+                self.wfile.write(data)
+                self.wfile.flush()
+
+        self._server = _Server(self.socket_path, _Handler)
+        try:
+            os.chmod(self.socket_path, 0o600)
+            mode = os.lstat(self.socket_path).st_mode
+            if not stat.S_ISSOCK(mode):
+                raise RuntimeError("Bound IPC path is not a Unix socket.")
+        except Exception:
+            self._server.server_close()
+            if os.path.lexists(self.socket_path) and stat.S_ISSOCK(os.lstat(self.socket_path).st_mode):
+                os.unlink(self.socket_path)
+            raise
+
+    def serve_forever(self, poll_interval: float = 0.25):
+        self._server.serve_forever(poll_interval=poll_interval)
+
+    def shutdown(self):
+        self._server.shutdown()
+
+    def server_close(self):
+        import os
+        import stat
+        self._server.server_close()
+        if os.path.lexists(self.socket_path) and stat.S_ISSOCK(os.lstat(self.socket_path).st_mode):
+            os.unlink(self.socket_path)
