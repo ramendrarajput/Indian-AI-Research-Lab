@@ -84,6 +84,31 @@ class TestScientificRevalidationQueue(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.queue.enqueue_plan(plan, idempotency_key="unsafe-2")
 
+    def test_batch_enqueue_is_atomic_when_later_model_is_denied(self):
+        denied_models = {"model-B"}
+
+        def selective_authorizer(**request):
+            return Decision(not any(
+                request["resource"].endswith(f"/{model}/revalidation-queue")
+                for model in denied_models
+            ))
+
+        queue = SQLiteScientificRevalidationQueue(
+            Path(self.temp.name) / "atomic.db",
+            principal_id="agent:planner",
+            authorizer=selective_authorizer,
+        )
+        with self.assertRaises(PermissionError):
+            queue.enqueue_plan(self.plan(), idempotency_key="atomic-denied")
+        self.assertEqual(queue.list_jobs(), [])
+
+    def test_duplicate_model_in_batch_is_rejected_before_writes(self):
+        plan = self.plan()
+        plan["revalidation_plan"].append(dict(plan["revalidation_plan"][0]))
+        with self.assertRaisesRegex(ValueError, "duplicate model_id"):
+            self.queue.enqueue_plan(plan, idempotency_key="duplicate-model")
+        self.assertEqual(self.queue.list_jobs(), [])
+
     def test_rejects_invalid_priority_and_identifier(self):
         plan = self.plan()
         plan["revalidation_plan"][0]["priority"] = -1
