@@ -337,3 +337,62 @@ Tests:
 ```bash
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_revalidation_key_registry
 ```
+
+
+## TSA-bound signed external integrity anchors
+
+`scientific_revalidation_tsa_binding.py` composes the existing Runtime TSA
+provider and freshness verifier with the queue's Ed25519 signed-anchor
+callbacks. It does not introduce another TSA provider, key registry, or nonce
+store. Configure `TsaBoundExternalAnchorAdapter` with the trusted
+`HttpTimestampAttestationProvider`, a `RuntimeCheckpointFreshnessVerifier`
+bound to the existing `TimestampAuthorityKeyRegistry` and durable remote
+nonce replay store, and the deployment-owned append-only writer/reader.
+
+Pass `adapter.write` as `anchor_writer` to
+`publish_signed_external_integrity_anchor()`. The adapter requests a TSA
+attestation over SHA-256 of the canonical signed-anchor payload concatenated
+with its Ed25519 signature, then stores the TSA authority ID, key version,
+timestamp, nonce, policy version, and TSA signature beside the anchor. Pass
+`adapter.read` as `anchor_reader` to
+`verify_signed_external_integrity_anchor()`. The adapter fails closed for a
+missing/malformed attestation, invalid TSA signature, wrong checkpoint
+imprint, stale/future timestamp, key-version/revocation or compromise-policy
+failure, nonce replay, and nonce-store outage. Only after TSA verification
+does it return the original signed record to the queue's existing publisher
+signature and local-checkpoint verification.
+
+Example wiring (deployment-owned objects and storage callbacks are injected):
+
+```python
+adapter = TsaBoundExternalAnchorAdapter(
+    anchor_writer=worm_store.append,
+    anchor_reader=worm_store.read,
+    timestamp_provider=tsa_provider,
+    freshness_verifier=runtime_freshness_verifier,
+)
+queue.publish_signed_external_integrity_anchor(
+    job_id=job_id, key_id=signing_key_id,
+    signing_key=anchor_signing_key, anchor_writer=adapter.write,
+)
+result = queue.verify_signed_external_integrity_anchor(
+    job_id=job_id, event_sequence=sequence,
+    anchor_reader=adapter.read, public_key_resolver=anchor_key_registry.resolve_active_public_key,
+)
+```
+
+The TSA adapter verifies timestamp authenticity and freshness; the queue
+continues to verify publisher authenticity and exact local checkpoint binding.
+Both layers are required. Production startup must still enforce the existing
+RuntimeBuilder security dependency checks so the verifier uses the configured
+TSA registry and remote anti-replay store. This adapter is a callback
+composition boundary, not a cloud WORM implementation or proof that the
+underlying scientific model is physically true.
+
+Tests:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_revalidation_tsa_binding
+python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_tsa_provider
+python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_tsa_security
+```
