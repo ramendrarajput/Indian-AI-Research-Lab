@@ -305,6 +305,32 @@ class IndependentWitnessServiceTests(unittest.TestCase):
         self.assertEqual(audit["events_verified"], 1)
         self.assertEqual(len(audit["head_hash"]), 64)
 
+    def test_signed_recovery_audit_checkpoint_can_be_historically_verified(self):
+        checkpoint = self.service.create_recovery_audit_checkpoint(generated_at=300)
+        class Registry:
+            def verify_checkpoint_signature(self, **kwargs):
+                self.kwargs = kwargs
+                self.public_key.verify(kwargs["signature"], kwargs["payload"])
+        registry = Registry()
+        registry.public_key = self.key.public_key()
+        IndependentWitnessService.verify_recovery_audit_checkpoint(
+            checkpoint=checkpoint, key_registry=registry,
+        )
+        self.assertEqual(registry.kwargs["key_id"], "witness-key-v1")
+        self.assertEqual(registry.kwargs["version"], 1)
+        self.assertEqual(registry.kwargs["signed_at"], 300)
+
+    def test_signed_recovery_audit_checkpoint_detects_field_tampering(self):
+        checkpoint = self.service.create_recovery_audit_checkpoint(generated_at=300)
+        checkpoint["event_count"] = 99
+        class Registry:
+            def verify_checkpoint_signature(self, **kwargs):
+                raise ValueError("signature mismatch")
+        with self.assertRaisesRegex(ValueError, "signature mismatch"):
+            IndependentWitnessService.verify_recovery_audit_checkpoint(
+                checkpoint=checkpoint, key_registry=Registry(),
+            )
+
     def test_recovery_authorization_audit_detects_tampering(self):
         import hashlib
         digest = hashlib.sha256(json.dumps(
