@@ -284,8 +284,26 @@ class SQLiteScientificRevalidationQueue:
                 (job_id,),
             ).fetchone()
             sequence = event["sequence"]
-            created_at = datetime.now(timezone.utc).isoformat()
             head_hash = integrity["head_hash"]
+            existing = connection.execute(
+                "SELECT * FROM scientific_revalidation_integrity_checkpoints "
+                "WHERE job_id=? AND event_sequence=?",
+                (job_id, sequence),
+            ).fetchone()
+            if existing is not None:
+                existing = dict(existing)
+                expected_existing = self._checkpoint_digest(
+                    job_id=existing["job_id"],
+                    event_sequence=existing["event_sequence"],
+                    head_hash=existing["head_hash"],
+                    schema_version=existing["schema_version"],
+                    created_at=existing["created_at"],
+                )
+                if (existing["head_hash"] != head_hash
+                        or existing["checkpoint_hash"] != expected_existing):
+                    raise RuntimeError("existing integrity checkpoint failed verification")
+                return existing
+            created_at = datetime.now(timezone.utc).isoformat()
             digest = self._checkpoint_digest(
                 job_id=job_id, event_sequence=sequence, head_hash=head_hash,
                 schema_version=self.SCHEMA_VERSION, created_at=created_at,
