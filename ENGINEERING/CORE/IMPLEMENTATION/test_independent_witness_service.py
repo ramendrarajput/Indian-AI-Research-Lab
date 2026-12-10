@@ -848,6 +848,44 @@ class RecoveryExecutionStateMachineTests(unittest.TestCase):
             authorization_id="recovery-auth-1"
         ))
 
+    def test_typed_protected_recovery_facade_requires_exact_request_type(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
+            ProtectedRecoveryFacade, RecoveryExecutionRequest,
+        )
+        facade = ProtectedRecoveryFacade(
+            witness_service=self.service,
+            witness_key_registry=object(),
+            external_checkpoint_verifier=lambda *args: True,
+            tsa_freshness_verifier=lambda *args: True,
+            restore_executor=lambda **kwargs: {"restored": True},
+        )
+        with self.assertRaisesRegex(TypeError, "RecoveryExecutionRequest"):
+            facade.execute({"authorization_id": "not-typed"})
+        self.assertTrue(RecoveryExecutionRequest.__dataclass_params__.frozen)
+
+    def test_typed_protected_recovery_facade_delegates_only_through_witness(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
+            ProtectedRecoveryFacade, RecoveryExecutionRequest,
+        )
+        self._consume()
+        class Registry:
+            def verify_checkpoint_signature(self, **kwargs):
+                return None
+        registry = Registry()
+        facade = ProtectedRecoveryFacade(
+            witness_service=self.service,
+            witness_key_registry=registry,
+            external_checkpoint_verifier=lambda *args: True,
+            tsa_freshness_verifier=lambda *args: True,
+            restore_executor=lambda **kwargs: {"restored": True},
+        )
+        result = facade.execute(RecoveryExecutionRequest(
+            authorization_id="recovery-auth-1", bundle=self.bundle,
+            idempotency_key="facade-idem", now=101,
+            attestation=self._valid_attestation(registry),
+        ))
+        self.assertEqual(result["state"], "EXECUTED")
+
     def test_protected_orchestrator_quarantines_executor_failure(self):
         self._consume()
         class Registry:
