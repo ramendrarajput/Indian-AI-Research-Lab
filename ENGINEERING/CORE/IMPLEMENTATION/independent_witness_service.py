@@ -30,15 +30,22 @@ class IndependentWitnessService:
     """Issues one-time challenges and signs monotonic recovery checkpoints."""
 
     def __init__(self, *, database: str | Path, key_id: str,
-                 signing_key: Ed25519PrivateKey, challenge_ttl_seconds: int = 120):
+                 signing_key: Ed25519PrivateKey, challenge_ttl_seconds: int = 120,
+                 key_version: int = 1, key_registry=None):
         if not isinstance(key_id, str) or not key_id or len(key_id) > 128:
             raise ValueError("Witness key id is invalid.")
         if (isinstance(challenge_ttl_seconds, bool)
                 or not isinstance(challenge_ttl_seconds, int)
                 or not 1 <= challenge_ttl_seconds <= 3600):
             raise ValueError("Challenge TTL must be between 1 and 3600 seconds.")
+        if isinstance(key_version, bool) or not isinstance(key_version, int) or key_version < 1:
+            raise ValueError("Witness key version must be a positive integer.")
+        if key_registry is not None and not callable(getattr(key_registry, "resolve_public_key", None)):
+            raise ValueError("Witness key registry must expose resolve_public_key().")
         self.database = str(database)
         self.key_id = key_id
+        self.key_version = key_version
+        self.key_registry = key_registry
         self.signing_key = signing_key
         self.challenge_ttl_seconds = challenge_ttl_seconds
         Path(self.database).parent.mkdir(parents=True, exist_ok=True)
@@ -90,6 +97,12 @@ class IndependentWitnessService:
         if (isinstance(root_sequence, bool) or not isinstance(root_sequence, int)
                 or root_sequence < 0):
             raise ValueError("Recovery bundle sequence is invalid.")
+        if self.key_registry is not None:
+            registered_public_key = self.key_registry.resolve_public_key(
+                key_id=self.key_id, now=witnessed_at,
+            )
+            if registered_public_key != self.public_key_bytes():
+                raise ValueError("Witness signing key does not match the active registered key.")
         with sqlite3.connect(self.database, timeout=10.0) as db:
             db.execute("BEGIN IMMEDIATE")
             challenge = db.execute(
@@ -134,6 +147,6 @@ class IndependentWitnessService:
                     witnessed_at=excluded.witnessed_at
             """, (root_sequence, digest, witnessed_at))
         return {
-            **payload, "key_id": self.key_id,
+            **payload, "key_id": self.key_id, "key_version": self.key_version,
             "signature": base64.b64encode(signature).decode("ascii"),
         }
