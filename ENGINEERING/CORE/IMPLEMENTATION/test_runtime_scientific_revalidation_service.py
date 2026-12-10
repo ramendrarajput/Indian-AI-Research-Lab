@@ -24,7 +24,12 @@ class RuntimeScientificRevalidationServiceTests(unittest.TestCase):
             }),
             authenticated=True,
         )
-        rules = [PolicyRule(principal_id, "scientific_validation.history.append", "*")]
+        rules = [
+            PolicyRule(principal_id, "scientific_validation.history.append", "*"),
+            # The service creates a fresh event ID, so the test grants read
+            # access to this principal across event resources explicitly.
+            PolicyRule(principal_id, "scientific_validation.history.read", "*"),
+        ]
         manager = SecurityManager(rules=rules)
         manager.initialize()
         context = RuntimeContext()
