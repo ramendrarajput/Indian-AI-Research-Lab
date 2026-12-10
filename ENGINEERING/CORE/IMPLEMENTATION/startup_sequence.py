@@ -50,6 +50,14 @@ class StartupSequence(EventPublisher):
 
     def _validate_environment(self) -> None:
         logger.info("Step 1 : Validating environment...")
+        if self.context.require_trust_root_chain or self.context.trust_root_chain is not None:
+            from .runtime_builder import RuntimeBuilder
+            RuntimeBuilder._verify_trust_root_dependencies(
+                trust_root_chain=self.context.trust_root_chain,
+                audit_key_registry=self.context.audit_key_registry,
+                tsa_key_registry=self.context.tsa_key_registry,
+                required=self.context.require_trust_root_chain,
+            )
 
     def _load_configuration(self) -> None:
         logger.info("Step 2 : Loading configuration...")
