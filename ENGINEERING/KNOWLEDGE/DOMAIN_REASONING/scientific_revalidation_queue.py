@@ -95,6 +95,22 @@ class SQLiteScientificRevalidationQueue:
         )
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
+    @staticmethod
+    def _legacy_event_digest(event: Mapping[str, Any]) -> str:
+        """Digest format used before lease_generation was added to journal rows."""
+        payload = {
+            key: event[key] for key in (
+                "sequence", "job_id", "event_type", "previous_status",
+                "new_status", "principal_id", "authorization_reason",
+                "created_at", "previous_event_hash",
+            )
+        }
+        canonical = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=False, allow_nan=False,
+        )
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
     @classmethod
     def _backfill_event_hashes(cls, connection) -> None:
         rows = connection.execute(
@@ -126,7 +142,14 @@ class SQLiteScientificRevalidationQueue:
             event = dict(row)
             if event["previous_event_hash"] != previous:
                 return {"valid": False, "verified_events": 0, "failed_sequence": row["sequence"]}
-            if not event["event_hash"] or event["event_hash"] != cls._event_digest(event):
+            current_digest = cls._event_digest(event)
+            # Before lease_generation was introduced, generation-zero events were
+            # hashed without that field. Accept that legacy digest unchanged;
+            # all non-zero generations must use the current fenced-event format.
+            legacy_digest = cls._legacy_event_digest(event) if event["lease_generation"] == 0 else None
+            if not event["event_hash"] or event["event_hash"] not in {
+                current_digest, legacy_digest
+            }:
                 return {"valid": False, "verified_events": 0, "failed_sequence": row["sequence"]}
             previous = event["event_hash"]
         return {"valid": True, "verified_events": len(rows), "head_hash": previous}
