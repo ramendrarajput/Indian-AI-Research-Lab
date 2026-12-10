@@ -283,5 +283,49 @@ class IndependentWitnessServiceTests(unittest.TestCase):
             )
 
 
+    def test_consumed_recovery_authorization_is_recorded_in_hash_chain(self):
+        import hashlib
+        digest = hashlib.sha256(json.dumps(
+            self.bundle, sort_keys=True, separators=(",", ":")
+        ).encode()).hexdigest()
+        authorization = {"authorization_id": "audit-chain-001", "expires_at": 500,
+            "approvals": [
+                {"authority_id": "security", "bundle_sha256": digest, "sequence": 4,
+                 "approved_at": 200, "expires_at": 500, "signature": "sig-a"},
+                {"authority_id": "recovery", "bundle_sha256": digest, "sequence": 4,
+                 "approved_at": 201, "expires_at": 500, "signature": "sig-b"},
+            ]}
+        self.service.consume_dual_control_recovery_authorization(
+            authorization=authorization, bundle=self.bundle,
+            approval_verifier=lambda approval: approval["signature"] in {"sig-a", "sig-b"},
+            now=250,
+        )
+        audit = self.service.verify_recovery_authorization_audit()
+        self.assertTrue(audit["valid"])
+        self.assertEqual(audit["events_verified"], 1)
+        self.assertEqual(len(audit["head_hash"]), 64)
+
+    def test_recovery_authorization_audit_detects_tampering(self):
+        import hashlib
+        digest = hashlib.sha256(json.dumps(
+            self.bundle, sort_keys=True, separators=(",", ":")
+        ).encode()).hexdigest()
+        authorization = {"authorization_id": "audit-chain-002", "expires_at": 500,
+            "approvals": [
+                {"authority_id": "security", "bundle_sha256": digest, "sequence": 4,
+                 "approved_at": 200, "expires_at": 500, "signature": "sig"},
+                {"authority_id": "recovery", "bundle_sha256": digest, "sequence": 4,
+                 "approved_at": 201, "expires_at": 500, "signature": "sig"},
+            ]}
+        self.service.consume_dual_control_recovery_authorization(
+            authorization=authorization, bundle=self.bundle,
+            approval_verifier=lambda _: True, now=250,
+        )
+        with sqlite3.connect(self.service.database) as db:
+            db.execute("UPDATE recovery_authorization_audit SET event_json='{}'")
+        with self.assertRaisesRegex(ValueError, "hash mismatch|identity mismatch"):
+            self.service.verify_recovery_authorization_audit()
+
+
 if __name__ == "__main__":
     unittest.main()
