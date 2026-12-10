@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from independent_witness_service import IndependentWitnessService
+from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import IndependentWitnessService
 
 
 class IndependentWitnessServiceTests(unittest.TestCase):
@@ -335,7 +335,7 @@ class IndependentWitnessServiceTests(unittest.TestCase):
             )
 
     def test_sqlite_external_store_persists_monotonic_checkpoint(self):
-        from independent_witness_service import SQLiteExternalCheckpointStore
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import SQLiteExternalCheckpointStore
         path = Path(self.temp.name) / "external-anchor.sqlite"
         store = SQLiteExternalCheckpointStore(database=path)
         first = {"event_count": 2, "head_hash": "a" * 64, "signature": "one"}
@@ -347,7 +347,7 @@ class IndependentWitnessServiceTests(unittest.TestCase):
         self.assertFalse(reopened.put_if_newer(first))
 
     def test_sqlite_external_store_rejects_same_sequence_equivocation(self):
-        from independent_witness_service import SQLiteExternalCheckpointStore
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import SQLiteExternalCheckpointStore
         store = SQLiteExternalCheckpointStore(
             database=Path(self.temp.name) / "external-anchor.sqlite"
         )
@@ -356,7 +356,7 @@ class IndependentWitnessServiceTests(unittest.TestCase):
             store.put_if_newer({"event_count": 2, "head_hash": "b" * 64})
 
     def test_sqlite_external_store_accepts_idempotent_checkpoint(self):
-        from independent_witness_service import SQLiteExternalCheckpointStore
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import SQLiteExternalCheckpointStore
         store = SQLiteExternalCheckpointStore(
             database=Path(self.temp.name) / "external-anchor.sqlite"
         )
@@ -485,7 +485,7 @@ class PostgreSQLExternalCheckpointStoreTests(unittest.TestCase):
             self.closed = True
 
     def _store(self, responses):
-        from independent_witness_service import PostgreSQLExternalCheckpointStore
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import PostgreSQLExternalCheckpointStore
         connection = self.FakeConnection(responses)
         store = PostgreSQLExternalCheckpointStore(
             connection_factory=lambda: connection,
@@ -533,7 +533,7 @@ class PostgreSQLExternalCheckpointStoreTests(unittest.TestCase):
         self.assertTrue(store.put_if_newer(checkpoint))
 
     def test_postgres_store_validates_table_identifier(self):
-        from independent_witness_service import PostgreSQLExternalCheckpointStore
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import PostgreSQLExternalCheckpointStore
         with self.assertRaisesRegex(ValueError, "simple SQL identifier"):
             PostgreSQLExternalCheckpointStore(
                 connection_factory=lambda: None, table_name="checkpoints; DROP TABLE users",
@@ -547,7 +547,7 @@ class PostgreSQLExternalCheckpointStoreTests(unittest.TestCase):
             import psycopg
         except ImportError:
             self.skipTest("psycopg is not installed in this test environment")
-        from independent_witness_service import PostgreSQLExternalCheckpointStore
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import PostgreSQLExternalCheckpointStore
 
         table = "brahma_witness_test_" + uuid.uuid4().hex
         dsn = os.environ["BRAHMA_TEST_POSTGRES_DSN"]
