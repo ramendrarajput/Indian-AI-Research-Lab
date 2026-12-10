@@ -95,6 +95,102 @@ class SQLiteExternalCheckpointStore:
         return None if row is None else json.loads(row[0])
 
 
+class PostgreSQLExternalCheckpointStore:
+    """Remote monotonic checkpoint store backed by PostgreSQL.
+
+    The table is provisioned by a separate migration identity. Runtime callers
+    supply a trusted DB-API connection factory (for example psycopg.connect
+    with TLS certificate verification). A single atomic UPSERT arbitrates
+    concurrent writers; the subsequent read classifies stale, idempotent, and
+    equivocation attempts.
+    """
+
+    def __init__(self, *, connection_factory, table_name: str = "brahma_external_audit_checkpoints"):
+        if not callable(connection_factory):
+            raise TypeError("connection_factory must be callable.")
+        if not isinstance(table_name, str) or not table_name.isidentifier():
+            raise ValueError("table_name must be a simple SQL identifier.")
+        self._connect = connection_factory
+        self._table = table_name
+
+    @staticmethod
+    def _validate_checkpoint(checkpoint: dict) -> tuple[int, str, str]:
+        if not isinstance(checkpoint, dict):
+            raise ValueError("External checkpoint must be an object.")
+        event_count = checkpoint.get("event_count")
+        head_hash = checkpoint.get("head_hash")
+        if (isinstance(event_count, bool) or not isinstance(event_count, int)
+                or event_count < 0 or not isinstance(head_hash, str)
+                or len(head_hash) != 64
+                or any(char not in "0123456789abcdef" for char in head_hash)):
+            raise ValueError("External checkpoint sequence or head hash is invalid.")
+        return event_count, head_hash, _canonical(checkpoint).decode("utf-8")
+
+    def put_if_newer(self, checkpoint: dict) -> bool:
+        event_count, head_hash, encoded = self._validate_checkpoint(checkpoint)
+        connection = self._connect()
+        try:
+            cursor = connection.cursor()
+            cursor.execute(
+                f"INSERT INTO {self._table} "
+                "(singleton,event_count,head_hash,checkpoint_json) "
+                "VALUES (1,%s,%s,%s) "
+                "ON CONFLICT (singleton) DO UPDATE SET "
+                "event_count=EXCLUDED.event_count, head_hash=EXCLUDED.head_hash, "
+                "checkpoint_json=EXCLUDED.checkpoint_json "
+                f"WHERE {self._table}.event_count < EXCLUDED.event_count "
+                f"AND {self._table}.head_hash <> EXCLUDED.head_hash "
+                "RETURNING event_count",
+                (event_count, head_hash, encoded),
+            )
+            if cursor.fetchone() is not None:
+                connection.commit()
+                return True
+
+            cursor.execute(
+                f"SELECT event_count,head_hash,checkpoint_json "
+                f"FROM {self._table} WHERE singleton=1"
+            )
+            previous = cursor.fetchone()
+            if previous is None:
+                raise RuntimeError("PostgreSQL checkpoint upsert returned no row and no retained checkpoint exists.")
+            old_count, old_hash, old_json = previous
+            if event_count < old_count:
+                connection.commit()
+                return False
+            if event_count == old_count:
+                if head_hash != old_hash:
+                    raise ValueError("External checkpoint equivocation detected.")
+                connection.commit()
+                return encoded == old_json
+            if head_hash == old_hash:
+                raise ValueError(
+                    "External checkpoint sequence advanced without a new audit head."
+                )
+            raise RuntimeError("PostgreSQL checkpoint upsert was not accepted.")
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def get_latest(self) -> dict | None:
+        connection = self._connect()
+        try:
+            cursor = connection.cursor()
+            cursor.execute(
+                f"SELECT checkpoint_json FROM {self._table} WHERE singleton=1"
+            )
+            row = cursor.fetchone()
+            connection.commit()
+            return None if row is None else json.loads(row[0])
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+
 class IndependentWitnessService:
     """Issues one-time challenges and signs monotonic recovery checkpoints."""
 
