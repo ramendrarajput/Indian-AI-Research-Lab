@@ -343,5 +343,91 @@ class RuntimeBuilderCheckpointFreshnessTests(unittest.TestCase):
         registry.register.assert_not_called()
 
 
+    def test_trust_root_gate_accepts_same_verified_chain_for_audit_and_tsa(self):
+        chain = Mock()
+        chain.bootstrap_root_public_key = b"r" * 32
+        chain.current_root.return_value = b"n" * 32
+        audit = Mock()
+        audit.trust_root_chain = chain
+        tsa = Mock()
+        tsa.trust_root_chain = chain
+        RuntimeBuilder._verify_trust_root_dependencies(
+            trust_root_chain=chain, audit_key_registry=audit,
+            tsa_key_registry=tsa, required=True,
+        )
+        chain.verify_integrity.assert_called_once()
+        chain.current_root.assert_called_once()
+        audit.verify_integrity.assert_called_once()
+        tsa.verify_integrity.assert_called_once()
+
+    def test_trust_root_gate_rejects_missing_dependencies_in_required_mode(self):
+        with self.assertRaisesRegex(ValueError, "requires trust_root_chain"):
+            RuntimeBuilder._verify_trust_root_dependencies(
+                trust_root_chain=None, audit_key_registry=None,
+                tsa_key_registry=None, required=True,
+            )
+
+    def test_trust_root_gate_rejects_partial_registry_configuration(self):
+        chain = Mock()
+        audit = Mock()
+        audit.trust_root_chain = chain
+        with self.assertRaisesRegex(ValueError, "requires the chain and both"):
+            RuntimeBuilder._verify_trust_root_dependencies(
+                trust_root_chain=chain, audit_key_registry=audit,
+                tsa_key_registry=None, required=False,
+            )
+
+    def test_trust_root_gate_rejects_registry_bound_to_different_chain(self):
+        chain, other_chain = Mock(), Mock()
+        audit = Mock()
+        audit.trust_root_chain = other_chain
+        tsa = Mock()
+        tsa.trust_root_chain = chain
+        with self.assertRaisesRegex(ValueError, "Audit registry is not bound"):
+            RuntimeBuilder._verify_trust_root_dependencies(
+                trust_root_chain=chain, audit_key_registry=audit,
+                tsa_key_registry=tsa, required=True,
+            )
+
+    def test_trust_root_gate_propagates_chain_integrity_failure(self):
+        chain = Mock()
+        chain.verify_integrity.side_effect = RuntimeError("root chain tampered")
+        audit = Mock()
+        audit.trust_root_chain = chain
+        tsa = Mock()
+        tsa.trust_root_chain = chain
+        with self.assertRaisesRegex(RuntimeError, "root chain tampered"):
+            RuntimeBuilder._verify_trust_root_dependencies(
+                trust_root_chain=chain, audit_key_registry=audit,
+                tsa_key_registry=tsa, required=True,
+            )
+        audit.verify_integrity.assert_not_called()
+        tsa.verify_integrity.assert_not_called()
+
+    def test_startup_sequence_rechecks_required_trust_root_integrity(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.runtime_context import RuntimeContext
+        from ENGINEERING.CORE.IMPLEMENTATION.startup_sequence import StartupSequence
+        context = RuntimeContext()
+        context.require_trust_root_chain = True
+        chain = Mock()
+        chain.bootstrap_root_public_key = b"r" * 32
+        chain.current_root.return_value = b"n" * 32
+        audit, tsa = Mock(), Mock()
+        audit.trust_root_chain = chain
+        tsa.trust_root_chain = chain
+        context.trust_root_chain = chain
+        context.audit_key_registry = audit
+        context.tsa_key_registry = tsa
+        StartupSequence(context)._validate_environment()
+        chain.verify_integrity.assert_called_once()
+        audit.verify_integrity.assert_called_once()
+        tsa.verify_integrity.assert_called_once()
+
+    def test_runtime_builder_required_trust_root_fails_before_context_construction(self):
+        with self.assertRaisesRegex(ValueError, "requires trust_root_chain"):
+            RuntimeBuilder().build(require_trust_root_chain=True)
+
+
+
 if __name__ == "__main__":
     unittest.main()
