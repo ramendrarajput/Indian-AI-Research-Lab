@@ -53,6 +53,59 @@ class TestScientificRevalidationQueue(unittest.TestCase):
         self.assertEqual(events[0]["event_type"], "enqueued")
         self.assertEqual(events[0]["new_status"], "queued")
 
+    def test_external_anchor_publish_and_verify_round_trip(self):
+        result = self.queue.enqueue_plan(self.plan(), idempotency_key="external-anchor")
+        job_id = result["jobs"][0]["job_id"]
+        external_store = {}
+        def writer(record):
+            external_store[record["anchor_key"]] = dict(record)
+            return {"anchor_id": "test-store:1", "record_sha256": record["record_sha256"]}
+        published = self.queue.publish_external_integrity_anchor(
+            job_id=job_id, anchor_writer=writer
+        )
+        record = published["record"]
+        verified = self.queue.verify_external_integrity_anchor(
+            job_id=job_id, event_sequence=record["event_sequence"],
+            anchor_reader=external_store.get,
+        )
+        self.assertTrue(verified["valid"])
+        self.assertEqual(verified["record_sha256"], record["record_sha256"])
+
+    def test_external_anchor_detects_missing_or_modified_remote_record(self):
+        result = self.queue.enqueue_plan(self.plan(), idempotency_key="external-anchor-tamper")
+        job_id = result["jobs"][0]["job_id"]
+        store = {}
+        published = self.queue.publish_external_integrity_anchor(
+            job_id=job_id,
+            anchor_writer=lambda record: (
+                store.update({record["anchor_key"]: dict(record)})
+                or {"anchor_id": "test-store:2", "record_sha256": record["record_sha256"]}
+            ),
+        )
+        seq = published["record"]["event_sequence"]
+        self.assertFalse(self.queue.verify_external_integrity_anchor(
+            job_id=job_id, event_sequence=seq, anchor_reader=lambda key: None
+        )["valid"])
+        key = published["record"]["anchor_key"]
+        store[key]["head_hash"] = "tampered"
+        self.assertEqual(
+            self.queue.verify_external_integrity_anchor(
+                job_id=job_id, event_sequence=seq, anchor_reader=store.get
+            )["reason"],
+            "external_anchor_digest_invalid",
+        )
+
+    def test_external_anchor_rejects_invalid_writer_receipt(self):
+        result = self.queue.enqueue_plan(self.plan(), idempotency_key="external-anchor-receipt")
+        job_id = result["jobs"][0]["job_id"]
+        with self.assertRaisesRegex(RuntimeError, "digest does not match"):
+            self.queue.publish_external_integrity_anchor(
+                job_id=job_id,
+                anchor_writer=lambda record: {
+                    "anchor_id": "test-store:bad", "record_sha256": "wrong"
+                },
+            )
+
     def test_integrity_checkpoint_verifies_and_remains_valid_after_append(self):
         result = self.queue.enqueue_plan(self.plan(), idempotency_key="checkpoint-basic")
         job_id = result["jobs"][0]["job_id"]
