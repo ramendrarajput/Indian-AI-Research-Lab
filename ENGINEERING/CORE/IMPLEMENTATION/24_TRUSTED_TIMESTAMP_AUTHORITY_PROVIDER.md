@@ -109,3 +109,16 @@ signature verification after rotation. Deployments that require managed witness
 key lifecycle must configure this dependency; unconfigured legacy mode remains
 available for existing tests and local development. Private-key rotation and
 KMS/HSM custody remain deployment responsibilities.
+
+
+### Historical witness attestation verification
+
+Witness attestations now cryptographically bind `key_id` and `key_version`
+inside the signed canonical payload. The static
+`IndependentWitnessService.verify_attestation()` method delegates signature
+verification to the existing root-authorized registry's
+`verify_checkpoint_signature()`, which checks the exact key version, validity
+window, and revocation time. This permits historical verification after routine
+rotation while rejecting signatures made at or after revocation. Compromise
+policy and independent timestamp evidence remain governed by the registry and
+deployment trust policy.
