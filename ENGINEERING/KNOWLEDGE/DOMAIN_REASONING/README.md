@@ -479,3 +479,10 @@ The recovery execution ledger now has explicit durable states: `EXECUTION_STARTE
 ### Recovery execution authorization-expiry gate
 
 Before transitioning a consumed recovery authorization into `EXECUTION_STARTED`, the witness service now re-checks its persisted `expires_at` against the execution-start timestamp. A consumed approval therefore cannot be held indefinitely and started after its authorization window has closed. This is a narrow authorization-lifecycle gate; it does not replace the planned orchestration that verifies the signed witness attestation, external checkpoint equality, and TSA freshness immediately before invoking a restore executor.
+
+
+### Protected recovery orchestration boundary (initial)
+
+`IndependentWitnessService.execute_protected_recovery()` is an initial orchestration boundary. It binds the signed Witness attestation to the canonical recovery-bundle digest and checkpoint sequence, verifies the attestation through the configured historical key registry, then requires injected external-checkpoint and TSA-freshness verifiers to return exactly `True` before the durable execution-start transition. Only after those gates does it invoke the injected executor and persist a SHA-256 digest of the returned result. Executor exceptions and invalid result types move the started operation to `REQUIRES_RECONCILIATION`.
+
+The external-checkpoint and TSA callbacks are trusted integration adapters; this method does not itself establish their remote trust roots, TLS configuration, nonce persistence, or freshness semantics. Deployments must inject independently validated implementations and ensure callers cannot invoke the underlying restore executor through an alternate path. The executor must support idempotency-key semantics because a process can crash after the external restore side effect but before the local completion record commits. Such an ambiguous outcome must be reconciled, never blindly retried. Unit tests cover gate ordering, fail-closed behavior, and executor-failure quarantine; they do not constitute production recovery certification.
