@@ -82,6 +82,9 @@ class TimestampAuthorityKeyRegistry:
         self._root = Ed25519PublicKey.from_public_bytes(root_public_key)
         self._database = str(database)
         with sqlite3.connect(self._database) as connection:
+            existing = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='tsa_key_compromise_events'"
+            ).fetchone() is not None
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS tsa_key_compromise_events (
                     authority_id TEXT NOT NULL,
@@ -107,13 +110,16 @@ class TimestampAuthorityKeyRegistry:
                 connection.execute(
                     "ALTER TABLE tsa_key_compromise_events ADD COLUMN effective_at INTEGER"
                 )
-            for action in ("UPDATE", "DELETE"):
-                connection.execute(f"""
-                    CREATE TRIGGER IF NOT EXISTS tsa_key_compromise_no_{action.lower()}
-                    BEFORE {action} ON tsa_key_compromise_events BEGIN
-                        SELECT RAISE(ABORT, 'TSA compromise history is immutable');
-                    END
-                """)
+            # Existing-ledger trigger absence is evidence, not a migration
+            # opportunity. verify_integrity() must report it without repair.
+            if not existing:
+                for action in ("UPDATE", "DELETE"):
+                    connection.execute(f"""
+                        CREATE TRIGGER tsa_key_compromise_no_{action.lower()}
+                        BEFORE {action} ON tsa_key_compromise_events BEGIN
+                            SELECT RAISE(ABORT, 'TSA compromise history is immutable');
+                        END
+                    """)
 
     def register(self, *, record: TimestampAuthorityKey, root_signature: bytes) -> None:
         if record.action != "REGISTER":
