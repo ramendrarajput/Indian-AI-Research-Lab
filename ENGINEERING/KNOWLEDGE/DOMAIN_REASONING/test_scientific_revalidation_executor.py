@@ -1,4 +1,5 @@
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 import tempfile
 import unittest
 from pathlib import Path
@@ -137,6 +138,21 @@ class TestScientificRevalidationExecutor(unittest.TestCase):
             ).fetchone()
         self.assertEqual(row[0], "queued")
         self.assertIsNone(row[1])
+    def test_concurrent_workers_cannot_claim_the_same_job(self):
+        executors = [
+            ScientificRevalidationExecutor(queue=self.queue, runner=lambda plan: {"ok": True})
+            for _ in range(2)
+        ]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [
+                pool.submit(executor.claim_next, approval_reference="human-approved")
+                for executor in executors
+            ]
+            claims = [future.result() for future in futures]
+        claimed = [claim for claim in claims if claim is not None]
+        self.assertEqual(len(claimed), 1)
+        self.assertEqual(claimed[0]["status"], "running")
+        self.assertEqual(claimed[0]["attempt_count"], 1)
     def test_empty_queue_returns_none(self):
         executor = ScientificRevalidationExecutor(
             queue=self.queue, runner=lambda plan: {"ok": True},
