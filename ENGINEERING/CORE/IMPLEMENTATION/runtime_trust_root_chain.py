@@ -80,6 +80,10 @@ class TrustRootTransitionChain:
                         END
                     """)
 
+    @property
+    def bootstrap_root_public_key(self) -> bytes:
+        return self._bootstrap
+
     @staticmethod
     def root_digest(public_key: bytes) -> str:
         _raw_key(public_key)
