@@ -331,6 +331,42 @@ class IndependentWitnessServiceTests(unittest.TestCase):
                 checkpoint=checkpoint, key_registry=Registry(),
             )
 
+    def test_local_audit_matches_independently_retained_checkpoint(self):
+        checkpoint = self.service.create_recovery_audit_checkpoint(generated_at=300)
+        class Registry:
+            def verify_checkpoint_signature(inner, **kwargs):
+                self.key.public_key().verify(kwargs["signature"], kwargs["payload"])
+        result = self.service.verify_local_audit_against_external_checkpoint(
+            checkpoint=checkpoint, key_registry=Registry(),
+        )
+        self.assertTrue(result["valid"])
+        self.assertEqual(result["events_verified"], 0)
+
+    def test_local_audit_rollback_or_divergence_fails_external_checkpoint_check(self):
+        checkpoint = self.service.create_recovery_audit_checkpoint(generated_at=300)
+        import hashlib
+        digest = hashlib.sha256(json.dumps(
+            self.bundle, sort_keys=True, separators=(",", ":")
+        ).encode()).hexdigest()
+        authorization = {"authorization_id": "after-checkpoint", "expires_at": 500,
+            "approvals": [
+                {"authority_id": "security", "bundle_sha256": digest, "sequence": 4,
+                 "approved_at": 200, "expires_at": 500, "signature": "sig-a"},
+                {"authority_id": "recovery", "bundle_sha256": digest, "sequence": 4,
+                 "approved_at": 201, "expires_at": 500, "signature": "sig-b"},
+            ]}
+        self.service.consume_dual_control_recovery_authorization(
+            authorization=authorization, bundle=self.bundle,
+            approval_verifier=lambda _: True, now=250,
+        )
+        class Registry:
+            def verify_checkpoint_signature(inner, **kwargs):
+                self.key.public_key().verify(kwargs["signature"], kwargs["payload"])
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            self.service.verify_local_audit_against_external_checkpoint(
+                checkpoint=checkpoint, key_registry=Registry(),
+            )
+
     def test_recovery_authorization_audit_detects_tampering(self):
         import hashlib
         digest = hashlib.sha256(json.dumps(
