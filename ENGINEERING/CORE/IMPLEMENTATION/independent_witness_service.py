@@ -911,3 +911,93 @@ class ProtectedRecoveryFacade:
             tsa_freshness_verifier=self._tsa_freshness_verifier,
             executor=self._restore_executor,
         )
+
+
+class RecoveryIPCAuthenticator:
+    """Authenticate trusted-service IPC envelopes and persist nonce replay state.
+
+    HMAC keys belong only to separately permissioned service identities. Never
+    provide these credentials to Agents, prompts, tools, or model-generated code.
+    """
+
+    def __init__(self, *, database: str | Path, principal_keys: dict[str, bytes],
+                 max_age_seconds: int = 30):
+        if not isinstance(principal_keys, dict) or not principal_keys:
+            raise ValueError("At least one trusted IPC principal key is required.")
+        if any(not isinstance(name, str) or not name or not isinstance(key, bytes) or len(key) < 32
+               for name, key in principal_keys.items()):
+            raise ValueError("IPC principal names and keys are invalid; keys require at least 32 bytes.")
+        if isinstance(max_age_seconds, bool) or not isinstance(max_age_seconds, int) or max_age_seconds <= 0:
+            raise ValueError("max_age_seconds must be a positive integer.")
+        self._keys = dict(principal_keys)
+        self.max_age_seconds = max_age_seconds
+        self.database = str(database)
+        Path(self.database).parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self.database) as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS recovery_ipc_nonces (
+                    principal TEXT NOT NULL,
+                    nonce TEXT NOT NULL,
+                    issued_at INTEGER NOT NULL,
+                    PRIMARY KEY(principal, nonce)
+                )
+            """)
+
+    @staticmethod
+    def signing_bytes(*, principal: str, issued_at: int, nonce: str, payload: dict) -> bytes:
+        return _canonical({
+            "principal": principal, "issued_at": issued_at,
+            "nonce": nonce, "payload": payload,
+        })
+
+    @classmethod
+    def sign_envelope(cls, *, principal: str, key: bytes, issued_at: int,
+                      nonce: str, payload: dict) -> dict:
+        import hmac
+        signature = hmac.new(
+            key, cls.signing_bytes(
+                principal=principal, issued_at=issued_at, nonce=nonce, payload=payload,
+            ), hashlib.sha256,
+        ).hexdigest()
+        return {
+            "principal": principal, "issued_at": issued_at,
+            "nonce": nonce, "payload": payload, "signature": signature,
+        }
+
+    def verify_and_consume(self, envelope: dict, *, now: int) -> dict:
+        import hmac
+        if not isinstance(envelope, dict) or set(envelope) != {
+            "principal", "issued_at", "nonce", "payload", "signature",
+        }:
+            raise PermissionError("Recovery IPC envelope schema is invalid.")
+        principal = envelope["principal"]
+        issued_at = envelope["issued_at"]
+        nonce = envelope["nonce"]
+        payload = envelope["payload"]
+        signature = envelope["signature"]
+        if (not isinstance(principal, str) or principal not in self._keys
+                or isinstance(issued_at, bool) or not isinstance(issued_at, int)
+                or isinstance(now, bool) or not isinstance(now, int)
+                or not isinstance(nonce, str) or not nonce or len(nonce) > 256
+                or not isinstance(payload, dict) or not isinstance(signature, str)):
+            raise PermissionError("Recovery IPC identity or fields are invalid.")
+        if issued_at > now or now - issued_at > self.max_age_seconds:
+            raise PermissionError("Recovery IPC request is expired or future-dated.")
+        expected = hmac.new(
+            self._keys[principal],
+            self.signing_bytes(
+                principal=principal, issued_at=issued_at, nonce=nonce, payload=payload,
+            ), hashlib.sha256,
+        ).hexdigest()
+        if not hmac.compare_digest(expected, signature):
+            raise PermissionError("Recovery IPC request signature is invalid.")
+        try:
+            with sqlite3.connect(self.database, timeout=10.0) as db:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute(
+                    "INSERT INTO recovery_ipc_nonces(principal,nonce,issued_at) VALUES (?,?,?)",
+                    (principal, nonce, issued_at),
+                )
+        except sqlite3.IntegrityError as error:
+            raise PermissionError("Recovery IPC nonce replay detected.") from error
+        return {"principal": principal, "payload": payload}
