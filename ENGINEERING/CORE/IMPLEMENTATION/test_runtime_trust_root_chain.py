@@ -140,5 +140,36 @@ class TrustRootTransitionChainTests(unittest.TestCase):
         self.chain.verify_integrity()
 
 
+    def test_historical_root_resolution_obeys_effective_at(self):
+        first = self.transition(1, self.root1, self.root2, 100, 100)
+        self.append(first, self.root1, self.root2)
+        second = self.transition(2, self.root2, self.root3, 200, 210)
+        self.append(second, self.root2, self.root3)
+        self.assertEqual(self.chain.root_for_timestamp(99), raw_public(self.root1))
+        self.assertEqual(self.chain.root_for_timestamp(100), raw_public(self.root2))
+        self.assertEqual(self.chain.root_for_timestamp(199), raw_public(self.root2))
+        self.assertEqual(self.chain.root_for_timestamp(200), raw_public(self.root3))
+
+    def test_historical_signature_verification_uses_timestamp_root(self):
+        first = self.transition(1, self.root1, self.root2, 100, 100)
+        self.append(first, self.root1, self.root2)
+        payload = b"historical audit record"
+        self.chain.verify_signature(
+            payload=payload, signature=self.root1.sign(payload), signed_at=99,
+        )
+        self.chain.verify_signature(
+            payload=payload, signature=self.root2.sign(payload), signed_at=100,
+        )
+        with self.assertRaisesRegex(ValueError, "signature verification failed"):
+            self.chain.verify_signature(
+                payload=payload, signature=self.root1.sign(payload), signed_at=100,
+            )
+
+    def test_historical_root_resolution_rejects_invalid_timestamp(self):
+        with self.assertRaisesRegex(ValueError, "timestamp must be an integer"):
+            self.chain.root_for_timestamp(True)
+
+
+
 if __name__ == "__main__":
     unittest.main()
