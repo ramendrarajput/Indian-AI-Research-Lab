@@ -313,3 +313,14 @@ The queue can export verified local checkpoints to a separately administered app
 This is an integration boundary, not a built-in cloud service or digital-signature implementation. A production adapter must use a separately administered WORM/append-only store or signing service, protect credentials outside this repository, and return authenticated receipts. SHA-256 detects record alteration but does not prove who published it; for public-key authenticity, deploy a signing adapter (e.g. KMS/HSM-backed Ed25519) and verify its signature in the adapter before treating the remote receipt as trusted. Configure narrow SAEL policies for the publish and verify actions.
 
 Tests cover publish/verify round trip, missing remote anchors, remote tampering, and invalid writer receipts.
+
+
+## Ed25519-signed external integrity anchors
+
+The queue now supports an authenticated external-anchor path alongside the existing unsigned adapter for compatibility. `publish_signed_external_integrity_anchor(job_id=..., key_id=..., signing_key=..., anchor_writer=...)` requires the SAEL action `scientific_validation.revalidation.queue.anchor.sign`, signs the canonical versioned anchor record with Ed25519, and sends the record with `signature_algorithm`, `key_id`, and Base64 signature to the external append-only adapter. The private key is injected by trusted deployment code and is never persisted or serialized by the queue. The caller should keep it in a KMS/HSM or equivalent protected key service.
+
+`verify_signed_external_integrity_anchor(..., public_key_resolver=...)` requires the anchor-verify SAEL action, validates the canonical record digest, resolves the public key by key ID, verifies the Ed25519 signature, and only then compares the record with the local immutable checkpoint. It fails closed for missing keys, unsupported algorithms, malformed signatures, invalid signatures, digest mismatch, or local/remote mismatch. Public keys are raw 32-byte Ed25519 encodings. The existing root `requirements.txt` already declares `cryptography>=42.0.0`; no new dependency file or private-key storage was added.
+
+This proves authenticity only when the public-key resolver is itself trusted and key IDs are governed by a controlled registry. Production must define key rotation/revocation, pin trusted public keys, protect signer access, and use an independently administered append-only store. The unsigned publication method remains for compatibility and must not be treated as publisher-authenticated.
+
+Tests cover signed publish/verify, wrong-key rejection, signature tampering, and malformed signature encoding.
