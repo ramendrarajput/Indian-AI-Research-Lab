@@ -129,10 +129,18 @@ class ScientificRevalidationExecutor:
                 raise PermissionError("worker no longer owns this execution lease")
             if row["lease_expires_at"] <= now:
                 raise PermissionError("execution lease expired before completion")
+            # Validate and serialize before changing durable job state. A malformed
+            # runner result must not leave the job marked completed without a result.
+            result_json = (
+                json.dumps(
+                    result, sort_keys=True, separators=(",", ":"),
+                    ensure_ascii=False, allow_nan=False,
+                )
+                if result is not None else None
+            )
             db.execute(
                 "UPDATE scientific_revalidation_jobs SET status=?, result_json=?, last_error=?, lease_owner=NULL, lease_expires_at=NULL WHERE job_id=?",
-                (status, json.dumps(result, sort_keys=True, separators=(",", ":"), ensure_ascii=False) if result is not None else None,
-                 error[:2000] if error else None, job_id),
+                (status, result_json, error[:2000] if error else None, job_id),
             )
             db.execute(
                 "INSERT INTO scientific_revalidation_job_events (job_id,event_type,previous_status,new_status,principal_id,authorization_reason,created_at) VALUES (?,?,?,?,?,?,?)",
