@@ -57,6 +57,11 @@ class RuntimeContext:
     authenticated_principal: Any = None
     # Signed Runtime session lease registry; injected by trusted bootstrap.
     session_registry: Any = None
+    # Deployment-pinned trust-root transition chain and registries verified before startup.
+    trust_root_chain: Any = None
+    audit_key_registry: Any = None
+    tsa_key_registry: Any = None
+    require_trust_root_chain: bool = False
     # Durable task journal; shares the Session Registry database when bound.
     task_state_store: Any = None
     # Runtime-bound Agent capability service; never expose its signing secret to Agents.
