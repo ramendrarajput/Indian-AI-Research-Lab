@@ -1,6 +1,9 @@
 """Tests for the independent recovery witness service core."""
 import base64
 import json
+import os
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 import tempfile
 import unittest
 from pathlib import Path
@@ -535,6 +538,54 @@ class PostgreSQLExternalCheckpointStoreTests(unittest.TestCase):
             PostgreSQLExternalCheckpointStore(
                 connection_factory=lambda: None, table_name="checkpoints; DROP TABLE users",
             )
+
+
+    @unittest.skipUnless(os.getenv("BRAHMA_TEST_POSTGRES_DSN"),
+                         "requires disposable PostgreSQL test database")
+    def test_postgresql_concurrent_writers_preserve_highest_checkpoint(self):
+        try:
+            import psycopg
+        except ImportError:
+            self.skipTest("psycopg is not installed in this test environment")
+        from independent_witness_service import PostgreSQLExternalCheckpointStore
+
+        table = "brahma_witness_test_" + uuid.uuid4().hex
+        dsn = os.environ["BRAHMA_TEST_POSTGRES_DSN"]
+        def connect():
+            return psycopg.connect(dsn)
+
+        setup = connect()
+        try:
+            setup.execute(
+                f"CREATE TABLE {table} (singleton SMALLINT PRIMARY KEY CHECK(singleton=1), "
+                "event_count BIGINT NOT NULL CHECK(event_count >= 0), "
+                "head_hash CHAR(64) NOT NULL, checkpoint_json TEXT NOT NULL)"
+            )
+            setup.commit()
+        finally:
+            setup.close()
+
+        store = PostgreSQLExternalCheckpointStore(
+            connection_factory=connect, table_name=table,
+        )
+        checkpoints = [
+            {"event_count": count, "head_hash": format(count, "064x"),
+             "signature": f"test-{count}"}
+            for count in range(1, 17)
+        ]
+        try:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                results = list(pool.map(store.put_if_newer, checkpoints))
+            retained = store.get_latest()
+            self.assertEqual(retained, checkpoints[-1])
+            self.assertTrue(any(results))
+        finally:
+            cleanup = connect()
+            try:
+                cleanup.execute(f"DROP TABLE IF EXISTS {table}")
+                cleanup.commit()
+            finally:
+                cleanup.close()
 
 
 if __name__ == "__main__":
