@@ -324,3 +324,16 @@ The queue now supports an authenticated external-anchor path alongside the exist
 This proves authenticity only when the public-key resolver is itself trusted and key IDs are governed by a controlled registry. Production must define key rotation/revocation, pin trusted public keys, protect signer access, and use an independently administered append-only store. The unsigned publication method remains for compatibility and must not be treated as publisher-authenticated.
 
 Tests cover signed publish/verify, wrong-key rejection, signature tampering, and malformed signature encoding.
+
+
+## Ed25519 signing-key lifecycle registry
+
+`scientific_revalidation_key_registry.py` provides a SQLite-backed trust registry for Ed25519 public keys. It stores public keys only; private keys remain in deployment-controlled KMS/HSM or secret-management infrastructure. `register_key()`, `rotate_key()`, and `revoke_key()` require distinct SAEL actions. Rotation atomically registers the replacement and revokes the prior key; key identity fields are immutable and lifecycle events are append-only. `resolve_active_public_key()` is suitable as the resolver callback for signed-anchor verification and refuses missing or revoked keys.
+
+Revocation policy is deliberately fail-closed: verification using the active-key resolver rejects signatures from a key after revocation, including historical signatures. This is appropriate for suspected compromise but does not preserve historical validity across routine rotation. If historical acceptance is required, a future policy must add independently trusted signing-time evidence (for example a trusted timestamp plus a signed revocation effective-time record); a self-reported `created_at` field is not sufficient. The registry is a local trust-store implementation, not a distributed consensus service. Production deployments must protect the database, authorize lifecycle actions narrowly, back up and audit it, and protect private-key operations outside this repository.
+
+Tests:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_revalidation_key_registry
+```
