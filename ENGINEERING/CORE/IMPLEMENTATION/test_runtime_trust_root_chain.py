@@ -251,15 +251,18 @@ class TrustRootTransitionChainTests(unittest.TestCase):
         ).encode("utf-8")).hexdigest()
         payload = json.dumps({
             "schema_version": 1, "bundle_sha256": digest,
-            "sequence": 0, "witnessed_at": 110,
+            "sequence": 0, "witnessed_at": 110, "nonce": "challenge-001",
         }, sort_keys=True, separators=(",", ":")).encode("utf-8")
         record = {
             "bundle_sha256": digest, "sequence": 0, "witnessed_at": 110,
             "signature": base64.b64encode(witness.sign(payload)).decode("ascii"),
+            "nonce": "challenge-001",
         }
         result = TrustRootTransitionChain.verify_witnessed_recovery_bundle(
             bundle, pinned_bootstrap_root=raw_public(self.root1),
             witness_public_key=raw_public(witness), witness_record=record,
+            expected_nonce="challenge-001",
+            expected_nonce="challenge-001",
         )
         self.assertTrue(result["witnessed"])
         self.assertEqual(result["sequence"], 0)
@@ -277,17 +280,20 @@ class TrustRootTransitionChainTests(unittest.TestCase):
         ).encode("utf-8")).hexdigest()
         payload = json.dumps({
             "schema_version": 1, "bundle_sha256": digest,
-            "sequence": 0, "witnessed_at": 110,
+            "sequence": 0, "witnessed_at": 110, "nonce": "challenge-001",
         }, sort_keys=True, separators=(",", ":")).encode("utf-8")
         record = {
             "bundle_sha256": digest, "sequence": 0, "witnessed_at": 110,
             "signature": base64.b64encode(witness.sign(payload)).decode("ascii"),
+            "nonce": "challenge-001",
         }
         bundle["checkpoint"]["generated_at"] = 101
         with self.assertRaisesRegex(ValueError, "does not bind this recovery bundle"):
             TrustRootTransitionChain.verify_witnessed_recovery_bundle(
                 bundle, pinned_bootstrap_root=raw_public(self.root1),
                 witness_public_key=raw_public(witness), witness_record=record,
+            expected_nonce="challenge-001",
+            expected_nonce="challenge-001",
             )
 
     def test_independent_witness_rejects_invalid_signature(self):
@@ -303,16 +309,46 @@ class TrustRootTransitionChainTests(unittest.TestCase):
         ).encode("utf-8")).hexdigest()
         payload = json.dumps({
             "schema_version": 1, "bundle_sha256": digest,
-            "sequence": 0, "witnessed_at": 110,
+            "sequence": 0, "witnessed_at": 110, "nonce": "challenge-001",
         }, sort_keys=True, separators=(",", ":")).encode("utf-8")
         record = {
             "bundle_sha256": digest, "sequence": 0, "witnessed_at": 110,
             "signature": base64.b64encode(witness.sign(payload)).decode("ascii"),
+            "nonce": "challenge-001",
         }
         with self.assertRaisesRegex(ValueError, "witness signature is invalid"):
             TrustRootTransitionChain.verify_witnessed_recovery_bundle(
                 bundle, pinned_bootstrap_root=raw_public(self.root1),
                 witness_public_key=raw_public(self.root2), witness_record=record,
+                expected_nonce="challenge-001",
+            )
+
+
+    def test_independent_witness_rejects_replayed_challenge(self):
+        import base64
+        import hashlib
+        import json
+        witness = Ed25519PrivateKey.generate()
+        bundle = self.chain.export_recovery_bundle(
+            signing_key=self.root1, generated_at=100,
+        )
+        digest = hashlib.sha256(json.dumps(
+            bundle, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")).hexdigest()
+        payload = json.dumps({
+            "schema_version": 1, "bundle_sha256": digest,
+            "sequence": 0, "witnessed_at": 110, "nonce": "old-challenge",
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        record = {
+            "bundle_sha256": digest, "sequence": 0, "witnessed_at": 110,
+            "nonce": "old-challenge",
+            "signature": base64.b64encode(witness.sign(payload)).decode("ascii"),
+        }
+        with self.assertRaisesRegex(ValueError, "challenge does not match"):
+            TrustRootTransitionChain.verify_witnessed_recovery_bundle(
+                bundle, pinned_bootstrap_root=raw_public(self.root1),
+                witness_public_key=raw_public(witness), witness_record=record,
+                expected_nonce="new-challenge",
             )
 
 
