@@ -454,5 +454,88 @@ class IndependentWitnessServiceTests(unittest.TestCase):
             self.service.verify_recovery_authorization_audit()
 
 
+class PostgreSQLExternalCheckpointStoreTests(unittest.TestCase):
+    class FakeCursor:
+        def __init__(self, responses):
+            self.responses = list(responses)
+            self.statements = []
+            self.current = None
+        def execute(self, query, params=None):
+            self.statements.append((query, params))
+            self.current = self.responses.pop(0)
+        def fetchone(self):
+            return self.current
+
+    class FakeConnection:
+        def __init__(self, responses):
+            self._cursor = PostgreSQLExternalCheckpointStoreTests.FakeCursor(responses)
+            self.commits = 0
+            self.rollbacks = 0
+            self.closed = False
+        def cursor(self):
+            return self._cursor
+        def commit(self):
+            self.commits += 1
+        def rollback(self):
+            self.rollbacks += 1
+        def close(self):
+            self.closed = True
+
+    def _store(self, responses):
+        from independent_witness_service import PostgreSQLExternalCheckpointStore
+        connection = self.FakeConnection(responses)
+        store = PostgreSQLExternalCheckpointStore(
+            connection_factory=lambda: connection,
+        )
+        return store, connection
+
+    def test_postgres_store_uses_atomic_monotonic_upsert(self):
+        store, connection = self._store([(5,)])
+        checkpoint = {"event_count": 5, "head_hash": "a" * 64, "signature": "sig"}
+        self.assertTrue(store.put_if_newer(checkpoint))
+        sql, params = connection._cursor.statements[0]
+        self.assertIn("ON CONFLICT (singleton) DO UPDATE", sql)
+        self.assertIn("WHERE brahma_external_audit_checkpoints.event_count < EXCLUDED.event_count", sql)
+        self.assertEqual(params, (5, "a" * 64, json.dumps(
+            checkpoint, sort_keys=True, separators=(",", ":")
+        )))
+        self.assertEqual(connection.commits, 1)
+        self.assertTrue(connection.closed)
+
+    def test_postgres_store_rejects_rollback(self):
+        store, connection = self._store([None, (8, "b" * 64, "{}")])
+        self.assertFalse(store.put_if_newer(
+            {"event_count": 7, "head_hash": "a" * 64}
+        ))
+        self.assertEqual(connection.commits, 1)
+        self.assertEqual(connection.rollbacks, 0)
+
+    def test_postgres_store_rejects_same_sequence_equivocation(self):
+        store, connection = self._store([None, (8, "b" * 64, "{}")])
+        with self.assertRaisesRegex(ValueError, "equivocation"):
+            store.put_if_newer({"event_count": 8, "head_hash": "a" * 64})
+        self.assertEqual(connection.rollbacks, 1)
+        self.assertTrue(connection.closed)
+
+    def test_postgres_store_rejects_advanced_count_with_unchanged_head(self):
+        store, connection = self._store([None, (8, "a" * 64, "{}")])
+        with self.assertRaisesRegex(ValueError, "without a new audit head"):
+            store.put_if_newer({"event_count": 9, "head_hash": "a" * 64})
+        self.assertEqual(connection.rollbacks, 1)
+
+    def test_postgres_store_accepts_only_exact_idempotent_checkpoint(self):
+        checkpoint = {"event_count": 8, "head_hash": "a" * 64}
+        encoded = json.dumps(checkpoint, sort_keys=True, separators=(",", ":"))
+        store, _ = self._store([None, (8, "a" * 64, encoded)])
+        self.assertTrue(store.put_if_newer(checkpoint))
+
+    def test_postgres_store_validates_table_identifier(self):
+        from independent_witness_service import PostgreSQLExternalCheckpointStore
+        with self.assertRaisesRegex(ValueError, "simple SQL identifier"):
+            PostgreSQLExternalCheckpointStore(
+                connection_factory=lambda: None, table_name="checkpoints; DROP TABLE users",
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
