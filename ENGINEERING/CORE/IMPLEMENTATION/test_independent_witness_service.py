@@ -62,6 +62,65 @@ class RecoveryIPCAuthenticatorTests(unittest.TestCase):
             self.auth.verify_and_consume(envelope, now=110)
 
 
+class ProtectedRecoveryIPCHandlerTests(unittest.TestCase):
+    def setUp(self):
+        self.payload = {
+            "authorization_id": "auth-1",
+            "bundle": {"checkpoint": {"sequence": 7}},
+            "idempotency_key": "idem-1",
+            "now": 110,
+            "attestation": {"bundle_sha256": "a" * 64},
+        }
+        self.envelope = {"signed": "envelope"}
+
+    def test_authenticated_ipc_is_converted_to_typed_facade_request(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
+            ProtectedRecoveryIPCHandler, RecoveryExecutionRequest,
+        )
+        class Auth:
+            def verify_and_consume(inner, envelope, *, now):
+                self.assertEqual(envelope, self.envelope)
+                self.assertEqual(now, 110)
+                return {"principal": "trusted-runtime", "payload": self.payload}
+        class Facade:
+            def execute(inner, request):
+                self.assertIs(type(request), RecoveryExecutionRequest)
+                self.assertEqual(request.authorization_id, "auth-1")
+                return {"state": "EXECUTED"}
+        handler = ProtectedRecoveryIPCHandler(authenticator=Auth(), facade=Facade())
+        result = handler.handle(self.envelope, now=110)
+        self.assertEqual(result, {
+            "status": "accepted", "principal": "trusted-runtime",
+            "result": {"state": "EXECUTED"},
+        })
+
+    def test_ipc_handler_rejects_extra_payload_fields_before_facade(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import ProtectedRecoveryIPCHandler
+        payload = dict(self.payload, restore_callable="attacker-controlled")
+        class Auth:
+            def verify_and_consume(inner, envelope, *, now):
+                return {"principal": "trusted-runtime", "payload": payload}
+        class Facade:
+            def execute(inner, request):
+                self.fail("facade must not be invoked for an invalid payload")
+        handler = ProtectedRecoveryIPCHandler(authenticator=Auth(), facade=Facade())
+        with self.assertRaisesRegex(PermissionError, "payload schema"):
+            handler.handle(self.envelope, now=110)
+
+    def test_ipc_handler_rejects_mismatched_request_clock(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import ProtectedRecoveryIPCHandler
+        payload = dict(self.payload, now=109)
+        class Auth:
+            def verify_and_consume(inner, envelope, *, now):
+                return {"principal": "trusted-runtime", "payload": payload}
+        class Facade:
+            def execute(inner, request):
+                self.fail("facade must not be invoked for a mismatched clock")
+        handler = ProtectedRecoveryIPCHandler(authenticator=Auth(), facade=Facade())
+        with self.assertRaisesRegex(PermissionError, "clock"):
+            handler.handle(self.envelope, now=110)
+
+
 class IndependentWitnessServiceTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
