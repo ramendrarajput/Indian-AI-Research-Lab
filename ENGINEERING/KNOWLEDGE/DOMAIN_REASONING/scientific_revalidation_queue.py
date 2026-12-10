@@ -57,9 +57,111 @@ class SQLiteScientificRevalidationQueue:
                     principal_id TEXT NOT NULL,
                     authorization_reason TEXT NOT NULL,
                     created_at TEXT NOT NULL,
+                    previous_event_hash TEXT,
+                    event_hash TEXT,
                     FOREIGN KEY(job_id) REFERENCES scientific_revalidation_jobs(job_id)
                 );
             """)
+            event_columns = {row[1] for row in connection.execute(
+                "PRAGMA table_info(scientific_revalidation_job_events)"
+            )}
+            if "previous_event_hash" not in event_columns:
+                connection.execute(
+                    "ALTER TABLE scientific_revalidation_job_events ADD COLUMN previous_event_hash TEXT"
+                )
+            if "event_hash" not in event_columns:
+                connection.execute(
+                    "ALTER TABLE scientific_revalidation_job_events ADD COLUMN event_hash TEXT"
+                )
+            self._backfill_event_hashes(connection)
+
+    @staticmethod
+    def _event_digest(event: Mapping[str, Any]) -> str:
+        payload = {
+            key: event[key] for key in (
+                "sequence", "job_id", "event_type", "previous_status",
+                "new_status", "principal_id", "authorization_reason",
+                "created_at", "previous_event_hash",
+            )
+        }
+        canonical = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=False, allow_nan=False,
+        )
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    @classmethod
+    def _backfill_event_hashes(cls, connection) -> None:
+        rows = connection.execute(
+            "SELECT * FROM scientific_revalidation_job_events ORDER BY sequence"
+        ).fetchall()
+        previous_by_job = {}
+        for row in rows:
+            if row["event_hash"]:
+                previous_by_job[row["job_id"]] = row["event_hash"]
+                continue
+            previous = previous_by_job.get(row["job_id"])
+            event = dict(row)
+            event["previous_event_hash"] = previous
+            digest = cls._event_digest(event)
+            connection.execute(
+                "UPDATE scientific_revalidation_job_events SET previous_event_hash=?, event_hash=? WHERE sequence=?",
+                (previous, digest, row["sequence"]),
+            )
+            previous_by_job[row["job_id"]] = digest
+
+    @classmethod
+    def append_event(cls, connection, *, job_id: str, event_type: str,
+                     previous_status: str | None, new_status: str,
+                     principal_id: str, authorization_reason: str,
+                     created_at: str) -> None:
+        previous = connection.execute(
+            "SELECT event_hash FROM scientific_revalidation_job_events WHERE job_id=? ORDER BY sequence DESC LIMIT 1",
+            (job_id,),
+        ).fetchone()
+        previous_hash = previous["event_hash"] if previous else None
+        cursor = connection.execute(
+            """INSERT INTO scientific_revalidation_job_events
+            (job_id,event_type,previous_status,new_status,principal_id,authorization_reason,
+             created_at,previous_event_hash,event_hash)
+            VALUES (?,?,?,?,?,?,?,?,?)""",
+            (job_id,event_type,previous_status,new_status,principal_id,
+             authorization_reason,created_at,previous_hash,"pending"),
+        )
+        sequence = cursor.lastrowid
+        event = {
+            "sequence": sequence, "job_id": job_id, "event_type": event_type,
+            "previous_status": previous_status, "new_status": new_status,
+            "principal_id": principal_id, "authorization_reason": authorization_reason,
+            "created_at": created_at, "previous_event_hash": previous_hash,
+        }
+        digest = cls._event_digest(event)
+        connection.execute(
+            "UPDATE scientific_revalidation_job_events SET event_hash=? WHERE sequence=?",
+            (digest, sequence),
+        )
+
+    def verify_event_chain(self, *, job_id: str) -> dict[str, Any]:
+        if not isinstance(job_id, str) or not job_id.strip():
+            raise ValueError("job_id must be a non-empty string")
+        self._authorize(
+            action="scientific_validation.revalidation.queue.read",
+            resource=f"scientific-validation/revalidation-job/{job_id}",
+        )
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM scientific_revalidation_job_events WHERE job_id=? ORDER BY sequence",
+                (job_id,),
+            ).fetchall()
+        previous = None
+        for row in rows:
+            event = dict(row)
+            if event["previous_event_hash"] != previous:
+                return {"valid": False, "verified_events": 0, "failed_sequence": row["sequence"]}
+            if event["event_hash"] != self._event_digest(event):
+                return {"valid": False, "verified_events": 0, "failed_sequence": row["sequence"]}
+            previous = event["event_hash"]
+        return {"valid": True, "verified_events": len(rows), "head_hash": previous}
 
     def _connect(self):
         connection = sqlite3.connect(self.database, timeout=10)
@@ -152,12 +254,11 @@ class SQLiteScientificRevalidationQueue:
                      item["priority"], item["plan_json"], item["plan_hash"],
                      "queued", now),
                 )
-                connection.execute(
-                    """INSERT INTO scientific_revalidation_job_events
-                    (job_id,event_type,previous_status,new_status,principal_id,authorization_reason,created_at)
-                    VALUES (?,?,?,?,?,?,?)""",
-                    (job_id, "enqueued", None, "queued", self.principal_id,
-                     "sael_authorized", now),
+                self.append_event(
+                    connection, job_id=job_id, event_type="enqueued",
+                    previous_status=None, new_status="queued",
+                    principal_id=self.principal_id,
+                    authorization_reason="sael_authorized", created_at=now,
                 )
                 row = connection.execute(
                     "SELECT * FROM scientific_revalidation_jobs WHERE job_id=?",
