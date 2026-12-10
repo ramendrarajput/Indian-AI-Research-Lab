@@ -444,3 +444,11 @@ Run tests:
 ```bash
 python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_independent_witness_service
 ```
+
+
+### External recovery-audit checkpoint comparison
+
+`IndependentWitnessService.verify_local_audit_against_external_checkpoint()` verifies the checkpoint signature through the configured historical key registry, verifies the local append-only audit chain, and then requires an exact event-count and head-hash match. This strict equality is intended for restore validation against a retained snapshot checkpoint; it deliberately fails closed if the local audit has advanced since that checkpoint. Deployments should publish a fresh checkpoint after each accepted audit batch or implement a separately authenticated checkpoint lineage before allowing later heads.
+
+This method does not publish to remote storage. The checkpoint must be retained outside the witness database under independent administrative and failure domains. A valid signature alone does not prove freshness or that the external store has not rolled back; deployments must also protect the external store's version/sequence metadata.
+
