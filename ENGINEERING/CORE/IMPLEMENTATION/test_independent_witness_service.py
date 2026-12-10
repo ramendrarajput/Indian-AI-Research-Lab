@@ -681,6 +681,13 @@ class RecoveryExecutionStateMachineTests(unittest.TestCase):
             reason="process interrupted during restore", now=102,
         )
         self.assertEqual(quarantined["state"], "REQUIRES_RECONCILIATION")
+        persisted = self.service.get_recovery_execution_state(
+            authorization_id="recovery-auth-1"
+        )
+        self.assertEqual(
+            persisted["reconciliation_reason"],
+            "process interrupted during restore",
+        )
         with self.assertRaisesRegex(PermissionError, "not in EXECUTION_STARTED"):
             self.service.complete_recovery_execution(
                 authorization_id="recovery-auth-1", bundle=self.bundle,
