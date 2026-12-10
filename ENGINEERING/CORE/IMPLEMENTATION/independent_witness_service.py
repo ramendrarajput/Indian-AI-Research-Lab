@@ -151,6 +151,50 @@ class IndependentWitnessService:
             **payload, "signature": base64.b64encode(signature).decode("ascii"),
         }
 
+
+    @staticmethod
+    def verify_dual_control_recovery_authorization(
+        *, authorization: dict, bundle: dict, approval_verifier, now: int,
+    ) -> dict:
+        """Require two distinct authority approvals over the exact recovery bundle."""
+        if not isinstance(authorization, dict) or not isinstance(bundle, dict):
+            raise ValueError("Recovery authorization and bundle must be objects.")
+        if isinstance(now, bool) or not isinstance(now, int):
+            raise ValueError("Recovery authorization verification time is invalid.")
+        if not callable(approval_verifier):
+            raise ValueError("Recovery approval verifier is unavailable.")
+        try:
+            digest = _bundle_digest(bundle)
+            sequence = bundle["checkpoint"]["sequence"]
+            expires_at = authorization["expires_at"]
+            approvals = authorization["approvals"]
+        except (KeyError, TypeError) as error:
+            raise ValueError("Recovery authorization is incomplete.") from error
+        if (isinstance(sequence, bool) or not isinstance(sequence, int)
+                or isinstance(expires_at, bool) or not isinstance(expires_at, int)
+                or now > expires_at or not isinstance(approvals, list)
+                or len(approvals) != 2):
+            raise ValueError("Recovery authorization is expired or must contain exactly two approvals.")
+        authorities = set()
+        for approval in approvals:
+            if not isinstance(approval, dict):
+                raise ValueError("Recovery approval record is invalid.")
+            authority_id = approval.get("authority_id")
+            if not isinstance(authority_id, str) or not authority_id or authority_id in authorities:
+                raise ValueError("Dual-control approvals must come from distinct authorities.")
+            if approval.get("bundle_sha256") != digest or approval.get("sequence") != sequence:
+                raise ValueError("Recovery approval does not bind this exact bundle and sequence.")
+            if approval.get("expires_at") != expires_at:
+                raise ValueError("Recovery approval expiry does not match authorization.")
+            if approval.get("approved_at") is None or approval["approved_at"] > expires_at or approval["approved_at"] > now:
+                raise ValueError("Recovery approval timestamp is invalid.")
+            if approval_verifier(approval) is not True:
+                raise ValueError("Recovery authority signature is invalid.")
+            authorities.add(authority_id)
+        return {"authorized": True, "bundle_sha256": digest,
+                "sequence": sequence, "authorities": sorted(authorities),
+                "expires_at": expires_at}
+
     @staticmethod
     def verify_attestation(*, attestation: dict, key_registry) -> None:
         """Verify current or historical witness attestations through the root-authorized registry."""
