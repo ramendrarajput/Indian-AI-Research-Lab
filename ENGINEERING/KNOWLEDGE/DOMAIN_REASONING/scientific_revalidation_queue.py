@@ -323,6 +323,94 @@ class SQLiteScientificRevalidationQueue:
                 raise RuntimeError("conflicting integrity checkpoint exists for journal head")
             return dict(row)
 
+    @staticmethod
+    def _external_anchor_payload(checkpoint: Mapping[str, Any]) -> dict[str, Any]:
+        job_id = checkpoint["job_id"]
+        sequence = checkpoint["event_sequence"]
+        payload = {
+            "record_version": 1,
+            "anchor_key": f"brahma:scientific-revalidation:{job_id}:{sequence}",
+            "job_id": job_id,
+            "event_sequence": sequence,
+            "head_hash": checkpoint["head_hash"],
+            "checkpoint_hash": checkpoint["checkpoint_hash"],
+            "schema_version": checkpoint["schema_version"],
+            "created_at": checkpoint["created_at"],
+        }
+        payload["record_sha256"] = hashlib.sha256(
+            _canonical(payload).encode("utf-8")
+        ).hexdigest()
+        return payload
+
+    def publish_external_integrity_anchor(
+        self, *, job_id: str, anchor_writer: Callable[[Mapping[str, Any]], Any]
+    ) -> dict[str, Any]:
+        """Publish a verified checkpoint to an independently operated append-only store.
+
+        The adapter must durably store the exact record under anchor_key and return
+        a receipt containing anchor_id and the matching record_sha256.
+        """
+        if not callable(anchor_writer):
+            raise TypeError("anchor_writer must be callable")
+        self._authorize(
+            action="scientific_validation.revalidation.queue.anchor.publish",
+            resource=f"scientific-validation/revalidation-job/{job_id}",
+        )
+        checkpoint = self.create_integrity_checkpoint(job_id=job_id)
+        record = self._external_anchor_payload(checkpoint)
+        receipt = anchor_writer(dict(record))
+        if not isinstance(receipt, Mapping):
+            raise RuntimeError("external anchor writer returned an invalid receipt")
+        anchor_id = receipt.get("anchor_id")
+        if not isinstance(anchor_id, str) or not anchor_id.strip():
+            raise RuntimeError("external anchor receipt is missing anchor_id")
+        if receipt.get("record_sha256") != record["record_sha256"]:
+            raise RuntimeError("external anchor receipt digest does not match published record")
+        return {"record": record, "receipt": dict(receipt)}
+
+    def verify_external_integrity_anchor(
+        self, *, job_id: str, event_sequence: int,
+        anchor_reader: Callable[[str], Any],
+    ) -> dict[str, Any]:
+        """Compare an independently retrieved anchor record with the local checkpoint."""
+        if not callable(anchor_reader):
+            raise TypeError("anchor_reader must be callable")
+        self._authorize(
+            action="scientific_validation.revalidation.queue.anchor.verify",
+            resource=f"scientific-validation/revalidation-job/{job_id}",
+        )
+        if isinstance(event_sequence, bool) or not isinstance(event_sequence, int) or event_sequence < 1:
+            raise ValueError("event_sequence must be a positive integer")
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM scientific_revalidation_integrity_checkpoints "
+                "WHERE job_id=? AND event_sequence=?",
+                (job_id, event_sequence),
+            ).fetchone()
+        if row is None:
+            return {"valid": False, "reason": "local_checkpoint_missing"}
+        local_record = self._external_anchor_payload(dict(row))
+        external_record = anchor_reader(local_record["anchor_key"])
+        if not isinstance(external_record, Mapping):
+            return {"valid": False, "reason": "external_anchor_missing"}
+        external_record = dict(external_record)
+        supplied_digest = external_record.get("record_sha256")
+        unsigned = {key: value for key, value in external_record.items()
+                    if key != "record_sha256"}
+        calculated_digest = hashlib.sha256(
+            _canonical(unsigned).encode("utf-8")
+        ).hexdigest()
+        if supplied_digest != calculated_digest:
+            return {"valid": False, "reason": "external_anchor_digest_invalid"}
+        if external_record != local_record:
+            return {"valid": False, "reason": "external_anchor_mismatch"}
+        return {
+            "valid": True,
+            "anchor_key": local_record["anchor_key"],
+            "record_sha256": local_record["record_sha256"],
+            "event_sequence": event_sequence,
+        }
+
     def verify_integrity_checkpoints(self, *, job_id: str) -> dict[str, Any]:
         """Verify the event chain and every retained immutable head checkpoint."""
         if not isinstance(job_id, str) or not job_id.strip():
