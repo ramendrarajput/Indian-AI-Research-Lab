@@ -86,3 +86,13 @@ backup/restore controls, and pin the witness public key and key-rotation policy
 outside the recovery database. Equal sequence checkpoints are currently allowed;
 deployment policy should decide whether exact duplicate bundle attestations
 are idempotent or should be rejected.
+
+
+### Witness checkpoint monotonicity and equivocation
+
+The witness service now rejects lower root sequences, rejects a different bundle
+digest for an already witnessed sequence, and rejects a witness timestamp earlier
+than the persisted checkpoint timestamp. These checks execute while holding the
+SQLite `BEGIN IMMEDIATE` write transaction. This protects the single-writer
+SQLite service core against conflicting checkpoint updates; multi-instance
+deployment must use a shared transactional database with equivalent serialization.
