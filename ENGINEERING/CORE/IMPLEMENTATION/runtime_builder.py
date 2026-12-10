@@ -29,6 +29,7 @@ class RuntimeBuilder:
         audit_checkpoint_verifier=None, audit_key_registry=None,
         checkpoint_freshness_verifier=None, timestamp_attestation_provider=None,
         tsa_key_registry=None, timestamp_nonce_replay_store=None,
+        trust_root_chain=None, require_trust_root_chain: bool = False,
         require_checkpoint_freshness: bool = False,
     ) -> RuntimeContext:
         """Build Runtime services and optionally bind a shared authority journal.
@@ -41,6 +42,20 @@ class RuntimeBuilder:
         require TSA-backed checkpoint freshness. The default remains False
         only for explicit compatibility with legacy/test integrations.
         """
+        if require_trust_root_chain:
+            self._verify_trust_root_dependencies(
+                trust_root_chain=trust_root_chain,
+                audit_key_registry=audit_key_registry,
+                tsa_key_registry=tsa_key_registry,
+                required=True,
+            )
+        elif trust_root_chain is not None:
+            self._verify_trust_root_dependencies(
+                trust_root_chain=trust_root_chain,
+                audit_key_registry=audit_key_registry,
+                tsa_key_registry=tsa_key_registry,
+                required=False,
+            )
         if require_checkpoint_freshness:
             required = {
                 "session_registry": session_registry,
@@ -59,6 +74,8 @@ class RuntimeBuilder:
                     + ", ".join(missing)
                 )
         context = RuntimeContext()
+        context.trust_root_chain = trust_root_chain
+        context.require_trust_root_chain = require_trust_root_chain
         self._initialize_metadata(context)
         if session_id is not None:
             if not isinstance(session_id, str) or not session_id.strip() or session_id != session_id.strip():
@@ -202,6 +219,44 @@ class RuntimeBuilder:
         context.authenticated_principal = authenticated_principal
         context.session_registry = session_registry
         context.task_state_store = SQLiteTaskStateStore(database)
+
+    @staticmethod
+    def _verify_trust_root_dependencies(
+        *, trust_root_chain, audit_key_registry, tsa_key_registry,
+        required: bool,
+    ) -> None:
+        """Validate one shared, pinned trust-root chain before Runtime construction."""
+        supplied = (trust_root_chain, audit_key_registry, tsa_key_registry)
+        if not any(value is not None for value in supplied):
+            if required:
+                raise ValueError(
+                    "Protected Runtime startup requires trust_root_chain, "
+                    "audit_key_registry and tsa_key_registry."
+                )
+            return
+        if any(value is None for value in supplied):
+            raise ValueError(
+                "Trust-root integration requires the chain and both Audit/TSA registries."
+            )
+        if not callable(getattr(trust_root_chain, "verify_integrity", None)):
+            raise TypeError("trust_root_chain must implement verify_integrity().")
+        if not callable(getattr(trust_root_chain, "current_root", None)):
+            raise TypeError("trust_root_chain must implement current_root().")
+        if not callable(getattr(audit_key_registry, "verify_integrity", None)):
+            raise TypeError("audit_key_registry must implement verify_integrity().")
+        if not callable(getattr(tsa_key_registry, "verify_integrity", None)):
+            raise TypeError("tsa_key_registry must implement verify_integrity().")
+        if getattr(audit_key_registry, "trust_root_chain", None) is not trust_root_chain:
+            raise ValueError("Audit registry is not bound to the Runtime trust-root chain.")
+        tsa_chain = getattr(tsa_key_registry, "_trust_root_chain", None)
+        if tsa_chain is not trust_root_chain:
+            raise ValueError("TSA registry is not bound to the Runtime trust-root chain.")
+        trust_root_chain.verify_integrity()
+        audit_key_registry.verify_integrity()
+        tsa_key_registry.verify_integrity()
+        current = trust_root_chain.current_root()
+        if not isinstance(current, bytes) or len(current) != 32:
+            raise RuntimeError("Runtime trust-root chain returned an invalid current root.")
 
     @staticmethod
     def _verify_checkpoint_freshness(
