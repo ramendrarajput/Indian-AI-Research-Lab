@@ -7,6 +7,7 @@ import hashlib
 import json
 import sqlite3
 from pathlib import Path
+from cryptography.hazmat.primitives import serialization
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
@@ -168,8 +169,8 @@ class TrustRootTransitionChain:
         self.verify_integrity()
         current = self.current_root()
         signer_public = signing_key.public_key().public_bytes(
-            encoding=__import__("cryptography.hazmat.primitives.serialization", fromlist=["Encoding"]).Encoding.Raw,
-            format=__import__("cryptography.hazmat.primitives.serialization", fromlist=["PublicFormat"]).PublicFormat.Raw,
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
         )
         if signer_public != current:
             raise ValueError("Recovery bundle signer is not the current trust root.")
