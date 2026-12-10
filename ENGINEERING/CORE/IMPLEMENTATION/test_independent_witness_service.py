@@ -591,5 +591,110 @@ class PostgreSQLExternalCheckpointStoreTests(unittest.TestCase):
                 cleanup.close()
 
 
+class RecoveryExecutionStateMachineTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.service = IndependentWitnessService(
+            database=Path(self.temp.name) / "recovery-state.sqlite",
+            key_id="recovery-state-test", signing_key=Ed25519PrivateKey.generate(),
+        )
+        self.bundle = {"checkpoint": {"sequence": 9, "current_root_sha256": "c" * 64}}
+        self.digest = self.service.consume_dual_control_recovery_authorization
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def _consume(self, authorization_id="recovery-auth-1"):
+        digest = __import__(
+            "ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service",
+            fromlist=["_bundle_digest"],
+        )._bundle_digest(self.bundle)
+        authorization = {
+            "authorization_id": authorization_id,
+            "expires_at": 500,
+            "approvals": [
+                {"authority_id": "authority-a", "bundle_sha256": digest,
+                 "sequence": 9, "expires_at": 500, "approved_at": 90, "signature": "a"},
+                {"authority_id": "authority-b", "bundle_sha256": digest,
+                 "sequence": 9, "expires_at": 500, "approved_at": 91, "signature": "b"},
+            ],
+        }
+        return self.service.consume_dual_control_recovery_authorization(
+            authorization=authorization, bundle=self.bundle,
+            approval_verifier=lambda _approval: True, now=100,
+        )
+
+    def test_execution_requires_consumed_authorization_for_exact_bundle(self):
+        with self.assertRaisesRegex(PermissionError, "consumed authorization"):
+            self.service.begin_recovery_execution(
+                authorization_id="not-consumed", bundle=self.bundle,
+                idempotency_key="idem-1", now=101,
+            )
+
+    def test_execution_started_then_completed_is_durable(self):
+        self._consume()
+        started = self.service.begin_recovery_execution(
+            authorization_id="recovery-auth-1", bundle=self.bundle,
+            idempotency_key="idem-1", now=101,
+        )
+        self.assertEqual(started["state"], "EXECUTION_STARTED")
+        completed = self.service.complete_recovery_execution(
+            authorization_id="recovery-auth-1", bundle=self.bundle,
+            result_digest="d" * 64, now=102,
+        )
+        self.assertEqual(completed["state"], "EXECUTED")
+        self.assertEqual(
+            self.service.get_recovery_execution_state(
+                authorization_id="recovery-auth-1"
+            )["result_digest"], "d" * 64,
+        )
+
+    def test_duplicate_start_is_rejected_and_cannot_reexecute(self):
+        self._consume()
+        self.service.begin_recovery_execution(
+            authorization_id="recovery-auth-1", bundle=self.bundle,
+            idempotency_key="idem-1", now=101,
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.service.begin_recovery_execution(
+                authorization_id="recovery-auth-1", bundle=self.bundle,
+                idempotency_key="idem-1", now=102,
+            )
+
+    def test_bundle_substitution_after_authorization_is_rejected(self):
+        self._consume()
+        changed = {"checkpoint": {"sequence": 9, "current_root_sha256": "e" * 64}}
+        with self.assertRaisesRegex(PermissionError, "exact bundle"):
+            self.service.begin_recovery_execution(
+                authorization_id="recovery-auth-1", bundle=changed,
+                idempotency_key="idem-1", now=101,
+            )
+
+    def test_interrupted_execution_is_quarantined_and_cannot_complete(self):
+        self._consume()
+        self.service.begin_recovery_execution(
+            authorization_id="recovery-auth-1", bundle=self.bundle,
+            idempotency_key="idem-1", now=101,
+        )
+        quarantined = self.service.require_recovery_reconciliation(
+            authorization_id="recovery-auth-1",
+            reason="process interrupted during restore", now=102,
+        )
+        self.assertEqual(quarantined["state"], "REQUIRES_RECONCILIATION")
+        with self.assertRaisesRegex(PermissionError, "not in EXECUTION_STARTED"):
+            self.service.complete_recovery_execution(
+                authorization_id="recovery-auth-1", bundle=self.bundle,
+                result_digest="f" * 64, now=103,
+            )
+
+    def test_completion_cannot_be_called_without_start(self):
+        self._consume()
+        with self.assertRaisesRegex(PermissionError, "No matching started"):
+            self.service.complete_recovery_execution(
+                authorization_id="recovery-auth-1", bundle=self.bundle,
+                result_digest="a" * 64, now=101,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
