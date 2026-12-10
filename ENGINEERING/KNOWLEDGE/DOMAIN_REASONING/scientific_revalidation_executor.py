@@ -163,6 +163,12 @@ class ScientificRevalidationExecutor:
             return None
         try:
             result = self.runner(job["plan"])
+            # Validate inside the runner failure boundary so bad output is
+            # recorded as a retryable failure instead of stranding the lease.
+            json.dumps(
+                result, sort_keys=True, separators=(",", ":"),
+                ensure_ascii=False, allow_nan=False,
+            )
         except Exception as exc:
             retryable = job["attempt_count"] < job["max_attempts"]
             status = "queued" if retryable else "dead_letter"
