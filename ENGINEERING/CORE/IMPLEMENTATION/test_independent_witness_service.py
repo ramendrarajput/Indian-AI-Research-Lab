@@ -717,6 +717,92 @@ class RecoveryExecutionStateMachineTests(unittest.TestCase):
             )
 
 
+    def _valid_attestation(self, key_registry):
+        import hashlib
+        import json
+        payload = {
+            "schema_version": 1,
+            "bundle_sha256": __import__(
+                "ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service",
+                fromlist=["_bundle_digest"],
+            )._bundle_digest(self.bundle),
+            "sequence": 9,
+            "witnessed_at": 101,
+            "nonce": "one-time-witness-nonce",
+            "key_id": "witness-key",
+            "key_version": 1,
+        }
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+        return {
+            **payload,
+            "signature": base64.b64encode(b"x" * 64).decode(),
+        }
+
+    def test_protected_orchestrator_runs_all_gates_before_executor(self):
+        self._consume()
+        class Registry:
+            def verify_checkpoint_signature(self, **kwargs):
+                self.verified = kwargs
+        registry = Registry()
+        calls = []
+        result = self.service.execute_protected_recovery(
+            authorization_id="recovery-auth-1", bundle=self.bundle,
+            idempotency_key="protected-idem", now=101,
+            attestation=self._valid_attestation(registry),
+            witness_key_registry=registry,
+            external_checkpoint_verifier=lambda *args: calls.append("external") or True,
+            tsa_freshness_verifier=lambda *args: calls.append("tsa") or True,
+            executor=lambda **kwargs: calls.append("executor") or {"restored": True},
+        )
+        self.assertEqual(result["state"], "EXECUTED")
+        self.assertEqual(calls, ["external", "tsa", "executor"])
+        self.assertEqual(
+            self.service.get_recovery_execution_state(
+                authorization_id="recovery-auth-1"
+            )["state"], "EXECUTED",
+        )
+
+    def test_protected_orchestrator_blocks_executor_when_external_gate_fails(self):
+        self._consume()
+        class Registry:
+            def verify_checkpoint_signature(self, **kwargs):
+                return None
+        executor_calls = []
+        with self.assertRaisesRegex(PermissionError, "External recovery checkpoint"):
+            self.service.execute_protected_recovery(
+                authorization_id="recovery-auth-1", bundle=self.bundle,
+                idempotency_key="blocked-idem", now=101,
+                attestation=self._valid_attestation(Registry()),
+                witness_key_registry=Registry(),
+                external_checkpoint_verifier=lambda *args: False,
+                tsa_freshness_verifier=lambda *args: True,
+                executor=lambda **kwargs: executor_calls.append(kwargs),
+            )
+        self.assertEqual(executor_calls, [])
+        self.assertIsNone(self.service.get_recovery_execution_state(
+            authorization_id="recovery-auth-1"
+        ))
+
+    def test_protected_orchestrator_quarantines_executor_failure(self):
+        self._consume()
+        class Registry:
+            def verify_checkpoint_signature(self, **kwargs):
+                return None
+        with self.assertRaisesRegex(RuntimeError, "restore crashed"):
+            self.service.execute_protected_recovery(
+                authorization_id="recovery-auth-1", bundle=self.bundle,
+                idempotency_key="crash-idem", now=101,
+                attestation=self._valid_attestation(Registry()),
+                witness_key_registry=Registry(),
+                external_checkpoint_verifier=lambda *args: True,
+                tsa_freshness_verifier=lambda *args: True,
+                executor=lambda **kwargs: (_ for _ in ()).throw(RuntimeError("restore crashed")),
+            )
+        state = self.service.get_recovery_execution_state(
+            authorization_id="recovery-auth-1"
+        )
+        self.assertEqual(state["state"], "REQUIRES_RECONCILIATION")
+
     def test_execution_state_survives_service_restart(self):
         self._consume()
         self.service.begin_recovery_execution(
