@@ -491,3 +491,8 @@ The external-checkpoint and TSA callbacks are trusted integration adapters; this
 ### Protected recovery orchestration bypass regression coverage
 
 The recovery orchestration tests now explicitly verify that a false TSA freshness result and a Witness attestation sequence mismatch both prevent executor invocation and leave no durable execution-start record. These tests validate the orchestrator's gate ordering and fail-closed behavior. They do not prove that every repository caller is forced through this method; repository-wide executor call-site inventory and deployment-level access control remain required before claiming direct-executor bypass prevention.
+
+
+### Recovery Witness timestamp boundary
+
+The protected recovery orchestrator rejects a Witness attestation whose `witnessed_at` field is not a non-negative integer or is later than the orchestrator's supplied execution time. This prevents a future-dated signed attestation from being treated as valid historical evidence. The timestamp is still not an independent trusted clock by itself: deployments must supply a trustworthy `now` value and enforce TSA token time, nonce replay, and allowed-age policy in the TSA freshness adapter.
