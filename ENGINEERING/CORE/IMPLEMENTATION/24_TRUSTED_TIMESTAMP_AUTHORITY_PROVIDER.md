@@ -53,3 +53,19 @@ the Runtime host. Storage unavailability must reject startup.
 binding, nonce mismatch, oversized response, invalid content type and
 transport failure. Cryptographic signature validation remains the verifier's
 responsibility and is covered by the checkpoint freshness tests.
+
+
+## Independent recovery witness
+
+The trust-root recovery bundle can be checked against an independently provisioned
+Ed25519 witness key with `TrustRootTransitionChain.verify_witnessed_recovery_bundle()`.
+The witness record signs the canonical SHA-256 digest of the complete bundle, its
+trust-root sequence, and the witness timestamp. This detects bundle substitution
+and provides an anti-rollback checkpoint when the witness sequence is stored
+outside the registry being recovered.
+
+The witness private key and its latest sequence must be held by an independent
+control plane (for example, a separately administered HSM-backed service). A
+witness record stored only beside the SQLite database does not provide independent
+rollback protection. The verifier validates evidence; it does not itself operate
+the remote witness service or restore a database.
