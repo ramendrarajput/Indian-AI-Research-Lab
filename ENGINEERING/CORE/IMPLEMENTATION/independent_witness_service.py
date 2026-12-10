@@ -26,6 +26,70 @@ def _bundle_digest(bundle: dict) -> str:
     return hashlib.sha256(_canonical(bundle)).hexdigest()
 
 
+class SQLiteExternalCheckpointStore:
+    """Reference CAS store for development or single-host deployments.
+
+    Use a separately administered database and filesystem from the witness
+    service database. This adapter is not a substitute for remote WORM storage
+    or independently protected backup/sequence custody.
+    """
+
+    def __init__(self, *, database: str | Path):
+        self.database = str(database)
+        Path(self.database).parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self.database) as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS external_audit_checkpoints (
+                    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                    event_count INTEGER NOT NULL,
+                    head_hash TEXT NOT NULL,
+                    checkpoint_json TEXT NOT NULL
+                )
+            """)
+
+    def put_if_newer(self, checkpoint: dict) -> bool:
+        if not isinstance(checkpoint, dict):
+            raise ValueError("External checkpoint must be an object.")
+        event_count = checkpoint.get("event_count")
+        head_hash = checkpoint.get("head_hash")
+        if (isinstance(event_count, bool) or not isinstance(event_count, int)
+                or event_count < 0 or not isinstance(head_hash, str)
+                or len(head_hash) != 64):
+            raise ValueError("External checkpoint sequence or head hash is invalid.")
+        encoded = _canonical(checkpoint).decode("utf-8")
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            previous = db.execute(
+                "SELECT event_count,head_hash,checkpoint_json "
+                "FROM external_audit_checkpoints WHERE singleton=1"
+            ).fetchone()
+            if previous is not None:
+                old_count, old_hash, old_json = previous
+                if event_count < old_count:
+                    return False
+                if event_count == old_count:
+                    if head_hash != old_hash:
+                        raise ValueError("External checkpoint equivocation detected.")
+                    return encoded == old_json
+            db.execute("""
+                INSERT INTO external_audit_checkpoints
+                    (singleton,event_count,head_hash,checkpoint_json)
+                VALUES (1,?,?,?)
+                ON CONFLICT(singleton) DO UPDATE SET
+                    event_count=excluded.event_count,
+                    head_hash=excluded.head_hash,
+                    checkpoint_json=excluded.checkpoint_json
+            """, (event_count, head_hash, encoded))
+        return True
+
+    def get_latest(self) -> dict | None:
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            row = db.execute(
+                "SELECT checkpoint_json FROM external_audit_checkpoints WHERE singleton=1"
+            ).fetchone()
+        return None if row is None else json.loads(row[0])
+
+
 class IndependentWitnessService:
     """Issues one-time challenges and signs monotonic recovery checkpoints."""
 
