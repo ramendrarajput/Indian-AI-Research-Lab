@@ -154,6 +154,19 @@ class TestScientificRevalidationExecutor(unittest.TestCase):
         self.assertEqual(len(claimed), 1)
         self.assertEqual(claimed[0]["status"], "running")
         self.assertEqual(claimed[0]["attempt_count"], 1)
+    def test_corrupt_journal_blocks_execution_claim(self):
+        executor = ScientificRevalidationExecutor(
+            queue=self.queue, runner=lambda plan: {"ok": True},
+        )
+        job = self.queue.list_jobs()[0]
+        with sqlite3.connect(self.queue.database) as db:
+            db.execute(
+                "UPDATE scientific_revalidation_job_events SET event_type='tampered' WHERE job_id=?",
+                (job["job_id"],),
+            )
+        with self.assertRaisesRegex(RuntimeError, "event journal integrity"):
+            executor.claim_next(approval_reference="human-approved")
+        self.assertEqual(self.queue.list_jobs(status="queued")[0]["job_id"], job["job_id"])
     def test_empty_queue_returns_none(self):
         executor = ScientificRevalidationExecutor(
             queue=self.queue, runner=lambda plan: {"ok": True},
