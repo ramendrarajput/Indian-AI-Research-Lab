@@ -238,5 +238,83 @@ class TrustRootTransitionChainTests(unittest.TestCase):
 
 
 
+    def test_independent_witness_binds_recovery_bundle(self):
+        import base64
+        import hashlib
+        import json
+        witness = Ed25519PrivateKey.generate()
+        bundle = self.chain.export_recovery_bundle(
+            signing_key=self.root1, generated_at=100,
+        )
+        digest = hashlib.sha256(json.dumps(
+            bundle, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")).hexdigest()
+        payload = json.dumps({
+            "schema_version": 1, "bundle_sha256": digest,
+            "sequence": 0, "witnessed_at": 110,
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        record = {
+            "bundle_sha256": digest, "sequence": 0, "witnessed_at": 110,
+            "signature": base64.b64encode(witness.sign(payload)).decode("ascii"),
+        }
+        result = TrustRootTransitionChain.verify_witnessed_recovery_bundle(
+            bundle, pinned_bootstrap_root=raw_public(self.root1),
+            witness_public_key=raw_public(witness), witness_record=record,
+        )
+        self.assertTrue(result["witnessed"])
+        self.assertEqual(result["sequence"], 0)
+
+    def test_independent_witness_rejects_bundle_substitution(self):
+        import base64
+        import hashlib
+        import json
+        witness = Ed25519PrivateKey.generate()
+        bundle = self.chain.export_recovery_bundle(
+            signing_key=self.root1, generated_at=100,
+        )
+        digest = hashlib.sha256(json.dumps(
+            bundle, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")).hexdigest()
+        payload = json.dumps({
+            "schema_version": 1, "bundle_sha256": digest,
+            "sequence": 0, "witnessed_at": 110,
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        record = {
+            "bundle_sha256": digest, "sequence": 0, "witnessed_at": 110,
+            "signature": base64.b64encode(witness.sign(payload)).decode("ascii"),
+        }
+        bundle["checkpoint"]["generated_at"] = 101
+        with self.assertRaisesRegex(ValueError, "does not bind this recovery bundle"):
+            TrustRootTransitionChain.verify_witnessed_recovery_bundle(
+                bundle, pinned_bootstrap_root=raw_public(self.root1),
+                witness_public_key=raw_public(witness), witness_record=record,
+            )
+
+    def test_independent_witness_rejects_invalid_signature(self):
+        import base64
+        import hashlib
+        import json
+        witness = Ed25519PrivateKey.generate()
+        bundle = self.chain.export_recovery_bundle(
+            signing_key=self.root1, generated_at=100,
+        )
+        digest = hashlib.sha256(json.dumps(
+            bundle, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")).hexdigest()
+        payload = json.dumps({
+            "schema_version": 1, "bundle_sha256": digest,
+            "sequence": 0, "witnessed_at": 110,
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        record = {
+            "bundle_sha256": digest, "sequence": 0, "witnessed_at": 110,
+            "signature": base64.b64encode(witness.sign(payload)).decode("ascii"),
+        }
+        with self.assertRaisesRegex(ValueError, "witness signature is invalid"):
+            TrustRootTransitionChain.verify_witnessed_recovery_bundle(
+                bundle, pinned_bootstrap_root=raw_public(self.root1),
+                witness_public_key=raw_public(self.root2), witness_record=record,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
