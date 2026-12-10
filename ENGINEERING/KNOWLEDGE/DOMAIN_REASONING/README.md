@@ -396,3 +396,38 @@ python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_rev
 python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_tsa_provider
 python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_tsa_security
 ```
+
+
+### Historical TSA trust and compromise recovery
+
+The TSA-bound anchor tests now exercise the actual
+`TimestampAuthorityKeyRegistry` through `RuntimeCheckpointFreshnessVerifier`
+and `TsaBoundExternalAnchorAdapter`, rather than relying only on a pinned
+public-key test double. They cover routine key revocation after an attestation
+was signed (historical verification remains valid when the TSA registry's
+version-bound validity window permits it), rejection of attestations signed
+after revocation, and root-authorized compromise quarantine.
+
+The compromise policy is explicit and version-scoped:
+
+- `REJECT_ALL` rejects all attestations from the compromised key version,
+  including timestamps that predate the discovery time.
+- `PRESERVE_PRE_COMPROMISE` accepts only attestations whose TSA-signed
+  timestamp is strictly earlier than the independently root-authorized
+  `effective_at` time. Attestations at or after that time are rejected.
+- Both policies still enforce the key's registration/revocation validity
+  window and cryptographic TSA signature. The compromise ledger itself is
+  root-signed, append-only, and checked by `verify_integrity()`.
+
+This policy does not independently prove that a timestamp was honestly issued
+before a key compromise; that depends on TSA trust, protected root-key custody,
+and trustworthy timestamp evidence. A local test suite demonstrates software
+policy enforcement, not a production TSA certification or an external
+independent time source.
+
+Run:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_revalidation_tsa_binding
+python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_tsa_security
+```
