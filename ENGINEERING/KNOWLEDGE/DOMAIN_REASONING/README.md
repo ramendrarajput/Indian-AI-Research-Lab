@@ -270,3 +270,17 @@ Run:
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_revalidation_queue
 python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_scientific_revalidation_queue
 ```
+
+
+## Backward-compatible revalidation journal migration
+
+The revalidation queue schema migration adds `lease_generation INTEGER NOT NULL DEFAULT 0` to existing event tables without rebuilding or rewriting historical rows. The verifier accepts the pre-fencing SHA-256 event payload format only for generation-zero records, preserving legacy event hashes byte-for-byte; events with a non-zero fencing generation must use the current digest format that includes `lease_generation`. This keeps old hash-chain links verifiable while binding newer lease lifecycle records to their fencing generation. Reopening an already migrated database is idempotent and does not add journal rows or alter historical hashes.
+
+Regression coverage constructs a database with the pre-migration schema and a valid legacy hash, initializes the current queue, verifies the chain, checks the default generation, and reopens the database to confirm row-count and hash stability. This migration preserves the existing chain; it does not provide an external trust anchor against an attacker who can rewrite the entire SQLite database.
+
+Run:
+
+```bash
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_revalidation_queue
+python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_revalidation_executor
+```
