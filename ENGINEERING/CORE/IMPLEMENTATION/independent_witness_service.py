@@ -104,10 +104,17 @@ class IndependentWitnessService:
             if witnessed_at < issued_at or witnessed_at > expires_at:
                 raise ValueError("Witness challenge has expired or timestamp is invalid.")
             previous = db.execute(
-                "SELECT root_sequence FROM witness_checkpoints WHERE singleton=1"
+                "SELECT root_sequence,bundle_sha256,witnessed_at "
+                "FROM witness_checkpoints WHERE singleton=1"
             ).fetchone()
-            if previous is not None and root_sequence < previous[0]:
-                raise ValueError("Recovery checkpoint sequence rollback detected.")
+            if previous is not None:
+                previous_sequence, previous_digest, previous_time = previous
+                if root_sequence < previous_sequence:
+                    raise ValueError("Recovery checkpoint sequence rollback detected.")
+                if root_sequence == previous_sequence and digest != previous_digest:
+                    raise ValueError("Checkpoint equivocation detected for existing sequence.")
+                if witnessed_at < previous_time:
+                    raise ValueError("Witness timestamp rollback detected.")
             db.execute(
                 "UPDATE witness_challenges SET consumed_at=? WHERE nonce=? AND consumed_at IS NULL",
                 (witnessed_at, nonce),
