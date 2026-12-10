@@ -160,6 +160,136 @@ class TrustRootTransitionChain:
             )
         return digest
 
+    def export_recovery_bundle(self, *, signing_key: Ed25519PrivateKey,
+                               generated_at: int) -> dict:
+        """Create a portable, root-signed recovery bundle for independent storage."""
+        if isinstance(generated_at, bool) or not isinstance(generated_at, int):
+            raise ValueError("Recovery bundle timestamp must be an integer.")
+        self.verify_integrity()
+        current = self.current_root()
+        signer_public = signing_key.public_key().public_bytes(
+            encoding=__import__("cryptography.hazmat.primitives.serialization", fromlist=["Encoding"]).Encoding.Raw,
+            format=__import__("cryptography.hazmat.primitives.serialization", fromlist=["PublicFormat"]).PublicFormat.Raw,
+        )
+        if signer_public != current:
+            raise ValueError("Recovery bundle signer is not the current trust root.")
+        with sqlite3.connect(self._database) as connection:
+            rows = connection.execute(
+                "SELECT sequence,previous_root_sha256,new_root_public_key,effective_at,recorded_at,"
+                "payload,old_root_signature,new_root_signature,transition_sha256 "
+                "FROM trust_root_transitions ORDER BY sequence"
+            ).fetchall()
+        transitions = [{
+            "sequence": row[0], "previous_root_sha256": row[1],
+            "new_root_public_key": base64.b64encode(bytes(row[2])).decode("ascii"),
+            "effective_at": row[3], "recorded_at": row[4],
+            "payload": base64.b64encode(bytes(row[5])).decode("ascii"),
+            "old_root_signature": base64.b64encode(bytes(row[6])).decode("ascii"),
+            "new_root_signature": base64.b64encode(bytes(row[7])).decode("ascii"),
+            "transition_sha256": row[8],
+        } for row in rows]
+        sequence = len(rows)
+        last_recorded = 0 if not rows else rows[-1][4]
+        if generated_at < last_recorded:
+            raise ValueError("Recovery bundle timestamp predates the latest transition.")
+        transitions_digest = hashlib.sha256(
+            b"".join(bytes.fromhex(row["transition_sha256"]) for row in transitions)
+        ).hexdigest()
+        checkpoint = {
+            "schema_version": 1, "bootstrap_root_sha256": self.root_digest(self._bootstrap),
+            "sequence": sequence, "current_root_sha256": self.root_digest(current),
+            "transitions_digest": transitions_digest, "generated_at": generated_at,
+        }
+        checkpoint_bytes = json.dumps(
+            checkpoint, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")
+        return {
+            "schema_version": 1,
+            "bootstrap_root_public_key": base64.b64encode(self._bootstrap).decode("ascii"),
+            "transitions": transitions,
+            "checkpoint": checkpoint,
+            "checkpoint_signature": base64.b64encode(signing_key.sign(checkpoint_bytes)).decode("ascii"),
+        }
+
+    @staticmethod
+    def verify_recovery_bundle(bundle: dict, *, pinned_bootstrap_root: bytes,
+                               expected_min_sequence: int = 0) -> dict:
+        """Verify portable history; expected_min_sequence must come from independent durable storage."""
+        _raw_key(pinned_bootstrap_root)
+        if (isinstance(expected_min_sequence, bool) or not isinstance(expected_min_sequence, int)
+                or expected_min_sequence < 0):
+            raise ValueError("Expected minimum trust-root sequence is invalid.")
+        if not isinstance(bundle, dict) or bundle.get("schema_version") != 1:
+            raise ValueError("Recovery bundle schema is unsupported.")
+        try:
+            supplied_bootstrap = base64.b64decode(bundle["bootstrap_root_public_key"], validate=True)
+            transitions = bundle["transitions"]
+            checkpoint = bundle["checkpoint"]
+            signature = base64.b64decode(bundle["checkpoint_signature"], validate=True)
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError("Recovery bundle encoding is invalid.") from error
+        if supplied_bootstrap != pinned_bootstrap_root:
+            raise ValueError("Recovery bundle bootstrap root does not match pinned root.")
+        if not isinstance(transitions, list) or not isinstance(checkpoint, dict):
+            raise ValueError("Recovery bundle structure is invalid.")
+        current = pinned_bootstrap_root
+        last_effective = last_recorded = -1
+        transition_digests = []
+        for expected, item in enumerate(transitions, 1):
+            try:
+                transition = TrustRootTransition(
+                    sequence=item["sequence"],
+                    previous_root_sha256=item["previous_root_sha256"],
+                    new_root_public_key=base64.b64decode(item["new_root_public_key"], validate=True),
+                    effective_at=item["effective_at"], recorded_at=item["recorded_at"],
+                )
+                payload = base64.b64decode(item["payload"], validate=True)
+                old_sig = base64.b64decode(item["old_root_signature"], validate=True)
+                new_sig = base64.b64decode(item["new_root_signature"], validate=True)
+                digest = item["transition_sha256"]
+            except (KeyError, TypeError, ValueError) as error:
+                raise ValueError("Recovery bundle transition encoding is invalid.") from error
+            canonical = transition.canonical_bytes()
+            if transition.sequence != expected or transition.previous_root_sha256 != TrustRootTransitionChain.root_digest(current):
+                raise ValueError("Recovery bundle transition sequence or predecessor is invalid.")
+            if transition.effective_at <= last_effective or transition.recorded_at < last_recorded:
+                raise ValueError("Recovery bundle transition timestamps are not monotonic.")
+            if payload != canonical:
+                raise ValueError("Recovery bundle transition payload is not canonical.")
+            try:
+                _raw_key(current).verify(old_sig, payload)
+                _raw_key(transition.new_root_public_key).verify(new_sig, payload)
+            except (InvalidSignature, TypeError, ValueError) as error:
+                raise ValueError("Recovery bundle transition cross-signature is invalid.") from error
+            calculated = TrustRootTransitionChain._transition_digest(payload, old_sig, new_sig)
+            if digest != calculated:
+                raise ValueError("Recovery bundle transition digest is invalid.")
+            transition_digests.append(bytes.fromhex(calculated))
+            current = transition.new_root_public_key
+            last_effective, last_recorded = transition.effective_at, transition.recorded_at
+        try:
+            expected_sequence = checkpoint["sequence"]
+            generated_at = checkpoint["generated_at"]
+            if (checkpoint["schema_version"] != 1 or expected_sequence != len(transitions)
+                    or isinstance(generated_at, bool) or not isinstance(generated_at, int)
+                    or generated_at < last_recorded
+                    or checkpoint["bootstrap_root_sha256"] != TrustRootTransitionChain.root_digest(pinned_bootstrap_root)
+                    or checkpoint["current_root_sha256"] != TrustRootTransitionChain.root_digest(current)
+                    or checkpoint["transitions_digest"] != hashlib.sha256(b"".join(transition_digests)).hexdigest()):
+                raise ValueError
+            checkpoint_bytes = json.dumps(
+                checkpoint, sort_keys=True, separators=(",", ":"),
+            ).encode("utf-8")
+            _raw_key(current).verify(signature, checkpoint_bytes)
+        except (KeyError, TypeError, InvalidSignature, ValueError) as error:
+            raise ValueError("Recovery bundle checkpoint signature or metadata is invalid.") from error
+        if expected_sequence < expected_min_sequence:
+            raise ValueError("Recovery bundle is older than the independently pinned minimum sequence.")
+        return {
+            "valid": True, "sequence": expected_sequence,
+            "current_root_public_key": current, "generated_at": generated_at,
+        }
+
     def verify_integrity(self) -> None:
         with sqlite3.connect(self._database) as connection:
             self._verify_connection(connection)
