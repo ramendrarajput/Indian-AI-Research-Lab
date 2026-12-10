@@ -122,3 +122,15 @@ window, and revocation time. This permits historical verification after routine
 rotation while rejecting signatures made at or after revocation. Compromise
 policy and independent timestamp evidence remain governed by the registry and
 deployment trust policy.
+
+
+### Dual-control recovery authorization
+
+The witness service now includes a transport-independent verifier for recovery
+authorizations requiring exactly two approvals from distinct authority IDs.
+Each approval must bind the canonical digest and sequence of the exact recovery
+bundle, share the authorization expiry, carry a valid approval timestamp, and
+pass the injected authority-signature verifier. This component validates
+approval evidence only; the deployment must supply a verifier backed by separate
+authority keys and enforce one-time authorization consumption at the recovery
+executor boundary.
