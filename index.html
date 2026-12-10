@@ -370,7 +370,7 @@ CONTENT.home=
 '<header class="hero"><div class="wrap inner">'+
 '<div><h1>BRAHMA<small>'+t("Bharat Research Architecture for Holistic Multidisciplinary Advancement","Bharat Research Architecture for Holistic Multidisciplinary Advancement")+'</small></h1>'+
 '<p>'+t('Ek chatbot nahi, ek Universal Intelligence Architecture — research, engineering aur alag-alag scientific fields ek hi cognitive runtime par. "How should intelligence itself be architected?" — yahi sawaal is repository ke har module, laboratory aur engineering decision ke peeche hai. Yahan intelligence koi product feature nahi, ek scientific discipline ki tarah engineer ki jaati hai.','Not a chatbot, but a Universal Intelligence Architecture — research, engineering, and distinct scientific fields running on a single cognitive runtime. "How should intelligence itself be architected?" — this is the question behind every module, laboratory, and engineering decision in this repository. Here, intelligence is not a product feature; it is engineered as a scientific discipline.')+'</p>'+
-'<button class="btn p" onclick="go(\'engineering\')">'+t("Architecture dekhein","Explore the architecture")+'</button><a class="btn" href="'+GH+'" target="_blank" rel="noopener">GitHub</a><button class="btn" onclick="document.getElementById(\'demo\').scrollIntoView({behavior:\'smooth\'})">▶ Demo</button><button class="btn" onclick="document.getElementById(\'audiodoc\').scrollIntoView({behavior:\'smooth\'})">🎧 '+t("Audio Documentary","Audio Documentary")+'</button><button class="btn" onclick="document.getElementById(\'videodoc\').scrollIntoView({behavior:\'smooth\'})">🎬 '+t("Video Documentary","Video Documentary")+'</button>'+
+'<button class="btn p" onclick="go(\'engineering\')">'+t("Architecture dekhein","Explore the architecture")+'</button><a class="btn" href="'+GH+'" target="_blank" rel="noopener">GitHub</a><button class="btn" onclick="document.getElementById(\'demo\').scrollIntoView({behavior:\'smooth\'})">▶ Demo</button><button class="btn" onclick="document.getElementById(\'audiodoc\').scrollIntoView({behavior:\'smooth\'})">🎧 '+t("Audio Documentary","Audio Documentary")+'</button><button class="btn" onclick="document.getElementById(\'videodoc\').scrollIntoView({behavior:\'smooth\'})">🎬 '+t("Video Documentary","Video Documentary")+'</button><button class="btn" onclick="document.getElementById(\'podcast\').scrollIntoView({behavior:\'smooth\'})">🎙 '+t("Podcast","Podcast")+'</button>'+
 engageBar("home")+
 '</div>'+
 '<svg class="mandala" viewBox="0 0 400 400" role="img" aria-label="BRAHMA cognitive cycle" id="m"><circle class="ring" cx="200" cy="200" r="150"/><circle class="ring" cx="200" cy="200" r="100" stroke-dasharray="3 6"/><text x="200" y="208" text-anchor="middle" style="font:34px \'Tiro Devanagari Hindi\',serif;fill:var(--gold)">ॐ</text></svg>'+
@@ -379,6 +379,7 @@ engageBar("home")+
 demoBlk()+
 audioBlk()+
 videoBlk()+
+podcastBlk()+
 blk(t("Kya hai Project BRAHMA","What is Project BRAHMA"),t("Ek naye tarah ka scientific-engineering initiative, jo India se ek software product ki tarah nahi, ek research architecture ki tarah shuru hua hai.","A new kind of scientific-engineering initiative, started from India not as a software product but as a research architecture."),
  '<p class="lead">'+t('BRAHMA ka maqsad ek aur AI chatbot ya AI product banana nahi hai. Ye ek <b style="color:var(--ink)">Universal Intelligence Runtime</b> banane ka prayas hai — ek aisa cognitive architecture jispar Artificial Intelligence, Quantum Computing, Physics, Biology, Mathematics, Robotics aur Finance jaisi alag-alag scientific disciplines ek hi shared runtime, memory aur reasoning engine par kaam kar sakein.','BRAHMA\'s purpose is not to build another AI chatbot or AI product. It is an effort to build a <b style="color:var(--ink)">Universal Intelligence Runtime</b> — a cognitive architecture on which distinct scientific disciplines like Artificial Intelligence, Quantum Computing, Physics, Biology, Mathematics, Robotics, and Finance can operate on one shared runtime, memory, and reasoning engine.')+'</p>'+
  '<p class="lead" style="margin-top:14px">'+t("Repository khud ek jeevit architecture ki tarah design hui hai — har idea Research se shuru hokar Engineering, Runtime, Laboratories, Applications, Public Systems aur Archive tak ek fixed lifecycle se guzarta hai. Kuch bhi jaldi mein nahi likha jaata; har architectural decision pehle document hota hai, phir implement.","The repository itself is designed as a living architecture — every idea passes through a fixed lifecycle, starting at Research and moving through Engineering, Runtime, Laboratories, Applications, Public Systems, and Archive. Nothing is written in haste; every architectural decision is documented before it is implemented.")+'</p>')+
@@ -748,15 +749,15 @@ function loadAudioList(){
 }
 
 // ---------- audio <-> video: ek time par sirf ek chale ----------
-AUD.addEventListener("play",function(){if(!VID.paused)VID.pause();aMedia()});
+AUD.addEventListener("play",function(){if(!VID.paused)VID.pause();if(!PV.paused)PV.pause();aMedia()});
 var aAutoDone=false;
 function aArm(){
  var ev=["click","keydown","touchend"];
  function off(){ev.forEach(function(n){document.removeEventListener(n,fire,true)})}
  function fire(e){
   off();
-  var el=e&&e.target,inside=el&&el.closest&&el.closest("#ap,#aplist,#vp,#vplist");
-  if(inside||!VID.paused||(aSrc&&!AUD.paused))return;
+  var el=e&&e.target,inside=el&&el.closest&&el.closest("#ap,#aplist,#vp,#vplist,#pp,#pplist");
+  if(inside||!VID.paused||!PV.paused||(aSrc&&!AUD.paused))return;
   var p=AUD.play();if(p&&p.catch)p.catch(function(){});
  }
  ev.forEach(function(n){document.addEventListener(n,fire,true)});
@@ -766,7 +767,7 @@ function aArm(){
 function aAuto(){
  if(aAutoDone||!ATR.length)return;
  aAutoDone=true;
- if(!VID.paused)return;
+ if(!VID.paused||!PV.paused)return;
  aSelect(0,false);
  var p=AUD.play();
  if(p&&p.catch)p.catch(function(){aArm()});
@@ -831,7 +832,7 @@ function vSelect(i,play){
 }
 function vPrev(){if(vSrc&&VID.currentTime>4){VID.currentTime=0}else if(vIdx>0){vSelect(vIdx-1,true)}else if(vSrc){VID.currentTime=0}}
 function vNext(){if(vIdx<VTR.length-1)vSelect(vIdx+1,true)}
-VID.addEventListener("play",function(){if(!AUD.paused)AUD.pause();vPlayState();vMedia()});
+VID.addEventListener("play",function(){if(!AUD.paused)AUD.pause();if(!PV.paused)PV.pause();vPlayState();vMedia()});
 VID.addEventListener("pause",vPlayState);
 VID.addEventListener("ended",function(){if(vIdx<VTR.length-1)vSelect(vIdx+1,true);else vPlayState()});
 VID.addEventListener("error",function(){var s=aEl("vpsub");if(s)s.textContent=t("Ye video abhi chal nahi pa raha. Agla try karein.","This video could not be played. Try another.");vPlayState()});
@@ -866,6 +867,103 @@ function loadVideoList(){
   .catch(function(){vState="error";vPaint()});
 }
 
+// ---------- PODCAST (archive.org item: PROJECT-BRAHMA-PODCAST — episodes apne aap aate hain) ----------
+// Naya episode jodna ho to bas archive.org ke item (PODCAST_ID) me MP4 (ya MP3/M4A) upload karo — yahan kuch badalna nahi padega.
+// Episodes file ke naam ke number (EP01, EP02...) ke hisaab se sort hote hain.
+var PODCAST_ID="PROJECT-BRAHMA-PODCAST";
+// Episode ke sundar naam (file ke naam, bina extension ke). Nahi doge to file ke naam se apne aap bante hain.
+var PODCAST_TITLES={
+ "BRAHMA_Podcast_EP01":{hi:"EP 01 — Project BRAHMA ka AI Security Audit",en:"EP 01 — Project BRAHMA AI Security Audit"}
+};
+var PV=document.createElement("video");
+PV.controls=true;PV.preload="metadata";PV.setAttribute("playsinline","");PV.setAttribute("controlslist","nodownload");
+PV.poster="https://archive.org/services/img/"+PODCAST_ID;
+var PTR=[],pIdx=0,pSrc=false,pState="loading";
+function pBase(n){return n.replace(/\.ia\.mp4$/i,"").replace(/\.[^.]+$/,"")}
+function pTitle(tr){var o=PODCAST_TITLES[pBase(tr.name)];return o?t(o.hi,o.en):aNice(tr.name)}
+function podcastBlk(){
+return '<section class="blk" id="podcast"><div class="wrap"><h2>🎙 Project BRAHMA Podcast</h2><p class="lead">'+t("BRAHMA ka audio + video podcast — har episode me project ke ek pehlu par gehri baat-cheet. Kisi bhi episode par click karein ya seedha play dabayein; ek khatam hone par agla apne aap shuru ho jata hai. Podcast chalne par documentary apne aap ruk jati hai.","The BRAHMA audio + video podcast — each episode is a deep dive into one aspect of the project. Click any episode or just press play; when one ends, the next starts automatically. Starting the podcast pauses the documentaries.")+'</p>'
++'<div class="adoc"><div class="ap vp" id="pp">'
++'<div class="vid" id="ppslot"></div>'
++'<div class="ap-now"><code>'+t("ABHI CHAL RAHA HAI","NOW PLAYING")+'</code><h3 id="pptitle">…</h3><p id="ppsub" aria-live="polite"></p></div>'
++'<div class="ap-ctl">'
++'<button class="ap-b" id="ppprev" type="button" aria-label="'+t("Pichhla episode","Previous episode")+'" title="'+t("Pichhla episode","Previous episode")+'">'+IC_PREV+'</button>'
++'<button class="ap-b" id="ppnext" type="button" aria-label="'+t("Agla episode","Next episode")+'" title="'+t("Agla episode","Next episode")+'">'+IC_NEXT+'</button>'
++'</div>'
++'</div><div class="ap-list" id="pplist" role="list" aria-label="'+t("Podcast episodes ki list","Podcast episode list")+'"></div></div>'
++'<p class="ap-foot" style="margin-top:14px"><a href="https://archive.org/details/'+PODCAST_ID+'" target="_blank" rel="noopener">'+t("Archive.org par dekhein","View on Archive.org")+' ↗</a></p></div></section>';
+}
+function pPaintList(){
+ var list=aEl("pplist");if(!list)return;
+ if(!PTR.length){list.innerHTML='<p class="ap-msg">'+(pState==="error"?t("Podcast abhi load nahi ho paya. Thodi der baad dobara try karein.","Could not load the podcast right now. Please try again shortly."):pState==="empty"?t("Abhi koi episode nahi mila — archive.org par processing poori hone do.","No episodes found yet — archive.org may still be processing the upload."):t("Episodes load ho rahe hain…","Loading episodes…"))+'</p>';return}
+ list.innerHTML=PTR.map(function(tr,i){return '<button class="ap-t'+(i===pIdx?" on":"")+'" type="button" role="listitem" data-i="'+i+'"'+(i===pIdx?' aria-current="true"':"")+'><i>'+esc(aNum(tr,i))+'</i><span><b>'+esc(pTitle(tr))+'</b><small>'+(tr.dur?fmtT(tr.dur):"")+'</small></span><em class="eq" aria-hidden="true"><u></u><u></u><u></u></em></button>'}).join("");
+ var on=list.querySelector(".ap-t.on");if(on)list.scrollTop=Math.max(0,on.offsetTop-8);
+}
+function pPaintNow(){
+ var tt=aEl("pptitle"),sub=aEl("ppsub");if(!tt)return;
+ if(!PTR.length){tt.textContent=pState==="error"?t("Load nahi ho saka","Could not load"):t("Load ho raha hai…","Loading…");sub.textContent="";return}
+ tt.textContent=pTitle(PTR[pIdx]);
+ sub.textContent=t("Episode","Episode")+" "+(pIdx+1)+" / "+PTR.length;
+}
+function pPlayState(){
+ var pp=aEl("pp");if(!pp)return;
+ var playing=pSrc&&!PV.paused;
+ pp.classList.toggle("playing",playing);if(pp.parentNode)pp.parentNode.classList.toggle("playing",playing);
+}
+function pPaint(){pPaintList();pPaintNow();pPlayState()}
+function pMedia(){
+ try{
+  if(!("mediaSession" in navigator)||!PTR[pIdx])return;
+  navigator.mediaSession.metadata=new MediaMetadata({title:pTitle(PTR[pIdx]),artist:"Ramendra Singh Rajput",album:"Project BRAHMA Podcast"});
+  navigator.mediaSession.setActionHandler("play",function(){PV.play()});
+  navigator.mediaSession.setActionHandler("pause",function(){PV.pause()});
+  navigator.mediaSession.setActionHandler("previoustrack",function(){pPrev()});
+  navigator.mediaSession.setActionHandler("nexttrack",function(){pNext()});
+ }catch(e){}
+}
+function pSelect(i,play){
+ if(i<0||i>=PTR.length)return;
+ pIdx=i;PV.src=PTR[i].url;pSrc=true;
+ pPaint();
+ if(play){var p=PV.play();if(p&&p.catch)p.catch(function(){})}
+}
+function pPrev(){if(pSrc&&PV.currentTime>4){PV.currentTime=0}else if(pIdx>0){pSelect(pIdx-1,true)}else if(pSrc){PV.currentTime=0}}
+function pNext(){if(pIdx<PTR.length-1)pSelect(pIdx+1,true)}
+PV.addEventListener("play",function(){if(!AUD.paused)AUD.pause();if(!VID.paused)VID.pause();pPlayState();pMedia()});
+PV.addEventListener("pause",pPlayState);
+PV.addEventListener("ended",function(){if(pIdx<PTR.length-1)pSelect(pIdx+1,true);else pPlayState()});
+PV.addEventListener("error",function(){var s=aEl("ppsub");if(s)s.textContent=t("Ye episode abhi chal nahi pa raha. Agla try karein.","This episode could not be played. Try another.");pPlayState()});
+function initPodcast(){
+ var slot=aEl("ppslot");if(!slot)return;
+ slot.appendChild(PV);
+ aEl("ppprev").onclick=pPrev;
+ aEl("ppnext").onclick=pNext;
+ aEl("pplist").onclick=function(e){var b=e.target.closest?e.target.closest(".ap-t"):null;if(b)pSelect(+b.getAttribute("data-i"),true)};
+ pPaint();
+}
+function loadPodcastList(){
+ if(!window.fetch){pState="error";pPaint();return}
+ fetch("https://archive.org/metadata/"+encodeURIComponent(PODCAST_ID))
+  .then(function(r){return r.ok?r.json():Promise.reject()})
+  .then(function(d){
+   // ek episode ke liye ek hi file: video (original MP4 pehle, phir archive.org ka .ia.mp4, phir webm/ogv), warna audio (mp3/m4a/ogg)
+   var best={};
+   (d.files||[]).forEach(function(x){
+    var n=x&&x.name||"";if(!/\.(mp4|m4v|webm|ogv|mp3|m4a|ogg|opus)$/i.test(n)||/_(512kb|thumb)\./i.test(n)||/^__ia_thumb/i.test(n))return;
+    var base=pBase(n),isV=/\.(mp4|m4v|webm|ogv)$/i.test(n);
+    var rank=(isV?(/\.ia\.mp4$/i.test(n)?2:/\.(mp4|m4v)$/i.test(n)?0:3):5)+(x.source==="original"?0:1)*0.5;
+    if(!best[base]||rank<best[base].rank)best[base]={rank:rank,x:x};
+   });
+   var f=Object.keys(best).map(function(k){return best[k].x});
+   f.sort(function(a,b){return a.name.localeCompare(b.name,undefined,{numeric:true})});
+   PTR=f.map(function(x){return {name:x.name,dur:pLen(x.length),url:"https://archive.org/download/"+encodeURIComponent(PODCAST_ID)+"/"+x.name.split("/").map(encodeURIComponent).join("/")}});
+   pState=PTR.length?"ok":"empty";pIdx=0;
+   if(PTR.length){PV.src=PTR[0].url;pSrc=true}
+   pPaint();
+  })
+  .catch(function(){pState="error";pPaint()});
+}
+
 // ---------- render + router
 var CONTENT={}, app=document.getElementById("app"), nav=document.getElementById("navlinks");
 var CURRENT="home";
@@ -886,6 +984,7 @@ function renderPages(){
  initDemoPlayer();
  initAudio();
  initVideo();
+ initPodcast();
 }
 function go(id){if(!CONTENT[id])id="home";CURRENT=id;
  document.querySelectorAll(".page").forEach(function(p){p.classList.toggle("on",p.id=="pg-"+id)});
@@ -932,6 +1031,7 @@ fetchTitles();
 discoverPlaylist();
 loadAudioList();
 loadVideoList();
+loadPodcastList();
 </script>
 </body>
 </html>
