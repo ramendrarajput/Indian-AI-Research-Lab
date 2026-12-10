@@ -840,3 +840,73 @@ class IndependentWitnessService:
             key_id=key_id, version=key_version, signed_at=signed_at,
             payload=_canonical(payload), signature=signature,
         )
+
+
+@dataclass(frozen=True, slots=True)
+class RecoveryExecutionRequest:
+    """Immutable typed input accepted by the protected recovery facade."""
+    authorization_id: str
+    bundle: dict
+    idempotency_key: str
+    now: int
+    attestation: dict
+
+
+class ProtectedRecoveryFacade:
+    """Narrow application boundary for privileged recovery execution.
+
+    Keep this facade in the trusted recovery service process. Do not inject the
+    underlying restore callable into Agents, RuntimeServices, or general tools.
+    Python object privacy is not a sandbox: deployment isolation and repository-
+    wide call-site controls are still required.
+    """
+
+    __slots__ = (
+        "_witness_service", "_witness_key_registry",
+        "_external_checkpoint_verifier", "_tsa_freshness_verifier",
+        "_restore_executor",
+    )
+
+    def __init__(
+        self, *, witness_service, witness_key_registry,
+        external_checkpoint_verifier, tsa_freshness_verifier,
+        restore_executor,
+    ):
+        required = {
+            "witness_service": witness_service,
+            "witness_key_registry": witness_key_registry,
+            "external_checkpoint_verifier": external_checkpoint_verifier,
+            "tsa_freshness_verifier": tsa_freshness_verifier,
+            "restore_executor": restore_executor,
+        }
+        missing = [name for name, value in required.items() if value is None]
+        if missing:
+            raise ValueError("Protected recovery facade requires: " + ", ".join(missing))
+        if not callable(external_checkpoint_verifier):
+            raise TypeError("external_checkpoint_verifier must be callable.")
+        if not callable(tsa_freshness_verifier):
+            raise TypeError("tsa_freshness_verifier must be callable.")
+        if not callable(restore_executor):
+            raise TypeError("restore_executor must be callable.")
+        if not callable(getattr(witness_service, "execute_protected_recovery", None)):
+            raise TypeError("witness_service does not support protected recovery orchestration.")
+        self._witness_service = witness_service
+        self._witness_key_registry = witness_key_registry
+        self._external_checkpoint_verifier = external_checkpoint_verifier
+        self._tsa_freshness_verifier = tsa_freshness_verifier
+        self._restore_executor = restore_executor
+
+    def execute(self, request: RecoveryExecutionRequest) -> dict:
+        if type(request) is not RecoveryExecutionRequest:
+            raise TypeError("Protected recovery requires a RecoveryExecutionRequest.")
+        return self._witness_service.execute_protected_recovery(
+            authorization_id=request.authorization_id,
+            bundle=request.bundle,
+            idempotency_key=request.idempotency_key,
+            now=request.now,
+            attestation=request.attestation,
+            witness_key_registry=self._witness_key_registry,
+            external_checkpoint_verifier=self._external_checkpoint_verifier,
+            tsa_freshness_verifier=self._tsa_freshness_verifier,
+            executor=self._restore_executor,
+        )
