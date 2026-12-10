@@ -6,6 +6,7 @@ execution attempt at the Runtime/SAEL boundary.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import sqlite3
@@ -13,6 +14,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping
 from uuid import uuid4
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey,
+    Ed25519PublicKey,
+)
 
 
 def _canonical(value: Any) -> str:
@@ -367,6 +375,120 @@ class SQLiteScientificRevalidationQueue:
         if receipt.get("record_sha256") != record["record_sha256"]:
             raise RuntimeError("external anchor receipt digest does not match published record")
         return {"record": record, "receipt": dict(receipt)}
+
+    def publish_signed_external_integrity_anchor(
+        self, *, job_id: str, key_id: str, signing_key: Ed25519PrivateKey,
+        anchor_writer: Callable[[Mapping[str, Any]], Any],
+    ) -> dict[str, Any]:
+        """Sign the canonical checkpoint record with Ed25519 before external publication.
+
+        Private key custody remains with the caller (preferably KMS/HSM-backed).
+        The private key is never serialized or stored by this queue.
+        """
+        if not isinstance(key_id, str) or not key_id.strip():
+            raise ValueError("key_id must be a non-empty string")
+        if not callable(getattr(signing_key, "sign", None)):
+            raise TypeError("signing_key must provide Ed25519 sign(bytes)")
+        if not callable(anchor_writer):
+            raise TypeError("anchor_writer must be callable")
+        self._authorize(
+            action="scientific_validation.revalidation.queue.anchor.sign",
+            resource=f"scientific-validation/revalidation-job/{job_id}",
+        )
+        checkpoint = self.create_integrity_checkpoint(job_id=job_id)
+        record = self._external_anchor_payload(checkpoint)
+        signed_bytes = _canonical(record).encode("utf-8")
+        signature = signing_key.sign(signed_bytes)
+        signed_record = {
+            **record,
+            "signature_algorithm": "Ed25519",
+            "key_id": key_id,
+            "signature": base64.b64encode(signature).decode("ascii"),
+        }
+        receipt = anchor_writer(dict(signed_record))
+        if not isinstance(receipt, Mapping):
+            raise RuntimeError("external anchor writer returned an invalid receipt")
+        anchor_id = receipt.get("anchor_id")
+        if not isinstance(anchor_id, str) or not anchor_id.strip():
+            raise RuntimeError("external anchor receipt is missing anchor_id")
+        if receipt.get("record_sha256") != record["record_sha256"]:
+            raise RuntimeError("external anchor receipt digest does not match published record")
+        return {"record": signed_record, "receipt": dict(receipt)}
+
+    def verify_signed_external_integrity_anchor(
+        self, *, job_id: str, event_sequence: int,
+        anchor_reader: Callable[[str], Any],
+        public_key_resolver: Callable[[str], bytes],
+    ) -> dict[str, Any]:
+        """Verify external record digest, Ed25519 publisher signature, and local binding."""
+        if not callable(anchor_reader) or not callable(public_key_resolver):
+            raise TypeError("anchor_reader and public_key_resolver must be callable")
+        self._authorize(
+            action="scientific_validation.revalidation.queue.anchor.verify",
+            resource=f"scientific-validation/revalidation-job/{job_id}",
+        )
+        if isinstance(event_sequence, bool) or not isinstance(event_sequence, int) or event_sequence < 1:
+            raise ValueError("event_sequence must be a positive integer")
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM scientific_revalidation_integrity_checkpoints "
+                "WHERE job_id=? AND event_sequence=?",
+                (job_id, event_sequence),
+            ).fetchone()
+        if row is None:
+            return {"valid": False, "reason": "local_checkpoint_missing"}
+        local_record = self._external_anchor_payload(dict(row))
+        external = anchor_reader(local_record["anchor_key"])
+        if not isinstance(external, Mapping):
+            return {"valid": False, "reason": "external_anchor_missing"}
+        external = dict(external)
+        if external.get("signature_algorithm") != "Ed25519":
+            return {"valid": False, "reason": "signature_algorithm_unsupported"}
+        key_id = external.get("key_id")
+        if not isinstance(key_id, str) or not key_id.strip():
+            return {"valid": False, "reason": "signing_key_id_missing"}
+        signature_text = external.get("signature")
+        if not isinstance(signature_text, str):
+            return {"valid": False, "reason": "signature_missing"}
+        unsigned_record = {
+            key: value for key, value in external.items()
+            if key not in {"signature_algorithm", "key_id", "signature"}
+        }
+        supplied_digest = unsigned_record.get("record_sha256")
+        digest_payload = {
+            key: value for key, value in unsigned_record.items()
+            if key != "record_sha256"
+        }
+        calculated_digest = hashlib.sha256(
+            _canonical(digest_payload).encode("utf-8")
+        ).hexdigest()
+        if supplied_digest != calculated_digest:
+            return {"valid": False, "reason": "external_anchor_digest_invalid"}
+        try:
+            signature = base64.b64decode(signature_text, validate=True)
+        except (ValueError, TypeError):
+            return {"valid": False, "reason": "signature_encoding_invalid"}
+        try:
+            public_key_bytes = public_key_resolver(key_id)
+        except (KeyError, LookupError):
+            return {"valid": False, "reason": "signing_key_not_found"}
+        if not isinstance(public_key_bytes, bytes):
+            return {"valid": False, "reason": "public_key_encoding_invalid"}
+        try:
+            public_key = Ed25519PublicKey.from_public_bytes(public_key_bytes)
+            public_key.verify(signature, _canonical(unsigned_record).encode("utf-8"))
+        except (InvalidSignature, ValueError, TypeError):
+            return {"valid": False, "reason": "signature_invalid"}
+        if unsigned_record != local_record:
+            return {"valid": False, "reason": "external_anchor_mismatch"}
+        return {
+            "valid": True,
+            "anchor_key": local_record["anchor_key"],
+            "record_sha256": local_record["record_sha256"],
+            "event_sequence": event_sequence,
+            "signature_algorithm": "Ed25519",
+            "key_id": key_id,
+        }
 
     def verify_external_integrity_anchor(
         self, *, job_id: str, event_sequence: int,
