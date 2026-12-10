@@ -89,9 +89,11 @@ class TsaBoundExternalAnchorAdapter:
         ).encode("utf-8")).hexdigest()
         if digest != canonical_digest:
             raise ValueError("Anchor record digest is invalid before TSA timestamping")
+        # The publisher signature is over the canonical unsigned record.
+        # TSA imprint is SHA-256(canonical_unsigned || signature), matching
+        # RuntimeCheckpointFreshnessVerifier.checkpoint_digest().
         payload = json.dumps(
-            {**unsigned, "signature_algorithm": "Ed25519", "key_id": record["key_id"]},
-            sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            unsigned, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
         ).encode("utf-8")
         return payload, signature
 
