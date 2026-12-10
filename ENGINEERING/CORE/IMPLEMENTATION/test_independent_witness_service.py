@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import sqlite3
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 import tempfile
@@ -82,7 +83,9 @@ class IndependentWitnessServiceTests(unittest.TestCase):
     def test_rejects_witness_timestamp_rollback(self):
         first = self.service.issue_challenge(now=100)
         self.service.attest_bundle(bundle=self.bundle, nonce=first["nonce"], now=110)
-        second = self.service.issue_challenge(now=111)
+        # The challenge must be issued at or before the attempted attestation
+        # time; issue it at 109 to reach the persisted witness-time rollback gate.
+        second = self.service.issue_challenge(now=109)
         with self.assertRaisesRegex(ValueError, "timestamp rollback"):
             self.service.attest_bundle(bundle=self.bundle, nonce=second["nonce"], now=109)
 
