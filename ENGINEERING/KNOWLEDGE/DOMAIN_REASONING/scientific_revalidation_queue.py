@@ -130,6 +130,7 @@ class SQLiteScientificRevalidationQueue:
         # One transaction covers every model and journal row. Any conflict or
         # database error rolls the entire batch back.
         with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
             for item in prepared:
                 existing = connection.execute(
                     "SELECT * FROM scientific_revalidation_jobs WHERE idempotency_key=?",
