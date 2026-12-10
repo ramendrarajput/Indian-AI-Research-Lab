@@ -804,6 +804,28 @@ class RecoveryExecutionStateMachineTests(unittest.TestCase):
             authorization_id="recovery-auth-1"
         ))
 
+    def test_protected_orchestrator_rejects_future_dated_witness_attestation(self):
+        self._consume()
+        class Registry:
+            def verify_checkpoint_signature(self, **kwargs):
+                return None
+        attestation = self._valid_attestation(Registry())
+        attestation["witnessed_at"] = 102
+        executor_calls = []
+        with self.assertRaisesRegex(PermissionError, "timestamp"):
+            self.service.execute_protected_recovery(
+                authorization_id="recovery-auth-1", bundle=self.bundle,
+                idempotency_key="future-witness-idem", now=101,
+                attestation=attestation, witness_key_registry=Registry(),
+                external_checkpoint_verifier=lambda *args: True,
+                tsa_freshness_verifier=lambda *args: True,
+                executor=lambda **kwargs: executor_calls.append(kwargs),
+            )
+        self.assertEqual(executor_calls, [])
+        self.assertIsNone(self.service.get_recovery_execution_state(
+            authorization_id="recovery-auth-1"
+        ))
+
     def test_protected_orchestrator_rejects_attestation_sequence_mismatch(self):
         self._consume()
         class Registry:
