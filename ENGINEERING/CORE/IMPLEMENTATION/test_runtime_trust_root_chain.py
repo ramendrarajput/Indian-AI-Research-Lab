@@ -171,5 +171,72 @@ class TrustRootTransitionChainTests(unittest.TestCase):
 
 
 
+    def test_signed_recovery_bundle_round_trip(self):
+        first = self.transition(1, self.root1, self.root2, 100, 100)
+        self.append(first, self.root1, self.root2)
+        bundle = self.chain.export_recovery_bundle(
+            signing_key=self.root2, generated_at=150,
+        )
+        verified = TrustRootTransitionChain.verify_recovery_bundle(
+            bundle, pinned_bootstrap_root=raw_public(self.root1),
+            expected_min_sequence=1,
+        )
+        self.assertTrue(verified["valid"])
+        self.assertEqual(verified["sequence"], 1)
+        self.assertEqual(verified["current_root_public_key"], raw_public(self.root2))
+
+    def test_recovery_bundle_rejects_wrong_pinned_bootstrap_root(self):
+        bundle = self.chain.export_recovery_bundle(
+            signing_key=self.root1, generated_at=100,
+        )
+        with self.assertRaisesRegex(ValueError, "does not match pinned root"):
+            TrustRootTransitionChain.verify_recovery_bundle(
+                bundle, pinned_bootstrap_root=raw_public(self.root2),
+            )
+
+    def test_recovery_bundle_rejects_rollback_below_external_minimum_sequence(self):
+        first = self.transition(1, self.root1, self.root2, 100, 100)
+        self.append(first, self.root1, self.root2)
+        bundle = self.chain.export_recovery_bundle(
+            signing_key=self.root2, generated_at=150,
+        )
+        with self.assertRaisesRegex(ValueError, "independently pinned minimum sequence"):
+            TrustRootTransitionChain.verify_recovery_bundle(
+                bundle, pinned_bootstrap_root=raw_public(self.root1),
+                expected_min_sequence=2,
+            )
+
+    def test_recovery_bundle_rejects_tampered_transition_signature(self):
+        first = self.transition(1, self.root1, self.root2, 100, 100)
+        self.append(first, self.root1, self.root2)
+        bundle = self.chain.export_recovery_bundle(
+            signing_key=self.root2, generated_at=150,
+        )
+        bundle["transitions"][0]["old_root_signature"] = "AA=="
+        with self.assertRaisesRegex(ValueError, "cross-signature is invalid"):
+            TrustRootTransitionChain.verify_recovery_bundle(
+                bundle, pinned_bootstrap_root=raw_public(self.root1),
+            )
+
+    def test_recovery_bundle_rejects_tampered_checkpoint_signature(self):
+        bundle = self.chain.export_recovery_bundle(
+            signing_key=self.root1, generated_at=100,
+        )
+        bundle["checkpoint_signature"] = "AA=="
+        with self.assertRaisesRegex(ValueError, "checkpoint signature or metadata is invalid"):
+            TrustRootTransitionChain.verify_recovery_bundle(
+                bundle, pinned_bootstrap_root=raw_public(self.root1),
+            )
+
+    def test_recovery_bundle_export_requires_current_root_signer(self):
+        first = self.transition(1, self.root1, self.root2, 100, 100)
+        self.append(first, self.root1, self.root2)
+        with self.assertRaisesRegex(ValueError, "not the current trust root"):
+            self.chain.export_recovery_bundle(
+                signing_key=self.root1, generated_at=150,
+            )
+
+
+
 if __name__ == "__main__":
     unittest.main()
