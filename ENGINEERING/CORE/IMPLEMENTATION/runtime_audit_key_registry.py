@@ -46,10 +46,18 @@ class AuditSigningKeyRegistry:
     """Root-signed key lifecycle ledger; private keys never enter this component."""
 
     def __init__(self, *, database: str | Path, root_public_key: bytes,
-                 clock: Callable[[], int] | None = None) -> None:
+                 clock: Callable[[], int] | None = None,
+                 trust_root_chain=None,
+                 root_signature_timestamp_resolver: Callable[[bytes, bytes, int], int] | None = None) -> None:
         if not isinstance(root_public_key, bytes) or len(root_public_key) != 32:
             raise ValueError("A raw Ed25519 trust-root public key is required.")
         self._root = Ed25519PublicKey.from_public_bytes(root_public_key)
+        if (trust_root_chain is None) != (root_signature_timestamp_resolver is None):
+            raise ValueError("Trust-root chain and trusted timestamp resolver must be configured together.")
+        if trust_root_chain is not None and trust_root_chain.bootstrap_root_public_key != root_public_key:
+            raise ValueError("Trust-root chain bootstrap root does not match configured root.")
+        self._trust_root_chain = trust_root_chain
+        self._root_timestamp_resolver = root_signature_timestamp_resolver
         self._clock = clock or __import__("time").time
         self._database = str(database)
         Path(self._database).parent.mkdir(parents=True, exist_ok=True)
@@ -82,7 +90,7 @@ class AuditSigningKeyRegistry:
     def register_key(self, *, record: AuditSigningKeyRecord, root_signature: bytes) -> None:
         if record.action != "REGISTER":
             raise ValueError("register_key requires a REGISTER record.")
-        self._verify_root(record.canonical_bytes(), root_signature)
+        self._verify_root(record.canonical_bytes(), root_signature, record.recorded_at)
         with self._connect() as connection:
             previous = connection.execute(
                 "SELECT key_version, action, recorded_at FROM audit_signing_key_events "
@@ -125,7 +133,7 @@ class AuditSigningKeyRegistry:
         if not rows:
             raise ValueError("Unknown Runtime audit signing key.")
         for row in rows:
-            self._verify_root(row[6], row[7])
+            self._verify_root(row[6], row[7], row[5])
             reconstructed = AuditSigningKeyRecord(
                 key_id, row[0], bytes(row[2]), row[3], row[4], row[1], row[5]
             ).canonical_bytes()
@@ -207,7 +215,7 @@ class AuditSigningKeyRegistry:
                 raise RuntimeError("Audit signing key lifecycle sequence is invalid.")
             if key_id in event_times and recorded_at < event_times[key_id]:
                 raise RuntimeError("Audit signing key lifecycle timestamps are not monotonic.")
-            self._verify_root(payload, signature)
+            self._verify_root(payload, signature, recorded_at)
             reconstructed = AuditSigningKeyRecord(
                 key_id, version, bytes(public_key), valid_from, valid_until, action, recorded_at
             ).canonical_bytes()
@@ -226,7 +234,17 @@ class AuditSigningKeyRegistry:
              record.valid_from, record.valid_until, record.recorded_at, payload, signature),
         )
 
-    def _verify_root(self, payload: bytes, signature: bytes) -> None:
+    def _verify_root(self, payload: bytes, signature: bytes, recorded_at: int) -> None:
+        if self._trust_root_chain is not None:
+            # recorded_at is metadata only. The resolver must independently
+            # validate a trusted timestamp token binding this exact payload/signature.
+            trusted_at = self._root_timestamp_resolver(payload, signature, recorded_at)
+            if isinstance(trusted_at, bool) or not isinstance(trusted_at, int):
+                raise ValueError("Trusted root-signature timestamp resolver returned an invalid time.")
+            self._trust_root_chain.verify_signature(
+                payload=payload, signature=signature, signed_at=trusted_at,
+            )
+            return
         try:
             self._root.verify(signature, payload)
         except (InvalidSignature, TypeError) as error:
