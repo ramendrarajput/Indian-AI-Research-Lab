@@ -83,9 +83,11 @@ class ScientificRevalidationExecutor:
                     "UPDATE scientific_revalidation_jobs SET status=?, lease_owner=NULL, lease_expires_at=NULL, last_error='execution_lease_expired' WHERE job_id=?",
                     (status, old["job_id"]),
                 )
-                db.execute(
-                    "INSERT INTO scientific_revalidation_job_events (job_id,event_type,previous_status,new_status,principal_id,authorization_reason,created_at) VALUES (?,?,?,?,?,?,?)",
-                    (old["job_id"], "lease_expired", "running", status, self.queue.principal_id, "lease_recovery", now_text),
+                self.queue.append_event(
+                    db, job_id=old["job_id"], event_type="lease_expired",
+                    previous_status="running", new_status=status,
+                    principal_id=self.queue.principal_id,
+                    authorization_reason="lease_recovery", created_at=now_text,
                 )
             row = db.execute(
                 "SELECT * FROM scientific_revalidation_jobs WHERE status='queued' ORDER BY priority, created_at, job_id LIMIT 1"
@@ -103,9 +105,11 @@ class ScientificRevalidationExecutor:
             ).rowcount
             if updated != 1:
                 raise RuntimeError("atomic claim lost; retry")
-            db.execute(
-                "INSERT INTO scientific_revalidation_job_events (job_id,event_type,previous_status,new_status,principal_id,authorization_reason,created_at) VALUES (?,?,?,?,?,?,?)",
-                (row["job_id"], "claimed", "queued", "running", self.queue.principal_id, "sael_approved_execution", now_text),
+            self.queue.append_event(
+                db, job_id=row["job_id"], event_type="claimed",
+                previous_status="queued", new_status="running",
+                principal_id=self.queue.principal_id,
+                authorization_reason="sael_approved_execution", created_at=now_text,
             )
             job = dict(db.execute(
                 "SELECT * FROM scientific_revalidation_jobs WHERE job_id=?", (row["job_id"],)
@@ -150,9 +154,11 @@ class ScientificRevalidationExecutor:
             )
             if db.execute("SELECT changes()").fetchone()[0] != 1:
                 raise PermissionError("lease fencing rejected stale completion")
-            db.execute(
-                "INSERT INTO scientific_revalidation_job_events (job_id,event_type,previous_status,new_status,principal_id,authorization_reason,created_at) VALUES (?,?,?,?,?,?,?)",
-                (job_id, event, "running", status, self.queue.principal_id, reason, now),
+            self.queue.append_event(
+                db, job_id=job_id, event_type=event,
+                previous_status="running", new_status=status,
+                principal_id=self.queue.principal_id,
+                authorization_reason=reason, created_at=now,
             )
             return dict(db.execute(
                 "SELECT * FROM scientific_revalidation_jobs WHERE job_id=?", (job_id,)
