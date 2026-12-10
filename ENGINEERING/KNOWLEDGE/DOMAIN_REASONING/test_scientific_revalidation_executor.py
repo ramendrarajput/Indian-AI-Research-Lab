@@ -114,6 +114,59 @@ class TestScientificRevalidationExecutor(unittest.TestCase):
         self.assertEqual(row[1], job["lease_owner"])
         self.assertIsNone(row[2])
 
+    def test_corrupt_later_expired_journal_rolls_back_entire_recovery_batch(self):
+        # The existing model-1 job has priority 0. Add a second job so recovery
+        # first transitions a valid lease, then encounters a corrupt later journal.
+        self.queue.enqueue_plan({
+            "execution_started": False,
+            "revalidation_plan": [{
+                "model_id": "model-2", "priority": 1,
+                "execution_authorized": False,
+            }],
+        }, idempotency_key="impact-2")
+        executor = ScientificRevalidationExecutor(
+            queue=self.queue, runner=lambda plan: {"ok": True},
+        )
+        first = executor.claim_next(
+            approval_reference="human-approved", lease_seconds=5, max_attempts=3,
+        )
+        second = executor.claim_next(
+            approval_reference="human-approved", lease_seconds=5, max_attempts=3,
+        )
+        self.assertEqual(first["plan"]["model_id"], "model-1")
+        self.assertEqual(second["plan"]["model_id"], "model-2")
+        with sqlite3.connect(self.queue.database) as db:
+            db.execute(
+                "UPDATE scientific_revalidation_jobs SET lease_expires_at='2000-01-01T00:00:00+00:00'"
+            )
+            db.execute(
+                "UPDATE scientific_revalidation_job_events SET event_type='tampered' WHERE job_id=?",
+                (second["job_id"],),
+            )
+
+        with self.assertRaisesRegex(RuntimeError, "event journal integrity"):
+            executor.claim_next(approval_reference="human-approved")
+
+        # Even though the valid first lease is processed before the corrupt
+        # second journal, the enclosing transaction must restore both leases.
+        with sqlite3.connect(self.queue.database) as db:
+            rows = db.execute(
+                "SELECT model_id, status, lease_owner, lease_expires_at, last_error "
+                "FROM scientific_revalidation_jobs ORDER BY priority, model_id"
+            ).fetchall()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0][0], "model-1")
+        self.assertEqual(rows[0][1], "running")
+        self.assertEqual(rows[0][2], first["lease_owner"])
+        self.assertEqual(rows[0][3], "2000-01-01T00:00:00+00:00")
+        self.assertIsNone(rows[0][4])
+        self.assertEqual(rows[1][0], "model-2")
+        self.assertEqual(rows[1][1], "running")
+        self.assertEqual(rows[1][2], second["lease_owner"])
+        self.assertEqual(rows[1][3], "2000-01-01T00:00:00+00:00")
+        self.assertIsNone(rows[1][4])
+        self.assertTrue(self.queue.verify_event_chain(job_id=first["job_id"])["valid"])
+
     def test_stale_worker_cannot_complete_reclaimed_job(self):
         executor = ScientificRevalidationExecutor(
             queue=self.queue, runner=lambda plan: {"ok": True},
