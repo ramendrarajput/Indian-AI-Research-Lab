@@ -22,7 +22,7 @@ def _canonical(value: Any) -> str:
 class SQLiteScientificRevalidationQueue:
     """SQLite-backed idempotent queue with an append-only transition journal."""
 
-    SCHEMA_VERSION = 2
+    SCHEMA_VERSION = 3
 
     def __init__(
         self,
@@ -68,6 +68,23 @@ class SQLiteScientificRevalidationQueue:
                     singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
                     schema_version INTEGER NOT NULL CHECK (schema_version >= 0)
                 );
+                CREATE TABLE IF NOT EXISTS scientific_revalidation_integrity_checkpoints (
+                    checkpoint_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    job_id TEXT NOT NULL,
+                    event_sequence INTEGER NOT NULL,
+                    head_hash TEXT NOT NULL,
+                    schema_version INTEGER NOT NULL,
+                    created_at TEXT NOT NULL,
+                    checkpoint_hash TEXT NOT NULL,
+                    UNIQUE(job_id, event_sequence),
+                    FOREIGN KEY(job_id) REFERENCES scientific_revalidation_jobs(job_id)
+                );
+                CREATE TRIGGER IF NOT EXISTS scientific_revalidation_checkpoints_no_update
+                BEFORE UPDATE ON scientific_revalidation_integrity_checkpoints
+                BEGIN SELECT RAISE(ABORT, 'integrity checkpoints are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS scientific_revalidation_checkpoints_no_delete
+                BEFORE DELETE ON scientific_revalidation_integrity_checkpoints
+                BEGIN SELECT RAISE(ABORT, 'integrity checkpoints are immutable'); END;
             """)
             # executescript() may leave the connection in an implicit transaction
             # depending on sqlite3 transaction-control mode. End it explicitly before
@@ -230,6 +247,118 @@ class SQLiteScientificRevalidationQueue:
             "UPDATE scientific_revalidation_job_events SET event_hash=? WHERE sequence=?",
             (digest, sequence),
         )
+
+    @staticmethod
+    def _checkpoint_digest(*, job_id: str, event_sequence: int, head_hash: str,
+                            schema_version: int, created_at: str) -> str:
+        payload = {
+            "job_id": job_id,
+            "event_sequence": event_sequence,
+            "head_hash": head_hash,
+            "schema_version": schema_version,
+            "created_at": created_at,
+        }
+        return hashlib.sha256(_canonical(payload).encode("utf-8")).hexdigest()
+
+    def create_integrity_checkpoint(self, *, job_id: str) -> dict[str, Any]:
+        """Persist an immutable checkpoint for the currently verified journal head."""
+        if not isinstance(job_id, str) or not job_id.strip():
+            raise ValueError("job_id must be a non-empty string")
+        self._authorize(
+            action="scientific_validation.revalidation.queue.checkpoint",
+            resource=f"scientific-validation/revalidation-job/{job_id}",
+        )
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            integrity = self._verify_event_chain_in_connection(connection, job_id=job_id)
+            if not integrity["valid"]:
+                raise RuntimeError(
+                    "cannot checkpoint an invalid event journal at sequence "
+                    f"{integrity.get('failed_sequence')}"
+                )
+            if integrity["verified_events"] == 0 or not integrity.get("head_hash"):
+                raise ValueError("cannot checkpoint an empty event journal")
+            event = connection.execute(
+                "SELECT sequence FROM scientific_revalidation_job_events "
+                "WHERE job_id=? ORDER BY sequence DESC LIMIT 1",
+                (job_id,),
+            ).fetchone()
+            sequence = event["sequence"]
+            created_at = datetime.now(timezone.utc).isoformat()
+            head_hash = integrity["head_hash"]
+            digest = self._checkpoint_digest(
+                job_id=job_id, event_sequence=sequence, head_hash=head_hash,
+                schema_version=self.SCHEMA_VERSION, created_at=created_at,
+            )
+            connection.execute(
+                """INSERT OR IGNORE INTO scientific_revalidation_integrity_checkpoints
+                (job_id,event_sequence,head_hash,schema_version,created_at,checkpoint_hash)
+                VALUES (?,?,?,?,?,?)""",
+                (job_id, sequence, head_hash, self.SCHEMA_VERSION, created_at, digest),
+            )
+            row = connection.execute(
+                "SELECT * FROM scientific_revalidation_integrity_checkpoints "
+                "WHERE job_id=? AND event_sequence=?",
+                (job_id, sequence),
+            ).fetchone()
+            if row["head_hash"] != head_hash or row["checkpoint_hash"] != digest:
+                raise RuntimeError("conflicting integrity checkpoint exists for journal head")
+            return dict(row)
+
+    def verify_integrity_checkpoints(self, *, job_id: str) -> dict[str, Any]:
+        """Verify the event chain and every retained immutable head checkpoint."""
+        if not isinstance(job_id, str) or not job_id.strip():
+            raise ValueError("job_id must be a non-empty string")
+        self._authorize(
+            action="scientific_validation.revalidation.queue.read",
+            resource=f"scientific-validation/revalidation-job/{job_id}",
+        )
+        with self._connect() as connection:
+            chain = self._verify_event_chain_in_connection(connection, job_id=job_id)
+            if not chain["valid"]:
+                return {"valid": False, "reason": "event_chain_invalid", "chain": chain,
+                        "verified_checkpoints": 0}
+            checkpoints = connection.execute(
+                "SELECT * FROM scientific_revalidation_integrity_checkpoints "
+                "WHERE job_id=? ORDER BY event_sequence, checkpoint_id",
+                (job_id,),
+            ).fetchall()
+            previous_sequence = 0
+            for row in checkpoints:
+                checkpoint = dict(row)
+                if checkpoint["event_sequence"] <= previous_sequence:
+                    return {"valid": False, "reason": "checkpoint_order_invalid",
+                            "failed_checkpoint_id": checkpoint["checkpoint_id"],
+                            "verified_checkpoints": 0, "chain": chain}
+                if checkpoint["schema_version"] < 1 or checkpoint["schema_version"] > self.SCHEMA_VERSION:
+                    return {"valid": False, "reason": "checkpoint_schema_unsupported",
+                            "failed_checkpoint_id": checkpoint["checkpoint_id"],
+                            "verified_checkpoints": 0, "chain": chain}
+                event = connection.execute(
+                    "SELECT event_hash FROM scientific_revalidation_job_events "
+                    "WHERE job_id=? AND sequence=?",
+                    (job_id, checkpoint["event_sequence"]),
+                ).fetchone()
+                expected = self._checkpoint_digest(
+                    job_id=checkpoint["job_id"],
+                    event_sequence=checkpoint["event_sequence"],
+                    head_hash=checkpoint["head_hash"],
+                    schema_version=checkpoint["schema_version"],
+                    created_at=checkpoint["created_at"],
+                )
+                if (event is None or event["event_hash"] != checkpoint["head_hash"]
+                        or expected != checkpoint["checkpoint_hash"]):
+                    return {"valid": False, "reason": "checkpoint_mismatch",
+                            "failed_checkpoint_id": checkpoint["checkpoint_id"],
+                            "verified_checkpoints": 0, "chain": chain}
+                previous_sequence = checkpoint["event_sequence"]
+            return {
+                "valid": True,
+                "verified_checkpoints": len(checkpoints),
+                "checkpointed_sequence": previous_sequence or None,
+                "head_hash": chain.get("head_hash"),
+                "chain": chain,
+            }
 
     def verify_event_chain(self, *, job_id: str) -> dict[str, Any]:
         if not isinstance(job_id, str) or not job_id.strip():
