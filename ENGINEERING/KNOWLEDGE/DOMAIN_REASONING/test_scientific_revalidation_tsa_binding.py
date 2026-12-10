@@ -13,6 +13,10 @@ from ENGINEERING.CORE.IMPLEMENTATION.runtime_checkpoint_freshness import (
     CheckpointTimestampAttestation, RuntimeCheckpointFreshnessVerifier,
     TimestampNonceReplayStore,
 )
+from ENGINEERING.CORE.IMPLEMENTATION.runtime_tsa_security import (
+    TimestampAuthorityKey, TimestampAuthorityKeyCompromise,
+    TimestampAuthorityKeyRegistry,
+)
 from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.scientific_revalidation_tsa_binding import (
     TsaBoundExternalAnchorAdapter,
 )
@@ -229,6 +233,140 @@ class TsaBindingTests(unittest.TestCase):
                 anchor_reader=adapter.read,
                 public_key_resolver=lambda _: public_bytes,
             )
+
+
+    def _versioned_registry_verifier(self, tsa_key, *, maximum_age=100):
+        root = Ed25519PrivateKey.generate()
+        registry = TimestampAuthorityKeyRegistry(
+            database=Path(self.tempdir.name) / "versioned-tsa.sqlite3",
+            root_public_key=root.public_key().public_bytes(
+                encoding=serialization.Encoding.Raw,
+                format=serialization.PublicFormat.Raw,
+            ),
+            clock=lambda: 90,
+        )
+        registered = TimestampAuthorityKey(
+            "tsa-primary", 1,
+            tsa_key.public_key().public_bytes(
+                encoding=serialization.Encoding.Raw,
+                format=serialization.PublicFormat.Raw,
+            ),
+            90, 500, "REGISTER", 90,
+        )
+        registry.register(
+            record=registered,
+            root_signature=root.sign(registered.to_audit_record().canonical_bytes()),
+        )
+        verifier = RuntimeCheckpointFreshnessVerifier(
+            authority_id="tsa-primary", authority_public_key=None,
+            maximum_age_seconds=maximum_age,
+            nonce_replay_store=self.nonce_store,
+            authority_key_registry=registry,
+        )
+        return root, registry, verifier
+
+    def test_adapter_accepts_historical_tsa_attestation_after_routine_rotation(self):
+        old_tsa = Ed25519PrivateKey.generate()
+        root, registry, verifier = self._versioned_registry_verifier(old_tsa)
+        adapter = self.adapter(nonce="rotation-historical")
+        adapter._verifier = verifier
+        adapter._clock = lambda: 150
+        original_provider = adapter._provider
+
+        def versioned_provider(checkpoint):
+            payload = checkpoint.canonical_bytes()
+            digest = hashlib.sha256(payload + checkpoint.signature).hexdigest()
+            attestation = CheckpointTimestampAttestation(
+                "tsa-primary", digest, 100, "rotation-historical", 1, 1,
+            )
+            return attestation, old_tsa.sign(attestation.canonical_bytes())
+
+        adapter._provider = versioned_provider
+        adapter.write(self.record)
+        revoked = TimestampAuthorityKey(
+            "tsa-primary", 1,
+            old_tsa.public_key().public_bytes(
+                encoding=serialization.Encoding.Raw,
+                format=serialization.PublicFormat.Raw,
+            ),
+            90, 500, "REVOKE", 120,
+        )
+        registry.revoke(
+            record=revoked,
+            root_signature=root.sign(revoked.to_audit_record().canonical_bytes()),
+        )
+        adapter.read("job:1")
+        registry.verify_integrity()
+
+    def test_adapter_rejects_historical_attestation_after_reject_all_compromise(self):
+        tsa = Ed25519PrivateKey.generate()
+        root, registry, verifier = self._versioned_registry_verifier(tsa)
+        adapter = self.adapter(nonce="compromise-reject-all")
+        adapter._verifier = verifier
+        adapter._clock = lambda: 150
+
+        def provider(checkpoint):
+            digest = hashlib.sha256(
+                checkpoint.canonical_bytes() + checkpoint.signature
+            ).hexdigest()
+            attestation = CheckpointTimestampAttestation(
+                "tsa-primary", digest, 100, "compromise-reject-all", 1, 1,
+            )
+            return attestation, tsa.sign(attestation.canonical_bytes())
+
+        adapter._provider = provider
+        adapter.write(self.record)
+        compromise = TimestampAuthorityKeyCompromise(
+            "tsa-primary", 1, 120, "KEY_COMPROMISE", "REJECT_ALL", None,
+        )
+        registry.compromise(
+            record=compromise,
+            root_signature=root.sign(compromise.canonical_bytes()),
+        )
+        with self.assertRaisesRegex(ValueError, "quarantined due to compromise"):
+            adapter.read("job:1")
+        registry.verify_integrity()
+
+    def test_adapter_preserves_only_pre_effective_time_compromise_attestations(self):
+        tsa = Ed25519PrivateKey.generate()
+        root, registry, verifier = self._versioned_registry_verifier(tsa)
+        adapter = self.adapter(nonce="compromise-preserve")
+        adapter._verifier = verifier
+        adapter._clock = lambda: 150
+
+        def provider(checkpoint):
+            digest = hashlib.sha256(
+                checkpoint.canonical_bytes() + checkpoint.signature
+            ).hexdigest()
+            attestation = CheckpointTimestampAttestation(
+                "tsa-primary", digest, 100, "compromise-preserve", 1, 1,
+            )
+            return attestation, tsa.sign(attestation.canonical_bytes())
+
+        adapter._provider = provider
+        adapter.write(self.record)
+        compromise = TimestampAuthorityKeyCompromise(
+            "tsa-primary", 1, 120, "LATE_DISCOVERY",
+            "PRESERVE_PRE_COMPROMISE", 110,
+        )
+        registry.compromise(
+            record=compromise,
+            root_signature=root.sign(compromise.canonical_bytes()),
+        )
+        adapter.read("job:1")
+        registry.verify_integrity()
+        self.remote["job:1"]["tsa_attestation"]["timestamp"] = 115
+        changed = CheckpointTimestampAttestation(
+            "tsa-primary",
+            self.remote["job:1"]["tsa_attestation"]["checkpoint_hash"],
+            115, "compromise-preserve-after-effective", 1, 1,
+        )
+        self.remote["job:1"]["tsa_attestation"]["nonce"] = changed.nonce
+        self.remote["job:1"]["tsa_attestation"]["signature"] = base64.b64encode(
+            tsa.sign(changed.canonical_bytes())
+        ).decode("ascii")
+        with self.assertRaisesRegex(ValueError, "quarantined due to compromise"):
+            adapter.read("job:1")
 
 
 if __name__ == "__main__":
