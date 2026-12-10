@@ -496,3 +496,15 @@ The recovery orchestration tests now explicitly verify that a false TSA freshnes
 ### Recovery Witness timestamp boundary
 
 The protected recovery orchestrator rejects a Witness attestation whose `witnessed_at` field is not a non-negative integer or is later than the orchestrator's supplied execution time. This prevents a future-dated signed attestation from being treated as valid historical evidence. The timestamp is still not an independent trusted clock by itself: deployments must supply a trustworthy `now` value and enforce TSA token time, nonce replay, and allowed-age policy in the TSA freshness adapter.
+
+
+### Runtime execution-path inventory for protected recovery (2026-12)
+
+A source-level inventory of the current Runtime entry point found two distinct agent execution paths in `ENGINEERING/RUNTIME/runtime.py`:
+
+- Protected mode requires a booted Runtime, checks that the exact Agent object is registered for its UID, then delegates to `_protected_boot_manager.execute_agent(...)`.
+- Compatibility mode requires a running Kernel, initializes the Orchestrator, and delegates to `orchestrator.execute_pipeline(agent)`.
+
+The inspected `ENGINEERING/CORE/IMPLEMENTATION` directory contains the Independent Witness recovery state/orchestration service, but no dedicated recovery restore executor or recovery-specific Runtime facade was found in that directory listing. The Runtime agent-dispatch path is not itself a recovery restore API, so it must not be described as an already-enforced recovery boundary. This inventory is scoped to the inspected Runtime entry point and Core implementation directory; it is not a proof that no restore-capable call site exists elsewhere in the repository.
+
+**Integration decision:** do not route recovery through generic `Runtime.execute(agent, observation, objective)`. A future recovery facade must accept a typed recovery request, invoke the protected Witness orchestration, and own the only deployment-authorized restore capability. The underlying restore adapter should not be exposed to Agents or general Runtime services. Until that facade and a repository-wide call-site audit exist, direct-executor bypass prevention remains open.
