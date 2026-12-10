@@ -1410,3 +1410,36 @@ trusted time source. Production enforcement requires a remote monotonic anchor,
 TSA availability/fail-closed policy, nonce replay handling, and integration at
 both protected startup verification gates. No CI result is claimed until the
 workflow executes the new test module.
+
+
+### Registry startup must not erase immutability-trigger tamper evidence
+
+The audit signing-key registry and TSA compromise registry now distinguish a
+brand-new database from an existing ledger when creating immutability triggers.
+For a new database, the required UPDATE/DELETE triggers are created as part of
+initial schema setup. For an existing database, constructors no longer use
+`CREATE TRIGGER IF NOT EXISTS` to silently recreate a missing trigger.
+Instead, the absence remains visible to the registry's existing
+`verify_integrity()` gate, which fails closed.
+
+This matters because automatically recreating a dropped trigger can conceal
+evidence that an existing ledger's immutability control was bypassed. Recovery
+must therefore be an explicit, separately authorized operational procedure;
+ordinary object construction is not a repair mechanism. Tests reopen both
+registries after dropping one trigger and assert that verification fails and
+the trigger remains absent.
+
+Implementation:
+- `runtime_audit_key_registry.py`
+- `runtime_tsa_security.py`
+
+Regression tests:
+- `test_runtime_audit_key_registry.py`
+- `test_runtime_tsa_security.py`
+
+This change detects missing immutability controls; it does not make a local
+SQLite database resistant to privileged file replacement, schema rewrite, or
+restoration from an untrusted backup. It also does not implement a trust-root
+rotation protocol. Trust-root rotation remains a separate future milestone
+requiring a cross-signed root-transition record and explicit out-of-band trust
+bootstrap.
