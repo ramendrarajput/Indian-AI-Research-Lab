@@ -111,10 +111,32 @@ class SQLiteScientificRevalidationQueue:
             previous_by_job[row["job_id"]] = digest
 
     @classmethod
+    def _verify_event_chain_in_connection(cls, connection, *, job_id: str) -> dict[str, Any]:
+        rows = connection.execute(
+            "SELECT * FROM scientific_revalidation_job_events WHERE job_id=? ORDER BY sequence",
+            (job_id,),
+        ).fetchall()
+        previous = None
+        for row in rows:
+            event = dict(row)
+            if event["previous_event_hash"] != previous:
+                return {"valid": False, "verified_events": 0, "failed_sequence": row["sequence"]}
+            if not event["event_hash"] or event["event_hash"] != cls._event_digest(event):
+                return {"valid": False, "verified_events": 0, "failed_sequence": row["sequence"]}
+            previous = event["event_hash"]
+        return {"valid": True, "verified_events": len(rows), "head_hash": previous}
+
+    @classmethod
     def append_event(cls, connection, *, job_id: str, event_type: str,
                      previous_status: str | None, new_status: str,
                      principal_id: str, authorization_reason: str,
                      created_at: str) -> None:
+        integrity = cls._verify_event_chain_in_connection(connection, job_id=job_id)
+        if not integrity["valid"]:
+            raise RuntimeError(
+                "revalidation event journal integrity check failed at sequence "
+                f"{integrity.get('failed_sequence')}"
+            )
         previous = connection.execute(
             "SELECT event_hash FROM scientific_revalidation_job_events WHERE job_id=? ORDER BY sequence DESC LIMIT 1",
             (job_id,),
@@ -149,19 +171,7 @@ class SQLiteScientificRevalidationQueue:
             resource=f"scientific-validation/revalidation-job/{job_id}",
         )
         with self._connect() as connection:
-            rows = connection.execute(
-                "SELECT * FROM scientific_revalidation_job_events WHERE job_id=? ORDER BY sequence",
-                (job_id,),
-            ).fetchall()
-        previous = None
-        for row in rows:
-            event = dict(row)
-            if event["previous_event_hash"] != previous:
-                return {"valid": False, "verified_events": 0, "failed_sequence": row["sequence"]}
-            if event["event_hash"] != self._event_digest(event):
-                return {"valid": False, "verified_events": 0, "failed_sequence": row["sequence"]}
-            previous = event["event_hash"]
-        return {"valid": True, "verified_events": len(rows), "head_hash": previous}
+            return self._verify_event_chain_in_connection(connection, job_id=job_id)
 
     def _connect(self):
         connection = sqlite3.connect(self.database, timeout=10)
