@@ -102,6 +102,14 @@ class TestScientificRevalidationQueue(unittest.TestCase):
             queue.enqueue_plan(self.plan(), idempotency_key="atomic-denied")
         self.assertEqual(queue.list_jobs(), [])
 
+    def test_non_finite_plan_payload_is_rejected_before_authorization_or_writes(self):
+        plan = self.plan()
+        plan["metadata"] = {"confidence": float("nan")}
+        before = len(self.decisions)
+        with self.assertRaises(ValueError):
+            self.queue.enqueue_plan(plan, idempotency_key="non-finite")
+        self.assertEqual(len(self.decisions), before)
+        self.assertEqual(self.queue.list_jobs(), [])
     def test_duplicate_model_in_batch_is_rejected_before_writes(self):
         plan = self.plan()
         plan["revalidation_plan"].append(dict(plan["revalidation_plan"][0]))
