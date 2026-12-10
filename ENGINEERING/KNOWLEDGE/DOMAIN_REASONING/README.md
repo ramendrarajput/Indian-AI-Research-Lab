@@ -452,3 +452,11 @@ python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_independent_witness_s
 
 This method does not publish to remote storage. The checkpoint must be retained outside the witness database under independent administrative and failure domains. A valid signature alone does not prove freshness or that the external store has not rolled back; deployments must also protect the external store's version/sequence metadata.
 
+
+ 
+### External checkpoint publication contract
+
+IndependentWitnessService.publish_recovery_audit_checkpoint() accepts an independently operated store adapter implementing put_if_newer(checkpoint) and get_latest(). Publication is accepted only when the store confirms the write and a read-back returns the exact signed checkpoint; the signature is verified before and after publication. The adapter's put_if_newer operation must provide atomic monotonic/CAS semantics across writers. The repository currently defines this adapter contract and service-side verification, not a production remote storage backend. A deployment must implement the contract over independently administered immutable/versioned storage and protect its sequence metadata against rollback.
+
+IndependentWitnessService.verify_latest_external_audit_checkpoint() retrieves the retained checkpoint and compares it against the local verified audit chain. It fails closed when no checkpoint exists or the local chain differs.
+
