@@ -64,6 +64,22 @@ class TestScientificRevalidationQueue(unittest.TestCase):
         corrupted = self.queue.verify_event_chain(job_id=job_id)
         self.assertFalse(corrupted["valid"])
         self.assertEqual(corrupted["failed_sequence"], 1)
+    def test_corrupt_event_chain_blocks_future_append(self):
+        result = self.queue.enqueue_plan(self.plan(), idempotency_key="append-after-tamper")
+        job_id = result["jobs"][0]["job_id"]
+        with sqlite3.connect(self.queue.database) as db:
+            db.execute(
+                "UPDATE scientific_revalidation_job_events SET event_type='tampered' WHERE job_id=?",
+                (job_id,),
+            )
+        with self.assertRaisesRegex(RuntimeError, "event journal integrity"):
+            with self.queue._connect() as db:
+                self.queue.append_event(
+                    db, job_id=job_id, event_type="claimed",
+                    previous_status="queued", new_status="running",
+                    principal_id="agent:planner",
+                    authorization_reason="test", created_at="2026-12-10T00:00:00+00:00",
+                )
     def test_idempotent_enqueue_does_not_duplicate_jobs(self):
         first = self.queue.enqueue_plan(self.plan(), idempotency_key="impact-002")
         second = self.queue.enqueue_plan(self.plan(), idempotency_key="impact-002")
