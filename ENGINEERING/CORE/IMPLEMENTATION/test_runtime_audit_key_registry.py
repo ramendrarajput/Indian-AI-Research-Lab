@@ -7,6 +7,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_session_registry import RuntimeAuditCheckpoint
+from ENGINEERING.CORE.IMPLEMENTATION.runtime_trust_root_chain import TrustRootTransition, TrustRootTransitionChain
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_audit_key_registry import (
     AuditSigningKeyRecord, AuditSigningKeyRegistry,
 )
@@ -201,6 +202,66 @@ class AuditSigningKeyRegistryTests(unittest.TestCase):
                 "SELECT name FROM sqlite_master WHERE type='trigger'"
             )}
         self.assertNotIn("audit_signing_key_events_no_update", triggers)
+
+
+
+    def test_registry_verifies_root_authorization_through_rotated_trust_chain(self):
+        next_root = Ed25519PrivateKey.generate()
+        chain = TrustRootTransitionChain(
+            database=Path(self.temp.name) / "trust-chain.sqlite3",
+            bootstrap_root_public_key=raw_public(self.root),
+        )
+        transition = TrustRootTransition(
+            sequence=1,
+            previous_root_sha256=chain.root_digest(raw_public(self.root)),
+            new_root_public_key=raw_public(next_root),
+            effective_at=self.now + 100,
+            recorded_at=self.now + 100,
+        )
+        payload = transition.canonical_bytes()
+        chain.append_transition(
+            transition=transition,
+            old_root_signature=self.root.sign(payload),
+            new_root_signature=next_root.sign(payload),
+        )
+        registry = AuditSigningKeyRegistry(
+            database=Path(self.temp.name) / "rotated-audit-keys.sqlite3",
+            root_public_key=raw_public(self.root),
+            clock=lambda: self.now + 200,
+            trust_root_chain=chain,
+            # Production must replace this test resolver with TSA-backed
+            # evidence binding payload and signature to an independently trusted time.
+            root_signature_timestamp_resolver=lambda signed_payload, signature, claimed: claimed,
+        )
+        record = AuditSigningKeyRecord(
+            key_id="rotated-root-audit-key", version=1,
+            public_key=raw_public(self.signing),
+            valid_from=self.now + 100, valid_until=self.now + 3600,
+            action="REGISTER", recorded_at=self.now + 200,
+        )
+        registry.register_key(
+            record=record, root_signature=next_root.sign(record.canonical_bytes()),
+        )
+        registry.verify_integrity()
+        with self.assertRaisesRegex(ValueError, "signature verification failed"):
+            registry._verify_root(
+                record.canonical_bytes(), self.root.sign(record.canonical_bytes()),
+                record.recorded_at,
+            )
+
+    def test_registry_rejects_trust_chain_bootstrap_mismatch(self):
+        chain = TrustRootTransitionChain(
+            database=Path(self.temp.name) / "mismatched-chain.sqlite3",
+            bootstrap_root_public_key=raw_public(self.root),
+        )
+        other_root = Ed25519PrivateKey.generate()
+        with self.assertRaisesRegex(ValueError, "bootstrap root does not match"):
+            AuditSigningKeyRegistry(
+                database=Path(self.temp.name) / "mismatch-audit.sqlite3",
+                root_public_key=raw_public(other_root),
+                trust_root_chain=chain,
+                root_signature_timestamp_resolver=lambda payload, signature, claimed: claimed,
+            )
 
 
 
