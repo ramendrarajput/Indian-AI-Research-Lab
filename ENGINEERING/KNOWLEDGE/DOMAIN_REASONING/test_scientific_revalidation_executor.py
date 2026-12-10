@@ -81,6 +81,30 @@ class TestScientificRevalidationExecutor(unittest.TestCase):
         self.assertEqual(reclaimed["job_id"], job["job_id"])
         self.assertEqual(reclaimed["attempt_count"], 2)
 
+    def test_expired_lease_recovery_requires_execution_authorization(self):
+        executor = ScientificRevalidationExecutor(
+            queue=self.queue, runner=lambda plan: {"ok": True},
+        )
+        job = executor.claim_next(
+            approval_reference="human-approved", lease_seconds=5, max_attempts=1,
+        )
+        with sqlite3.connect(self.queue.database) as db:
+            db.execute(
+                "UPDATE scientific_revalidation_jobs SET lease_expires_at='2000-01-01T00:00:00+00:00' WHERE job_id=?",
+                (job["job_id"],),
+            )
+        with self.assertRaises(PermissionError):
+            executor.claim_next(approval_reference="bad-reference")
+        with sqlite3.connect(self.queue.database) as db:
+            row = db.execute(
+                "SELECT status, lease_owner, last_error FROM scientific_revalidation_jobs WHERE job_id=?",
+                (job["job_id"],),
+            ).fetchone()
+        # Denied recovery must roll back the lease-expiry transition.
+        self.assertEqual(row[0], "running")
+        self.assertEqual(row[1], job["lease_owner"])
+        self.assertIsNone(row[2])
+
     def test_stale_worker_cannot_complete_reclaimed_job(self):
         executor = ScientificRevalidationExecutor(
             queue=self.queue, runner=lambda plan: {"ok": True},
