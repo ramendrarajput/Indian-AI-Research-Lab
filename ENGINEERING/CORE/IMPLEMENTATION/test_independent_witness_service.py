@@ -132,7 +132,7 @@ class UnixRecoveryIPCServerTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def _round_trip(self, allowed_uids, payload=b'{"request":"ok"}\\n', max_bytes=1024):
+    def _round_trip(self, allowed_uids, payload=b'{"request":"ok"}\n', max_bytes=1024):
         from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import UnixRecoveryIPCServer
         class Handler:
             def handle(inner, envelope, *, now):
@@ -151,11 +151,11 @@ class UnixRecoveryIPCServerTests(unittest.TestCase):
                 chunks = []
                 while True:
                     chunk = client.recv(4096)
-                    if not chunk or b"\\n" in chunk:
+                    if not chunk or b"\n" in chunk:
                         chunks.append(chunk)
                         break
                     chunks.append(chunk)
-                return json.loads(b"".join(chunks).split(b"\\n", 1)[0])
+                return json.loads(b"".join(chunks).split(b"\n", 1)[0])
         finally:
             server.shutdown()
             thread.join(timeout=2)
@@ -178,7 +178,7 @@ class UnixRecoveryIPCServerTests(unittest.TestCase):
     @unittest.skipUnless(hasattr(socket, "SO_PEERCRED") and hasattr(socket, "AF_UNIX"),
                          "Linux Unix peer credentials are required")
     def test_unix_ipc_rejects_oversized_frame(self):
-        result = self._round_trip({os.getuid()}, payload=b"x" * 300 + b"\\n", max_bytes=256)
+        result = self._round_trip({os.getuid()}, payload=b"x" * 300 + b"\n", max_bytes=256)
         self.assertEqual(result["status"], "rejected")
         self.assertIn("too large", result["error"])
 
