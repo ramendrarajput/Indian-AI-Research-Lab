@@ -96,3 +96,16 @@ than the persisted checkpoint timestamp. These checks execute while holding the
 SQLite `BEGIN IMMEDIATE` write transaction. This protects the single-writer
 SQLite service core against conflicting checkpoint updates; multi-instance
 deployment must use a shared transactional database with equivalent serialization.
+
+
+### Witness key lifecycle binding
+
+The witness service accepts the existing root-authorized
+`AuditSigningKeyRegistry` through its `key_registry` dependency. When configured,
+each attestation resolves the active registered public key at the attestation time
+and requires it to match the injected signing key. Attestations carry `key_id`
+and `key_version` so verifiers can use the registry's version-bound historical
+signature verification after rotation. Deployments that require managed witness
+key lifecycle must configure this dependency; unconfigured legacy mode remains
+available for existing tests and local development. Private-key rotation and
+KMS/HSM custody remain deployment responsibilities.
