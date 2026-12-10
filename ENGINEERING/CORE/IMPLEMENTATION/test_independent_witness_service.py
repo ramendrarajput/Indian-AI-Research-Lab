@@ -3,6 +3,9 @@ import base64
 import json
 import os
 import sqlite3
+import socket
+import threading
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 import tempfile
@@ -119,6 +122,80 @@ class ProtectedRecoveryIPCHandlerTests(unittest.TestCase):
         handler = ProtectedRecoveryIPCHandler(authenticator=Auth(), facade=Facade())
         with self.assertRaisesRegex(PermissionError, "clock"):
             handler.handle(self.envelope, now=110)
+
+
+class UnixRecoveryIPCServerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.socket_path = Path(self.temp.name) / "recovery.sock"
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def _round_trip(self, allowed_uids, payload=b'{"request":"ok"}\\n', max_bytes=1024):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import UnixRecoveryIPCServer
+        class Handler:
+            def handle(inner, envelope, *, now):
+                return {"status": "accepted", "echo": envelope, "now": now}
+        server = UnixRecoveryIPCServer(
+            socket_path=self.socket_path, request_handler=Handler(),
+            allowed_uids=allowed_uids, max_request_bytes=max_bytes,
+        )
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                client.settimeout(2)
+                client.connect(str(self.socket_path))
+                client.sendall(payload)
+                chunks = []
+                while True:
+                    chunk = client.recv(4096)
+                    if not chunk or b"\\n" in chunk:
+                        chunks.append(chunk)
+                        break
+                    chunks.append(chunk)
+                return json.loads(b"".join(chunks).split(b"\\n", 1)[0])
+        finally:
+            server.shutdown()
+            thread.join(timeout=2)
+            server.server_close()
+
+    @unittest.skipUnless(hasattr(socket, "SO_PEERCRED") and hasattr(socket, "AF_UNIX"),
+                         "Linux Unix peer credentials are required")
+    def test_unix_ipc_accepts_allowed_os_peer_uid(self):
+        result = self._round_trip({os.getuid()})
+        self.assertEqual(result["status"], "accepted")
+        self.assertEqual(result["echo"], {"request": "ok"})
+
+    @unittest.skipUnless(hasattr(socket, "SO_PEERCRED") and hasattr(socket, "AF_UNIX"),
+                         "Linux Unix peer credentials are required")
+    def test_unix_ipc_rejects_unapproved_os_peer_uid(self):
+        result = self._round_trip({os.getuid() + 1})
+        self.assertEqual(result["status"], "rejected")
+        self.assertIn("peer UID", result["error"])
+
+    @unittest.skipUnless(hasattr(socket, "SO_PEERCRED") and hasattr(socket, "AF_UNIX"),
+                         "Linux Unix peer credentials are required")
+    def test_unix_ipc_rejects_oversized_frame(self):
+        result = self._round_trip({os.getuid()}, payload=b"x" * 300 + b"\\n", max_bytes=256)
+        self.assertEqual(result["status"], "rejected")
+        self.assertIn("too large", result["error"])
+
+    @unittest.skipUnless(hasattr(socket, "SO_PEERCRED") and hasattr(socket, "AF_UNIX"),
+                         "Linux Unix peer credentials are required")
+    def test_unix_ipc_refuses_to_replace_regular_file(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import UnixRecoveryIPCServer
+        self.socket_path.write_text("do not replace")
+        class Handler:
+            def handle(self, envelope, *, now):
+                return {}
+        with self.assertRaisesRegex(RuntimeError, "non-socket"):
+            UnixRecoveryIPCServer(
+                socket_path=self.socket_path, request_handler=Handler(),
+                allowed_uids={os.getuid()},
+            )
+        self.assertEqual(self.socket_path.read_text(), "do not replace")
 
 
 class IndependentWitnessServiceTests(unittest.TestCase):
