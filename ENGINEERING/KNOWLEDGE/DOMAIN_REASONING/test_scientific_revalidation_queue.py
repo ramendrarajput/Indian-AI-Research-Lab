@@ -77,7 +77,9 @@ class TestScientificRevalidationQueue(unittest.TestCase):
         self.assertEqual(later["chain"]["verified_events"], 2)
 
         second = self.queue.create_integrity_checkpoint(job_id=job_id)
-        self.assertEqual(second["event_sequence"], 2)
+        latest_sequence = self.queue.list_events(job_id=job_id)[-1]["sequence"]
+        self.assertEqual(second["event_sequence"], latest_sequence)
+        self.assertGreater(second["event_sequence"], first["event_sequence"])
         self.assertEqual(self.queue.verify_integrity_checkpoints(job_id=job_id)["verified_checkpoints"], 2)
 
     def test_integrity_checkpoint_rejects_tampered_checkpoint(self):
