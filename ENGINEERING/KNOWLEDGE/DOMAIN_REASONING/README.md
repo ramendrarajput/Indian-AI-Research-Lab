@@ -295,3 +295,12 @@ Regression tests cover legacy upgrade, version persistence, idempotent reopen, a
 
 
 Migration reliability regression coverage now includes an injected schema-version write failure (asserting transactional rollback of the DDL and version marker) and six simultaneous initializers (asserting serialized, successful initialization with one supported schema version).
+
+
+## Immutable scientific revalidation journal checkpoints
+
+Schema version 3 adds `scientific_revalidation_integrity_checkpoints`. A trusted caller can create a checkpoint only after the complete per-job event chain verifies. Each checkpoint records the job ID, event sequence, chain-head hash, schema version, timestamp, and a canonical SHA-256 checkpoint digest. A unique key prevents duplicate checkpoints for the same job/head sequence; database triggers reject UPDATE and DELETE. `verify_integrity_checkpoints(job_id=...)` verifies the complete event chain, checkpoint digest, checkpoint-to-event head binding, supported schema version, and monotonically increasing checkpoint sequence. A later event does not invalidate an earlier checkpoint: verification proves that the earlier anchored head remains in the current valid chain, and a new checkpoint can be added for a later head.
+
+Checkpoint creation requires the distinct SAEL action `scientific_validation.revalidation.queue.checkpoint`; verification uses the existing queue-read authorization. Configure a narrow policy for the checkpoint action. These checkpoints are tamper-evident within the retained SQLite database, not an independent trust anchor: an operator able to replace the entire database or remove its triggers can rewrite both journal and checkpoints. Production deployments should export checkpoint digests to separately administered append-only storage or a signing service.
+
+Tests cover checkpoint creation, verification after later appends, immutable-row enforcement, and refusal to checkpoint empty or corrupted journals.
