@@ -69,6 +69,10 @@ class SQLiteScientificRevalidationQueue:
                     schema_version INTEGER NOT NULL CHECK (schema_version >= 0)
                 );
             """)
+            # executescript() may leave the connection in an implicit transaction
+            # depending on sqlite3 transaction-control mode. End it explicitly before
+            # taking the migration lock; all migration writes below remain atomic.
+            connection.commit()
             # Serialize schema upgrades. DDL, hash backfill, and version advancement
             # commit together so an interrupted migration can safely be retried.
             connection.execute("BEGIN IMMEDIATE")
