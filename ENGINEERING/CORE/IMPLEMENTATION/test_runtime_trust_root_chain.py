@@ -262,7 +262,6 @@ class TrustRootTransitionChainTests(unittest.TestCase):
             bundle, pinned_bootstrap_root=raw_public(self.root1),
             witness_public_key=raw_public(witness), witness_record=record,
             expected_nonce="challenge-001",
-            expected_nonce="challenge-001",
         )
         self.assertTrue(result["witnessed"])
         self.assertEqual(result["sequence"], 0)
@@ -292,7 +291,6 @@ class TrustRootTransitionChainTests(unittest.TestCase):
             TrustRootTransitionChain.verify_witnessed_recovery_bundle(
                 bundle, pinned_bootstrap_root=raw_public(self.root1),
                 witness_public_key=raw_public(witness), witness_record=record,
-            expected_nonce="challenge-001",
             expected_nonce="challenge-001",
             )
 
