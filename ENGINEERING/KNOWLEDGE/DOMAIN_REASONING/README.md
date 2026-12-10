@@ -468,3 +468,9 @@ The existing service includes SQLiteExternalCheckpointStore, a reference impleme
 
 This is a development/single-host reference adapter only. SQLite on the same host is not an independent trust domain and does not provide remote WORM guarantees, independent backup custody, or protection against an administrator rewriting both databases. Production must replace it with independently administered remote storage with atomic conditional writes and rollback-resistant version metadata.
 
+
+### PostgreSQL external checkpoint adapter and recovery execution state
+
+`PostgreSQLExternalCheckpointStore` implements the external checkpoint-store contract using an injected DB-API connection factory. Its atomic conditional UPSERT accepts only a strictly newer sequence with a different audit head; a follow-up read classifies stale submissions, exact idempotent retries, and same-sequence equivocation. The table must be provisioned separately by a migration identity, and the application connection should use verified TLS and least-privilege credentials. Live concurrency coverage is opt-in through `BRAHMA_TEST_POSTGRES_DSN`; unit tests alone do not establish production database availability or operational hardening.
+
+The recovery execution ledger now has explicit durable states: `EXECUTION_STARTED`, `EXECUTED`, and `REQUIRES_RECONCILIATION`. Tests cover process/service restart persistence and global idempotency-key uniqueness. This ledger is a state-transition primitive, not yet a complete protected restore facade: callers must not treat `begin_recovery_execution()` as having verified witness attestation, external checkpoint freshness, or TSA policy. The restore operation must remain blocked until a dedicated orchestration boundary performs all those checks and invokes the executor without a bypass path.
