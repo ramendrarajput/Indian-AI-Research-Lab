@@ -148,3 +148,18 @@ the protected recovery operation and bind the returned authorization ID to its
 recovery audit record. This method is not yet wired into RuntimeBuilder; the
 RuntimeBuilder currently validates trust-root and checkpoint freshness during
 bootstrap, not a recovery authorization workflow.
+
+
+### Tamper-evident recovery authorization audit
+
+Consumed dual-control authorizations are now recorded in an append-only logical
+audit table in the same SQLite transaction as one-time consumption. Each event
+binds the authorization ID, bundle digest, sequence, both authority IDs, and
+consumption/expiry times. Events form a SHA-256 predecessor chain, and
+`verify_recovery_authorization_audit()` validates the chain and event identity.
+This detects modification or deletion relative to the retained chain, but does
+not prevent a privileged database administrator from rewriting the entire
+database; production deployments must periodically anchor the audit head outside
+the witness database. RuntimeBuilder has no recovery-execution entry point, so
+this audit gate remains in the witness service until a dedicated recovery
+executor is introduced.
