@@ -1,0 +1,144 @@
+"""Tests for cross-signed trust-root continuity and tamper detection."""
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from ENGINEERING.CORE.IMPLEMENTATION.runtime_trust_root_chain import (
+    TrustRootTransition, TrustRootTransitionChain,
+)
+
+
+def raw_public(key):
+    return key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+
+
+class TrustRootTransitionChainTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.database = Path(self.temp.name) / "trust-roots.sqlite3"
+        self.root1 = Ed25519PrivateKey.generate()
+        self.root2 = Ed25519PrivateKey.generate()
+        self.root3 = Ed25519PrivateKey.generate()
+        self.chain = TrustRootTransitionChain(
+            database=self.database, bootstrap_root_public_key=raw_public(self.root1),
+        )
+
+    def transition(self, sequence, old_root, new_root, effective, recorded):
+        return TrustRootTransition(
+            sequence=sequence,
+            previous_root_sha256=self.chain.root_digest(raw_public(old_root)),
+            new_root_public_key=raw_public(new_root),
+            effective_at=effective, recorded_at=recorded,
+        )
+
+    def append(self, transition, old_root, new_root):
+        payload = transition.canonical_bytes()
+        return self.chain.append_transition(
+            transition=transition,
+            old_root_signature=old_root.sign(payload),
+            new_root_signature=new_root.sign(payload),
+        )
+
+    def test_bootstrap_root_is_current_without_transitions(self):
+        self.assertEqual(self.chain.current_root(), raw_public(self.root1))
+        self.chain.verify_integrity()
+
+    def test_cross_signed_transition_updates_current_root(self):
+        transition = self.transition(1, self.root1, self.root2, 100, 100)
+        digest = self.append(transition, self.root1, self.root2)
+        self.assertEqual(len(digest), 64)
+        self.assertEqual(self.chain.current_root(), raw_public(self.root2))
+        self.chain.verify_integrity()
+
+    def test_transition_chain_supports_multiple_rotations(self):
+        first = self.transition(1, self.root1, self.root2, 100, 100)
+        self.append(first, self.root1, self.root2)
+        second = self.transition(2, self.root2, self.root3, 200, 210)
+        self.append(second, self.root2, self.root3)
+        self.assertEqual(self.chain.current_root(), raw_public(self.root3))
+        self.chain.verify_integrity()
+
+    def test_rejects_old_root_signature_without_new_root_proof_of_possession(self):
+        transition = self.transition(1, self.root1, self.root2, 100, 100)
+        with self.assertRaisesRegex(ValueError, "cross-signature is invalid"):
+            self.chain.append_transition(
+                transition=transition,
+                old_root_signature=self.root1.sign(transition.canonical_bytes()),
+                new_root_signature=self.root3.sign(transition.canonical_bytes()),
+            )
+        self.assertEqual(self.chain.current_root(), raw_public(self.root1))
+
+    def test_rejects_transition_not_signed_by_current_root(self):
+        transition = self.transition(1, self.root1, self.root2, 100, 100)
+        with self.assertRaisesRegex(ValueError, "cross-signature is invalid"):
+            self.chain.append_transition(
+                transition=transition,
+                old_root_signature=self.root3.sign(transition.canonical_bytes()),
+                new_root_signature=self.root2.sign(transition.canonical_bytes()),
+            )
+
+    def test_rejects_sequence_gap_and_stale_predecessor(self):
+        gap = self.transition(2, self.root1, self.root2, 100, 100)
+        with self.assertRaisesRegex(ValueError, "sequence must be contiguous"):
+            self.append(gap, self.root1, self.root2)
+        wrong_predecessor = TrustRootTransition(
+            1, "0" * 64, raw_public(self.root2), 100, 100,
+        )
+        with self.assertRaisesRegex(ValueError, "does not extend the current root"):
+            self.append(wrong_predecessor, self.root1, self.root2)
+
+    def test_rejects_non_monotonic_transition_times(self):
+        first = self.transition(1, self.root1, self.root2, 100, 100)
+        self.append(first, self.root1, self.root2)
+        second = self.transition(2, self.root2, self.root3, 99, 99)
+        with self.assertRaisesRegex(ValueError, "times must be monotonic"):
+            self.append(second, self.root2, self.root3)
+
+    def test_existing_database_missing_trigger_fails_closed_on_reopen(self):
+        first = self.transition(1, self.root1, self.root2, 100, 100)
+        self.append(first, self.root1, self.root2)
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("DROP TRIGGER trust_root_transitions_no_update")
+        reopened = TrustRootTransitionChain(
+            database=self.database, bootstrap_root_public_key=raw_public(self.root1),
+        )
+        with self.assertRaisesRegex(RuntimeError, "immutability triggers are missing"):
+            reopened.verify_integrity()
+        with sqlite3.connect(self.database) as connection:
+            names = {row[0] for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='trigger'"
+            )}
+        self.assertNotIn("trust_root_transitions_no_update", names)
+
+    def test_detects_row_tampering_after_trigger_bypass(self):
+        first = self.transition(1, self.root1, self.root2, 100, 100)
+        self.append(first, self.root1, self.root2)
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("DROP TRIGGER trust_root_transitions_no_update")
+            connection.execute(
+                "UPDATE trust_root_transitions SET effective_at=effective_at+1"
+            )
+        with self.assertRaisesRegex(RuntimeError, "differs from its signed payload"):
+            self.chain.verify_integrity()
+
+    def test_rejects_direct_update_and_delete(self):
+        first = self.transition(1, self.root1, self.root2, 100, 100)
+        self.append(first, self.root1, self.root2)
+        with sqlite3.connect(self.database) as connection:
+            with self.assertRaises(sqlite3.IntegrityError):
+                connection.execute("UPDATE trust_root_transitions SET recorded_at=101")
+            with self.assertRaises(sqlite3.IntegrityError):
+                connection.execute("DELETE FROM trust_root_transitions")
+        self.chain.verify_integrity()
+
+
+if __name__ == "__main__":
+    unittest.main()
