@@ -1097,7 +1097,7 @@ class UnixRecoveryIPCServer:
                     self._write({"status": "rejected", "error": "peer UID is not authorized"})
                     return
                 raw = self.rfile.readline(outer._max_request_bytes + 1)
-                if not raw or len(raw) > outer._max_request_bytes or not raw.endswith(b"\\n"):
+                if not raw or len(raw) > outer._max_request_bytes or not raw.endswith(b"\n"):
                     self._write({"status": "rejected", "error": "request frame is invalid or too large"})
                     return
                 try:
@@ -1110,7 +1110,7 @@ class UnixRecoveryIPCServer:
                     self._write({"status": "error", "error": "internal recovery IPC failure"})
 
             def _write(self, value):
-                data = _canonical(value) + b"\\n"
+                data = _canonical(value) + b"\n"
                 self.wfile.write(data)
                 self.wfile.flush()
 
