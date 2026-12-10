@@ -331,6 +331,36 @@ class IndependentWitnessServiceTests(unittest.TestCase):
                 checkpoint=checkpoint, key_registry=Registry(),
             )
 
+    def test_sqlite_external_store_persists_monotonic_checkpoint(self):
+        from independent_witness_service import SQLiteExternalCheckpointStore
+        path = Path(self.temp.name) / "external-anchor.sqlite"
+        store = SQLiteExternalCheckpointStore(database=path)
+        first = {"event_count": 2, "head_hash": "a" * 64, "signature": "one"}
+        second = {"event_count": 3, "head_hash": "b" * 64, "signature": "two"}
+        self.assertTrue(store.put_if_newer(first))
+        self.assertTrue(store.put_if_newer(second))
+        reopened = SQLiteExternalCheckpointStore(database=path)
+        self.assertEqual(reopened.get_latest(), second)
+        self.assertFalse(reopened.put_if_newer(first))
+
+    def test_sqlite_external_store_rejects_same_sequence_equivocation(self):
+        from independent_witness_service import SQLiteExternalCheckpointStore
+        store = SQLiteExternalCheckpointStore(
+            database=Path(self.temp.name) / "external-anchor.sqlite"
+        )
+        self.assertTrue(store.put_if_newer({"event_count": 2, "head_hash": "a" * 64}))
+        with self.assertRaisesRegex(ValueError, "equivocation"):
+            store.put_if_newer({"event_count": 2, "head_hash": "b" * 64})
+
+    def test_sqlite_external_store_accepts_idempotent_checkpoint(self):
+        from independent_witness_service import SQLiteExternalCheckpointStore
+        store = SQLiteExternalCheckpointStore(
+            database=Path(self.temp.name) / "external-anchor.sqlite"
+        )
+        checkpoint = {"event_count": 2, "head_hash": "a" * 64}
+        self.assertTrue(store.put_if_newer(checkpoint))
+        self.assertTrue(store.put_if_newer(checkpoint))
+
     def test_external_checkpoint_publication_reads_back_verified_record(self):
         class Registry:
             def verify_checkpoint_signature(inner, **kwargs):
