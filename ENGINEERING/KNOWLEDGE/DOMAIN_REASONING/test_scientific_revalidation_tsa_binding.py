@@ -355,7 +355,17 @@ class TsaBindingTests(unittest.TestCase):
         )
         adapter.read("job:1")
         registry.verify_integrity()
+        # A fresh attestation after effective_at must be rejected by policy.
+        self.remote["job:1"]["tsa_attestation"]["nonce"] = "compromise-preserve-after-effective"
+        changed = CheckpointTimestampAttestation(
+            "tsa-primary",
+            self.remote["job:1"]["tsa_attestation"]["checkpoint_hash"],
+            115, "compromise-preserve-after-effective", 1, 1,
+        )
         self.remote["job:1"]["tsa_attestation"]["timestamp"] = 115
+        self.remote["job:1"]["tsa_attestation"]["signature"] = base64.b64encode(
+            tsa.sign(changed.canonical_bytes())
+        ).decode("ascii")
         changed = CheckpointTimestampAttestation(
             "tsa-primary",
             self.remote["job:1"]["tsa_attestation"]["checkpoint_hash"],
