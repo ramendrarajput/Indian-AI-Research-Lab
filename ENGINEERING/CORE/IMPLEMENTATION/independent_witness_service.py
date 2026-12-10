@@ -6,6 +6,7 @@ keep the Ed25519 private key outside the recovery database (prefer HSM/KMS custo
 from __future__ import annotations
 
 import base64
+from dataclasses import dataclass
 import hashlib
 import json
 import secrets
