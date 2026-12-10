@@ -703,5 +703,38 @@ class RecoveryExecutionStateMachineTests(unittest.TestCase):
             )
 
 
+    def test_execution_state_survives_service_restart(self):
+        self._consume()
+        self.service.begin_recovery_execution(
+            authorization_id="recovery-auth-1", bundle=self.bundle,
+            idempotency_key="durable-idem-1", now=101,
+        )
+        database = self.service.database
+        signing_key = self.service.signing_key
+        self.service = IndependentWitnessService(
+            database=database, key_id="recovery-state-test",
+            signing_key=signing_key,
+        )
+        recovered = self.service.get_recovery_execution_state(
+            authorization_id="recovery-auth-1"
+        )
+        self.assertIsNotNone(recovered)
+        self.assertEqual(recovered["state"], "EXECUTION_STARTED")
+        self.assertEqual(recovered["idempotency_key"], "durable-idem-1")
+
+    def test_idempotency_key_is_unique_across_authorizations(self):
+        self._consume("recovery-auth-1")
+        self._consume("recovery-auth-2")
+        self.service.begin_recovery_execution(
+            authorization_id="recovery-auth-1", bundle=self.bundle,
+            idempotency_key="globally-unique-idem", now=101,
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.service.begin_recovery_execution(
+                authorization_id="recovery-auth-2", bundle=self.bundle,
+                idempotency_key="globally-unique-idem", now=102,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
