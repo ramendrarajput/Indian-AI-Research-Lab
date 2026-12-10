@@ -292,3 +292,6 @@ The SQLite queue now tracks its schema in `scientific_revalidation_schema_metada
 
 Regression tests cover legacy upgrade, version persistence, idempotent reopen, and rejection of a future schema version without changing its version marker.
 
+
+
+Migration reliability regression coverage now includes an injected schema-version write failure (asserting transactional rollback of the DDL and version marker) and six simultaneous initializers (asserting serialized, successful initialization with one supported schema version).
