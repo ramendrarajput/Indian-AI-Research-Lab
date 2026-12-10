@@ -1642,3 +1642,33 @@ This is an architecture boundary and implementation gap, not a claim that
 Runtime Recovery Enforcement is already active. The next code milestone is to
 implement the recovery-only executor facade and its fail-closed state machine,
 then test bypass attempts, replay, crash windows, and end-to-end restore gating.
+
+### Durable recovery execution state machine
+
+The Independent Witness Service now persists recovery execution state separately
+from the authorization-consumption audit. The new
+`begin_recovery_execution()` transition accepts only an already-consumed
+authorization whose recorded bundle digest exactly matches the supplied
+canonical recovery bundle. It binds a caller-supplied idempotency key and
+moves the authorization to `EXECUTION_STARTED` in one SQLite transaction.
+Unique constraints prevent a second start for the same authorization or
+idempotency key.
+
+After the external recovery executor has completed and independently
+confirmed its result, the caller may invoke
+`complete_recovery_execution()` with the exact bundle and a SHA-256 result
+digest to transition to `EXECUTED`. A started operation whose outcome is
+uncertain can instead be moved to `REQUIRES_RECONCILIATION`; the reason is
+persisted and that authorization cannot be completed or restarted in place.
+`get_recovery_execution_state()` exposes the durable state for restart-time
+reconciliation.
+
+Important boundary: these APIs implement the durable state ledger, not the
+recovery executor itself and not the full end-to-end gate. The caller must
+verify the witness attestation, external audit checkpoint and TSA freshness
+before beginning execution. The restore implementation must be reachable only
+through a protected facade; direct access to the underlying restore primitive
+would bypass this ledger. A crash after `EXECUTION_STARTED` must be treated
+as an uncertain side effect and quarantined for reconciliation, not retried
+blindly. Production use still requires an independently authenticated executor
+result, protected database custody, and crash-window integration tests.
