@@ -1555,3 +1555,44 @@ it does not itself publish them to independent storage, manage offline key
 custody, or implement automatic database restore. Operators must retain
 multiple bundle generations, protect the pinned bootstrap key out of band,
 and test recovery procedures before relying on them operationally.
+
+### PostgreSQL-backed Independent Witness checkpoint storage
+
+`independent_witness_service.py` now provides
+`PostgreSQLExternalCheckpointStore` alongside the existing
+`SQLiteExternalCheckpointStore`. The PostgreSQL adapter accepts an injected
+DB-API connection factory, so the implementation does not own credentials or
+import a specific driver. Deployments should configure TLS certificate
+verification and keep schema migration credentials separate from runtime
+credentials.
+
+Provision the singleton table through a controlled migration:
+
+```sql
+CREATE TABLE brahma_external_audit_checkpoints (
+    singleton SMALLINT PRIMARY KEY CHECK (singleton = 1),
+    event_count BIGINT NOT NULL CHECK (event_count >= 0),
+    head_hash CHAR(64) NOT NULL,
+    checkpoint_json TEXT NOT NULL
+);
+```
+
+Writers use one conditional `INSERT ... ON CONFLICT DO UPDATE ... WHERE`
+statement as the atomic monotonic compare-and-set. The update is accepted only
+when the incoming event count is greater and the audit head differs. A
+follow-up read classifies a stale write, exact idempotent replay, same-sequence
+equivocation, or an invalid sequence advance that reuses the same head hash.
+Database errors roll back and propagate; connections are always closed.
+`get_latest()` reads the retained JSON checkpoint. The adapter can be passed
+directly to `publish_recovery_audit_checkpoint()` and
+`verify_latest_external_audit_checkpoint()`.
+
+Tests exercise the SQL compare-and-set contract with a DB-API test double.
+These tests do not replace a live PostgreSQL integration test. Production
+qualification must still verify behavior against the supported PostgreSQL
+version and driver, including concurrent writers, TLS configuration,
+least-privilege grants, backups, independent administration, and restore/anti-
+rollback controls. A PostgreSQL database is not automatically WORM storage;
+administrators able to rewrite or restore its data remain inside the trust
+boundary. Keep the witness signing key outside this database and independently
+protect the database's backup and administrative plane.
