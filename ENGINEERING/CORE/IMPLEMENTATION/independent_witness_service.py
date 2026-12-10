@@ -351,6 +351,26 @@ class IndependentWitnessService:
             signature=signature,
         )
 
+    def verify_local_audit_against_external_checkpoint(
+        self, *, checkpoint: dict, key_registry,
+    ) -> dict:
+        """Fail closed unless the verified local audit head exactly matches an independently retained checkpoint."""
+        self.verify_recovery_audit_checkpoint(
+            checkpoint=checkpoint, key_registry=key_registry,
+        )
+        local = self.verify_recovery_authorization_audit()
+        if (local["events_verified"] != checkpoint["event_count"]
+                or local["head_hash"] != checkpoint["head_hash"]):
+            raise ValueError(
+                "Local recovery audit does not match the independently retained checkpoint."
+            )
+        return {
+            "valid": True,
+            "events_verified": local["events_verified"],
+            "head_hash": local["head_hash"],
+            "checkpoint_generated_at": checkpoint["generated_at"],
+        }
+
     @staticmethod
     def verify_attestation(*, attestation: dict, key_registry) -> None:
         """Verify current or historical witness attestations through the root-authorized registry."""
