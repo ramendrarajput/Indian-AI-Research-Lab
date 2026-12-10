@@ -331,6 +331,41 @@ class IndependentWitnessServiceTests(unittest.TestCase):
                 checkpoint=checkpoint, key_registry=Registry(),
             )
 
+    def test_external_checkpoint_publication_reads_back_verified_record(self):
+        class Registry:
+            def verify_checkpoint_signature(inner, **kwargs):
+                self.key.public_key().verify(kwargs["signature"], kwargs["payload"])
+        class Store:
+            latest = None
+            def put_if_newer(inner, checkpoint):
+                if inner.latest is not None:
+                    if checkpoint["event_count"] <= inner.latest["event_count"]:
+                        return False
+                inner.latest = dict(checkpoint)
+                return True
+            def get_latest(inner):
+                return inner.latest
+        store = Store()
+        result = self.service.publish_recovery_audit_checkpoint(
+            external_store=store, key_registry=Registry(), generated_at=300,
+        )
+        self.assertTrue(result["published"])
+        self.assertEqual(store.latest["head_hash"], result["head_hash"])
+
+    def test_external_checkpoint_publication_fails_when_store_rejects(self):
+        class Registry:
+            def verify_checkpoint_signature(inner, **kwargs):
+                self.key.public_key().verify(kwargs["signature"], kwargs["payload"])
+        class Store:
+            def put_if_newer(inner, checkpoint):
+                return False
+            def get_latest(inner):
+                return None
+        with self.assertRaisesRegex(RuntimeError, "not accepted"):
+            self.service.publish_recovery_audit_checkpoint(
+                external_store=Store(), key_registry=Registry(), generated_at=300,
+            )
+
     def test_local_audit_matches_independently_retained_checkpoint(self):
         checkpoint = self.service.create_recovery_audit_checkpoint(generated_at=300)
         class Registry:
