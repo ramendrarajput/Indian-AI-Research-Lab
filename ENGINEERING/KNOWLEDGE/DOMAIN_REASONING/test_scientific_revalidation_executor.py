@@ -185,6 +185,11 @@ class TestScientificRevalidationExecutor(unittest.TestCase):
             )
         self.assertNotEqual(old["lease_owner"], new["lease_owner"])
         self.assertEqual(new["lease_generation"], old["lease_generation"] + 1)
+        events = self.queue.list_events(job_id=old["job_id"])
+        self.assertEqual(
+            [event["lease_generation"] for event in events],
+            [0, old["lease_generation"], new["lease_generation"]],
+        )
 
     def test_non_finite_runner_result_cannot_complete_job(self):
         executor = ScientificRevalidationExecutor(
