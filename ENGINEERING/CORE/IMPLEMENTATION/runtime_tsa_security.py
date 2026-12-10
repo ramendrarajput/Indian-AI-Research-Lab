@@ -127,6 +127,11 @@ class TimestampAuthorityKeyRegistry:
                         END
                     """)
 
+    @property
+    def trust_root_chain(self):
+        """Configured trust-root chain, or None in legacy pinned-root mode."""
+        return self._trust_root_chain
+
     def register(self, *, record: TimestampAuthorityKey, root_signature: bytes) -> None:
         if record.action != "REGISTER":
             raise ValueError("TSA key registration requires REGISTER action.")
