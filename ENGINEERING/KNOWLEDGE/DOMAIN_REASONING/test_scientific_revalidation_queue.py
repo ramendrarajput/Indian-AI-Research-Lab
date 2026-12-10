@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -49,6 +50,20 @@ class TestScientificRevalidationQueue(unittest.TestCase):
         self.assertEqual(events[0]["event_type"], "enqueued")
         self.assertEqual(events[0]["new_status"], "queued")
 
+    def test_event_hash_chain_detects_tampering(self):
+        result = self.queue.enqueue_plan(self.plan(), idempotency_key="hash-chain")
+        job_id = result["jobs"][0]["job_id"]
+        verified = self.queue.verify_event_chain(job_id=job_id)
+        self.assertTrue(verified["valid"])
+        self.assertEqual(verified["verified_events"], 1)
+        with sqlite3.connect(self.queue.database) as db:
+            db.execute(
+                "UPDATE scientific_revalidation_job_events SET event_type='tampered' WHERE job_id=?",
+                (job_id,),
+            )
+        corrupted = self.queue.verify_event_chain(job_id=job_id)
+        self.assertFalse(corrupted["valid"])
+        self.assertEqual(corrupted["failed_sequence"], 1)
     def test_idempotent_enqueue_does_not_duplicate_jobs(self):
         first = self.queue.enqueue_plan(self.plan(), idempotency_key="impact-002")
         second = self.queue.enqueue_plan(self.plan(), idempotency_key="impact-002")
