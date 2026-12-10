@@ -431,3 +431,16 @@ Run:
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_revalidation_tsa_binding
 python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_runtime_tsa_security
 ```
+
+
+## Independent recovery-authorization audit checkpoints
+
+`IndependentWitnessService` can export a signed recovery-authorization audit-head checkpoint with `create_recovery_audit_checkpoint()`. The checkpoint binds the verified event count, current hash-chain head, generation timestamp, and witness key ID/version. `verify_recovery_audit_checkpoint()` verifies the signature through the configured key registry's historical version-aware verification method, so later routine key rotation does not by itself invalidate a previously signed checkpoint.
+
+The checkpoint is a portable evidence object intended for publication to an independently controlled immutable store or witness. Exporting it does not itself publish it externally, provide rollback protection, or prove that an external copy exists. Production deployments must persist the checkpoint outside the witness database and compare restored local audit heads against that independently retained value.
+
+Run tests:
+
+```bash
+python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_independent_witness_service
+```
