@@ -1,0 +1,71 @@
+"""Tests for the independent recovery witness service core."""
+import base64
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from independent_witness_service import IndependentWitnessService
+
+
+class IndependentWitnessServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.key = Ed25519PrivateKey.generate()
+        self.service = IndependentWitnessService(
+            database=Path(self.temp.name) / "witness.sqlite",
+            key_id="witness-key-v1", signing_key=self.key,
+            challenge_ttl_seconds=30,
+        )
+        self.bundle = {"checkpoint": {"sequence": 4, "current_root_sha256": "a" * 64}}
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_issues_nonce_and_signs_bundle_attestation(self):
+        challenge = self.service.issue_challenge(now=100)
+        record = self.service.attest_bundle(
+            bundle=self.bundle, nonce=challenge["nonce"], now=110,
+        )
+        payload = {key: record[key] for key in (
+            "schema_version", "bundle_sha256", "sequence", "witnessed_at", "nonce",
+        )}
+        self.key.public_key().verify(
+            base64.b64decode(record["signature"]),
+            json.dumps(payload, sort_keys=True, separators=(",", ":")).encode(),
+        )
+        self.assertEqual(record["sequence"], 4)
+        self.assertEqual(record["key_id"], "witness-key-v1")
+
+    def test_rejects_replayed_challenge(self):
+        challenge = self.service.issue_challenge(now=100)
+        self.service.attest_bundle(bundle=self.bundle, nonce=challenge["nonce"], now=101)
+        with self.assertRaisesRegex(ValueError, "already been consumed"):
+            self.service.attest_bundle(bundle=self.bundle, nonce=challenge["nonce"], now=102)
+
+    def test_rejects_expired_challenge(self):
+        challenge = self.service.issue_challenge(now=100)
+        with self.assertRaisesRegex(ValueError, "expired"):
+            self.service.attest_bundle(bundle=self.bundle, nonce=challenge["nonce"], now=131)
+
+    def test_rejects_unknown_challenge(self):
+        with self.assertRaisesRegex(ValueError, "unknown"):
+            self.service.attest_bundle(bundle=self.bundle, nonce="not-issued", now=101)
+
+    def test_rejects_sequence_rollback(self):
+        first = self.service.issue_challenge(now=100)
+        self.service.attest_bundle(bundle=self.bundle, nonce=first["nonce"], now=101)
+        older = {"checkpoint": {"sequence": 3}}
+        second = self.service.issue_challenge(now=102)
+        with self.assertRaisesRegex(ValueError, "rollback"):
+            self.service.attest_bundle(bundle=older, nonce=second["nonce"], now=103)
+
+    def test_concurrent_duplicate_consumption_is_serialized(self):
+        challenge = self.service.issue_challenge(now=100)
+        self.service.attest_bundle(bundle=self.bundle, nonce=challenge["nonce"], now=101)
+        with self.assertRaisesRegex(ValueError, "already been consumed"):
+            self.service.attest_bundle(bundle=self.bundle, nonce=challenge["nonce"], now=102)
+
+
+if __name__ == "__main__":
+    unittest.main()
