@@ -124,5 +124,63 @@ class TsaBindingTests(unittest.TestCase):
             adapter.read("job:1")
 
 
+    def test_real_queue_publish_and_verify_uses_both_signature_layers(self):
+        from ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.scientific_revalidation_queue import (
+            SQLiteScientificRevalidationQueue,
+        )
+
+        queue = SQLiteScientificRevalidationQueue(
+            Path(self.tempdir.name) / "queue.db",
+            authorizer=lambda **request: True,
+            principal_id="test:tsa-integration",
+        )
+        queued = queue.enqueue_plan(
+            {
+                "execution_started": False,
+                "revalidation_plan": [{
+                    "model_id": "model-integration",
+                    "priority": 0,
+                    "execution_authorized": False,
+                    "revalidation_required": True,
+                }],
+            },
+            idempotency_key="tsa-e2e-integration",
+        )
+        job_id = queued["jobs"][0]["job_id"]
+        adapter = self.adapter(nonce="queue-integration-nonce")
+        published = queue.publish_signed_external_integrity_anchor(
+            job_id=job_id,
+            key_id="publisher-key-1",
+            signing_key=self.private,
+            anchor_writer=adapter.write,
+        )
+        sequence = published["record"]["event_sequence"]
+        public_bytes = self.private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+
+        verified = queue.verify_signed_external_integrity_anchor(
+            job_id=job_id,
+            event_sequence=sequence,
+            anchor_reader=adapter.read,
+            public_key_resolver=lambda key_id: (
+                public_bytes if key_id == "publisher-key-1"
+                else (_ for _ in ()).throw(KeyError(key_id))
+            ),
+        )
+
+        self.assertTrue(verified["valid"])
+        self.assertEqual(verified["key_id"], "publisher-key-1")
+        self.assertEqual(
+            verified["record_sha256"],
+            published["record"]["record_sha256"],
+        )
+        self.assertIn(
+            "tsa_attestation",
+            self.remote[published["record"]["anchor_key"]],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
