@@ -9,7 +9,57 @@ import tempfile
 import unittest
 from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import IndependentWitnessService
+from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import IndependentWitnessService, RecoveryIPCAuthenticator
+
+
+class RecoveryIPCAuthenticatorTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.key = b"k" * 32
+        self.auth = RecoveryIPCAuthenticator(
+            database=Path(self.temp.name) / "ipc.sqlite",
+            principal_keys={"trusted-recovery-client": self.key},
+            max_age_seconds=30,
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def _envelope(self, nonce="nonce-1", issued_at=100):
+        return RecoveryIPCAuthenticator.sign_envelope(
+            principal="trusted-recovery-client", key=self.key,
+            issued_at=issued_at, nonce=nonce,
+            payload={"authorization_id": "auth-1", "bundle_sha256": "a" * 64},
+        )
+
+    def test_valid_authenticated_ipc_envelope_is_accepted_once(self):
+        result = self.auth.verify_and_consume(self._envelope(), now=110)
+        self.assertEqual(result["principal"], "trusted-recovery-client")
+        self.assertEqual(result["payload"]["authorization_id"], "auth-1")
+
+    def test_ipc_nonce_replay_is_rejected(self):
+        envelope = self._envelope()
+        self.auth.verify_and_consume(envelope, now=110)
+        with self.assertRaisesRegex(PermissionError, "replay"):
+            self.auth.verify_and_consume(envelope, now=110)
+
+    def test_ipc_tampering_is_rejected(self):
+        envelope = self._envelope()
+        envelope["payload"]["authorization_id"] = "attacker-auth"
+        with self.assertRaisesRegex(PermissionError, "signature"):
+            self.auth.verify_and_consume(envelope, now=110)
+
+    def test_ipc_expired_and_future_requests_are_rejected(self):
+        with self.assertRaisesRegex(PermissionError, "expired or future-dated"):
+            self.auth.verify_and_consume(self._envelope("old", 60), now=100)
+        with self.assertRaisesRegex(PermissionError, "expired or future-dated"):
+            self.auth.verify_and_consume(self._envelope("future", 101), now=100)
+
+    def test_unknown_ipc_principal_is_rejected(self):
+        envelope = self._envelope()
+        envelope["principal"] = "untrusted-agent"
+        with self.assertRaisesRegex(PermissionError, "identity or fields"):
+            self.auth.verify_and_consume(envelope, now=110)
 
 
 class IndependentWitnessServiceTests(unittest.TestCase):
