@@ -284,3 +284,11 @@ Run:
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_revalidation_queue
 python -m unittest -v ENGINEERING.KNOWLEDGE.DOMAIN_REASONING.test_scientific_revalidation_executor
 ```
+
+
+## Versioned scientific revalidation journal schema
+
+The SQLite queue now tracks its schema in `scientific_revalidation_schema_metadata` (singleton row, integer `schema_version`). The current schema version is exposed as `SQLiteScientificRevalidationQueue.SCHEMA_VERSION` (version 2). A database without metadata is treated as an unversioned legacy database and is upgraded additively. Schema DDL, legacy event-hash backfill, and schema-version advancement run under one `BEGIN IMMEDIATE` transaction, so a failed/interrupted migration does not advertise a partially applied version and can be retried. Reopening an upgraded database is idempotent. A database declaring a schema version newer than the running code supports is rejected before journal mutation; the implementation never silently downgrades or rewrites a future schema. Historical generation-zero hashes remain verified using their legacy canonical payload, while non-zero lease generations use the current digest format.
+
+Regression tests cover legacy upgrade, version persistence, idempotent reopen, and rejection of a future schema version without changing its version marker.
+
