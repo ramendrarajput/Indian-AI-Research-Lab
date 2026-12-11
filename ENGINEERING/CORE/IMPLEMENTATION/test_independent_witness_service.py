@@ -671,7 +671,7 @@ class IndependentWitnessServiceTests(unittest.TestCase):
     def test_signed_ipc_audit_checkpoint_can_be_published_and_verified(self):
         from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import RecoveryIPCAuthenticator
         RecoveryIPCAuthenticator(
-            database=Path(self.temp.name) / "ipc.sqlite",
+            database=self.service.database,
             principal_keys={"recovery-client": b"q" * 32},
         )
         checkpoint = self.service.create_ipc_key_audit_checkpoint(generated_at=310)
@@ -704,7 +704,7 @@ class IndependentWitnessServiceTests(unittest.TestCase):
     def test_ipc_audit_checkpoint_rejects_wrong_checkpoint_stream(self):
         from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import RecoveryIPCAuthenticator
         RecoveryIPCAuthenticator(
-            database=Path(self.temp.name) / "ipc.sqlite",
+            database=self.service.database,
             principal_keys={"recovery-client": b"q" * 32},
         )
         checkpoint = self.service.create_recovery_audit_checkpoint(generated_at=310)
@@ -719,10 +719,10 @@ class IndependentWitnessServiceTests(unittest.TestCase):
     def test_ipc_audit_checkpoint_creation_fails_on_tampered_ledger(self):
         from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import RecoveryIPCAuthenticator
         RecoveryIPCAuthenticator(
-            database=Path(self.temp.name) / "ipc.sqlite",
+            database=self.service.database,
             principal_keys={"recovery-client": b"q" * 32},
         )
-        with sqlite3.connect(Path(self.temp.name) / "ipc.sqlite") as db:
+        with sqlite3.connect(self.service.database) as db:
             db.execute(
                 "UPDATE recovery_ipc_audit_events SET event_type='REVOKED' WHERE sequence=1"
             )
