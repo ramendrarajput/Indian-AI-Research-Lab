@@ -986,9 +986,15 @@ class RecoveryIPCAuthenticator:
                 CREATE TABLE IF NOT EXISTS recovery_ipc_principals (
                     principal TEXT PRIMARY KEY,
                     key_version INTEGER NOT NULL CHECK(key_version >= 1),
-                    revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN (0,1))
+                    revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN (0,1)),
+                    key_fingerprint TEXT
                 )
             """)
+            columns = {row[1] for row in db.execute(
+                "PRAGMA table_info(recovery_ipc_principals)"
+            ).fetchall()}
+            if "key_fingerprint" not in columns:
+                db.execute("ALTER TABLE recovery_ipc_principals ADD COLUMN key_fingerprint TEXT")
             db.execute("""
                 CREATE TABLE IF NOT EXISTS recovery_ipc_key_events (
                     event_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1000,8 +1006,8 @@ class RecoveryIPCAuthenticator:
             """)
             for principal in self._keys:
                 cursor = db.execute(
-                    "INSERT OR IGNORE INTO recovery_ipc_principals(principal,key_version,revoked) VALUES (?,1,0)",
-                    (principal,),
+                    "INSERT OR IGNORE INTO recovery_ipc_principals(principal,key_version,revoked,key_fingerprint) VALUES (?,1,0,?)",
+                    (principal, hashlib.sha256(self._keys[principal]).hexdigest()),
                 )
                 if cursor.rowcount:
                     db.execute(
@@ -1009,6 +1015,20 @@ class RecoveryIPCAuthenticator:
                         (principal, "REGISTERED", int(time.time())),
                     )
         self._refresh_principal_state()
+        with sqlite3.connect(self.database) as db:
+            for principal, key in self._keys.items():
+                row = db.execute(
+                    "SELECT key_fingerprint FROM recovery_ipc_principals WHERE principal=?",
+                    (principal,),
+                ).fetchone()
+                fingerprint = hashlib.sha256(key).hexdigest()
+                if row is None or (row[0] is not None and row[0] != fingerprint):
+                    raise RuntimeError("Configured IPC key does not match the persisted key version.")
+                if row[0] is None:
+                    db.execute(
+                        "UPDATE recovery_ipc_principals SET key_fingerprint=? WHERE principal=?",
+                        (fingerprint, principal),
+                    )
 
     def _refresh_principal_state(self) -> None:
         with sqlite3.connect(self.database) as db:
@@ -1040,8 +1060,8 @@ class RecoveryIPCAuthenticator:
                 raise PermissionError("IPC principal is missing or revoked.")
             version = row[0] + 1
             db.execute(
-                "UPDATE recovery_ipc_principals SET key_version=? WHERE principal=?",
-                (version, principal),
+                "UPDATE recovery_ipc_principals SET key_version=?,key_fingerprint=? WHERE principal=?",
+                (version, hashlib.sha256(new_key).hexdigest(), principal),
             )
             db.execute(
                 "INSERT INTO recovery_ipc_key_events(principal,event_type,key_version,occurred_at) VALUES (?,?,?,?)",
