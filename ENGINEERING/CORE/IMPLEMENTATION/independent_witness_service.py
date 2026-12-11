@@ -1136,12 +1136,13 @@ class RecoveryIPCAuthenticator:
         payload = envelope["payload"]
         signature = envelope["signature"]
         if (not isinstance(principal, str) or principal not in self._keys
-                or principal in self._revoked_principals
                 or isinstance(issued_at, bool) or not isinstance(issued_at, int)
                 or isinstance(now, bool) or not isinstance(now, int)
                 or not isinstance(nonce, str) or not nonce or len(nonce) > 256
                 or not isinstance(payload, dict) or not isinstance(signature, str)):
             raise PermissionError("Recovery IPC identity or fields are invalid.")
+        if principal in self._revoked_principals:
+            raise PermissionError("Recovery IPC principal is revoked.")
         # Re-read durable lifecycle state on every request so another
         # authenticator process observes rotations and revocations immediately.
         with sqlite3.connect(self.database, timeout=10.0) as db:
