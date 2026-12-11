@@ -210,6 +210,41 @@ class UnixRecoveryIPCServerTests(unittest.TestCase):
                 allowed_uids={os.getuid()}, max_concurrent_clients=0,
             )
 
+    @unittest.skipUnless(hasattr(socket, "SO_PEERCRED") and hasattr(socket, "AF_UNIX"),
+                         "Linux Unix peer credentials are required")
+    def test_unix_ipc_server_close_waits_for_inflight_handler(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import UnixRecoveryIPCServer
+        entered = threading.Event()
+        release = threading.Event()
+        class Handler:
+            def handle(inner, envelope, *, now):
+                entered.set()
+                release.wait(timeout=3)
+                return {"status": "finished"}
+        server = UnixRecoveryIPCServer(
+            socket_path=self.socket_path, request_handler=Handler(),
+            allowed_uids={os.getuid()},
+        )
+        serve_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        serve_thread.start()
+        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        client.settimeout(3)
+        client.connect(str(self.socket_path))
+        client.sendall(b'{"request":"wait"}\\n')
+        self.assertTrue(entered.wait(timeout=2))
+        server.shutdown()
+        serve_thread.join(timeout=2)
+        close_finished = threading.Event()
+        close_thread = threading.Thread(
+            target=lambda: (server.server_close(), close_finished.set()), daemon=True,
+        )
+        close_thread.start()
+        self.assertFalse(close_finished.wait(timeout=0.1))
+        release.set()
+        self.assertTrue(close_finished.wait(timeout=2))
+        close_thread.join(timeout=2)
+        client.close()
+
     def test_unix_ipc_refuses_to_replace_regular_file(self):
         from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import UnixRecoveryIPCServer
         self.socket_path.write_text("do not replace")
