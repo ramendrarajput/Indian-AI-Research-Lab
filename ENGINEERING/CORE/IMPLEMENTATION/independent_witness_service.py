@@ -1006,15 +1006,31 @@ class RecoveryIPCAuthenticator:
                     occurred_at INTEGER NOT NULL
                 )
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS recovery_ipc_audit_events (
+                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                    principal TEXT NOT NULL,
+                    event_type TEXT NOT NULL CHECK(event_type IN ('REGISTERED','ROTATED','REVOKED')),
+                    key_version INTEGER NOT NULL,
+                    occurred_at INTEGER NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL UNIQUE
+                )
+            """)
             for principal in self._keys:
                 cursor = db.execute(
                     "INSERT OR IGNORE INTO recovery_ipc_principals(principal,key_version,revoked,key_fingerprint) VALUES (?,1,0,?)",
                     (principal, hashlib.sha256(self._keys[principal]).hexdigest()),
                 )
                 if cursor.rowcount:
+                    registered_at = int(time.time())
                     db.execute(
                         "INSERT INTO recovery_ipc_key_events(principal,event_type,key_version,occurred_at) VALUES (?,?,1,?)",
-                        (principal, "REGISTERED", int(time.time())),
+                        (principal, "REGISTERED", registered_at),
+                    )
+                    self._append_audit_event(
+                        db, principal=principal, event_type="REGISTERED",
+                        key_version=1, occurred_at=registered_at,
                     )
         self._refresh_principal_state()
         with sqlite3.connect(self.database) as db:
@@ -1031,6 +1047,50 @@ class RecoveryIPCAuthenticator:
                         "UPDATE recovery_ipc_principals SET key_fingerprint=? WHERE principal=?",
                         (fingerprint, principal),
                     )
+
+    @staticmethod
+    def _append_audit_event(db, *, principal: str, event_type: str,
+                            key_version: int, occurred_at: int) -> str:
+        row = db.execute(
+            "SELECT event_hash FROM recovery_ipc_audit_events ORDER BY sequence DESC LIMIT 1"
+        ).fetchone()
+        previous_hash = row[0] if row else "0" * 64
+        event = {
+            "principal": principal, "event_type": event_type,
+            "key_version": key_version, "occurred_at": occurred_at,
+            "previous_hash": previous_hash,
+        }
+        event_hash = hashlib.sha256(_canonical(event)).hexdigest()
+        db.execute(
+            """INSERT INTO recovery_ipc_audit_events
+               (principal,event_type,key_version,occurred_at,previous_hash,event_hash)
+               VALUES (?,?,?,?,?,?)""",
+            (principal, event_type, key_version, occurred_at, previous_hash, event_hash),
+        )
+        return event_hash
+
+    def verify_key_audit_chain(self) -> dict:
+        """Verify sequence continuity and every SHA-256 link in the IPC lifecycle ledger."""
+        with sqlite3.connect(self.database) as db:
+            rows = db.execute(
+                """SELECT sequence,principal,event_type,key_version,occurred_at,
+                          previous_hash,event_hash
+                   FROM recovery_ipc_audit_events ORDER BY sequence"""
+            ).fetchall()
+        previous_hash = "0" * 64
+        for expected_sequence, row in enumerate(rows, start=1):
+            sequence, principal, event_type, key_version, occurred_at, stored_previous, stored_hash = row
+            event = {
+                "principal": principal, "event_type": event_type,
+                "key_version": key_version, "occurred_at": occurred_at,
+                "previous_hash": previous_hash,
+            }
+            calculated = hashlib.sha256(_canonical(event)).hexdigest()
+            if sequence != expected_sequence or stored_previous != previous_hash or stored_hash != calculated:
+                return {"valid": False, "verified_events": expected_sequence - 1,
+                        "failed_sequence": sequence}
+            previous_hash = stored_hash
+        return {"valid": True, "verified_events": len(rows), "head_hash": previous_hash}
 
     def _refresh_principal_state(self) -> None:
         with sqlite3.connect(self.database) as db:
@@ -1069,9 +1129,14 @@ class RecoveryIPCAuthenticator:
                 "UPDATE recovery_ipc_principals SET key_version=?,key_fingerprint=? WHERE principal=?",
                 (version, hashlib.sha256(new_key).hexdigest(), principal),
             )
+            rotated_at = int(time.time())
             db.execute(
                 "INSERT INTO recovery_ipc_key_events(principal,event_type,key_version,occurred_at) VALUES (?,?,?,?)",
-                (principal, "ROTATED", version, int(time.time())),
+                (principal, "ROTATED", version, rotated_at),
+            )
+            self._append_audit_event(
+                db, principal=principal, event_type="ROTATED",
+                key_version=version, occurred_at=rotated_at,
             )
         self._keys[principal] = new_key
         self._principal_versions[principal] = version
@@ -1093,9 +1158,14 @@ class RecoveryIPCAuthenticator:
                 "UPDATE recovery_ipc_principals SET revoked=1 WHERE principal=?",
                 (principal,),
             )
+            revoked_at = int(time.time())
             db.execute(
                 "INSERT INTO recovery_ipc_key_events(principal,event_type,key_version,occurred_at) VALUES (?,?,?,?)",
-                (principal, "REVOKED", row[0], int(time.time())),
+                (principal, "REVOKED", row[0], revoked_at),
+            )
+            self._append_audit_event(
+                db, principal=principal, event_type="REVOKED",
+                key_version=row[0], occurred_at=revoked_at,
             )
         self._revoked_principals.add(principal)
 
