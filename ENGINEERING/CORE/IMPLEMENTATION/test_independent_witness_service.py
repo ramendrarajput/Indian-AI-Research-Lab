@@ -58,6 +58,17 @@ class RecoveryIPCAuthenticatorTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "expired or future-dated"):
             self.auth.verify_and_consume(self._envelope("future", 101), now=100)
 
+    def test_ipc_restart_rejects_key_material_not_matching_persisted_version(self):
+        self.auth.rotate_principal_key(
+            principal="trusted-recovery-client", new_key=b"n" * 32,
+        )
+        with self.assertRaisesRegex(RuntimeError, "does not match"):
+            RecoveryIPCAuthenticator(
+                database=Path(self.temp.name) / "ipc.sqlite",
+                principal_keys={"trusted-recovery-client": self.key},
+                max_age_seconds=30,
+            )
+
     def test_ipc_key_rotation_increments_version_and_accepts_new_key(self):
         new_key = b"n" * 32
         version = self.auth.rotate_principal_key(
