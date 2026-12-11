@@ -1096,7 +1096,10 @@ class UnixRecoveryIPCServer:
         outer = self
 
         class _Server(socketserver.ThreadingUnixStreamServer):
-            daemon_threads = True
+            # Non-daemon workers plus block_on_close make server_close wait
+            # for bounded in-flight handlers instead of abandoning them.
+            daemon_threads = False
+            block_on_close = True
             allow_reuse_address = False
             request_queue_size = 16
 
@@ -1160,9 +1163,11 @@ class UnixRecoveryIPCServer:
         self._server.serve_forever(poll_interval=poll_interval)
 
     def shutdown(self):
+        """Stop accepting new requests; call from a thread other than serve_forever."""
         self._server.shutdown()
 
     def server_close(self):
+        """Close listener and wait for all bounded in-flight handlers to finish."""
         import os
         import stat
         self._server.server_close()
