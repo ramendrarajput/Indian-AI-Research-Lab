@@ -982,6 +982,106 @@ class RecoveryIPCAuthenticator:
                     PRIMARY KEY(principal, nonce)
                 )
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS recovery_ipc_principals (
+                    principal TEXT PRIMARY KEY,
+                    key_version INTEGER NOT NULL CHECK(key_version >= 1),
+                    revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN (0,1))
+                )
+            """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS recovery_ipc_key_events (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    principal TEXT NOT NULL,
+                    event_type TEXT NOT NULL CHECK(event_type IN ('REGISTERED','ROTATED','REVOKED')),
+                    key_version INTEGER NOT NULL,
+                    occurred_at INTEGER NOT NULL
+                )
+            """)
+            for principal in self._keys:
+                cursor = db.execute(
+                    "INSERT OR IGNORE INTO recovery_ipc_principals(principal,key_version,revoked) VALUES (?,1,0)",
+                    (principal,),
+                )
+                if cursor.rowcount:
+                    db.execute(
+                        "INSERT INTO recovery_ipc_key_events(principal,event_type,key_version,occurred_at) VALUES (?,?,1,?)",
+                        (principal, "REGISTERED", int(time.time())),
+                    )
+        self._refresh_principal_state()
+
+    def _refresh_principal_state(self) -> None:
+        with sqlite3.connect(self.database) as db:
+            rows = db.execute(
+                "SELECT principal,key_version,revoked FROM recovery_ipc_principals"
+            ).fetchall()
+        self._principal_versions = {name: version for name, version, _ in rows}
+        self._revoked_principals = {name for name, _, revoked in rows if revoked}
+
+    def rotate_principal_key(self, *, principal: str, new_key: bytes) -> int:
+        """Install externally provisioned key material and persist a new key version.
+
+        The caller must store new_key in its KMS/secret manager before invoking
+        this method. Raw key material is never written to this SQLite database.
+        """
+        if principal not in self._keys:
+            raise KeyError("Unknown recovery IPC principal.")
+        if not isinstance(new_key, bytes) or len(new_key) < 32:
+            raise ValueError("IPC keys require at least 32 bytes.")
+        if principal in self._revoked_principals:
+            raise PermissionError("Revoked IPC principal cannot be rotated; re-enrolment is required.")
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT key_version,revoked FROM recovery_ipc_principals WHERE principal=?",
+                (principal,),
+            ).fetchone()
+            if row is None or row[1]:
+                raise PermissionError("IPC principal is missing or revoked.")
+            version = row[0] + 1
+            db.execute(
+                "UPDATE recovery_ipc_principals SET key_version=? WHERE principal=?",
+                (version, principal),
+            )
+            db.execute(
+                "INSERT INTO recovery_ipc_key_events(principal,event_type,key_version,occurred_at) VALUES (?,?,?,?)",
+                (principal, "ROTATED", version, int(time.time())),
+            )
+        self._keys[principal] = new_key
+        self._principal_versions[principal] = version
+        return version
+
+    def revoke_principal(self, *, principal: str) -> None:
+        """Persistently revoke a principal; revocation survives authenticator restart."""
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT key_version,revoked FROM recovery_ipc_principals WHERE principal=?",
+                (principal,),
+            ).fetchone()
+            if row is None:
+                raise KeyError("Unknown recovery IPC principal.")
+            if row[1]:
+                return
+            db.execute(
+                "UPDATE recovery_ipc_principals SET revoked=1 WHERE principal=?",
+                (principal,),
+            )
+            db.execute(
+                "INSERT INTO recovery_ipc_key_events(principal,event_type,key_version,occurred_at) VALUES (?,?,?,?)",
+                (principal, "REVOKED", row[0], int(time.time())),
+            )
+        self._revoked_principals.add(principal)
+
+    def principal_key_status(self, *, principal: str) -> dict:
+        with sqlite3.connect(self.database) as db:
+            row = db.execute(
+                "SELECT key_version,revoked FROM recovery_ipc_principals WHERE principal=?",
+                (principal,),
+            ).fetchone()
+        if row is None:
+            raise KeyError("Unknown recovery IPC principal.")
+        return {"principal": principal, "key_version": row[0], "revoked": bool(row[1])}
 
     @staticmethod
     def signing_bytes(*, principal: str, issued_at: int, nonce: str, payload: dict) -> bytes:
@@ -1016,6 +1116,7 @@ class RecoveryIPCAuthenticator:
         payload = envelope["payload"]
         signature = envelope["signature"]
         if (not isinstance(principal, str) or principal not in self._keys
+                or principal in self._revoked_principals
                 or isinstance(issued_at, bool) or not isinstance(issued_at, int)
                 or isinstance(now, bool) or not isinstance(now, int)
                 or not isinstance(nonce, str) or not nonce or len(nonce) > 256
