@@ -184,6 +184,32 @@ class UnixRecoveryIPCServerTests(unittest.TestCase):
 
     @unittest.skipUnless(hasattr(socket, "SO_PEERCRED") and hasattr(socket, "AF_UNIX"),
                          "Linux Unix peer credentials are required")
+    @unittest.skipUnless(hasattr(socket, "SO_PEERCRED") and hasattr(socket, "AF_UNIX"),
+                         "Linux Unix peer credentials are required")
+    def test_unix_ipc_rejects_zero_client_timeout(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import UnixRecoveryIPCServer
+        class Handler:
+            def handle(self, envelope, *, now):
+                return {}
+        with self.assertRaisesRegex(ValueError, "client_timeout_seconds"):
+            UnixRecoveryIPCServer(
+                socket_path=self.socket_path, request_handler=Handler(),
+                allowed_uids={os.getuid()}, client_timeout_seconds=0,
+            )
+
+    @unittest.skipUnless(hasattr(socket, "SO_PEERCRED") and hasattr(socket, "AF_UNIX"),
+                         "Linux Unix peer credentials are required")
+    def test_unix_ipc_rejects_invalid_client_limit(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import UnixRecoveryIPCServer
+        class Handler:
+            def handle(self, envelope, *, now):
+                return {}
+        with self.assertRaisesRegex(ValueError, "max_concurrent_clients"):
+            UnixRecoveryIPCServer(
+                socket_path=self.socket_path, request_handler=Handler(),
+                allowed_uids={os.getuid()}, max_concurrent_clients=0,
+            )
+
     def test_unix_ipc_refuses_to_replace_regular_file(self):
         from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import UnixRecoveryIPCServer
         self.socket_path.write_text("do not replace")
