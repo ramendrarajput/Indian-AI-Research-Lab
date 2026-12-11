@@ -970,6 +970,8 @@ class RecoveryIPCAuthenticator:
         if isinstance(max_age_seconds, bool) or not isinstance(max_age_seconds, int) or max_age_seconds <= 0:
             raise ValueError("max_age_seconds must be a positive integer.")
         self._keys = dict(principal_keys)
+        import threading
+        self._rotation_lock = threading.RLock()
         self.max_age_seconds = max_age_seconds
         self.database = str(database)
         Path(self.database).parent.mkdir(parents=True, exist_ok=True)
@@ -1048,6 +1050,10 @@ class RecoveryIPCAuthenticator:
             raise KeyError("Unknown recovery IPC principal.")
         if not isinstance(new_key, bytes) or len(new_key) < 32:
             raise ValueError("IPC keys require at least 32 bytes.")
+        with self._rotation_lock:
+            return self._rotate_principal_key_locked(principal=principal, new_key=new_key)
+
+    def _rotate_principal_key_locked(self, *, principal: str, new_key: bytes) -> int:
         if principal in self._revoked_principals:
             raise PermissionError("Revoked IPC principal cannot be rotated; re-enrolment is required.")
         with sqlite3.connect(self.database, timeout=10.0) as db:
@@ -1166,6 +1172,17 @@ class RecoveryIPCAuthenticator:
         try:
             with sqlite3.connect(self.database, timeout=10.0) as db:
                 db.execute("BEGIN IMMEDIATE")
+                # Re-check lifecycle state while holding the SQLite writer lock.
+                # This closes the verify-then-revoke race before nonce consumption.
+                durable_state = db.execute(
+                    "SELECT key_version,revoked,key_fingerprint FROM recovery_ipc_principals WHERE principal=?",
+                    (principal,),
+                ).fetchone()
+                expected_fingerprint = hashlib.sha256(self._keys[principal]).hexdigest()
+                if (durable_state is None or durable_state[1]
+                        or durable_state[0] != self._principal_versions.get(principal)
+                        or durable_state[2] != expected_fingerprint):
+                    raise PermissionError("Recovery IPC principal changed during authentication.")
                 db.execute(
                     "INSERT INTO recovery_ipc_nonces(principal,nonce,issued_at) VALUES (?,?,?)",
                     (principal, nonce, issued_at),
