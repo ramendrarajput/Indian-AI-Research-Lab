@@ -58,6 +58,44 @@ class RecoveryIPCAuthenticatorTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "expired or future-dated"):
             self.auth.verify_and_consume(self._envelope("future", 101), now=100)
 
+    def test_ipc_key_rotation_increments_version_and_accepts_new_key(self):
+        new_key = b"n" * 32
+        version = self.auth.rotate_principal_key(
+            principal="trusted-recovery-client", new_key=new_key,
+        )
+        self.assertEqual(version, 2)
+        envelope = RecoveryIPCAuthenticator.sign_envelope(
+            principal="trusted-recovery-client", key=new_key,
+            issued_at=110, nonce="after-rotation",
+            payload={"authorization_id": "auth-2"},
+        )
+        result = self.auth.verify_and_consume(envelope, now=110)
+        self.assertEqual(result["principal"], "trusted-recovery-client")
+        self.assertEqual(self.auth.principal_key_status(
+            principal="trusted-recovery-client",
+        )["key_version"], 2)
+
+    def test_ipc_key_rotation_rejects_old_key(self):
+        old_envelope = self._envelope("before-rotation", 110)
+        self.auth.rotate_principal_key(
+            principal="trusted-recovery-client", new_key=b"n" * 32,
+        )
+        with self.assertRaisesRegex(PermissionError, "signature"):
+            self.auth.verify_and_consume(old_envelope, now=110)
+
+    def test_ipc_principal_revocation_survives_restart(self):
+        self.auth.revoke_principal(principal="trusted-recovery-client")
+        self.assertTrue(self.auth.principal_key_status(
+            principal="trusted-recovery-client",
+        )["revoked"])
+        restarted = RecoveryIPCAuthenticator(
+            database=Path(self.temp.name) / "ipc.sqlite",
+            principal_keys={"trusted-recovery-client": self.key},
+            max_age_seconds=30,
+        )
+        with self.assertRaisesRegex(PermissionError, "revoked"):
+            restarted.verify_and_consume(self._envelope("after-revoke"), now=110)
+
     def test_unknown_ipc_principal_is_rejected(self):
         envelope = self._envelope()
         envelope["principal"] = "untrusted-agent"
