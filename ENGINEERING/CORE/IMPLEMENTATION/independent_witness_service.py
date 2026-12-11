@@ -1122,6 +1122,16 @@ class RecoveryIPCAuthenticator:
                 or not isinstance(nonce, str) or not nonce or len(nonce) > 256
                 or not isinstance(payload, dict) or not isinstance(signature, str)):
             raise PermissionError("Recovery IPC identity or fields are invalid.")
+        # Re-read durable lifecycle state on every request so another
+        # authenticator process observes rotations and revocations immediately.
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            state = db.execute(
+                "SELECT key_version,revoked FROM recovery_ipc_principals WHERE principal=?",
+                (principal,),
+            ).fetchone()
+        if (state is None or state[1]
+                or state[0] != self._principal_versions.get(principal)):
+            raise PermissionError("Recovery IPC principal key is stale or revoked.")
         if issued_at > now or now - issued_at > self.max_age_seconds:
             raise PermissionError("Recovery IPC request is expired or future-dated.")
         expected = hmac.new(
