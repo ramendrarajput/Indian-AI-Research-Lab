@@ -230,7 +230,7 @@ class UnixRecoveryIPCServerTests(unittest.TestCase):
         client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         client.settimeout(3)
         client.connect(str(self.socket_path))
-        client.sendall(b'{"request":"wait"}\\n')
+        client.sendall(b'{"request":"wait"}\n')
         self.assertTrue(entered.wait(timeout=2))
         server.shutdown()
         serve_thread.join(timeout=2)
