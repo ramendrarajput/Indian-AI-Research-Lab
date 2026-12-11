@@ -1052,12 +1052,15 @@ class UnixRecoveryIPCServer:
 
     def __init__(self, *, socket_path: str | Path,
                  request_handler: ProtectedRecoveryIPCHandler,
-                 allowed_uids: set[int], max_request_bytes: int = 1_048_576):
+                 allowed_uids: set[int], max_request_bytes: int = 1_048_576,
+                 client_timeout_seconds: float = 5.0,
+                 max_concurrent_clients: int = 8):
         import os
         import socket
         import socketserver
         import stat
         import struct
+        import threading
 
         if not hasattr(socket, "SO_PEERCRED"):
             raise RuntimeError("Unix recovery IPC requires Linux SO_PEERCRED support.")
@@ -1067,12 +1070,22 @@ class UnixRecoveryIPCServer:
             raise ValueError("Allowed peer UIDs must be non-negative integers.")
         if isinstance(max_request_bytes, bool) or not isinstance(max_request_bytes, int) or max_request_bytes < 256:
             raise ValueError("max_request_bytes must be an integer of at least 256.")
+        if (isinstance(client_timeout_seconds, bool)
+                or not isinstance(client_timeout_seconds, (int, float))
+                or client_timeout_seconds <= 0):
+            raise ValueError("client_timeout_seconds must be a positive number.")
+        if (isinstance(max_concurrent_clients, bool)
+                or not isinstance(max_concurrent_clients, int)
+                or max_concurrent_clients < 1):
+            raise ValueError("max_concurrent_clients must be a positive integer.")
         if not callable(getattr(request_handler, "handle", None)):
             raise TypeError("request_handler must support handle().")
         self.socket_path = str(socket_path)
         self._request_handler = request_handler
         self._allowed_uids = frozenset(allowed_uids)
         self._max_request_bytes = max_request_bytes
+        self._client_timeout_seconds = float(client_timeout_seconds)
+        self._client_slots = threading.BoundedSemaphore(max_concurrent_clients)
         parent = os.path.dirname(os.path.abspath(self.socket_path))
         os.makedirs(parent, mode=0o700, exist_ok=True)
         if os.path.lexists(self.socket_path):
@@ -1087,8 +1100,25 @@ class UnixRecoveryIPCServer:
             allow_reuse_address = False
             request_queue_size = 16
 
+            def process_request(self, request, client_address):
+                if not outer._client_slots.acquire(blocking=False):
+                    self.shutdown_request(request)
+                    return
+                try:
+                    super().process_request(request, client_address)
+                except Exception:
+                    outer._client_slots.release()
+                    raise
+
+            def process_request_thread(self, request, client_address):
+                try:
+                    super().process_request_thread(request, client_address)
+                finally:
+                    outer._client_slots.release()
+
         class _Handler(socketserver.StreamRequestHandler):
             def handle(self):
+                self.request.settimeout(outer._client_timeout_seconds)
                 peer = self.request.getsockopt(
                     socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"),
                 )
