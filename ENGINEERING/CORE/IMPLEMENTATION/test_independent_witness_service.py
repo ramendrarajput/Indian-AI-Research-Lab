@@ -136,6 +136,38 @@ class RecoveryIPCAuthenticatorTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "revoked"):
             restarted.verify_and_consume(self._envelope("after-revoke"), now=110)
 
+    def test_ipc_key_audit_chain_verifies_registration_rotation_and_revocation(self):
+        self.auth.rotate_principal_key(
+            principal="trusted-recovery-client", new_key=b"z" * 32,
+        )
+        self.auth.revoke_principal(principal="trusted-recovery-client")
+        result = self.auth.verify_key_audit_chain()
+        self.assertTrue(result["valid"])
+        self.assertEqual(result["verified_events"], 3)
+        self.assertEqual(len(result["head_hash"]), 64)
+
+    def test_ipc_key_audit_chain_detects_event_tampering(self):
+        self.auth.rotate_principal_key(
+            principal="trusted-recovery-client", new_key=b"z" * 32,
+        )
+        with sqlite3.connect(Path(self.temp.name) / "ipc.sqlite") as db:
+            db.execute(
+                "UPDATE recovery_ipc_audit_events SET event_type='REVOKED' WHERE sequence=1"
+            )
+        result = self.auth.verify_key_audit_chain()
+        self.assertFalse(result["valid"])
+        self.assertEqual(result["failed_sequence"], 1)
+
+    def test_ipc_key_audit_chain_detects_deleted_middle_event(self):
+        self.auth.rotate_principal_key(
+            principal="trusted-recovery-client", new_key=b"z" * 32,
+        )
+        self.auth.revoke_principal(principal="trusted-recovery-client")
+        with sqlite3.connect(Path(self.temp.name) / "ipc.sqlite") as db:
+            db.execute("DELETE FROM recovery_ipc_audit_events WHERE sequence=2")
+        result = self.auth.verify_key_audit_chain()
+        self.assertFalse(result["valid"])
+
     def test_unknown_ipc_principal_is_rejected(self):
         envelope = self._envelope()
         envelope["principal"] = "untrusted-agent"
