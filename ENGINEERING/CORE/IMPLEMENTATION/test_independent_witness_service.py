@@ -668,6 +668,67 @@ class IndependentWitnessServiceTests(unittest.TestCase):
         self.assertEqual(audit["events_verified"], 1)
         self.assertEqual(len(audit["head_hash"]), 64)
 
+    def test_signed_ipc_audit_checkpoint_can_be_published_and_verified(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import RecoveryIPCAuthenticator
+        RecoveryIPCAuthenticator(
+            database=Path(self.temp.name) / "ipc.sqlite",
+            principal_keys={"recovery-client": b"q" * 32},
+        )
+        checkpoint = self.service.create_ipc_key_audit_checkpoint(generated_at=310)
+
+        class Registry:
+            def verify_checkpoint_signature(inner, **kwargs):
+                self.key.public_key().verify(kwargs["signature"], kwargs["payload"])
+
+        class Store:
+            latest = None
+            def put_if_newer(inner, item):
+                if inner.latest is not None and item["event_count"] <= inner.latest["event_count"]:
+                    return False
+                inner.latest = dict(item)
+                return True
+            def get_latest(inner):
+                return inner.latest
+
+        store = Store()
+        result = self.service.publish_ipc_key_audit_checkpoint(
+            external_store=store, key_registry=Registry(), generated_at=310,
+        )
+        self.assertTrue(result["published"])
+        verified = self.service.verify_local_ipc_audit_against_external_checkpoint(
+            checkpoint=store.latest, key_registry=Registry(),
+        )
+        self.assertTrue(verified["valid"])
+        self.assertEqual(verified["events_verified"], 1)
+
+    def test_ipc_audit_checkpoint_rejects_wrong_checkpoint_stream(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import RecoveryIPCAuthenticator
+        RecoveryIPCAuthenticator(
+            database=Path(self.temp.name) / "ipc.sqlite",
+            principal_keys={"recovery-client": b"q" * 32},
+        )
+        checkpoint = self.service.create_recovery_audit_checkpoint(generated_at=310)
+        class Registry:
+            def verify_checkpoint_signature(inner, **kwargs):
+                self.key.public_key().verify(kwargs["signature"], kwargs["payload"])
+        with self.assertRaisesRegex(ValueError, "not an IPC credential"):
+            self.service.verify_local_ipc_audit_against_external_checkpoint(
+                checkpoint=checkpoint, key_registry=Registry(),
+            )
+
+    def test_ipc_audit_checkpoint_creation_fails_on_tampered_ledger(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import RecoveryIPCAuthenticator
+        RecoveryIPCAuthenticator(
+            database=Path(self.temp.name) / "ipc.sqlite",
+            principal_keys={"recovery-client": b"q" * 32},
+        )
+        with sqlite3.connect(Path(self.temp.name) / "ipc.sqlite") as db:
+            db.execute(
+                "UPDATE recovery_ipc_audit_events SET event_type='REVOKED' WHERE sequence=1"
+            )
+        with self.assertRaisesRegex(ValueError, "integrity verification failed"):
+            self.service.create_ipc_key_audit_checkpoint(generated_at=310)
+
     def test_signed_recovery_audit_checkpoint_can_be_historically_verified(self):
         checkpoint = self.service.create_recovery_audit_checkpoint(generated_at=300)
         class Registry:
