@@ -677,6 +677,80 @@ class IndependentWitnessService:
         return {"valid": True, "events_verified": len(rows),
                 "head_hash": previous_hash}
 
+    def verify_ipc_key_audit_chain(self) -> dict:
+        """Verify the IPC credential lifecycle ledger before checkpointing it."""
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            rows = db.execute(
+                """SELECT sequence,principal,event_type,key_version,occurred_at,
+                          previous_hash,event_hash
+                   FROM recovery_ipc_audit_events ORDER BY sequence"""
+            ).fetchall()
+        previous_hash = "0" * 64
+        for expected_sequence, row in enumerate(rows, start=1):
+            sequence, principal, event_type, key_version, occurred_at, stored_previous, stored_hash = row
+            event = {
+                "principal": principal, "event_type": event_type,
+                "key_version": key_version, "occurred_at": occurred_at,
+                "previous_hash": previous_hash,
+            }
+            calculated = hashlib.sha256(_canonical(event)).hexdigest()
+            if (sequence != expected_sequence or stored_previous != previous_hash
+                    or stored_hash != calculated):
+                raise ValueError("IPC credential audit chain integrity verification failed.")
+            previous_hash = stored_hash
+        return {"valid": True, "events_verified": len(rows), "head_hash": previous_hash}
+
+    def create_ipc_key_audit_checkpoint(self, *, generated_at: int | None = None) -> dict:
+        """Create a signed checkpoint for the IPC credential lifecycle hash chain."""
+        created_at = int(time.time()) if generated_at is None else generated_at
+        if isinstance(created_at, bool) or not isinstance(created_at, int):
+            raise ValueError("IPC audit checkpoint timestamp must be an integer.")
+        audit = self.verify_ipc_key_audit_chain()
+        payload = {
+            "schema_version": 1,
+            "checkpoint_type": "IPC_CREDENTIAL_AUDIT_HEAD",
+            "event_count": audit["events_verified"],
+            "head_hash": audit["head_hash"],
+            "generated_at": created_at,
+            "key_id": self.key_id,
+            "key_version": self.key_version,
+        }
+        signature = self.signing_key.sign(_canonical(payload))
+        return {**payload, "signature": base64.b64encode(signature).decode("ascii")}
+
+    def publish_ipc_key_audit_checkpoint(
+        self, *, external_store, key_registry, generated_at: int | None = None,
+    ) -> dict:
+        """Publish and read back a signed IPC credential audit checkpoint."""
+        checkpoint = self.create_ipc_key_audit_checkpoint(generated_at=generated_at)
+        self.verify_recovery_audit_checkpoint(checkpoint=checkpoint, key_registry=key_registry)
+        if not callable(getattr(external_store, "put_if_newer", None)) or not callable(
+            getattr(external_store, "get_latest", None)
+        ):
+            raise ValueError("External checkpoint store lacks atomic put_if_newer/get_latest.")
+        if external_store.put_if_newer(checkpoint) is not True:
+            raise RuntimeError("External IPC audit checkpoint publication was not accepted.")
+        retained = external_store.get_latest()
+        if retained != checkpoint:
+            raise RuntimeError("External IPC audit checkpoint read-back mismatch.")
+        self.verify_recovery_audit_checkpoint(checkpoint=retained, key_registry=key_registry)
+        return {"published": True, "event_count": checkpoint["event_count"],
+                "head_hash": checkpoint["head_hash"], "generated_at": checkpoint["generated_at"]}
+
+    def verify_local_ipc_audit_against_external_checkpoint(
+        self, *, checkpoint: dict, key_registry,
+    ) -> dict:
+        """Fail closed unless local IPC credential history matches a signed external head."""
+        self.verify_recovery_audit_checkpoint(checkpoint=checkpoint, key_registry=key_registry)
+        if checkpoint.get("checkpoint_type") != "IPC_CREDENTIAL_AUDIT_HEAD":
+            raise ValueError("External checkpoint is not an IPC credential audit checkpoint.")
+        local = self.verify_ipc_key_audit_chain()
+        if (local["events_verified"] != checkpoint["event_count"]
+                or local["head_hash"] != checkpoint["head_hash"]):
+            raise ValueError("Local IPC credential audit does not match external checkpoint.")
+        return {"valid": True, "events_verified": local["events_verified"],
+                "head_hash": local["head_hash"], "checkpoint_generated_at": checkpoint["generated_at"]}
+
     def create_recovery_audit_checkpoint(self, *, generated_at: int | None = None) -> dict:
         """Create a signed, portable checkpoint for external anchoring of the audit chain."""
         created_at = int(time.time()) if generated_at is None else generated_at
@@ -714,7 +788,9 @@ class IndependentWitnessService:
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError("Recovery audit checkpoint encoding is invalid.") from error
         if (payload["schema_version"] != 1
-                or payload["checkpoint_type"] != "RECOVERY_AUTHORIZATION_AUDIT_HEAD"
+                or payload["checkpoint_type"] not in {
+                    "RECOVERY_AUTHORIZATION_AUDIT_HEAD", "IPC_CREDENTIAL_AUDIT_HEAD"
+                }
                 or isinstance(payload["event_count"], bool)
                 or not isinstance(payload["event_count"], int) or payload["event_count"] < 0
                 or not isinstance(payload["head_hash"], str)
