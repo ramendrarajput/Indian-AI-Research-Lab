@@ -69,6 +69,35 @@ class RecoveryIPCAuthenticatorTests(unittest.TestCase):
                 max_age_seconds=30,
             )
 
+    def test_ipc_second_authenticator_rejects_request_after_other_process_rotates(self):
+        peer = RecoveryIPCAuthenticator(
+            database=Path(self.temp.name) / "ipc.sqlite",
+            principal_keys={"trusted-recovery-client": self.key},
+            max_age_seconds=30,
+        )
+        stale_envelope = self._envelope("cross-process-stale")
+        self.auth.rotate_principal_key(
+            principal="trusted-recovery-client", new_key=b"r" * 32,
+        )
+        with self.assertRaisesRegex(PermissionError, "stale or revoked"):
+            peer.verify_and_consume(stale_envelope, now=110)
+
+    def test_ipc_key_material_is_not_persisted_in_sqlite(self):
+        replacement = b"secret-replacement-material-32bytes"
+        self.auth.rotate_principal_key(
+            principal="trusted-recovery-client", new_key=replacement,
+        )
+        with sqlite3.connect(Path(self.temp.name) / "ipc.sqlite") as db:
+            rows = db.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+            table_data = db.execute(
+                "SELECT * FROM recovery_ipc_principals"
+            ).fetchall()
+        serialized = repr(rows) + repr(table_data)
+        self.assertNotIn(replacement.decode(), serialized)
+        self.assertNotIn(self.key.decode(), serialized)
+
     def test_ipc_key_rotation_increments_version_and_accepts_new_key(self):
         new_key = b"n" * 32
         version = self.auth.rotate_principal_key(
