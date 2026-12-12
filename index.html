@@ -8,8 +8,6 @@
 <meta name="description" content="Project BRAHMA — Indian AI Research Lab. Ek open-source Universal Intelligence Architecture (RAG, ChromaDB, Gemini + Ollama), Gadarwara, Madhya Pradesh se bana raha hai Ramendra Singh Rajput.">
 <link rel="canonical" href="https://ramendrarajput.github.io/Indian-AI-Research-Lab/">
 <meta name="theme-color" content="#0e1233">
-<link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Project BRAHMA — Indian AI Research Lab">
 <meta property="og:description" content="Ek chatbot nahi, ek Universal Intelligence Architecture. Open source, India se.">
@@ -54,6 +52,29 @@ nav a.ext{color:var(--mute);text-decoration:none;flex:none}
 .lv-t{display:flex;justify-content:space-between;gap:8px;font:500 11px/1 "Spline Sans Mono",monospace;letter-spacing:.08em;color:#39c5b4;padding:10px 12px 0;text-transform:uppercase}
 .lv-t i{font-style:normal;color:#f5b21a}
 .lv-c canvas{display:block;width:100%}
+.trn{margin-top:14px}
+.tr-grid{display:grid;grid-template-columns:minmax(230px,.8fr) 1.2fr;gap:12px}
+.tr-ctl{display:grid;gap:9px;align-content:start;align-self:start;padding:12px}
+.tr-ctl label{display:grid;gap:3px;font:500 11px/1.2 "Spline Sans Mono",monospace;color:#8f97c8;letter-spacing:.05em;text-transform:uppercase}
+.tr-ctl input,.tr-ctl select,.tr-calc input,.tr-calc select{background:#050820;border:1px solid #39c5b455;border-radius:8px;color:#e8ecff;padding:8px 10px;font:500 14px "Spline Sans Mono",monospace;width:100%;min-width:0}
+.tr-ctl input:focus,.tr-ctl select:focus,.tr-calc input:focus,.tr-calc select:focus{outline:2px solid #f5b21a;outline-offset:1px}
+.tr-r2{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.tr-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:2px}
+.tr-btns button{flex:1;min-width:84px;cursor:pointer;border-radius:8px;padding:9px 12px;font:600 13px "Spline Sans Mono",monospace;border:1px solid #39c5b4;background:transparent;color:#39c5b4}
+.tr-btns button.p{background:#f5b21a;border-color:#f5b21a;color:#141a45}
+.tr-btns button:disabled{opacity:.4;cursor:default}
+.tr-vis{display:grid;gap:12px;grid-template-rows:auto auto}
+.tr-vis canvas{display:block;width:100%}
+#trbd{aspect-ratio:16/10}#trls{aspect-ratio:16/6}
+.tr-stat{display:flex;gap:14px;flex-wrap:wrap;font:500 12px "Spline Sans Mono",monospace;color:#cfd6ff;padding:0 12px 10px}
+.tr-stat b{color:#f5b21a;font-weight:600}
+.tr-calc{margin-top:12px;padding:12px;display:grid;gap:9px}
+.tr-calc .tr-r3{display:grid;grid-template-columns:1fr 1fr 160px;gap:9px}
+.tr-calc label{display:grid;gap:3px;font:500 11px/1.2 "Spline Sans Mono",monospace;color:#8f97c8;text-transform:uppercase;letter-spacing:.05em}
+.tr-out{font:500 13px/1.6 "Spline Sans Mono",monospace;color:#cfd6ff;background:#050820;border:1px dashed #39c5b455;border-radius:8px;padding:10px 12px;word-break:break-word}
+.tr-out b{color:#f5b21a}.tr-out em{font-style:normal;color:#ff8b8b}
+.tr-hint{font:500 11px/1.5 "Spline Sans Mono",monospace;color:#6f77a8}
+@media(max-width:760px){.tr-grid{grid-template-columns:1fr}.tr-calc .tr-r3{grid-template-columns:1fr}}
 #lvnn{aspect-ratio:4/3.1}#lvtr{aspect-ratio:16/9}#lvcode{aspect-ratio:16/10}
 .lv-foot{font:500 11px "Spline Sans Mono",monospace;color:#8f97c8;margin:10px 4px 0;letter-spacing:.04em}
 @media(max-width:760px){.lv-grid{grid-template-columns:1fr}}
@@ -199,12 +220,6 @@ footer{padding:34px 0;border-top:1px solid var(--line);color:var(--mute);font-si
 .vp .ap-ctl{margin-top:-4px}
 @media(max-width:760px){.adoc{grid-template-columns:1fr}.ap-list{max-height:380px}.ap{padding:20px}}
 @media(prefers-reduced-motion:reduce){.ap.playing .ap-art::before,.ap.playing .ap-art::after,.eq u{animation:none}.ap-b,.ap-t{transition:none}.ap-list{scroll-behavior:auto}}
-#fdock{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));z-index:60;display:flex;flex-direction:column;align-items:flex-end;gap:10px}
-#fdock button{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:0 15px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:600 14px inherit;cursor:pointer;box-shadow:0 6px 20px #0006;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
-#fdock button[hidden]{display:none}
-#fdock svg{width:20px;height:20px}
-#sitelike svg{fill:none;stroke:var(--gold);stroke-width:2}#sitelike.on svg{fill:var(--gold)}
-@media print{#fdock{display:none}}
 </style>
 </head>
 <body>
@@ -317,7 +332,6 @@ function commentBlk(pageId,title){
   +'</div></section>';
 }
 function paintEngage(pageId){
- if(pageId==="site")return paintSite();
  var root=document.querySelector('.page.on [data-engage="'+pageId+'"]');
  if(!root)return;
  var c=engageCache[pageId]||{};
@@ -996,7 +1010,7 @@ return '<section class="blk" id="live"><div class="wrap"><h2>🧠 Live Intellige
 +'<div class="lv-c"><div class="lv-t"><span>Neural network</span><i id="lvnnS">forward pass</i></div><canvas id="lvnn"></canvas></div>'
 +'<div class="lv-col"><div class="lv-c"><div class="lv-t"><span>ML / DL training</span><i id="lvtrS">epoch 000</i></div><canvas id="lvtr"></canvas></div>'
 +'<div class="lv-c"><div class="lv-t"><span>brahma_core.py</span><i>running</i></div><canvas id="lvcode"></canvas></div></div>'
-+'</div><p class="lv-foot">PROJECT BRAHMA · INDIAN AI RESEARCH LAB · RAG · ML · DL · SECURITY</p></div></div></section>';
++'</div><p class="lv-foot">PROJECT BRAHMA · INDIAN AI RESEARCH LAB · RAG · ML · DL · SECURITY</p></div>'+trainBlk()+'</div></section>';
 }
 var LIVE={raf:0,run:false,vis:false,t0:0,reduce:false,cv:{},bg:null,ps:[],io:null};
 function lvFit(c){
@@ -1086,6 +1100,133 @@ function initLive(){
  lvStart();
 }
 
+// ---------- TRAIN IT YOURSELF (real in-browser neural network + loss calculator) ----------
+function trainBlk(){
+var op=function(v,l){return '<option value="'+v+'">'+l+'</option>'};
+return '<div class="live trn" id="trainer"><div class="lv-t" style="padding:2px 4px 10px"><span>'+t("Khud train karein — asli neural network, aapke browser me","Train it yourself — a real neural network, in your browser")+'</span><i>2 → H → H → 1</i></div>'
++'<div class="tr-grid"><div class="lv-c tr-ctl">'
++'<label>'+t("Dataset","Dataset")+'<select id="trds">'+op("circles","Circles")+op("xor","XOR")+op("spiral","Spiral")+op("blobs","Two blobs")+'</select></label>'
++'<div class="tr-r2"><label>Learning rate<input id="trlr" type="number" min="0.0001" max="5" step="0.01" value="0.05"></label><label>Epochs<input id="trep" type="number" min="1" max="3000" step="50" value="400"></label></div>'
++'<div class="tr-r2"><label>'+t("Hidden units","Hidden units")+'<input id="trh" type="number" min="2" max="24" step="1" value="8"></label><label>Activation<select id="tract">'+op("tanh","tanh")+op("relu","ReLU")+'</select></label></div>'
++'<label>Optimizer<select id="tropt">'+op("adam","Adam")+op("sgd","SGD")+'</select></label>'
++'<div class="tr-btns"><button class="p" id="trgo" type="button">▶ Train</button><button id="trstop" type="button" disabled>■ Stop</button><button id="trrst" type="button">↺ Reset</button></div>'
++'<p class="tr-hint" id="trmsg">'+t("Parameter badlo, Train dabao, aur dekho loss kaise girta hai. Bahut bada learning rate loss ko badha bhi sakta hai!","Change the parameters, press Train and watch the loss fall. A learning rate that is too big can make it blow up!")+'</p></div>'
++'<div class="tr-vis"><div class="lv-c"><div class="lv-t"><span>'+t("Decision boundary","Decision boundary")+'</span><i id="trbs">epoch 0</i></div><canvas id="trbd"></canvas></div>'
++'<div class="lv-c"><div class="lv-t"><span>Loss</span><i id="trls_s">–</i></div><canvas id="trls"></canvas><div class="tr-stat"><span>loss <b id="trL">–</b></span><span>accuracy <b id="trA">–</b></span><span>params <b id="trP">–</b></span></div></div></div></div>'
++'<div class="lv-c tr-calc"><div class="lv-t" style="padding:0"><span>'+t("Loss calculator — apne numbers daalo","Loss calculator — enter your own numbers")+'</span></div>'
++'<div class="tr-r3"><label>y true<input id="clyt" value="1, 0, 1, 1"></label><label>y pred<input id="clyp" value="0.9, 0.2, 0.6, 0.8"></label><label>Loss<select id="clty">'+op("mse","MSE")+op("mae","MAE")+op("bce","Binary cross-entropy")+'</select></label></div>'
++'<div class="tr-out" id="clout"></div></div></div>';
+}
+var TR={raf:0,run:false,w:null,ds:null,ep:0,loss:[],P:null,G:null,M:null,V:null,t:0,cfg:null};
+function trRng(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;var t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function trData(kind){
+ var r=trRng(7),X=[],Y=[],i,N=200,g=function(){return(r()+r()+r()-1.5)*0.7};
+ for(i=0;i<N;i++){var c=i%2,x,y,a,q;
+  if(kind==="circles"){a=r()*6.283;q=c?0.35+r()*0.25:0.95+r()*0.3;x=q*Math.cos(a);y=q*Math.sin(a)}
+  else if(kind==="xor"){x=(r()*2-1)*1.3;y=(r()*2-1)*1.3;c=(x*y>0)?1:0}
+  else if(kind==="spiral"){q=0.1+r()*1.15;a=q*3.2+(c?3.14159:0)+g()*0.25;x=q*Math.cos(a);y=q*Math.sin(a)}
+  else{x=(c?0.6:-0.6)+g()*0.5;y=(c?0.5:-0.5)+g()*0.5}
+  X.push([x,y]);Y.push(c)}
+ return {X:X,Y:Y};
+}
+function trInit(cfg){
+ var H=cfg.h,n=H*2+H+H*H+H+H+1,r=trRng(42),i,o={};
+ o.w1=0;o.b1=H*2;o.w2=o.b1+H;o.b2=o.w2+H*H;o.w3=o.b2+H;o.b3=o.w3+H;
+ TR.o=o;TR.P=new Float64Array(n);TR.G=new Float64Array(n);TR.M=new Float64Array(n);TR.V=new Float64Array(n);
+ var s1=Math.sqrt(2/2),s2=Math.sqrt(1/H);
+ for(i=0;i<H*2;i++)TR.P[o.w1+i]=(r()*2-1)*s1;
+ for(i=0;i<H*H;i++)TR.P[o.w2+i]=(r()*2-1)*s2*1.7;
+ for(i=0;i<H;i++)TR.P[o.w3+i]=(r()*2-1)*s2*1.7;
+ TR.t=0;TR.ep=0;TR.loss=[];
+}
+function trFwd(x,y,st){
+ var P=TR.P,o=TR.o,H=TR.cfg.h,relu=TR.cfg.act==="relu",a1=st.a1,a2=st.a2,i,j,z;
+ for(i=0;i<H;i++){z=P[o.b1+i]+P[o.w1+i*2]*x+P[o.w1+i*2+1]*y;a1[i]=relu?(z>0?z:0):Math.tanh(z)}
+ for(i=0;i<H;i++){z=P[o.b2+i];for(j=0;j<H;j++)z+=P[o.w2+i*H+j]*a1[j];a2[i]=relu?(z>0?z:0):Math.tanh(z)}
+ z=P[o.b3];for(i=0;i<H;i++)z+=P[o.w3+i]*a2[i];
+ return 1/(1+Math.exp(-z));
+}
+function trEpoch(){
+ var cfg=TR.cfg,H=cfg.h,P=TR.P,G=TR.G,o=TR.o,D=TR.ds,N=D.X.length,relu=cfg.act==="relu",i,j,k,tot=0,ok=0;
+ var st={a1:new Float64Array(H),a2:new Float64Array(H)},d2=new Float64Array(H),d1=new Float64Array(H);
+ G.fill(0);
+ for(k=0;k<N;k++){var x=D.X[k][0],y=D.X[k][1],t=D.Y[k],p=trFwd(x,y,st),a1=st.a1,a2=st.a2;
+  var pc=Math.min(1-1e-9,Math.max(1e-9,p));tot+=-(t*Math.log(pc)+(1-t)*Math.log(1-pc));if((p>0.5)===(t===1))ok++;
+  var dz3=p-t;G[o.b3]+=dz3;
+  for(i=0;i<H;i++){G[o.w3+i]+=dz3*a2[i];d2[i]=dz3*P[o.w3+i]*(relu?(a2[i]>0?1:0):1-a2[i]*a2[i])}
+  for(i=0;i<H;i++){G[o.b2+i]+=d2[i];for(j=0;j<H;j++)G[o.w2+i*H+j]+=d2[i]*a1[j]}
+  for(j=0;j<H;j++){var s=0;for(i=0;i<H;i++)s+=d2[i]*P[o.w2+i*H+j];d1[j]=s*(relu?(a1[j]>0?1:0):1-a1[j]*a1[j])}
+  for(j=0;j<H;j++){G[o.b1+j]+=d1[j];G[o.w1+j*2]+=d1[j]*x;G[o.w1+j*2+1]+=d1[j]*y}}
+ var lr=cfg.lr,n=P.length;TR.t++;
+ for(i=0;i<n;i++){var g=G[i]/N;
+  if(cfg.opt==="adam"){TR.M[i]=0.9*TR.M[i]+0.1*g;TR.V[i]=0.999*TR.V[i]+0.001*g*g;P[i]-=lr*(TR.M[i]/(1-Math.pow(0.9,TR.t)))/(Math.sqrt(TR.V[i]/(1-Math.pow(0.999,TR.t)))+1e-8)}
+  else P[i]-=lr*g}
+ TR.ep++;var L=tot/N;TR.loss.push(L);TR.acc=ok/N;return L;
+}
+function trDraw(){
+ var bd=document.getElementById("trbd"),ls=document.getElementById("trls");if(!bd||!ls||!TR.ds)return;
+ var f=lvFit(bd),x=f.x,W=f.w,H=f.h,G=44,st={a1:new Float64Array(TR.cfg.h),a2:new Float64Array(TR.cfg.h)},i,j,R=1.55;
+ x.clearRect(0,0,W,H);
+ var oc=TR.oc||(TR.oc=document.createElement("canvas"));oc.width=G;oc.height=G;var ox=oc.getContext("2d"),im=ox.createImageData(G,G);
+ for(i=0;i<G;i++)for(j=0;j<G;j++){var p=trFwd(((i+.5)/G*2-1)*R,(1-(j+.5)/G*2)*R,st),k=(j*G+i)*4,c=Math.abs(p-0.5)*2;
+  if(p>0.5){im.data[k]=57;im.data[k+1]=197;im.data[k+2]=180}else{im.data[k]=245;im.data[k+1]=178;im.data[k+2]=26}
+  im.data[k+3]=Math.round(255*(0.1+0.4*c))}
+ ox.putImageData(im,0,0);x.imageSmoothingEnabled=true;x.imageSmoothingQuality="high";x.drawImage(oc,0,0,W,H);
+ for(i=0;i<TR.ds.X.length;i++){var X=(TR.ds.X[i][0]/R+1)/2*W,Y=(1-TR.ds.X[i][1]/R)/2*H;x.beginPath();x.arc(X,Y,3.2,0,6.283);x.fillStyle=TR.ds.Y[i]?"#39c5b4":"#f5b21a";x.fill();x.strokeStyle="#070a22";x.lineWidth=1;x.stroke()}
+ var f2=lvFit(ls),y=f2.x,w=f2.w,h=f2.h;y.clearRect(0,0,w,h);
+ var Ls=TR.loss,L0=34,Rr=w-10,T=10,B=h-18,mx=Math.max.apply(null,Ls.concat([0.8])),n=Math.max(Ls.length,2),cap=TR.cfg.ep;
+ y.strokeStyle="rgba(143,151,200,.18)";y.lineWidth=1;for(i=0;i<=3;i++){var yy=T+(B-T)*i/3;y.beginPath();y.moveTo(L0,yy);y.lineTo(Rr,yy);y.stroke()}
+ y.fillStyle="#6f77a8";y.font="500 10px 'Spline Sans Mono',monospace";y.textAlign="right";y.fillText(Math.min(mx,99).toFixed(2),L0-4,T+8);y.fillText("0",L0-4,B);y.textAlign="center";y.fillText("epoch "+cap,Rr-30,h-4);
+ if(Ls.length>1){y.beginPath();for(i=0;i<Ls.length;i++){var X2=L0+(Rr-L0)*i/Math.max(cap-1,1),Y2=B-(B-T)*Math.min(1,Ls[i]/mx);i?y.lineTo(X2,Y2):y.moveTo(X2,Y2)}y.strokeStyle="#f5b21a";y.lineWidth=2;y.shadowColor="#f5b21a";y.shadowBlur=6;y.stroke();y.shadowBlur=0}
+ var last=Ls.length?Ls[Ls.length-1]:null,e=function(id,v){var el=document.getElementById(id);if(el)el.textContent=v};
+ e("trL",last==null?"–":last.toFixed(4));e("trA",last==null?"–":(TR.acc*100).toFixed(1)+"%");e("trP",TR.P.length);e("trbs","epoch "+TR.ep);e("trls_s",last==null?"–":"loss "+last.toFixed(3));
+}
+function trMsg(m){var el=document.getElementById("trmsg");if(el)el.textContent=m}
+function trLoop(){
+ TR.raf=0;if(!TR.run)return;
+ for(var k=0;k<3&&TR.ep<TR.cfg.ep;k++)trEpoch();
+ var Ls=TR.loss,l=Ls[Ls.length-1];trDraw();
+ if(!isFinite(l)||l>50){trStop();trMsg(t("Loss phat gaya (NaN/bahut bada) — learning rate zyada hai. Kam karke dobara try karo.","Loss blew up (NaN / huge) — the learning rate is too high. Lower it and retry."));return}
+ if(TR.ep>=TR.cfg.ep){trStop();trMsg(t("Training poori. Final loss ","Training complete. Final loss ")+l.toFixed(4)+", accuracy "+(TR.acc*100).toFixed(1)+"%.");return}
+ TR.raf=requestAnimationFrame(trLoop);
+}
+function trStop(){TR.run=false;if(TR.raf){cancelAnimationFrame(TR.raf);TR.raf=0}var a=document.getElementById("trgo"),b=document.getElementById("trstop");if(a)a.disabled=false;if(b)b.disabled=true}
+function trCfg(){
+ var v=function(id){return document.getElementById(id).value},num=function(id,lo,hi,d){var x=parseFloat(v(id));if(!isFinite(x))x=d;return Math.min(hi,Math.max(lo,x))};
+ return {ds:v("trds"),lr:num("trlr",0.0001,5,0.05),ep:Math.round(num("trep",1,3000,400)),h:Math.round(num("trh",2,24,8)),act:v("tract"),opt:v("tropt")};
+}
+function trReset(){
+ trStop();TR.cfg=trCfg();TR.ds=trData(TR.cfg.ds);trInit(TR.cfg);trDraw();trMsg(t("Naya model taiyaar. Train dabao.","Fresh model ready. Press Train."));
+}
+function trGo(){
+ if(TR.run)return;
+ var cfg=trCfg();
+ if(!TR.P||TR.ep===0||TR.ep>=TR.cfg.ep||cfg.ds!==TR.cfg.ds||cfg.h!==TR.cfg.h||cfg.act!==TR.cfg.act||cfg.opt!==TR.cfg.opt){TR.cfg=cfg;TR.ds=trData(cfg.ds);trInit(cfg)}
+ else{TR.cfg=cfg}
+ TR.run=true;document.getElementById("trgo").disabled=true;document.getElementById("trstop").disabled=false;
+ trMsg(t("Train ho raha hai…","Training…"));TR.raf=requestAnimationFrame(trLoop);
+}
+function clParse(s){return s.split(/[\s,;]+/).filter(function(x){return x!==""}).map(Number)}
+function clCalc(){
+ var out=document.getElementById("clout");if(!out)return;
+ var yt=clParse(document.getElementById("clyt").value),yp=clParse(document.getElementById("clyp").value),ty=document.getElementById("clty").value,bad=function(m){out.innerHTML="<em>"+m+"</em>"};
+ if(!yt.length||yt.length!==yp.length)return bad(t("y true aur y pred me barabar numbers hone chahiye (comma se alag karo).","y true and y pred need the same count of numbers (comma-separated)."));
+ if(yt.concat(yp).some(function(v){return !isFinite(v)}))return bad(t("Sirf numbers likho.","Please enter numbers only."));
+ var n=yt.length,i,terms=[],sum=0,f="";
+ if(ty==="bce"){if(yp.some(function(v){return v<=0||v>=1})||yt.some(function(v){return v!==0&&v!==1}))return bad(t("BCE ke liye y true 0/1 aur y pred 0 se 1 ke beech (0 aur 1 ko chhodkar) hona chahiye.","For BCE, y true must be 0/1 and y pred strictly between 0 and 1."))}
+ for(i=0;i<n;i++){var a=yt[i],b=yp[i],v=ty==="mse"?(a-b)*(a-b):ty==="mae"?Math.abs(a-b):-(a*Math.log(b)+(1-a)*Math.log(1-b));terms.push(v);sum+=v}
+ f=ty==="mse"?"MSE = (1/n) Σ (y − ŷ)²":ty==="mae"?"MAE = (1/n) Σ |y − ŷ|":"BCE = −(1/n) Σ [y·ln ŷ + (1−y)·ln(1−ŷ)]";
+ out.innerHTML=f+"<br>"+terms.map(function(v,i2){return "#"+(i2+1)+": "+v.toFixed(4)}).join(" &nbsp;·&nbsp; ")+"<br>Σ = "+sum.toFixed(4)+" &nbsp;/&nbsp; n = "+n+" &nbsp;⇒&nbsp; <b>loss = "+(sum/n).toFixed(4)+"</b>";
+}
+function initTrainer(){
+ TR.run=false;if(TR.raf){cancelAnimationFrame(TR.raf);TR.raf=0}
+ var go=document.getElementById("trgo");if(!go)return;
+ go.onclick=trGo;document.getElementById("trstop").onclick=function(){trStop();trMsg(t("Roka gaya.","Stopped."))};document.getElementById("trrst").onclick=trReset;
+ ["trds","tract","tropt","trh"].forEach(function(id){document.getElementById(id).onchange=trReset});
+ ["clyt","clyp"].forEach(function(id){document.getElementById(id).oninput=clCalc});document.getElementById("clty").onchange=clCalc;
+ TR.P=null;trReset();clCalc();
+}
+
 // ---------- render + router
 var CONTENT={}, app=document.getElementById("app"), nav=document.getElementById("navlinks");
 var CURRENT="home";
@@ -1108,6 +1249,7 @@ function renderPages(){
  initVideo();
  initPodcast();
  initLive();
+ initTrainer();
 }
 function go(id){if(!CONTENT[id])id="home";CURRENT=id;
  document.querySelectorAll(".page").forEach(function(p){p.classList.toggle("on",p.id=="pg-"+id)});
@@ -1155,48 +1297,6 @@ discoverPlaylist();
 loadAudioList();
 loadVideoList();
 loadPodcastList();
-
-// ---------- site-wide like + push notifications ----------
-var SITE_KEY="site";
-function paintSite(){
- var b=document.getElementById("sitelike");if(!b)return;
- var c=engageCache[SITE_KEY]||{},l=localStorage.getItem("brahma_liked_site")==="1";
- b.querySelector("b").textContent=fmtNum(c.likes);b.classList.toggle("on",l);b.setAttribute("aria-pressed",l);
-}
-function initDock(){
- var d=document.createElement("div");d.id="fdock";
- d.innerHTML='<button id="pushbtn" type="button" aria-label="Notifications chalu karein" title="Notifications chalu karein">🔔 <span>Notify me</span></button>'
-  +'<button id="sitelike" type="button" aria-pressed="false" aria-label="Project BRAHMA ko like karein" title="Like Project BRAHMA">'+HEART+'<b>?</b></button>';
- document.body.appendChild(d);
- var pb=document.getElementById("pushbtn");
- if(!("Notification" in window)||Notification.permission!=="default")pb.hidden=true;
- if(!engageCache[SITE_KEY])engageCache[SITE_KEY]={};
- document.getElementById("sitelike").onclick=function(){toggleLike(SITE_KEY)};
- caGet(SITE_KEY,"likes",function(v){engageCache[SITE_KEY].likes=v;paintSite()});
- paintSite();
-}
-// Push: OneSignal dashboard se App ID yahan paste karo (REST API key kabhi yahan mat daalna)
-var OS_APP_ID="f394663e-f434-4038-b271-8b4d007a38ee";
-function initPush(){
- if(!("serviceWorker" in navigator))return;
- if(!/^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(OS_APP_ID)){navigator.serviceWorker.register("sw.js").catch(function(){});return}
- var sc=document.createElement("script");sc.src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js";sc.defer=true;document.head.appendChild(sc);
- window.OneSignalDeferred=window.OneSignalDeferred||[];
- var pb0=document.getElementById("pushbtn");
- if(pb0)pb0.onclick=function(){window.OneSignalDeferred.push(function(O){O.Notifications.requestPermission()})};
- window.OneSignalDeferred.push(function(OneSignal){
-  OneSignal.init({appId:OS_APP_ID,serviceWorkerPath:"Indian-AI-Research-Lab/sw.js",serviceWorkerParam:{scope:"/Indian-AI-Research-Lab/"},notifyButton:{enable:false}}).then(function(){
-   var b=document.getElementById("pushbtn");if(!b)return;
-   function sync(){b.hidden=!!OneSignal.Notifications.permission||!("Notification" in window)||Notification.permission==="denied"}
-   sync();OneSignal.Notifications.addEventListener("permissionChange",sync);
-   b.onclick=function(){OneSignal.Notifications.requestPermission()};
-  }).catch(function(e){
-   console.error("OneSignal init failed:",e);
-   var b=document.getElementById("pushbtn");if(b){b.querySelector("span").textContent="Setup error";b.title=String(e&&e.message||e)}
-  });
- });
-}
-initDock();initPush();
 </script>
 </body>
 </html>
