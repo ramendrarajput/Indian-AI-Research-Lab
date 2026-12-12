@@ -1165,9 +1165,11 @@ function paintSite(){
 }
 function initDock(){
  var d=document.createElement("div");d.id="fdock";
- d.innerHTML='<button id="pushbtn" type="button" hidden aria-label="Notifications chalu karein" title="Notifications chalu karein">🔔 <span>Notify me</span></button>'
+ d.innerHTML='<button id="pushbtn" type="button" aria-label="Notifications chalu karein" title="Notifications chalu karein">🔔 <span>Notify me</span></button>'
   +'<button id="sitelike" type="button" aria-pressed="false" aria-label="Project BRAHMA ko like karein" title="Like Project BRAHMA">'+HEART+'<b>?</b></button>';
  document.body.appendChild(d);
+ var pb=document.getElementById("pushbtn");
+ if(!("Notification" in window)||Notification.permission!=="default")pb.hidden=true;
  if(!engageCache[SITE_KEY])engageCache[SITE_KEY]={};
  document.getElementById("sitelike").onclick=function(){toggleLike(SITE_KEY)};
  caGet(SITE_KEY,"likes",function(v){engageCache[SITE_KEY].likes=v;paintSite()});
@@ -1180,12 +1182,17 @@ function initPush(){
  if(!/^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(OS_APP_ID)){navigator.serviceWorker.register("sw.js").catch(function(){});return}
  var sc=document.createElement("script");sc.src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js";sc.defer=true;document.head.appendChild(sc);
  window.OneSignalDeferred=window.OneSignalDeferred||[];
+ var pb0=document.getElementById("pushbtn");
+ if(pb0)pb0.onclick=function(){window.OneSignalDeferred.push(function(O){O.Notifications.requestPermission()})};
  window.OneSignalDeferred.push(function(OneSignal){
   OneSignal.init({appId:OS_APP_ID,serviceWorkerPath:"Indian-AI-Research-Lab/sw.js",serviceWorkerParam:{scope:"/Indian-AI-Research-Lab/"},notifyButton:{enable:false}}).then(function(){
    var b=document.getElementById("pushbtn");if(!b)return;
    function sync(){b.hidden=!!OneSignal.Notifications.permission||!("Notification" in window)||Notification.permission==="denied"}
    sync();OneSignal.Notifications.addEventListener("permissionChange",sync);
    b.onclick=function(){OneSignal.Notifications.requestPermission()};
+  }).catch(function(e){
+   console.error("OneSignal init failed:",e);
+   var b=document.getElementById("pushbtn");if(b){b.querySelector("span").textContent="Setup error";b.title=String(e&&e.message||e)}
   });
  });
 }
