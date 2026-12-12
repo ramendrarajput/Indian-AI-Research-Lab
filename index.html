@@ -43,6 +43,18 @@ nav a.ext{color:var(--mute);text-decoration:none;flex:none}
 .ph{padding:52px 0 26px}.ph code{font:500 16px "Spline Sans Mono",monospace;color:var(--teal)}
 .ph h1{font-size:clamp(38px,7vw,68px);color:var(--gold)}
 .ph p{color:var(--mute);max-width:60ch;margin-top:12px}
+/* ---- LIVE INTELLIGENCE (canvas animations) ---- */
+#bgfx{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;opacity:.5}
+.live{background:#070a22;border:1px solid #f5b21a40;border-radius:16px;padding:12px;color:#cfd6ff;margin-top:6px;box-shadow:0 10px 40px #0003}
+.lv-grid{display:grid;grid-template-columns:1.35fr 1fr;gap:12px}
+.lv-col{display:grid;gap:12px;grid-template-rows:auto auto}
+.lv-c{background:#0a0f2e;border:1px solid #39c5b438;border-radius:10px;overflow:hidden;min-width:0}
+.lv-t{display:flex;justify-content:space-between;gap:8px;font:500 11px/1 "Spline Sans Mono",monospace;letter-spacing:.08em;color:#39c5b4;padding:10px 12px 0;text-transform:uppercase}
+.lv-t i{font-style:normal;color:#f5b21a}
+.lv-c canvas{display:block;width:100%}
+#lvnn{aspect-ratio:4/3.1}#lvtr{aspect-ratio:16/9}#lvcode{aspect-ratio:16/10}
+.lv-foot{font:500 11px "Spline Sans Mono",monospace;color:#8f97c8;margin:10px 4px 0;letter-spacing:.04em}
+@media(max-width:760px){.lv-grid{grid-template-columns:1fr}}
 section.blk{padding:38px 0;border-top:1px solid var(--line)}
 .page>.hero+.blk,.page>.wrap+.blk{border-top:0}
 h2{font-size:clamp(24px,4vw,34px);margin-bottom:8px}.lead{color:var(--mute);max-width:62ch;margin-bottom:22px}
@@ -376,6 +388,7 @@ engageBar("home")+
 '<svg class="mandala" viewBox="0 0 400 400" role="img" aria-label="BRAHMA cognitive cycle" id="m"><circle class="ring" cx="200" cy="200" r="150"/><circle class="ring" cx="200" cy="200" r="100" stroke-dasharray="3 6"/><text x="200" y="208" text-anchor="middle" style="font:34px \'Tiro Devanagari Hindi\',serif;fill:var(--gold)">ॐ</text></svg>'+
 '</div></header><div class="wrap"><div class="stage" id="stage" aria-live="polite"></div>'+
 '<div class="g" style="margin-top:22px">'+stats.map(function(s){return '<div class="c stat"><h3>'+s[0]+'</h3><p>'+s[1]+'</p></div>'}).join("")+'</div></div>'+
+liveBlk()+
 demoBlk()+
 audioBlk()+
 videoBlk()+
@@ -967,6 +980,103 @@ function loadPodcastList(){
   .catch(function(){pState="error";pPaint()});
 }
 
+// ---------- LIVE INTELLIGENCE (neural network + ML training + running code, canvas) ----------
+function liveBlk(){
+return '<section class="blk" id="live"><div class="wrap"><h2>🧠 Live Intelligence</h2><p class="lead">'+t("Ye BRAHMA ke andar ki jhalak hai — neural network me signal behta hua, model training me loss ghat-ta hua, aur cognitive core ka code chalta hua. (Illustrative visualisation; asli source repo me hai.)","A glimpse inside BRAHMA — signals flowing through a neural network, loss falling during training, and the cognitive core's code running. (Illustrative visualisation; the real source lives in the repo.)")+'</p>'
++'<div class="live" role="img" aria-label="'+t("Neural network, ML training aur chalte code ki animation","Animation of a neural network, ML training and running code")+'"><div class="lv-grid">'
++'<div class="lv-c"><div class="lv-t"><span>Neural network</span><i id="lvnnS">forward pass</i></div><canvas id="lvnn"></canvas></div>'
++'<div class="lv-col"><div class="lv-c"><div class="lv-t"><span>ML / DL training</span><i id="lvtrS">epoch 000</i></div><canvas id="lvtr"></canvas></div>'
++'<div class="lv-c"><div class="lv-t"><span>brahma_core.py</span><i>running</i></div><canvas id="lvcode"></canvas></div></div>'
++'</div><p class="lv-foot">PROJECT BRAHMA · INDIAN AI RESEARCH LAB · RAG · ML · DL · SECURITY</p></div></div></section>';
+}
+var LIVE={raf:0,run:false,vis:false,t0:0,reduce:false,cv:{},bg:null,ps:[],io:null};
+function lvFit(c){
+ var d=Math.min(2,window.devicePixelRatio||1),r=c.getBoundingClientRect(),w=Math.max(10,Math.round(r.width)),h=Math.max(10,Math.round(r.height));
+ if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=Math.round(w*d);c.height=Math.round(h*d)}
+ var x=c.getContext("2d");x.setTransform(c.width/w,0,0,c.height/h,0,0);return {x:x,w:w,h:h};
+}
+var LV_NN=[4,7,8,7,3],LV_NAMES=["INPUT","EMBED","ATTN","DECODE","OUTPUT"];
+function lvDrawNN(t){
+ var f=lvFit(LIVE.cv.nn),x=f.x,W=f.w,H=f.h;x.clearRect(0,0,W,H);
+ var pts=[],i,j,k,px=34,py=44;
+ for(i=0;i<5;i++){var n=LV_NN[i],col=[];for(j=0;j<n;j++)col.push([px+(W-2*px)*i/4,py+(H-py-34)*(n>1?j/(n-1):.5)]);pts.push(col)}
+ var ph=(t*0.55)%1*5.2;
+ for(i=0;i<4;i++){var w=Math.max(0,1-Math.abs(ph-i-.5)*.9);
+  for(j=0;j<pts[i].length;j++)for(k=0;k<pts[i+1].length;k++){var a=pts[i][j],b=pts[i+1][k];
+   x.strokeStyle="rgba(57,197,180,"+(0.07+0.3*w*(0.5+0.5*Math.sin(t*2+j*1.3+k*.7)))+")";x.lineWidth=1;x.beginPath();x.moveTo(a[0],a[1]);x.lineTo(b[0],b[1]);x.stroke()}}
+ for(i=0;i<5;i++){var act=Math.max(0,1-Math.abs(ph-i)*1.1);
+  for(j=0;j<pts[i].length;j++){var q=pts[i][j],a2=act*(0.5+0.5*Math.sin(t*3+j*1.7+i)),r=5+4*a2;
+   x.beginPath();x.arc(q[0],q[1],r,0,6.283);x.fillStyle=(i===0||i===4)?"rgba(245,178,26,"+(0.5+0.5*a2)+")":"rgba(57,197,180,"+(0.35+0.65*a2)+")";
+   x.shadowColor=(i===0||i===4)?"#f5b21a":"#39c5b4";x.shadowBlur=4+14*a2;x.fill();x.shadowBlur=0}
+  x.fillStyle="#8f97c8";x.font="500 10px 'Spline Sans Mono',monospace";x.textAlign="center";x.fillText(LV_NAMES[i],pts[i][0][0],H-12)}
+ var s=LIVE.nnS||(LIVE.nnS=document.getElementById("lvnnS"));if(s)s.textContent="loss "+(2.2*Math.exp(-((t*0.12)%1)*3)+0.06).toFixed(3);
+}
+function lvDrawTrain(t){
+ var f=lvFit(LIVE.cv.tr),x=f.x,W=f.w,H=f.h;x.clearRect(0,0,W,H);
+ var L=34,R=W-14,T=16,B=H-20,N=140,cyc=14,u=(t%cyc)/cyc,n=Math.max(2,Math.floor(N*Math.min(1,u*1.25)));
+ x.strokeStyle="rgba(143,151,200,.18)";x.lineWidth=1;
+ for(var g=0;g<=4;g++){var yy=T+(B-T)*g/4;x.beginPath();x.moveTo(L,yy);x.lineTo(R,yy);x.stroke()}
+ function ln(fn,col,wd){x.beginPath();for(var k=0;k<n;k++){var X=L+(R-L)*k/N,Y=fn(k);k?x.lineTo(X,Y):x.moveTo(X,Y)}x.strokeStyle=col;x.lineWidth=wd;x.shadowColor=col;x.shadowBlur=8;x.stroke();x.shadowBlur=0}
+ var ss=Math.floor(t/cyc);
+ function loss(k){return .06+.94*Math.exp(-k/38)+.035*Math.sin(k*.9+ss)*Math.exp(-k/90)}
+ function acc(k){return .12+.84*(1-Math.exp(-k/42))-.02*Math.sin(k*.8+ss)}
+ ln(function(k){return B-(B-T)*Math.min(1,loss(k))},"#f5b21a",2);
+ ln(function(k){return B-(B-T)*acc(k)},"#39c5b4",2);
+ x.font="500 10px 'Spline Sans Mono',monospace";x.textAlign="left";x.fillStyle="#f5b21a";x.fillText("loss "+loss(n-1).toFixed(3),L+4,T+10);x.fillStyle="#39c5b4";x.fillText("acc "+(acc(n-1)*100).toFixed(1)+"%",L+110,T+10);
+ x.fillStyle="#8f97c8";x.textAlign="right";x.fillText("GPU "+(62+Math.round(30*Math.sin(t*1.7)*Math.sin(t*.6)+8))+"%",R,T+10);
+ var bw=(R-L)/32;for(var q=0;q<32;q++){var hh=3+10*(0.5+0.5*Math.sin(t*3+q*.8))*(0.5+0.5*Math.sin(t*.9+q*.2));x.fillStyle="rgba(245,178,26,.35)";x.fillRect(L+q*bw,H-6-hh,bw-2,hh)}
+ var s=LIVE.trS||(LIVE.trS=document.getElementById("lvtrS"));if(s)s.textContent="epoch "+("00"+Math.floor(n/1.4)).slice(-3);
+}
+var LV_CODE=[
+ ["# brahma_core.py","class Brahma:","    def ask(self, q):","        ctx = self.memory.retrieve(q)   # RAG","        llm = self.router.pick()","        reply = llm.answer(q, ctx)","        assert reply.speaks_as('BRAHMA')","        audit.log(q, reply, ctx.refs)","        return reply.with_reference()"],
+ ["def retrieve(q, k=5):","    v = embed(q)","    hits = []","    for col in (identity, external, convo):","        hits += col.query(v, k)","    hits.sort(key=lambda h: h.dist)","    return rerank(hits)[:k]"],
+ ["for epoch in range(E):","    for xb, yb in loader:","        loss = F.cross_entropy(model(xb), yb)","        loss.backward()","        clip_grad_norm_(model.parameters(), 1.0)","        opt.step(); opt.zero_grad()","    if evaluate(model) > best:","        save(model)"],
+ ["def gate(action):","    cap = mint_capability(identity, lease)","    if not policy.allow(cap, action):","        return deny('fail-closed')","    if risk(action) == 'high':","        require_human_approval(action)","    audit.append(action)","    return execute(action)"]];
+var LV_LOG=["RAG    top-k=5 hit","MODEL  load ok","ROUTE  cloud > local fallback","AUTHZ  ALLOW","EVAL   pass 0.97","AUDIT  appended","TRAIN  step ok","AGENT  plan ready"];
+function lvColor(w){return /^(def|class|for|if|return|import|assert|in|and|not|with|while)$/.test(w)?"#f5b21a":/^['"]/.test(w)?"#39c5b4":/^#/.test(w)?"#6f77a8":/^[0-9.]+$/.test(w)?"#ff8bd1":"#cfd6ff"}
+function lvDrawCode(t){
+ var f=lvFit(LIVE.cv.code),x=f.x,W=f.w,H=f.h;x.clearRect(0,0,W,H);
+ var fs=Math.max(10,Math.min(13,W/34)),lh=fs*1.5;x.font="500 "+fs+"px 'Spline Sans Mono',monospace";x.textBaseline="top";x.textAlign="left";
+ var blk=LV_CODE[Math.floor(t/9)%LV_CODE.length],tt=t%9,chars=Math.floor(tt*34),shown=0,y=14,i;
+ for(i=0;i<blk.length;i++){var line=blk[i],take=Math.max(0,Math.min(line.length,chars-shown));shown+=line.length+1;if(take<=0&&i>0&&chars-shown+line.length+1<=0)break;
+  x.fillStyle="#4a5188";x.fillText(("0"+(i+1)).slice(-2),10,y);var cx=34,words=line.slice(0,take).split(/(\s+|[()\[\],.:=]+)/);
+  for(var wI=0;wI<words.length;wI++){var wd=words[wI];if(!wd)continue;x.fillStyle=lvColor(wd);x.fillText(wd,cx,y);cx+=x.measureText(wd).width}
+  if(take<line.length&&take>0&&Math.floor(t*3)%2){x.fillStyle="#39c5b4";x.fillRect(cx+1,y,fs*.6,fs*1.1)}
+  y+=lh}
+ var ly=H-lh*3-8;x.fillStyle="rgba(57,197,180,.22)";x.fillRect(8,ly-6,W-16,1);
+ for(i=0;i<3;i++){var li=(Math.floor(t*1.3)+i)%LV_LOG.length;x.fillStyle=i===2?"#8ef0c4":"#6f77a8";x.fillText("["+("000"+(Math.floor(t*1.3)+i+1)).slice(-4)+"] "+LV_LOG[li],10,ly+i*lh)}
+}
+function lvBg(t){
+ var c=LIVE.bg;if(!c)return;var d=Math.min(1.5,window.devicePixelRatio||1),W=innerWidth,H=innerHeight;
+ if(c.width!==Math.round(W*d)||c.height!==Math.round(H*d)){c.width=Math.round(W*d);c.height=Math.round(H*d);LIVE.ps=[]}
+ var x=c.getContext("2d");x.setTransform(c.width/W,0,0,c.height/H,0,0);x.clearRect(0,0,W,H);
+ var N=W<700?26:48,ps=LIVE.ps,i,j;
+ if(!ps.length)for(i=0;i<N;i++)ps.push([Math.random()*W,Math.random()*H,(Math.random()-.5)*.25,(Math.random()-.5)*.25]);
+ var cs=getComputedStyle(document.documentElement),gold=cs.getPropertyValue("--gold").trim()||"#f5b21a",teal=cs.getPropertyValue("--teal").trim()||"#39c5b4";
+ for(i=0;i<N;i++){var p=ps[i];p[0]+=p[2];p[1]+=p[3];if(p[0]<0||p[0]>W)p[2]*=-1;if(p[1]<0||p[1]>H)p[3]*=-1}
+ x.lineWidth=1;x.strokeStyle=teal;
+ for(i=0;i<N;i++)for(j=i+1;j<N;j++){var dx=ps[i][0]-ps[j][0],dy=ps[i][1]-ps[j][1],dd=dx*dx+dy*dy;if(dd<19600){x.globalAlpha=.22*(1-dd/19600);x.beginPath();x.moveTo(ps[i][0],ps[i][1]);x.lineTo(ps[j][0],ps[j][1]);x.stroke()}}
+ x.globalAlpha=.5;x.fillStyle=gold;for(i=0;i<N;i++){x.beginPath();x.arc(ps[i][0],ps[i][1],1.8,0,6.283);x.fill()}x.globalAlpha=1;
+}
+function lvFrame(ms){
+ LIVE.raf=0;if(!LIVE.run)return;var t=(ms-LIVE.t0)/1000;
+ if(LIVE.vis&&LIVE.cv.nn){lvDrawNN(t);lvDrawTrain(t);lvDrawCode(t)}
+ lvBg(t);LIVE.raf=requestAnimationFrame(lvFrame);
+}
+function lvStart(){if(LIVE.run||document.hidden)return;LIVE.run=true;LIVE.raf=requestAnimationFrame(function(ms){LIVE.t0=ms-(LIVE.tt||0)*1000;lvFrame(ms)})}
+function lvStop(){LIVE.run=false;if(LIVE.raf){cancelAnimationFrame(LIVE.raf);LIVE.raf=0}}
+function initLive(){
+ LIVE.reduce=!!(window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches);
+ LIVE.cv={nn:document.getElementById("lvnn"),tr:document.getElementById("lvtr"),code:document.getElementById("lvcode")};LIVE.nnS=LIVE.trS=null;
+ if(!LIVE.bg){var b=document.createElement("canvas");b.id="bgfx";b.setAttribute("aria-hidden","true");document.body.insertBefore(b,document.body.firstChild);LIVE.bg=b;
+  document.addEventListener("visibilitychange",function(){if(document.hidden)lvStop();else if(!LIVE.reduce)lvStart()})}
+ if(LIVE.io){LIVE.io.disconnect();LIVE.io=null}
+ LIVE.vis=false;
+ if(LIVE.cv.nn&&"IntersectionObserver" in window){LIVE.io=new IntersectionObserver(function(en){LIVE.vis=en[0].isIntersecting});LIVE.io.observe(document.getElementById("live"))}else if(LIVE.cv.nn){LIVE.vis=true}
+ if(LIVE.reduce){LIVE.vis=true;lvStop();if(LIVE.cv.nn){lvDrawNN(3);lvDrawTrain(10);lvDrawCode(4)}return}
+ lvStart();
+}
+
 // ---------- render + router
 var CONTENT={}, app=document.getElementById("app"), nav=document.getElementById("navlinks");
 var CURRENT="home";
@@ -988,6 +1098,7 @@ function renderPages(){
  initAudio();
  initVideo();
  initPodcast();
+ initLive();
 }
 function go(id){if(!CONTENT[id])id="home";CURRENT=id;
  document.querySelectorAll(".page").forEach(function(p){p.classList.toggle("on",p.id=="pg-"+id)});
