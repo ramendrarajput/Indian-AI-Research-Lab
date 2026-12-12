@@ -1,0 +1,19 @@
+name: Notify on site update
+on:
+  push:
+    branches: [main]
+jobs:
+  notify:
+    # sirf wahi commits jinke message mein [notify] likha ho
+    if: contains(github.event.head_commit.message, '[notify]')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send push notification
+        env:
+          APP_ID: ${{ secrets.ONESIGNAL_APP_ID }}
+          API_KEY: ${{ secrets.ONESIGNAL_REST_API_KEY }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          msg=$(printf '%s' "$COMMIT_MSG" | head -n1 | sed 's/\[notify\]//Ig; s/^ *//; s/ *$//')
+          payload=$(jq -n --arg app "$APP_ID" --arg m "$msg" '{app_id:$app,included_segments:["Subscribed Users"],headings:{en:"Project BRAHMA"},contents:{en:("Site update: "+$m)},url:"https://ramendrarajput.github.io/Indian-AI-Research-Lab/"}')
+          curl -sf -X POST https://api.onesignal.com/notifications -H "Content-Type: application/json" -H "Authorization: Key $API_KEY" -d "$payload"

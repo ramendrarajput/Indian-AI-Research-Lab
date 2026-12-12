@@ -8,6 +8,8 @@
 <meta name="description" content="Project BRAHMA — Indian AI Research Lab. Ek open-source Universal Intelligence Architecture (RAG, ChromaDB, Gemini + Ollama), Gadarwara, Madhya Pradesh se bana raha hai Ramendra Singh Rajput.">
 <link rel="canonical" href="https://ramendrarajput.github.io/Indian-AI-Research-Lab/">
 <meta name="theme-color" content="#0e1233">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Project BRAHMA — Indian AI Research Lab">
 <meta property="og:description" content="Ek chatbot nahi, ek Universal Intelligence Architecture. Open source, India se.">
@@ -197,6 +199,12 @@ footer{padding:34px 0;border-top:1px solid var(--line);color:var(--mute);font-si
 .vp .ap-ctl{margin-top:-4px}
 @media(max-width:760px){.adoc{grid-template-columns:1fr}.ap-list{max-height:380px}.ap{padding:20px}}
 @media(prefers-reduced-motion:reduce){.ap.playing .ap-art::before,.ap.playing .ap-art::after,.eq u{animation:none}.ap-b,.ap-t{transition:none}.ap-list{scroll-behavior:auto}}
+#fdock{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));z-index:60;display:flex;flex-direction:column;align-items:flex-end;gap:10px}
+#fdock button{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:0 15px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:600 14px inherit;cursor:pointer;box-shadow:0 6px 20px #0006;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+#fdock button[hidden]{display:none}
+#fdock svg{width:20px;height:20px}
+#sitelike svg{fill:none;stroke:var(--gold);stroke-width:2}#sitelike.on svg{fill:var(--gold)}
+@media print{#fdock{display:none}}
 </style>
 </head>
 <body>
@@ -309,6 +317,7 @@ function commentBlk(pageId,title){
   +'</div></section>';
 }
 function paintEngage(pageId){
+ if(pageId==="site")return paintSite();
  var root=document.querySelector('.page.on [data-engage="'+pageId+'"]');
  if(!root)return;
  var c=engageCache[pageId]||{};
@@ -1146,6 +1155,41 @@ discoverPlaylist();
 loadAudioList();
 loadVideoList();
 loadPodcastList();
+
+// ---------- site-wide like + push notifications ----------
+var SITE_KEY="site";
+function paintSite(){
+ var b=document.getElementById("sitelike");if(!b)return;
+ var c=engageCache[SITE_KEY]||{},l=localStorage.getItem("brahma_liked_site")==="1";
+ b.querySelector("b").textContent=fmtNum(c.likes);b.classList.toggle("on",l);b.setAttribute("aria-pressed",l);
+}
+function initDock(){
+ var d=document.createElement("div");d.id="fdock";
+ d.innerHTML='<button id="pushbtn" type="button" hidden aria-label="Notifications chalu karein" title="Notifications chalu karein">🔔 <span>Notify me</span></button>'
+  +'<button id="sitelike" type="button" aria-pressed="false" aria-label="Project BRAHMA ko like karein" title="Like Project BRAHMA">'+HEART+'<b>?</b></button>';
+ document.body.appendChild(d);
+ if(!engageCache[SITE_KEY])engageCache[SITE_KEY]={};
+ document.getElementById("sitelike").onclick=function(){toggleLike(SITE_KEY)};
+ caGet(SITE_KEY,"likes",function(v){engageCache[SITE_KEY].likes=v;paintSite()});
+ paintSite();
+}
+// Push: OneSignal dashboard se App ID yahan paste karo (REST API key kabhi yahan mat daalna)
+var OS_APP_ID="f394663e-f434-4038-b271-8b4d007a38ee";
+function initPush(){
+ if(!("serviceWorker" in navigator))return;
+ if(!/^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(OS_APP_ID)){navigator.serviceWorker.register("sw.js").catch(function(){});return}
+ var sc=document.createElement("script");sc.src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js";sc.defer=true;document.head.appendChild(sc);
+ window.OneSignalDeferred=window.OneSignalDeferred||[];
+ window.OneSignalDeferred.push(function(OneSignal){
+  OneSignal.init({appId:OS_APP_ID,serviceWorkerPath:"Indian-AI-Research-Lab/sw.js",serviceWorkerParam:{scope:"/Indian-AI-Research-Lab/"},notifyButton:{enable:false}}).then(function(){
+   var b=document.getElementById("pushbtn");if(!b)return;
+   function sync(){b.hidden=!!OneSignal.Notifications.permission||!("Notification" in window)||Notification.permission==="denied"}
+   sync();OneSignal.Notifications.addEventListener("permissionChange",sync);
+   b.onclick=function(){OneSignal.Notifications.requestPermission()};
+  });
+ });
+}
+initDock();initPush();
 </script>
 </body>
 </html>
