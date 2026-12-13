@@ -1,4 +1,5 @@
 """Tests for the independent recovery witness service core."""
+import ast
 import base64
 import json
 import os
@@ -13,6 +14,76 @@ import unittest
 from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import IndependentWitnessService, RecoveryIPCAuthenticator
+
+
+class RecoveryBypassRepositoryAuditTests(unittest.TestCase):
+    """Static guard against accidental production call-site bypasses.
+
+    This is a repository hygiene/CI guard, not an OS isolation boundary.
+    """
+    def test_production_modules_do_not_call_or_retain_recovery_executor(self):
+        root = Path(__file__).resolve().parents[3]
+        service_path = root / "ENGINEERING/CORE/IMPLEMENTATION/independent_witness_service.py"
+        violations = []
+        for source_path in (root / "ENGINEERING").rglob("*.py"):
+            if source_path.name.startswith("test_") or source_path == service_path:
+                continue
+            try:
+                tree = ast.parse(source_path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, SyntaxError) as error:
+                violations.append((str(source_path.relative_to(root)), f"unparseable: {error}"))
+                continue
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Attribute) and node.attr in {
+                    "execute_protected_recovery", "_restore_executor",
+                }:
+                    violations.append((str(source_path.relative_to(root)), node.attr))
+                elif isinstance(node, ast.Name) and node.id in {
+                    "restore_executor", "_restore_executor",
+                }:
+                    violations.append((str(source_path.relative_to(root)), node.id))
+                elif isinstance(node, ast.keyword) and node.arg in {
+                    "restore_executor", "executor",
+                }:
+                    # Only flag the privileged restore-specific keyword.
+                    if node.arg == "restore_executor":
+                        violations.append((str(source_path.relative_to(root)), node.arg))
+        self.assertEqual(violations, [], "Recovery executor bypass candidates found")
+
+    def test_recovery_orchestration_call_is_confined_to_typed_facade(self):
+        root = Path(__file__).resolve().parents[3]
+        service_path = root / "ENGINEERING/CORE/IMPLEMENTATION/independent_witness_service.py"
+        tree = ast.parse(service_path.read_text(encoding="utf-8"))
+        approved_calls = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                if node.func.attr == "execute_protected_recovery":
+                    approved_calls.append(node)
+        self.assertEqual(len(approved_calls), 1)
+        call = approved_calls[0]
+        enclosing = [
+            node for node in ast.walk(tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name == "execute"
+            and node.lineno <= call.lineno <= node.end_lineno
+        ]
+        self.assertTrue(enclosing, "Protected recovery must be delegated by a typed facade method")
+
+    def test_public_runtime_module_has_no_recovery_executor_dependency(self):
+        root = Path(__file__).resolve().parents[3]
+        runtime_path = root / "ENGINEERING/RUNTIME/runtime.py"
+        source = runtime_path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        forbidden = {"ProtectedRecoveryFacade", "execute_protected_recovery",
+                     "restore_executor", "_restore_executor"}
+        found = sorted({
+            node.id for node in ast.walk(tree)
+            if isinstance(node, ast.Name) and node.id in forbidden
+        } | {
+            node.attr for node in ast.walk(tree)
+            if isinstance(node, ast.Attribute) and node.attr in forbidden
+        })
+        self.assertEqual(found, [], "Public Runtime must not hold privileged recovery capability")
 
 
 class RecoveryIPCAuthenticatorTests(unittest.TestCase):
