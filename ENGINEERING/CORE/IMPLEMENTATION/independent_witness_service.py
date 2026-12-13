@@ -512,8 +512,9 @@ class IndependentWitnessService:
     ) -> dict:
         """Verify all recovery gates, persist start, execute once, and persist result.
 
-        External checkpoint and TSA verifiers are injected trusted adapters. Each
-        must return exactly True; missing or ambiguous verifier results fail closed.
+        External checkpoint and TSA verifiers must return exactly True. The joint
+        security verifier must return a mapping with status exactly READY. Missing,
+        ambiguous, or non-ready results fail closed before execution is persisted.
         An executor exception quarantines the started operation for reconciliation.
         """
         for name, callback in (
