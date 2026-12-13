@@ -507,7 +507,8 @@ class IndependentWitnessService:
     def execute_protected_recovery(
         self, *, authorization_id: str, bundle: dict, idempotency_key: str,
         now: int, attestation: dict, witness_key_registry,
-        external_checkpoint_verifier, tsa_freshness_verifier, executor,
+        external_checkpoint_verifier, tsa_freshness_verifier,
+        joint_security_reconciliation_verifier, executor,
     ) -> dict:
         """Verify all recovery gates, persist start, execute once, and persist result.
 
@@ -518,6 +519,7 @@ class IndependentWitnessService:
         for name, callback in (
             ("external_checkpoint_verifier", external_checkpoint_verifier),
             ("tsa_freshness_verifier", tsa_freshness_verifier),
+            ("joint_security_reconciliation_verifier", joint_security_reconciliation_verifier),
             ("executor", executor),
         ):
             if not callable(callback):
@@ -544,6 +546,12 @@ class IndependentWitnessService:
             raise PermissionError("External recovery checkpoint verification failed.")
         if tsa_freshness_verifier(bundle, attestation, now) is not True:
             raise PermissionError("TSA freshness verification failed.")
+        readiness = joint_security_reconciliation_verifier(bundle, attestation, now)
+        if not isinstance(readiness, dict) or readiness.get("status") != "READY":
+            status = readiness.get("status") if isinstance(readiness, dict) else "INVALID"
+            raise PermissionError(
+                f"Joint recovery security reconciliation is not READY (status={status})."
+            )
 
         started = self.begin_recovery_execution(
             authorization_id=authorization_id, bundle=bundle,
@@ -877,7 +885,6 @@ class IndependentWitnessService:
             "checkpoint_generated_at": checkpoint["generated_at"],
         }
 
-    @staticmethod
     def reconcile_recovery_security_state(
         self, *, ipc_checkpoint: dict | None,
         authorization_checkpoint: dict | None, key_registry,
@@ -1013,19 +1020,20 @@ class ProtectedRecoveryFacade:
     __slots__ = (
         "_witness_service", "_witness_key_registry",
         "_external_checkpoint_verifier", "_tsa_freshness_verifier",
-        "_restore_executor",
+        "_joint_security_reconciliation_verifier", "_restore_executor",
     )
 
     def __init__(
         self, *, witness_service, witness_key_registry,
         external_checkpoint_verifier, tsa_freshness_verifier,
-        restore_executor,
+        joint_security_reconciliation_verifier, restore_executor,
     ):
         required = {
             "witness_service": witness_service,
             "witness_key_registry": witness_key_registry,
             "external_checkpoint_verifier": external_checkpoint_verifier,
             "tsa_freshness_verifier": tsa_freshness_verifier,
+            "joint_security_reconciliation_verifier": joint_security_reconciliation_verifier,
             "restore_executor": restore_executor,
         }
         missing = [name for name, value in required.items() if value is None]
@@ -1035,6 +1043,8 @@ class ProtectedRecoveryFacade:
             raise TypeError("external_checkpoint_verifier must be callable.")
         if not callable(tsa_freshness_verifier):
             raise TypeError("tsa_freshness_verifier must be callable.")
+        if not callable(joint_security_reconciliation_verifier):
+            raise TypeError("joint_security_reconciliation_verifier must be callable.")
         if not callable(restore_executor):
             raise TypeError("restore_executor must be callable.")
         if not callable(getattr(witness_service, "execute_protected_recovery", None)):
@@ -1043,6 +1053,7 @@ class ProtectedRecoveryFacade:
         self._witness_key_registry = witness_key_registry
         self._external_checkpoint_verifier = external_checkpoint_verifier
         self._tsa_freshness_verifier = tsa_freshness_verifier
+        self._joint_security_reconciliation_verifier = joint_security_reconciliation_verifier
         self._restore_executor = restore_executor
 
     def execute(self, request: RecoveryExecutionRequest) -> dict:
@@ -1057,6 +1068,7 @@ class ProtectedRecoveryFacade:
             witness_key_registry=self._witness_key_registry,
             external_checkpoint_verifier=self._external_checkpoint_verifier,
             tsa_freshness_verifier=self._tsa_freshness_verifier,
+            joint_security_reconciliation_verifier=self._joint_security_reconciliation_verifier,
             executor=self._restore_executor,
         )
 
