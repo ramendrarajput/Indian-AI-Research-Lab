@@ -11,6 +11,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import IndependentWitnessService, RecoveryIPCAuthenticator
@@ -438,6 +439,64 @@ class UnixRecoveryIPCServerTests(unittest.TestCase):
                 allowed_uids={os.getuid()},
             )
         self.assertEqual(self.socket_path.read_text(), "do not replace")
+
+
+class RecoveryServiceDaemonTests(unittest.TestCase):
+    def test_factory_spec_requires_module_and_callable(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.recovery_service_daemon import load_handler_factory
+        for invalid in ("", "not-a-path", ":factory", "module:", "bad-name:factory"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                load_handler_factory(invalid)
+
+    def test_factory_spec_requires_resolvable_callable(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.recovery_service_daemon import load_handler_factory
+        with self.assertRaises(TypeError):
+            load_handler_factory("json:missing_recovery_factory")
+
+    def test_daemon_requires_explicit_socket_factory_and_peer_uid_configuration(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.recovery_service_daemon import create_server_from_environment
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "BRAHMA_RECOVERY_SOCKET"):
+                create_server_from_environment()
+
+    def test_daemon_builds_private_uid_restricted_socket_from_configuration(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.recovery_service_daemon import create_server_from_environment
+        class Handler:
+            def handle(self, envelope, *, now):
+                return {"status": "accepted"}
+        with tempfile.TemporaryDirectory() as temp:
+            socket_path = str(Path(temp) / "private" / "recovery.sock")
+            env = {
+                "BRAHMA_RECOVERY_SOCKET": socket_path,
+                "BRAHMA_RECOVERY_FACTORY": "trusted.factory:build_handler",
+                "BRAHMA_RECOVERY_ALLOWED_UIDS": f"{os.getuid()}",
+                "BRAHMA_RECOVERY_MAX_REQUEST_BYTES": "4096",
+                "BRAHMA_RECOVERY_CLIENT_TIMEOUT": "2.5",
+                "BRAHMA_RECOVERY_MAX_CLIENTS": "3",
+            }
+            with patch.dict(os.environ, env, clear=True):
+                server = create_server_from_environment(
+                    factory_loader=lambda spec: (lambda: Handler()),
+                )
+            try:
+                self.assertEqual(server._allowed_uids, frozenset({os.getuid()}))
+                self.assertEqual(server._max_request_bytes, 4096)
+                self.assertEqual(server._client_timeout_seconds, 2.5)
+                self.assertEqual(server._client_slots._initial_value, 3)
+                self.assertEqual(Path(socket_path).stat().st_mode & 0o777, 0o600)
+            finally:
+                server.server_close()
+
+    def test_daemon_rejects_invalid_peer_uid_configuration(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.recovery_service_daemon import create_server_from_environment
+        env = {
+            "BRAHMA_RECOVERY_SOCKET": "/tmp/not-created.sock",
+            "BRAHMA_RECOVERY_FACTORY": "trusted.factory:build_handler",
+            "BRAHMA_RECOVERY_ALLOWED_UIDS": "-1",
+        }
+        with patch.dict(os.environ, env, clear=True):
+            with self.assertRaisesRegex(ValueError, "non-negative"):
+                create_server_from_environment(factory_loader=lambda spec: lambda: object())
 
 
 class IndependentWitnessServiceTests(unittest.TestCase):
