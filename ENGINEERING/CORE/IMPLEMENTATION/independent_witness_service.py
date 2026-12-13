@@ -1435,7 +1435,8 @@ class UnixRecoveryIPCServer:
                  request_handler: ProtectedRecoveryIPCHandler,
                  allowed_uids: set[int], max_request_bytes: int = 1_048_576,
                  client_timeout_seconds: float = 5.0,
-                 max_concurrent_clients: int = 8):
+                 max_concurrent_clients: int = 8,
+                 socket_mode: int = 0o600):
         import os
         import socket
         import socketserver
@@ -1459,6 +1460,8 @@ class UnixRecoveryIPCServer:
                 or not isinstance(max_concurrent_clients, int)
                 or max_concurrent_clients < 1):
             raise ValueError("max_concurrent_clients must be a positive integer.")
+        if not isinstance(socket_mode, int) or isinstance(socket_mode, bool) or socket_mode not in (0o600, 0o660):
+            raise ValueError("socket_mode must be 0600 or 0660.")
         if not callable(getattr(request_handler, "handle", None)):
             raise TypeError("request_handler must support handle().")
         self.socket_path = str(socket_path)
@@ -1466,6 +1469,7 @@ class UnixRecoveryIPCServer:
         self._allowed_uids = frozenset(allowed_uids)
         self._max_request_bytes = max_request_bytes
         self._client_timeout_seconds = float(client_timeout_seconds)
+        self._socket_mode = socket_mode
         self._client_slots = threading.BoundedSemaphore(max_concurrent_clients)
         parent = os.path.dirname(os.path.abspath(self.socket_path))
         os.makedirs(parent, mode=0o700, exist_ok=True)
@@ -1530,7 +1534,7 @@ class UnixRecoveryIPCServer:
 
         self._server = _Server(self.socket_path, _Handler)
         try:
-            os.chmod(self.socket_path, 0o600)
+            os.chmod(self.socket_path, self._socket_mode)
             mode = os.lstat(self.socket_path).st_mode
             if not stat.S_ISSOCK(mode):
                 raise RuntimeError("Bound IPC path is not a Unix socket.")
