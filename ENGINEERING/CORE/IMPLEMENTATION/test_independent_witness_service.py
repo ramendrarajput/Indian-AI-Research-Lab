@@ -936,6 +936,24 @@ class IndependentWitnessServiceTests(unittest.TestCase):
                 key_registry=registry, now=110,
             )
 
+
+    def test_joint_security_reconciliation_requires_aligned_checkpoint_snapshot(self):
+        ipc, recovery, registry = self._reconciliation_checkpoints(generated_at=100)
+        recovery["generated_at"] = 140
+        payload = {key: recovery[key] for key in (
+            "schema_version", "checkpoint_type", "event_count", "head_hash",
+            "generated_at", "key_id", "key_version",
+        )}
+        recovery["signature"] = base64.b64encode(
+            self.key.sign(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode())
+        ).decode()
+        result = self.service.reconcile_recovery_security_state(
+            ipc_checkpoint=ipc, authorization_checkpoint=recovery,
+            key_registry=registry, now=150, max_checkpoint_age_seconds=100,
+            max_checkpoint_skew_seconds=10,
+        )
+        self.assertEqual(result["status"], "REQUIRES_RECONCILIATION")
+
     def test_joint_security_reconciliation_blocks_local_ipc_chain_tampering(self):
         ipc, recovery, registry = self._reconciliation_checkpoints()
         with sqlite3.connect(self.service.database) as db:
