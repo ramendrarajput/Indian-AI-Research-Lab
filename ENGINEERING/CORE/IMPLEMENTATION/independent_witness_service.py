@@ -882,6 +882,7 @@ class IndependentWitnessService:
         self, *, ipc_checkpoint: dict | None,
         authorization_checkpoint: dict | None, key_registry,
         now: int, max_checkpoint_age_seconds: int = 300,
+        max_checkpoint_skew_seconds: int = 30,
     ) -> dict:
         """Fail closed unless both independently signed audit heads match local state."""
         if isinstance(now, bool) or not isinstance(now, int):
@@ -890,6 +891,10 @@ class IndependentWitnessService:
                 or not isinstance(max_checkpoint_age_seconds, int)
                 or max_checkpoint_age_seconds <= 0):
             raise ValueError("Checkpoint maximum age must be a positive integer.")
+        if (isinstance(max_checkpoint_skew_seconds, bool)
+                or not isinstance(max_checkpoint_skew_seconds, int)
+                or max_checkpoint_skew_seconds < 0):
+            raise ValueError("Checkpoint maximum skew must be a non-negative integer.")
         if ipc_checkpoint is None or authorization_checkpoint is None:
             raise PermissionError("Recovery security checkpoint is missing; readiness is BLOCKED.")
         expected = (
@@ -919,8 +924,20 @@ class IndependentWitnessService:
                     or local["head_hash"] != checkpoint["head_hash"]):
                 raise PermissionError("Local recovery security ledger differs from its external checkpoint.")
 
+        checkpoint_skew = abs(
+            verified["IPC_CREDENTIAL_AUDIT_HEAD"]["generated_at"]
+            - verified["RECOVERY_AUTHORIZATION_AUDIT_HEAD"]["generated_at"]
+        )
+        if checkpoint_skew > max_checkpoint_skew_seconds:
+            return {
+                "status": "REQUIRES_RECONCILIATION",
+                "reason": "Signed audit checkpoints do not represent a sufficiently close snapshot.",
+                "checkpoint_skew_seconds": checkpoint_skew,
+                "max_checkpoint_skew_seconds": max_checkpoint_skew_seconds,
+            }
         return {
             "status": "READY",
+            "checkpoint_skew_seconds": checkpoint_skew,
             "ipc_credential_audit": {
                 "events_verified": ipc_local["events_verified"],
                 "head_hash": ipc_local["head_hash"],
