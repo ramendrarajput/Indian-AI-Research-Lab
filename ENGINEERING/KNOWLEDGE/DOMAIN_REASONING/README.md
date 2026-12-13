@@ -560,3 +560,10 @@ Protected recovery now requires a fourth trusted callback, `joint_security_recon
 The verifier adapter is responsible for retrieving both independently retained checkpoint objects and calling `reconcile_recovery_security_state()` with the configured trusted key registry and a trustworthy current timestamp. The core orchestration deliberately does not fabricate checkpoint inputs or silently fetch them from an untrusted location. The gate is evaluated before the durable execution-start record, so a failed readiness check leaves the protected recovery operation unstarted.
 
 The reconciliation API is an instance method because it verifies this service instance's local IPC and recovery-authorization ledgers. This corrects the earlier static-method declaration mismatch.
+
+
+### Repository-wide recovery bypass regression guard
+
+Added AST-based CI regression checks to the Independent Witness test suite. The checks scan production Python modules under `ENGINEERING/` for direct calls to `execute_protected_recovery`, references to the private `_restore_executor` capability, and injected `restore_executor` parameters outside the trusted Witness implementation. They also assert that the only internal orchestration delegation is made from the typed facade's `execute()` method and that the public Runtime module does not import or retain recovery executor capabilities.
+
+These are source-level guardrails, not a security sandbox: dynamic imports, reflection, native extensions, code outside the scanned tree, or compromised deployment credentials are not contained by an AST test. The trusted recovery service still requires a separately permissioned process, OS-enforced IPC peer identity, least-privilege filesystem/database access, and deployment-level controls. No claim is made that the repository now has a concrete restore backend or that all privileged OS-level bypasses are prevented.
