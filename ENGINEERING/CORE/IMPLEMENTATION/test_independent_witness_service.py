@@ -473,6 +473,7 @@ class RecoveryServiceDaemonTests(unittest.TestCase):
                 "BRAHMA_RECOVERY_MAX_REQUEST_BYTES": "4096",
                 "BRAHMA_RECOVERY_CLIENT_TIMEOUT": "2.5",
                 "BRAHMA_RECOVERY_MAX_CLIENTS": "3",
+                "BRAHMA_RECOVERY_SOCKET_MODE": "0660",
             }
             with patch.dict(os.environ, env, clear=True):
                 server = create_server_from_environment(
@@ -483,7 +484,7 @@ class RecoveryServiceDaemonTests(unittest.TestCase):
                 self.assertEqual(server._max_request_bytes, 4096)
                 self.assertEqual(server._client_timeout_seconds, 2.5)
                 self.assertEqual(server._client_slots._initial_value, 3)
-                self.assertEqual(Path(socket_path).stat().st_mode & 0o777, 0o600)
+                self.assertEqual(Path(socket_path).stat().st_mode & 0o777, 0o660)
             finally:
                 server.server_close()
 
@@ -496,6 +497,30 @@ class RecoveryServiceDaemonTests(unittest.TestCase):
         }
         with patch.dict(os.environ, env, clear=True):
             with self.assertRaisesRegex(ValueError, "non-negative"):
+                create_server_from_environment(factory_loader=lambda spec: lambda: object())
+
+
+    def test_daemon_rejects_unsupported_socket_permissions(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.recovery_service_daemon import create_server_from_environment
+        env = {
+            "BRAHMA_RECOVERY_SOCKET": "/tmp/should-not-be-created.sock",
+            "BRAHMA_RECOVERY_FACTORY": "trusted.factory:build_handler",
+            "BRAHMA_RECOVERY_ALLOWED_UIDS": str(os.getuid()),
+            "BRAHMA_RECOVERY_SOCKET_MODE": "0666",
+        }
+        with patch.dict(os.environ, env, clear=True):
+            with self.assertRaisesRegex(ValueError, "socket_mode"):
+                create_server_from_environment(factory_loader=lambda spec: lambda: object())
+
+    def test_daemon_rejects_empty_allowed_uid_list(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.recovery_service_daemon import create_server_from_environment
+        env = {
+            "BRAHMA_RECOVERY_SOCKET": "/tmp/should-not-be-created.sock",
+            "BRAHMA_RECOVERY_FACTORY": "trusted.factory:build_handler",
+            "BRAHMA_RECOVERY_ALLOWED_UIDS": "",
+        }
+        with patch.dict(os.environ, env, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "BRAHMA_RECOVERY_ALLOWED_UIDS"):
                 create_server_from_environment(factory_loader=lambda spec: lambda: object())
 
 
