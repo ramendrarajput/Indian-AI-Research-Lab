@@ -957,6 +957,7 @@ class IndependentWitnessService:
             "checked_at": now,
         }
 
+    @staticmethod
     def verify_attestation(*, attestation: dict, key_registry) -> None:
         """Verify current or historical witness attestations through the root-authorized registry."""
         if not isinstance(attestation, dict):
