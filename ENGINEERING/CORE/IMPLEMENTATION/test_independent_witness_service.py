@@ -1257,10 +1257,11 @@ class RecoveryExecutionStateMachineTests(unittest.TestCase):
             witness_key_registry=registry,
             external_checkpoint_verifier=lambda *args: calls.append("external") or True,
             tsa_freshness_verifier=lambda *args: calls.append("tsa") or True,
+            joint_security_reconciliation_verifier=lambda *args: calls.append("joint") or {"status": "READY"},
             executor=lambda **kwargs: calls.append("executor") or {"restored": True},
         )
         self.assertEqual(result["state"], "EXECUTED")
-        self.assertEqual(calls, ["external", "tsa", "executor"])
+        self.assertEqual(calls, ["external", "tsa", "joint", "executor"])
         self.assertEqual(
             self.service.get_recovery_execution_state(
                 authorization_id="recovery-auth-1"
