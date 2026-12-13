@@ -1267,6 +1267,30 @@ class RecoveryExecutionStateMachineTests(unittest.TestCase):
             )["state"], "EXECUTED",
         )
 
+
+    def test_protected_orchestrator_blocks_executor_when_joint_reconciliation_is_not_ready(self):
+        self._consume()
+        class Registry:
+            def verify_checkpoint_signature(self, **kwargs):
+                return None
+        executor_calls = []
+        with self.assertRaisesRegex(PermissionError, "not READY"):
+            self.service.execute_protected_recovery(
+                authorization_id="recovery-auth-1", bundle=self.bundle,
+                idempotency_key="joint-blocked-idem", now=101,
+                attestation=self._valid_attestation(Registry()),
+                witness_key_registry=Registry(),
+                external_checkpoint_verifier=lambda *args: True,
+                tsa_freshness_verifier=lambda *args: True,
+                joint_security_reconciliation_verifier=lambda *args: {"status": "BLOCKED"},
+                executor=lambda **kwargs: executor_calls.append(kwargs),
+            )
+        self.assertEqual(executor_calls, [])
+        self.assertIsNone(self.service.get_recovery_execution_state(
+            authorization_id="recovery-auth-1"
+        ))
+
+
     def test_protected_orchestrator_blocks_executor_when_external_gate_fails(self):
         self._consume()
         class Registry:
@@ -1281,6 +1305,7 @@ class RecoveryExecutionStateMachineTests(unittest.TestCase):
                 witness_key_registry=Registry(),
                 external_checkpoint_verifier=lambda *args: False,
                 tsa_freshness_verifier=lambda *args: True,
+                joint_security_reconciliation_verifier=lambda *args: {"status": "READY"},
                 executor=lambda **kwargs: executor_calls.append(kwargs),
             )
         self.assertEqual(executor_calls, [])
@@ -1302,6 +1327,7 @@ class RecoveryExecutionStateMachineTests(unittest.TestCase):
                 witness_key_registry=Registry(),
                 external_checkpoint_verifier=lambda *args: True,
                 tsa_freshness_verifier=lambda *args: False,
+                joint_security_reconciliation_verifier=lambda *args: {"status": "READY"},
                 executor=lambda **kwargs: executor_calls.append(kwargs),
             )
         self.assertEqual(executor_calls, [])
@@ -1324,6 +1350,7 @@ class RecoveryExecutionStateMachineTests(unittest.TestCase):
                 attestation=attestation, witness_key_registry=Registry(),
                 external_checkpoint_verifier=lambda *args: True,
                 tsa_freshness_verifier=lambda *args: True,
+                joint_security_reconciliation_verifier=lambda *args: {"status": "READY"},
                 executor=lambda **kwargs: executor_calls.append(kwargs),
             )
         self.assertEqual(executor_calls, [])
@@ -1346,6 +1373,7 @@ class RecoveryExecutionStateMachineTests(unittest.TestCase):
                 attestation=attestation, witness_key_registry=Registry(),
                 external_checkpoint_verifier=lambda *args: True,
                 tsa_freshness_verifier=lambda *args: True,
+                joint_security_reconciliation_verifier=lambda *args: {"status": "READY"},
                 executor=lambda **kwargs: executor_calls.append(kwargs),
             )
         self.assertEqual(executor_calls, [])
@@ -1362,6 +1390,7 @@ class RecoveryExecutionStateMachineTests(unittest.TestCase):
             witness_key_registry=object(),
             external_checkpoint_verifier=lambda *args: True,
             tsa_freshness_verifier=lambda *args: True,
+            joint_security_reconciliation_verifier=lambda *args: {"status": "READY"},
             restore_executor=lambda **kwargs: {"restored": True},
         )
         with self.assertRaisesRegex(TypeError, "RecoveryExecutionRequest"):
@@ -1382,6 +1411,7 @@ class RecoveryExecutionStateMachineTests(unittest.TestCase):
             witness_key_registry=registry,
             external_checkpoint_verifier=lambda *args: True,
             tsa_freshness_verifier=lambda *args: True,
+            joint_security_reconciliation_verifier=lambda *args: {"status": "READY"},
             restore_executor=lambda **kwargs: {"restored": True},
         )
         result = facade.execute(RecoveryExecutionRequest(
@@ -1404,6 +1434,7 @@ class RecoveryExecutionStateMachineTests(unittest.TestCase):
                 witness_key_registry=Registry(),
                 external_checkpoint_verifier=lambda *args: True,
                 tsa_freshness_verifier=lambda *args: True,
+                joint_security_reconciliation_verifier=lambda *args: {"status": "READY"},
                 executor=lambda **kwargs: (_ for _ in ()).throw(RuntimeError("restore crashed")),
             )
         state = self.service.get_recovery_execution_state(
