@@ -878,6 +878,75 @@ class IndependentWitnessServiceTests(unittest.TestCase):
             self.service.verify_recovery_authorization_audit()
 
 
+    def _reconciliation_checkpoints(self, *, generated_at=100):
+        auth = RecoveryIPCAuthenticator(
+            database=self.service.database,
+            principal_keys={"trusted-recovery-client": b"k" * 32},
+        )
+        class Registry:
+            def verify_checkpoint_signature(inner, *, key_id, version, signed_at, payload, signature):
+                if key_id != "witness-key-v1" or version != 1:
+                    raise ValueError("unknown checkpoint signer")
+                self.key.public_key().verify(signature, payload)
+        registry = Registry()
+        return (
+            self.service.create_ipc_key_audit_checkpoint(generated_at=generated_at),
+            self.service.create_recovery_audit_checkpoint(generated_at=generated_at),
+            registry,
+        )
+
+    def test_joint_security_reconciliation_returns_ready_for_matching_fresh_heads(self):
+        ipc, recovery, registry = self._reconciliation_checkpoints()
+        result = self.service.reconcile_recovery_security_state(
+            ipc_checkpoint=ipc, authorization_checkpoint=recovery,
+            key_registry=registry, now=110, max_checkpoint_age_seconds=30,
+        )
+        self.assertEqual(result["status"], "READY")
+        self.assertEqual(result["checkpoints_verified"], 2)
+
+    def test_joint_security_reconciliation_blocks_missing_checkpoint(self):
+        ipc, recovery, registry = self._reconciliation_checkpoints()
+        with self.assertRaisesRegex(PermissionError, "missing"):
+            self.service.reconcile_recovery_security_state(
+                ipc_checkpoint=None, authorization_checkpoint=recovery,
+                key_registry=registry, now=110,
+            )
+
+    def test_joint_security_reconciliation_blocks_stale_checkpoint(self):
+        ipc, recovery, registry = self._reconciliation_checkpoints(generated_at=10)
+        with self.assertRaisesRegex(PermissionError, "stale"):
+            self.service.reconcile_recovery_security_state(
+                ipc_checkpoint=ipc, authorization_checkpoint=recovery,
+                key_registry=registry, now=400, max_checkpoint_age_seconds=30,
+            )
+
+    def test_joint_security_reconciliation_blocks_future_checkpoint(self):
+        ipc, recovery, registry = self._reconciliation_checkpoints(generated_at=111)
+        with self.assertRaisesRegex(PermissionError, "future-dated"):
+            self.service.reconcile_recovery_security_state(
+                ipc_checkpoint=ipc, authorization_checkpoint=recovery,
+                key_registry=registry, now=110,
+            )
+
+    def test_joint_security_reconciliation_blocks_cross_stream_checkpoint_substitution(self):
+        ipc, recovery, registry = self._reconciliation_checkpoints()
+        with self.assertRaisesRegex(PermissionError, "stream type"):
+            self.service.reconcile_recovery_security_state(
+                ipc_checkpoint=recovery, authorization_checkpoint=ipc,
+                key_registry=registry, now=110,
+            )
+
+    def test_joint_security_reconciliation_blocks_local_ipc_chain_tampering(self):
+        ipc, recovery, registry = self._reconciliation_checkpoints()
+        with sqlite3.connect(self.service.database) as db:
+            db.execute("UPDATE recovery_ipc_audit_events SET event_type='REVOKED' WHERE sequence=1")
+        with self.assertRaisesRegex(ValueError, "integrity"):
+            self.service.reconcile_recovery_security_state(
+                ipc_checkpoint=ipc, authorization_checkpoint=recovery,
+                key_registry=registry, now=110,
+            )
+
+
 class PostgreSQLExternalCheckpointStoreTests(unittest.TestCase):
     class FakeCursor:
         def __init__(self, responses):
