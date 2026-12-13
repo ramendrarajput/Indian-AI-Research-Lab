@@ -59,6 +59,7 @@ def create_server_from_environment(*, factory_loader=load_handler_factory):
         max_request_bytes=int(os.environ.get("BRAHMA_RECOVERY_MAX_REQUEST_BYTES", "1048576")),
         client_timeout_seconds=float(os.environ.get("BRAHMA_RECOVERY_CLIENT_TIMEOUT", "5")),
         max_concurrent_clients=int(os.environ.get("BRAHMA_RECOVERY_MAX_CLIENTS", "8")),
+        socket_mode=int(os.environ.get("BRAHMA_RECOVERY_SOCKET_MODE", "0600"), 8),
     )
 
 
