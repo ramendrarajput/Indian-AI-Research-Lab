@@ -551,3 +551,12 @@ Run:
 ```bash
 python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_independent_witness_service
 ```
+
+
+### Protected Recovery execution gate integration
+
+Protected recovery now requires a fourth trusted callback, `joint_security_reconciliation_verifier(bundle, attestation, now)`, after Witness attestation, external recovery-checkpoint verification, and TSA freshness verification, and before the durable `EXECUTION_STARTED` transition. The callback must return a mapping whose `status` is exactly `READY`; missing, non-mapping, `BLOCKED`, `REQUIRES_RECONCILIATION`, or any unknown result fails closed and the restore executor is not invoked. The typed `ProtectedRecoveryFacade` requires and forwards this verifier, so callers cannot silently omit the joint audit gate through that boundary.
+
+The verifier adapter is responsible for retrieving both independently retained checkpoint objects and calling `reconcile_recovery_security_state()` with the configured trusted key registry and a trustworthy current timestamp. The core orchestration deliberately does not fabricate checkpoint inputs or silently fetch them from an untrusted location. The gate is evaluated before the durable execution-start record, so a failed readiness check leaves the protected recovery operation unstarted.
+
+The reconciliation API is an instance method because it verifies this service instance's local IPC and recovery-authorization ledgers. This corrects the earlier static-method declaration mismatch.
