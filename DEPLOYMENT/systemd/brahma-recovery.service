@@ -1,0 +1,47 @@
+[Unit]
+Description=Project BRAHMA Independent Recovery IPC Service
+Documentation=https://github.com/ramendrarajput/Indian-AI-Research-Lab
+After=local-fs.target
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=brahma-recovery
+Group=brahma-recovery
+SupplementaryGroups=brahma-recovery-clients
+WorkingDirectory=/opt/brahma
+EnvironmentFile=/etc/brahma/recovery-service.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m ENGINEERING.CORE.IMPLEMENTATION.recovery_service_daemon
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=30s
+KillSignal=SIGTERM
+UMask=0007
+
+RuntimeDirectory=brahma-recovery
+RuntimeDirectoryMode=0750
+StateDirectory=brahma-recovery
+StateDirectoryMode=0700
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictRealtime=true
+RemoveIPC=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/run/brahma-recovery /var/lib/brahma-recovery
+
+[Install]
+WantedBy=multi-user.target
