@@ -878,6 +878,61 @@ class IndependentWitnessService:
         }
 
     @staticmethod
+    def reconcile_recovery_security_state(
+        self, *, ipc_checkpoint: dict | None,
+        authorization_checkpoint: dict | None, key_registry,
+        now: int, max_checkpoint_age_seconds: int = 300,
+    ) -> dict:
+        """Fail closed unless both independently signed audit heads match local state."""
+        if isinstance(now, bool) or not isinstance(now, int):
+            raise ValueError("Reconciliation time must be an integer.")
+        if (isinstance(max_checkpoint_age_seconds, bool)
+                or not isinstance(max_checkpoint_age_seconds, int)
+                or max_checkpoint_age_seconds <= 0):
+            raise ValueError("Checkpoint maximum age must be a positive integer.")
+        if ipc_checkpoint is None or authorization_checkpoint is None:
+            raise PermissionError("Recovery security checkpoint is missing; readiness is BLOCKED.")
+        expected = (
+            (ipc_checkpoint, "IPC_CREDENTIAL_AUDIT_HEAD"),
+            (authorization_checkpoint, "RECOVERY_AUTHORIZATION_AUDIT_HEAD"),
+        )
+        verified = {}
+        for checkpoint, checkpoint_type in expected:
+            self.verify_recovery_audit_checkpoint(
+                checkpoint=checkpoint, key_registry=key_registry,
+            )
+            if checkpoint.get("checkpoint_type") != checkpoint_type:
+                raise PermissionError("Recovery security checkpoint stream type mismatch.")
+            generated_at = checkpoint["generated_at"]
+            if generated_at > now or now - generated_at > max_checkpoint_age_seconds:
+                raise PermissionError("Recovery security checkpoint is stale or future-dated.")
+            verified[checkpoint_type] = checkpoint
+
+        ipc_local = self.verify_ipc_key_audit_chain()
+        auth_local = self.verify_recovery_authorization_audit()
+        comparisons = (
+            (ipc_local, verified["IPC_CREDENTIAL_AUDIT_HEAD"]),
+            (auth_local, verified["RECOVERY_AUTHORIZATION_AUDIT_HEAD"]),
+        )
+        for local, checkpoint in comparisons:
+            if (local["events_verified"] != checkpoint["event_count"]
+                    or local["head_hash"] != checkpoint["head_hash"]):
+                raise PermissionError("Local recovery security ledger differs from its external checkpoint.")
+
+        return {
+            "status": "READY",
+            "ipc_credential_audit": {
+                "events_verified": ipc_local["events_verified"],
+                "head_hash": ipc_local["head_hash"],
+            },
+            "recovery_authorization_audit": {
+                "events_verified": auth_local["events_verified"],
+                "head_hash": auth_local["head_hash"],
+            },
+            "checkpoints_verified": 2,
+            "checked_at": now,
+        }
+
     def verify_attestation(*, attestation: dict, key_registry) -> None:
         """Verify current or historical witness attestations through the root-authorized registry."""
         if not isinstance(attestation, dict):
