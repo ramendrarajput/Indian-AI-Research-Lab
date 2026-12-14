@@ -15,9 +15,10 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives import serialization
 from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
     IndependentWitnessService, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,
-    ProtectedRecoveryIPCHandler,
+    ProtectedRecoveryIPCHandler, Ed25519DualControlApprovalVerifier, _canonical,
 )
 
 
@@ -1510,6 +1511,82 @@ class PostgreSQLExternalCheckpointStoreTests(unittest.TestCase):
                 cleanup.commit()
             finally:
                 cleanup.close()
+
+
+class DualControlApprovalVerifierTests(unittest.TestCase):
+    def setUp(self):
+        self.requester = "operator-requester"
+        self.approver = "operator-approver"
+        self.private_key = Ed25519PrivateKey.generate()
+        self.verifier = Ed25519DualControlApprovalVerifier(
+            trusted_operator_keys={
+                self.approver: self.private_key.public_key().public_bytes(
+                    encoding=serialization.Encoding.Raw,
+                    format=serialization.PublicFormat.Raw,
+                )
+            }
+        )
+        self.authorization_id = "auth-dual-control-1"
+        self.receipt_sha256 = "a" * 64
+
+    def _approval(self):
+        approval = {
+            "schema_version": 1,
+            "approval_id": "approval-1",
+            "authorization_id": self.authorization_id,
+            "receipt_sha256": self.receipt_sha256,
+            "requester_id": self.requester,
+            "approver_id": self.approver,
+            "decision": "APPROVE_RECONCILIATION",
+            "issued_at": 100,
+            "expires_at": 200,
+        }
+        approval["signature"] = base64.b64encode(
+            self.private_key.sign(_canonical(approval))
+        ).decode("ascii")
+        return approval
+
+    def test_valid_signed_approval_requires_distinct_trusted_approver(self):
+        self.assertTrue(self.verifier.verify(
+            self._approval(), authorization_id=self.authorization_id,
+            receipt_sha256=self.receipt_sha256, now=150,
+        ))
+
+    def test_same_requester_and_approver_is_rejected(self):
+        approval = self._approval()
+        approval["requester_id"] = self.approver
+        approval["signature"] = base64.b64encode(
+            self.private_key.sign(_canonical({
+                key: value for key, value in approval.items() if key != "signature"
+            }))
+        ).decode("ascii")
+        with self.assertRaisesRegex(PermissionError, "distinct requester"):
+            self.verifier.verify(
+                approval, authorization_id=self.authorization_id,
+                receipt_sha256=self.receipt_sha256, now=150,
+            )
+
+    def test_receipt_binding_and_expiry_are_enforced(self):
+        approval = self._approval()
+        with self.assertRaisesRegex(PermissionError, "evidence binding"):
+            self.verifier.verify(
+                approval, authorization_id=self.authorization_id,
+                receipt_sha256="b" * 64, now=150,
+            )
+        with self.assertRaisesRegex(PermissionError, "expired"):
+            self.verifier.verify(
+                approval, authorization_id=self.authorization_id,
+                receipt_sha256=self.receipt_sha256, now=201,
+            )
+
+    def test_tampered_approval_signature_is_rejected(self):
+        approval = self._approval()
+        approval["decision"] = "DENY"
+        with self.assertRaisesRegex(PermissionError, "signature is invalid"):
+            self.verifier.verify(
+                approval, authorization_id=self.authorization_id,
+                receipt_sha256=self.receipt_sha256, now=150,
+            )
 
 
 class RecoveryExecutionStateMachineTests(unittest.TestCase):
