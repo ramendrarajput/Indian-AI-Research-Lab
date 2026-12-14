@@ -1581,7 +1581,7 @@ class DualControlApprovalVerifierTests(unittest.TestCase):
 
     def test_tampered_approval_signature_is_rejected(self):
         approval = self._approval()
-        approval["decision"] = "DENY"
+        approval["approval_id"] = "tampered-approval-id"
         with self.assertRaisesRegex(PermissionError, "signature is invalid"):
             self.verifier.verify(
                 approval, authorization_id=self.authorization_id,
