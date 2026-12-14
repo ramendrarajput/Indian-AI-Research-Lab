@@ -1826,6 +1826,96 @@ class RecoveryExecutionStateMachineTests(unittest.TestCase):
                 operator_approval_verifier=lambda value: True, now=105,
             )
 
+    def test_integrated_dual_control_reconciliation_accepts_valid_bound_signature(self):
+        self._quarantine_one_execution()
+        private_key = Ed25519PrivateKey.generate()
+        verifier = Ed25519DualControlApprovalVerifier(
+            trusted_operator_keys={
+                "independent-approver": private_key.public_key().public_bytes(
+                    encoding=serialization.Encoding.Raw,
+                    format=serialization.PublicFormat.Raw,
+                )
+            }
+        )
+        receipt = {
+            "authorization_id": "reconcile-auth",
+            "bundle_sha256": __import__(
+                "ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service",
+                fromlist=["_bundle_digest"],
+            )._bundle_digest(self.bundle),
+            "idempotency_key": "reconcile-idem",
+            "outcome": "EXECUTED", "observed_at": 103,
+            "result_digest": "c" * 64,
+        }
+        receipt_digest = hashlib.sha256(_canonical(receipt)).hexdigest()
+        approval = {
+            "schema_version": 1, "approval_id": "approval-integrated",
+            "authorization_id": "reconcile-auth",
+            "receipt_sha256": receipt_digest,
+            "requester_id": "requesting-operator",
+            "approver_id": "independent-approver",
+            "decision": "APPROVE_RECONCILIATION",
+            "issued_at": 100, "expires_at": 200,
+        }
+        approval["signature"] = base64.b64encode(
+            private_key.sign(_canonical(approval))
+        ).decode("ascii")
+        result = self.service.reconcile_recovery_execution_with_dual_control(
+            authorization_id="reconcile-auth", receipt=receipt,
+            operator_approval=approval, receipt_verifier=lambda value: True,
+            approval_verifier=verifier, now=104,
+        )
+        self.assertEqual(result["state"], "EXECUTED")
+        self.assertEqual(
+            self.service.verify_recovery_execution_reconciliation_audit()["events_verified"],
+            1,
+        )
+
+    def test_integrated_dual_control_reconciliation_rejects_receipt_substitution(self):
+        self._quarantine_one_execution()
+        private_key = Ed25519PrivateKey.generate()
+        verifier = Ed25519DualControlApprovalVerifier(
+            trusted_operator_keys={
+                "independent-approver": private_key.public_key().public_bytes(
+                    encoding=serialization.Encoding.Raw,
+                    format=serialization.PublicFormat.Raw,
+                )
+            }
+        )
+        receipt = {
+            "authorization_id": "reconcile-auth",
+            "bundle_sha256": __import__(
+                "ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service",
+                fromlist=["_bundle_digest"],
+            )._bundle_digest(self.bundle),
+            "idempotency_key": "reconcile-idem",
+            "outcome": "EXECUTED", "observed_at": 103,
+            "result_digest": "d" * 64,
+        }
+        approval = {
+            "schema_version": 1, "approval_id": "approval-substitution",
+            "authorization_id": "reconcile-auth",
+            "receipt_sha256": "0" * 64,
+            "requester_id": "requesting-operator",
+            "approver_id": "independent-approver",
+            "decision": "APPROVE_RECONCILIATION",
+            "issued_at": 100, "expires_at": 200,
+        }
+        approval["signature"] = base64.b64encode(
+            private_key.sign(_canonical(approval))
+        ).decode("ascii")
+        with self.assertRaisesRegex(PermissionError, "evidence binding"):
+            self.service.reconcile_recovery_execution_with_dual_control(
+                authorization_id="reconcile-auth", receipt=receipt,
+                operator_approval=approval, receipt_verifier=lambda value: True,
+                approval_verifier=verifier, now=104,
+            )
+        self.assertEqual(
+            self.service.get_recovery_execution_state(
+                authorization_id="reconcile-auth"
+            )["state"], "REQUIRES_RECONCILIATION",
+        )
+
     def test_confirmed_non_execution_requires_fresh_authorization(self):
         self._quarantine_one_execution()
         receipt = {
