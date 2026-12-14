@@ -14,7 +14,8 @@ import sqlite3
 import time
 from pathlib import Path
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+from cryptography.exceptions import InvalidSignature
 
 
 def _canonical(value: dict) -> bytes:
@@ -1168,6 +1169,63 @@ class IndependentWitnessService:
             key_id=key_id, version=key_version, signed_at=signed_at,
             payload=_canonical(payload), signature=signature,
         )
+
+
+class Ed25519DualControlApprovalVerifier:
+    """Verify signed, receipt-bound recovery approvals from a distinct operator.
+
+    Public keys must be provisioned from an independently administered trust
+    source. The approval signature covers every field except signature.
+    """
+
+    _FIELDS = {
+        "schema_version", "approval_id", "authorization_id", "receipt_sha256",
+        "requester_id", "approver_id", "decision", "issued_at", "expires_at",
+        "signature",
+    }
+
+    def __init__(self, *, trusted_operator_keys: dict[str, bytes]):
+        if not isinstance(trusted_operator_keys, dict) or not trusted_operator_keys:
+            raise ValueError("At least one trusted operator public key is required.")
+        self._keys = {}
+        for operator_id, raw_key in trusted_operator_keys.items():
+            if (not isinstance(operator_id, str) or not operator_id.strip()
+                    or not isinstance(raw_key, bytes) or len(raw_key) != 32):
+                raise ValueError("Trusted operator key entries are invalid.")
+            self._keys[operator_id] = Ed25519PublicKey.from_public_bytes(raw_key)
+
+    def verify(self, approval: dict, *, authorization_id: str,
+               receipt_sha256: str, now: int) -> bool:
+        if not isinstance(approval, dict) or set(approval) != self._FIELDS:
+            raise PermissionError("Dual-control approval schema is invalid.")
+        if approval.get("schema_version") != 1:
+            raise PermissionError("Unsupported dual-control approval schema.")
+        requester = approval.get("requester_id")
+        approver = approval.get("approver_id")
+        if (not isinstance(requester, str) or not requester.strip()
+                or not isinstance(approver, str) or not approver.strip()
+                or requester == approver):
+            raise PermissionError("Dual-control requires a distinct requester and approver.")
+        if approver not in self._keys:
+            raise PermissionError("Recovery approver is not trusted.")
+        if (approval.get("authorization_id") != authorization_id
+                or approval.get("receipt_sha256") != receipt_sha256):
+            raise PermissionError("Dual-control approval evidence binding mismatch.")
+        if approval.get("decision") != "APPROVE_RECONCILIATION":
+            raise PermissionError("Dual-control approval decision is not permitted.")
+        issued_at, expires_at = approval.get("issued_at"), approval.get("expires_at")
+        if (isinstance(issued_at, bool) or not isinstance(issued_at, int)
+                or isinstance(expires_at, bool) or not isinstance(expires_at, int)
+                or issued_at < 0 or expires_at <= issued_at
+                or now < issued_at or now > expires_at):
+            raise PermissionError("Dual-control approval is expired or has invalid timestamps.")
+        try:
+            signature = base64.b64decode(approval["signature"], validate=True)
+            payload = {key: value for key, value in approval.items() if key != "signature"}
+            self._keys[approver].verify(signature, _canonical(payload))
+        except (ValueError, TypeError, InvalidSignature) as error:
+            raise PermissionError("Dual-control approval signature is invalid.") from error
+        return True
 
 
 @dataclass(frozen=True, slots=True)
