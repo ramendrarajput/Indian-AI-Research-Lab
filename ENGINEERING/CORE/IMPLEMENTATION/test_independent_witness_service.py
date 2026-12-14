@@ -15,7 +15,7 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import IndependentWitnessService, RecoveryIPCAuthenticator
+from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import IndependentWitnessService, RecoveryIPCAuthenticator, UnixRecoveryIPCServer
 
 
 class RecoveryBypassRepositoryAuditTests(unittest.TestCase):
@@ -486,9 +486,9 @@ class TwoProcessRecoveryIPCIntegrationTests(unittest.TestCase):
                 try:
                     client.settimeout(3)
                     client.connect(socket_path)
-                    client.sendall(b'{"operation":"integration-probe"}\\n')
+                    client.sendall(b'{"operation":"integration-probe"}\n')
                     response = b""
-                    while not response.endswith(b"\\n"):
+                    while not response.endswith(b"\n"):
                         chunk = client.recv(4096)
                         if not chunk:
                             break
