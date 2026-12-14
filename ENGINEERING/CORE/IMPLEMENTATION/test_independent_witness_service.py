@@ -598,9 +598,9 @@ class AuthenticatedTwoProcessRecoveryIPCIntegrationTests(unittest.TestCase):
         try:
             client.settimeout(3)
             client.connect(socket_path)
-            client.sendall(json.dumps(envelope, separators=(",", ":")).encode() + b"\\n")
+            client.sendall(json.dumps(envelope, separators=(",", ":")).encode() + b"\n")
             response = b""
-            while not response.endswith(b"\\n"):
+            while not response.endswith(b"\n"):
                 chunk = client.recv(4096)
                 if not chunk:
                     break
