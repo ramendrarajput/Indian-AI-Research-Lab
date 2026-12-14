@@ -642,6 +642,45 @@ class IndependentWitnessService:
             "reason": reason,
         }
 
+    def quarantine_incomplete_recovery_executions(
+        self, *, now: int, reason: str = "service restart found an incomplete execution",
+    ) -> dict:
+        """Fail closed on every durable start left unresolved by a prior process.
+
+        This is a startup reconciliation primitive, not permission to retry a
+        restore. It atomically moves all EXECUTION_STARTED records to
+        REQUIRES_RECONCILIATION and returns their identifiers for operator review.
+        """
+        if isinstance(now, bool) or not isinstance(now, int) or now < 0:
+            raise ValueError("Recovery reconciliation timestamp is invalid.")
+        if not isinstance(reason, str) or not reason.strip() or len(reason) > 1024:
+            raise ValueError("Recovery reconciliation reason is invalid.")
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            rows = db.execute(
+                """SELECT authorization_id,bundle_sha256,idempotency_key,started_at
+                   FROM recovery_execution_states
+                   WHERE state='EXECUTION_STARTED'
+                   ORDER BY started_at,authorization_id"""
+            ).fetchall()
+            if rows:
+                db.execute(
+                    """UPDATE recovery_execution_states
+                       SET state='REQUIRES_RECONCILIATION',updated_at=?,
+                           reconciliation_reason=?
+                       WHERE state='EXECUTION_STARTED'""",
+                    (now, reason.strip()),
+                )
+        quarantined = [
+            {
+                "authorization_id": row[0], "bundle_sha256": row[1],
+                "idempotency_key": row[2], "started_at": row[3],
+                "state": "REQUIRES_RECONCILIATION",
+            }
+            for row in rows
+        ]
+        return {"quarantined_count": len(quarantined), "executions": quarantined}
+
     def get_recovery_execution_state(self, *, authorization_id: str) -> dict | None:
         """Read durable recovery execution state for crash reconciliation."""
         with sqlite3.connect(self.database, timeout=10.0) as db:
