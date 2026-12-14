@@ -1580,6 +1580,69 @@ class RecoveryExecutionStateMachineTests(unittest.TestCase):
                 result_digest="f" * 64, now=103,
             )
 
+    def test_startup_reconciliation_quarantines_all_incomplete_records_and_is_idempotent(self):
+        self._consume("interrupted-auth-a")
+        self._consume("interrupted-auth-b")
+        for authorization_id, idem in (
+            ("interrupted-auth-a", "idem-a"),
+            ("interrupted-auth-b", "idem-b"),
+        ):
+            self.service.begin_recovery_execution(
+                authorization_id=authorization_id, bundle=self.bundle,
+                idempotency_key=idem, now=101,
+            )
+        # A completed operation must not be changed by restart reconciliation.
+        self._consume("completed-auth")
+        self.service.begin_recovery_execution(
+            authorization_id="completed-auth", bundle=self.bundle,
+            idempotency_key="idem-completed", now=101,
+        )
+        self.service.complete_recovery_execution(
+            authorization_id="completed-auth", bundle=self.bundle,
+            result_digest="d" * 64, now=102,
+        )
+
+        result = self.service.quarantine_incomplete_recovery_executions(now=110)
+        self.assertEqual(result["quarantined_count"], 2)
+        self.assertEqual(
+            {item["authorization_id"] for item in result["executions"]},
+            {"interrupted-auth-a", "interrupted-auth-b"},
+        )
+        for authorization_id in ("interrupted-auth-a", "interrupted-auth-b"):
+            self.assertEqual(
+                self.service.get_recovery_execution_state(
+                    authorization_id=authorization_id
+                )["state"],
+                "REQUIRES_RECONCILIATION",
+            )
+        self.assertEqual(
+            self.service.get_recovery_execution_state(
+                authorization_id="completed-auth"
+            )["state"],
+            "EXECUTED",
+        )
+        second = self.service.quarantine_incomplete_recovery_executions(now=111)
+        self.assertEqual(second["quarantined_count"], 0)
+
+    def test_startup_reconciliation_rejects_invalid_clock_and_reason(self):
+        with self.assertRaises(ValueError):
+            self.service.quarantine_incomplete_recovery_executions(now=True)
+        with self.assertRaises(ValueError):
+            self.service.quarantine_incomplete_recovery_executions(now=1, reason=" ")
+
+    def test_reconciliation_quarantine_prevents_late_completion(self):
+        self._consume()
+        self.service.begin_recovery_execution(
+            authorization_id="recovery-auth-1", bundle=self.bundle,
+            idempotency_key="idem-1", now=101,
+        )
+        self.service.quarantine_incomplete_recovery_executions(now=102)
+        with self.assertRaisesRegex(PermissionError, "not in EXECUTION_STARTED"):
+            self.service.complete_recovery_execution(
+                authorization_id="recovery-auth-1", bundle=self.bundle,
+                result_digest="e" * 64, now=103,
+            )
+
     def test_completion_cannot_be_called_without_start(self):
         self._consume()
         with self.assertRaisesRegex(PermissionError, "No matching started"):
