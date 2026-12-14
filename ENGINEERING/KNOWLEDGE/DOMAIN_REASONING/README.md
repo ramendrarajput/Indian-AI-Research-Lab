@@ -617,3 +617,8 @@ Added `IndependentWitnessService.reconcile_recovery_execution()` for operations 
 A verified `EXECUTED` receipt with a valid result digest closes the quarantined state as `EXECUTED`. A verified `NOT_EXECUTED` receipt does **not** reopen the old authorization: it returns `REAUTHORIZATION_REQUIRED` while preserving the quarantined state. No automatic retry path is provided. Every accepted decision stores SHA-256 digests of the receipt and operator approval in a separate append-only hash-chained reconciliation audit table, with a verifier for that chain.
 
 Security boundary: the verifier callbacks are trust anchors and must be implemented by independently authenticated backend-receipt verification and a cryptographically verified, role-authorized operator approval workflow. The current API does not itself define or provision those trust roots, and the hash chain is tamper-evident rather than immutable without external checkpointing. Until those verifiers and their keys are deployed, callers must fail closed and must not use permissive callbacks in production.
+
+
+### Authenticated IPC test newline framing correction
+
+The two-process HMAC IPC integration tests now send and read an actual LF frame delimiter (one newline byte), matching the Unix socket server's newline-delimited JSON protocol. A test-fixture escaping error had emitted the two-character sequence backslash+n instead; the server correctly rejected the incomplete frame and closed the connection, which surfaced in CI as an empty-response JSON decode error. This correction is limited to test transport framing and does not relax server validation or change production IPC behavior. The targeted integration tests and full workflow must be rerun to establish the resulting status.
