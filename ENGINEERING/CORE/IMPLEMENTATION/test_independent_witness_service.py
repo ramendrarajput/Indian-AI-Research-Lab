@@ -15,7 +15,10 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (\n    IndependentWitnessService, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,\n    ProtectedRecoveryIPCHandler,\n)
+from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
+    IndependentWitnessService, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,
+    ProtectedRecoveryIPCHandler,
+)
 
 
 class RecoveryBypassRepositoryAuditTests(unittest.TestCase):
