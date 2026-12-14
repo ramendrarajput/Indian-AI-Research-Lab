@@ -261,6 +261,15 @@ class IndependentWitnessService:
                     reconciliation_reason TEXT
                 )
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS recovery_execution_reconciliation_audit (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    authorization_id TEXT NOT NULL,
+                    event_json TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL UNIQUE
+                )
+            """)
             execution_columns = {
                 row[1] for row in db.execute(
                     "PRAGMA table_info(recovery_execution_states)"
@@ -641,6 +650,128 @@ class IndependentWitnessService:
             "state": "REQUIRES_RECONCILIATION", "updated_at": now,
             "reason": reason,
         }
+
+    def reconcile_recovery_execution(
+        self, *, authorization_id: str, receipt: dict, operator_approval: dict,
+        receipt_verifier, operator_approval_verifier, now: int,
+    ) -> dict:
+        """Resolve a quarantined execution only with independently verified evidence.
+
+        A confirmed execution may be closed as EXECUTED. A confirmed non-execution
+        remains quarantined and requires a new authorization; this method never
+        reopens or retries a consumed authorization.
+        """
+        if not isinstance(authorization_id, str) or not authorization_id.strip():
+            raise ValueError("Recovery reconciliation authorization_id is invalid.")
+        if not isinstance(receipt, dict) or not isinstance(operator_approval, dict):
+            raise ValueError("Recovery receipt and operator approval must be objects.")
+        if not callable(receipt_verifier) or not callable(operator_approval_verifier):
+            raise TypeError("Receipt and operator approval verifiers must be callable.")
+        if isinstance(now, bool) or not isinstance(now, int) or now < 0:
+            raise ValueError("Recovery reconciliation timestamp is invalid.")
+        if receipt_verifier(receipt) is not True:
+            raise PermissionError("Independent recovery outcome receipt verification failed.")
+        if operator_approval_verifier(operator_approval) is not True:
+            raise PermissionError("Independent operator reconciliation approval failed.")
+        outcome = receipt.get("outcome")
+        if outcome not in ("EXECUTED", "NOT_EXECUTED"):
+            raise ValueError("Recovery outcome receipt has an unsupported outcome.")
+        if receipt.get("authorization_id") != authorization_id:
+            raise PermissionError("Recovery outcome receipt authorization mismatch.")
+        observed_at = receipt.get("observed_at")
+        if (isinstance(observed_at, bool) or not isinstance(observed_at, int)
+                or observed_at < 0 or observed_at > now):
+            raise ValueError("Recovery outcome receipt timestamp is invalid.")
+        receipt_digest = hashlib.sha256(_canonical(receipt)).hexdigest()
+        approval_digest = hashlib.sha256(_canonical(operator_approval)).hexdigest()
+        result_digest = receipt.get("result_digest")
+        if outcome == "EXECUTED" and (
+            not isinstance(result_digest, str) or len(result_digest) != 64
+            or any(ch not in "0123456789abcdef" for ch in result_digest)
+        ):
+            raise ValueError("Executed outcome receipt must contain a valid result digest.")
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                """SELECT bundle_sha256,idempotency_key,state
+                   FROM recovery_execution_states WHERE authorization_id=?""",
+                (authorization_id,),
+            ).fetchone()
+            if row is None or row[2] != "REQUIRES_RECONCILIATION":
+                raise PermissionError("Only a quarantined recovery execution can be reconciled.")
+            if receipt.get("bundle_sha256") != row[0]:
+                raise PermissionError("Recovery outcome receipt bundle digest mismatch.")
+            if receipt.get("idempotency_key") != row[1]:
+                raise PermissionError("Recovery outcome receipt idempotency key mismatch.")
+            if outcome == "EXECUTED":
+                changed = db.execute(
+                    """UPDATE recovery_execution_states
+                       SET state='EXECUTED',updated_at=?,result_digest=?,
+                           reconciliation_reason=NULL
+                       WHERE authorization_id=? AND state='REQUIRES_RECONCILIATION'""",
+                    (now, result_digest, authorization_id),
+                ).rowcount
+                if changed != 1:
+                    raise PermissionError("Recovery execution changed concurrently.")
+                state = "EXECUTED"
+            else:
+                reason = "independent evidence confirms non-execution; fresh authorization required"
+                db.execute(
+                    """UPDATE recovery_execution_states
+                       SET updated_at=?,reconciliation_reason=?
+                       WHERE authorization_id=? AND state='REQUIRES_RECONCILIATION'""",
+                    (now, reason, authorization_id),
+                )
+                state = "REAUTHORIZATION_REQUIRED"
+            previous = db.execute(
+                """SELECT event_hash FROM recovery_execution_reconciliation_audit
+                   ORDER BY event_id DESC LIMIT 1"""
+            ).fetchone()
+            previous_hash = previous[0] if previous else "0" * 64
+            event = {
+                "authorization_id": authorization_id, "outcome": outcome,
+                "state": state, "receipt_sha256": receipt_digest,
+                "operator_approval_sha256": approval_digest, "occurred_at": now,
+                "previous_hash": previous_hash,
+            }
+            event_hash = hashlib.sha256(_canonical(event)).hexdigest()
+            db.execute(
+                """INSERT INTO recovery_execution_reconciliation_audit
+                   (authorization_id,event_json,previous_hash,event_hash)
+                   VALUES(?,?,?,?)""",
+                (authorization_id, _canonical(event).decode("utf-8"),
+                 previous_hash, event_hash),
+            )
+        return {
+            "authorization_id": authorization_id, "state": state,
+            "outcome": outcome, "receipt_sha256": receipt_digest,
+            "operator_approval_sha256": approval_digest,
+            "audit_event_hash": event_hash,
+        }
+
+    def verify_recovery_execution_reconciliation_audit(self) -> dict:
+        """Verify the append-only reconciliation decision hash chain."""
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            rows = db.execute(
+                """SELECT authorization_id,event_json,previous_hash,event_hash
+                   FROM recovery_execution_reconciliation_audit ORDER BY event_id"""
+            ).fetchall()
+        previous_hash = "0" * 64
+        for authorization_id, event_json, stored_previous, stored_hash in rows:
+            if stored_previous != previous_hash:
+                raise ValueError("Recovery reconciliation audit predecessor mismatch.")
+            try:
+                event = json.loads(event_json)
+            except (TypeError, json.JSONDecodeError) as error:
+                raise ValueError("Recovery reconciliation audit event is invalid.") from error
+            if event.get("authorization_id") != authorization_id:
+                raise ValueError("Recovery reconciliation audit identity mismatch.")
+            if event.get("previous_hash") != previous_hash:
+                raise ValueError("Recovery reconciliation audit event linkage mismatch.")
+            if hashlib.sha256(_canonical(event)).hexdigest() != stored_hash:
+                raise ValueError("Recovery reconciliation audit hash mismatch.")
+            previous_hash = stored_hash
+        return {"valid": True, "events_verified": len(rows), "head_hash": previous_hash}
 
     def quarantine_incomplete_recovery_executions(
         self, *, now: int, reason: str = "service restart found an incomplete execution",
