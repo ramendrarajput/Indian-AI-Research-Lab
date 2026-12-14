@@ -1687,6 +1687,91 @@ class RecoveryExecutionStateMachineTests(unittest.TestCase):
                 result_digest="e" * 64, now=103,
             )
 
+    def _quarantine_one_execution(self):
+        self._consume("reconcile-auth")
+        self.service.begin_recovery_execution(
+            authorization_id="reconcile-auth", bundle=self.bundle,
+            idempotency_key="reconcile-idem", now=101,
+        )
+        self.service.quarantine_incomplete_recovery_executions(now=102)
+
+    def test_reconciliation_requires_verified_receipt_and_operator_approval(self):
+        self._quarantine_one_execution()
+        receipt = {
+            "authorization_id": "reconcile-auth",
+            "bundle_sha256": __import__(
+                "ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service",
+                fromlist=["_bundle_digest"],
+            )._bundle_digest(self.bundle),
+            "idempotency_key": "reconcile-idem",
+            "outcome": "EXECUTED", "observed_at": 103,
+            "result_digest": "a" * 64,
+        }
+        with self.assertRaisesRegex(PermissionError, "receipt verification"):
+            self.service.reconcile_recovery_execution(
+                authorization_id="reconcile-auth", receipt=receipt,
+                operator_approval={"approval_id": "operator-1"},
+                receipt_verifier=lambda value: False,
+                operator_approval_verifier=lambda value: True, now=104,
+            )
+        with self.assertRaisesRegex(PermissionError, "operator reconciliation approval"):
+            self.service.reconcile_recovery_execution(
+                authorization_id="reconcile-auth", receipt=receipt,
+                operator_approval={"approval_id": "operator-1"},
+                receipt_verifier=lambda value: True,
+                operator_approval_verifier=lambda value: False, now=104,
+            )
+        result = self.service.reconcile_recovery_execution(
+            authorization_id="reconcile-auth", receipt=receipt,
+            operator_approval={"approval_id": "operator-1"},
+            receipt_verifier=lambda value: True,
+            operator_approval_verifier=lambda value: True, now=104,
+        )
+        self.assertEqual(result["state"], "EXECUTED")
+        self.assertEqual(
+            self.service.get_recovery_execution_state(
+                authorization_id="reconcile-auth"
+            )["result_digest"], "a" * 64,
+        )
+        audit = self.service.verify_recovery_execution_reconciliation_audit()
+        self.assertTrue(audit["valid"])
+        self.assertEqual(audit["events_verified"], 1)
+        with self.assertRaisesRegex(PermissionError, "Only a quarantined"):
+            self.service.reconcile_recovery_execution(
+                authorization_id="reconcile-auth", receipt=receipt,
+                operator_approval={"approval_id": "operator-1"},
+                receipt_verifier=lambda value: True,
+                operator_approval_verifier=lambda value: True, now=105,
+            )
+
+    def test_confirmed_non_execution_requires_fresh_authorization(self):
+        self._quarantine_one_execution()
+        receipt = {
+            "authorization_id": "reconcile-auth",
+            "bundle_sha256": __import__(
+                "ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service",
+                fromlist=["_bundle_digest"],
+            )._bundle_digest(self.bundle),
+            "idempotency_key": "reconcile-idem",
+            "outcome": "NOT_EXECUTED", "observed_at": 103,
+        }
+        result = self.service.reconcile_recovery_execution(
+            authorization_id="reconcile-auth", receipt=receipt,
+            operator_approval={"approval_id": "operator-2"},
+            receipt_verifier=lambda value: True,
+            operator_approval_verifier=lambda value: True, now=104,
+        )
+        self.assertEqual(result["state"], "REAUTHORIZATION_REQUIRED")
+        self.assertEqual(
+            self.service.get_recovery_execution_state(
+                authorization_id="reconcile-auth"
+            )["state"], "REQUIRES_RECONCILIATION",
+        )
+        self.assertEqual(
+            self.service.verify_recovery_execution_reconciliation_audit()["events_verified"],
+            1,
+        )
+
     def test_completion_cannot_be_called_without_start(self):
         self._consume()
         with self.assertRaisesRegex(PermissionError, "No matching started"):
