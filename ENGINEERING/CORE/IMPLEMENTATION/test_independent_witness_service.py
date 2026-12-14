@@ -2,6 +2,7 @@
 import ast
 import base64
 import json
+import multiprocessing
 import os
 import sqlite3
 import socket
@@ -439,6 +440,79 @@ class UnixRecoveryIPCServerTests(unittest.TestCase):
                 allowed_uids={os.getuid()},
             )
         self.assertEqual(self.socket_path.read_text(), "do not replace")
+
+
+class _TwoProcessIPCProbeHandler:
+    def handle(self, envelope, *, now):
+        return {"status": "accepted", "operation": envelope.get("operation"), "handled_at": now}
+
+
+def _run_two_process_ipc_probe(socket_path, allowed_uid, ready_queue, stop_event):
+    server = UnixRecoveryIPCServer(
+        socket_path=socket_path,
+        request_handler=_TwoProcessIPCProbeHandler(),
+        allowed_uids={allowed_uid},
+        socket_mode=0o600,
+        client_timeout_seconds=2,
+    )
+    serving = threading.Thread(target=server.serve_forever, daemon=False)
+    serving.start()
+    ready_queue.put("ready")
+    try:
+        stop_event.wait(8)
+    finally:
+        server.shutdown()
+        serving.join(timeout=3)
+        server.server_close()
+
+
+class TwoProcessRecoveryIPCIntegrationTests(unittest.TestCase):
+    def _exchange_with_service_process(self, allowed_uid):
+        if not hasattr(socket, "AF_UNIX") or not hasattr(socket, "SO_PEERCRED"):
+            self.skipTest("Linux Unix-domain SO_PEERCRED is required.")
+        context = multiprocessing.get_context("fork")
+        with tempfile.TemporaryDirectory() as temp:
+            socket_path = str(Path(temp) / "recovery.sock")
+            ready = context.Queue()
+            stop = context.Event()
+            process = context.Process(
+                target=_run_two_process_ipc_probe,
+                args=(socket_path, allowed_uid, ready, stop),
+            )
+            process.start()
+            try:
+                self.assertEqual(ready.get(timeout=5), "ready")
+                client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                try:
+                    client.settimeout(3)
+                    client.connect(socket_path)
+                    client.sendall(b'{"operation":"integration-probe"}\\n')
+                    response = b""
+                    while not response.endswith(b"\\n"):
+                        chunk = client.recv(4096)
+                        if not chunk:
+                            break
+                        response += chunk
+                finally:
+                    client.close()
+                return json.loads(response.decode("utf-8"))
+            finally:
+                stop.set()
+                process.join(timeout=5)
+                if process.is_alive():
+                    process.terminate()
+                    process.join(timeout=2)
+                self.assertEqual(process.exitcode, 0)
+
+    def test_authorized_runtime_process_reaches_recovery_ipc_handler(self):
+        response = self._exchange_with_service_process(os.getuid())
+        self.assertEqual(response["status"], "accepted")
+        self.assertEqual(response["operation"], "integration-probe")
+
+    def test_unlisted_peer_uid_is_rejected_before_handler_dispatch(self):
+        response = self._exchange_with_service_process(os.getuid() + 1)
+        self.assertEqual(response["status"], "rejected")
+        self.assertEqual(response["error"], "peer UID is not authorized")
 
 
 class RecoveryServiceDaemonTests(unittest.TestCase):
