@@ -674,6 +674,9 @@ class RecoveryServiceDaemonTests(unittest.TestCase):
     def test_daemon_builds_private_uid_restricted_socket_from_configuration(self):
         from ENGINEERING.CORE.IMPLEMENTATION.recovery_service_daemon import create_server_from_environment
         class Handler:
+            def reconcile_on_startup(self, *, now):
+                self.reconciled_at = now
+                return {"quarantined_count": 0, "executions": []}
             def handle(self, envelope, *, now):
                 return {"status": "accepted"}
         with tempfile.TemporaryDirectory() as temp:
@@ -699,6 +702,44 @@ class RecoveryServiceDaemonTests(unittest.TestCase):
                 self.assertEqual(Path(socket_path).stat().st_mode & 0o777, 0o660)
             finally:
                 server.server_close()
+
+    def test_daemon_fails_closed_when_handler_lacks_startup_reconciliation(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.recovery_service_daemon import create_server_from_environment
+        env = {
+            "BRAHMA_RECOVERY_SOCKET": "/tmp/should-not-open.sock",
+            "BRAHMA_RECOVERY_FACTORY": "trusted.factory:build_handler",
+            "BRAHMA_RECOVERY_ALLOWED_UIDS": str(os.getuid()),
+        }
+        class HandlerWithoutReconciliation:
+            def handle(self, envelope, *, now):
+                return {"status": "accepted"}
+        with patch.dict(os.environ, env, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "mandatory startup reconciliation"):
+                create_server_from_environment(
+                    factory_loader=lambda spec: lambda: HandlerWithoutReconciliation(),
+                )
+
+    def test_daemon_runs_startup_reconciliation_before_socket_creation(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.recovery_service_daemon import create_server_from_environment
+        env = {
+            "BRAHMA_RECOVERY_SOCKET": "/tmp/should-not-open.sock",
+            "BRAHMA_RECOVERY_FACTORY": "trusted.factory:build_handler",
+            "BRAHMA_RECOVERY_ALLOWED_UIDS": str(os.getuid()),
+        }
+        calls = []
+        class Handler:
+            def reconcile_on_startup(self, *, now):
+                calls.append(("reconcile", now))
+                return {"quarantined_count": 0, "executions": []}
+            def handle(self, envelope, *, now):
+                return {"status": "accepted"}
+        with patch.dict(os.environ, env, clear=True):
+            server = create_server_from_environment(factory_loader=lambda spec: lambda: Handler())
+        try:
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0][0], "reconcile")
+        finally:
+            server.server_close()
 
     def test_daemon_rejects_invalid_peer_uid_configuration(self):
         from ENGINEERING.CORE.IMPLEMENTATION.recovery_service_daemon import create_server_from_environment
