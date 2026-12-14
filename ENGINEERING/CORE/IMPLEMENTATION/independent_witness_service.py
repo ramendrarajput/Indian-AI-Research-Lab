@@ -1436,9 +1436,10 @@ class UnixRecoveryIPCServer:
                  allowed_uids: set[int], max_request_bytes: int = 1_048_576,
                  client_timeout_seconds: float = 5.0,
                  max_concurrent_clients: int = 8,
-                 socket_mode: int = 0o600):
+                 socket_mode: int = 0o600, clock=None):
         import os
         import socket
+        import time
         import socketserver
         import stat
         import struct
@@ -1470,6 +1471,9 @@ class UnixRecoveryIPCServer:
         self._max_request_bytes = max_request_bytes
         self._client_timeout_seconds = float(client_timeout_seconds)
         self._socket_mode = socket_mode
+        if clock is not None and not callable(clock):
+            raise TypeError("clock must be callable.")
+        self._clock = clock or time.time
         self._client_slots = threading.BoundedSemaphore(max_concurrent_clients)
         parent = os.path.dirname(os.path.abspath(self.socket_path))
         os.makedirs(parent, mode=0o700, exist_ok=True)
@@ -1520,7 +1524,7 @@ class UnixRecoveryIPCServer:
                     return
                 try:
                     envelope = json.loads(raw.decode("utf-8"))
-                    result = outer._request_handler.handle(envelope, now=int(time.time()))
+                    result = outer._request_handler.handle(envelope, now=int(outer._clock()))
                     self._write(result)
                 except (ValueError, TypeError, PermissionError, UnicodeDecodeError) as error:
                     self._write({"status": "rejected", "error": str(error)[:256]})
