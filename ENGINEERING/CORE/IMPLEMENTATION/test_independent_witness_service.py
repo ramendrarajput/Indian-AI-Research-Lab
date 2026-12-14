@@ -15,7 +15,7 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import IndependentWitnessService, RecoveryIPCAuthenticator, UnixRecoveryIPCServer
+from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (\n    IndependentWitnessService, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,\n    ProtectedRecoveryIPCHandler,\n)
 
 
 class RecoveryBypassRepositoryAuditTests(unittest.TestCase):
@@ -513,6 +513,144 @@ class TwoProcessRecoveryIPCIntegrationTests(unittest.TestCase):
         response = self._exchange_with_service_process(os.getuid() + 1)
         self.assertEqual(response["status"], "rejected")
         self.assertEqual(response["error"], "peer UID is not authorized")
+
+
+class _RecordingRecoveryFacade:
+    def execute(self, request):
+        return {
+            "authorization_id": request.authorization_id,
+            "idempotency_key": request.idempotency_key,
+            "execution": "simulated-facade-dispatch",
+        }
+
+
+def _run_authenticated_recovery_ipc_service(socket_path, database, key, ready, stop):
+    authenticator = RecoveryIPCAuthenticator(
+        database=database,
+        principal_keys={"trusted-runtime": key},
+        max_age_seconds=30,
+    )
+    handler = ProtectedRecoveryIPCHandler(
+        authenticator=authenticator,
+        facade=_RecordingRecoveryFacade(),
+    )
+    server = UnixRecoveryIPCServer(
+        socket_path=socket_path,
+        request_handler=handler,
+        allowed_uids={os.getuid()},
+        socket_mode=0o600,
+        client_timeout_seconds=2,
+        clock=lambda: 100,
+    )
+    serving = threading.Thread(target=server.serve_forever, daemon=False)
+    serving.start()
+    ready.put("ready")
+    try:
+        stop.wait(8)
+    finally:
+        server.shutdown()
+        serving.join(timeout=3)
+        server.server_close()
+
+
+class AuthenticatedTwoProcessRecoveryIPCIntegrationTests(unittest.TestCase):
+    KEY = b"two-process-integration-key-material-32"
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.database = str(Path(self.temp.name) / "recovery-ipc.sqlite")
+        self.authenticator = RecoveryIPCAuthenticator(
+            database=self.database,
+            principal_keys={"trusted-runtime": self.KEY},
+            max_age_seconds=30,
+        )
+        self.payload = {
+            "authorization_id": "integration-auth-1",
+            "bundle": {"checkpoint": {"sequence": 7}},
+            "idempotency_key": "integration-idempotency-1",
+            "now": 100,
+            "attestation": {"bundle_sha256": "a" * 64},
+        }
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def _start_service(self):
+        if not hasattr(socket, "SO_PEERCRED"):
+            self.skipTest("Linux SO_PEERCRED is required.")
+        context = multiprocessing.get_context("fork")
+        socket_path = str(Path(self.temp.name) / "authenticated-recovery.sock")
+        ready, stop = context.Queue(), context.Event()
+        process = context.Process(
+            target=_run_authenticated_recovery_ipc_service,
+            args=(socket_path, self.database, self.KEY, ready, stop),
+        )
+        process.start()
+        self.assertEqual(ready.get(timeout=5), "ready")
+        return process, stop, socket_path
+
+    @staticmethod
+    def _send(socket_path, envelope):
+        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            client.settimeout(3)
+            client.connect(socket_path)
+            client.sendall(json.dumps(envelope, separators=(",", ":")).encode() + b"\\n")
+            response = b""
+            while not response.endswith(b"\\n"):
+                chunk = client.recv(4096)
+                if not chunk:
+                    break
+                response += chunk
+            return json.loads(response.decode())
+        finally:
+            client.close()
+
+    def _envelope(self, nonce):
+        return RecoveryIPCAuthenticator.sign_envelope(
+            principal="trusted-runtime", key=self.KEY,
+            issued_at=100, nonce=nonce, payload=self.payload,
+        )
+
+    def test_hmac_authenticated_request_crosses_process_boundary_and_replay_is_blocked(self):
+        process, stop, socket_path = self._start_service()
+        try:
+            envelope = self._envelope("single-use-nonce")
+            accepted = self._send(socket_path, envelope)
+            self.assertEqual(accepted["status"], "accepted")
+            self.assertEqual(accepted["principal"], "trusted-runtime")
+            self.assertEqual(
+                accepted["result"]["execution"], "simulated-facade-dispatch",
+            )
+            self.assertEqual(
+                accepted["result"]["authorization_id"], "integration-auth-1",
+            )
+            replay = self._send(socket_path, envelope)
+            self.assertEqual(replay["status"], "rejected")
+            self.assertIn("replay", replay["error"])
+        finally:
+            stop.set()
+            process.join(timeout=5)
+            if process.is_alive():
+                process.terminate()
+                process.join(timeout=2)
+            self.assertEqual(process.exitcode, 0)
+
+    def test_tampered_hmac_request_is_rejected_before_facade_dispatch(self):
+        process, stop, socket_path = self._start_service()
+        try:
+            envelope = self._envelope("tamper-nonce")
+            envelope["payload"]["authorization_id"] = "attacker-modified"
+            rejected = self._send(socket_path, envelope)
+            self.assertEqual(rejected["status"], "rejected")
+            self.assertIn("signature", rejected["error"])
+        finally:
+            stop.set()
+            process.join(timeout=5)
+            if process.is_alive():
+                process.terminate()
+                process.join(timeout=2)
+            self.assertEqual(process.exitcode, 0)
 
 
 class RecoveryServiceDaemonTests(unittest.TestCase):
