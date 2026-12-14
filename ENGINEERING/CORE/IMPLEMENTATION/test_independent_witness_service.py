@@ -764,9 +764,14 @@ class RecoveryServiceDaemonTests(unittest.TestCase):
             "BRAHMA_RECOVERY_ALLOWED_UIDS": str(os.getuid()),
             "BRAHMA_RECOVERY_SOCKET_MODE": "0666",
         }
+        class Handler:
+            def reconcile_on_startup(self, *, now):
+                return {"quarantined_count": 0, "executions": []}
+            def handle(self, envelope, *, now):
+                return {"status": "accepted"}
         with patch.dict(os.environ, env, clear=True):
             with self.assertRaisesRegex(ValueError, "socket_mode"):
-                create_server_from_environment(factory_loader=lambda spec: lambda: object())
+                create_server_from_environment(factory_loader=lambda spec: lambda: Handler())
 
     def test_daemon_rejects_empty_allowed_uid_list(self):
         from ENGINEERING.CORE.IMPLEMENTATION.recovery_service_daemon import create_server_from_environment
