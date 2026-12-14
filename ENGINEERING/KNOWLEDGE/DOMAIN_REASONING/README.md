@@ -634,3 +634,8 @@ The verifier is a primitive, not a deployed identity/approval service: productio
 ### Dual-control signature tampering regression correction
 
 The first full test run for the Ed25519 dual-control approval primitive found one test-design issue: the tampering test changed the signed decision to `DENY`, which correctly triggered the earlier policy-validation guard before signature verification. The regression test now mutates the signed `approval_id` while preserving a permitted decision, ensuring the test reaches and exercises the signature-integrity check itself. This is a test-only correction; the verifier's fail-closed policy checks are unchanged.
+
+
+### Integrated receipt-bound dual-control reconciliation
+
+Added `reconcile_recovery_execution_with_dual_control` as the signed-approval entry point for the recovery reconciliation state machine. It computes the canonical SHA-256 digest of the exact independent receipt, verifies the approval with `Ed25519DualControlApprovalVerifier` against that digest, authorization ID, and current time, and delegates to the existing reconciliation transaction only after the receipt and approval gates pass. The legacy callback-based method remains available for existing test/integration adapters; production callers requiring dual control should use the new entry point and supply an independently provisioned trusted approver key set. Added integration tests for a valid signed approval and for receipt-substitution rejection while preserving quarantine state. This does not itself deploy operator identity authentication or key custody; those remain external trust dependencies.
