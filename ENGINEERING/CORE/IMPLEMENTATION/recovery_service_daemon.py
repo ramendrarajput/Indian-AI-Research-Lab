@@ -11,6 +11,7 @@ import importlib
 import os
 import signal
 import threading
+import time
 from collections.abc import Callable
 
 from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
@@ -52,6 +53,12 @@ def create_server_from_environment(*, factory_loader=load_handler_factory):
     if not allowed_uids or any(uid < 0 for uid in allowed_uids):
         raise ValueError("At least one non-negative allowed peer UID is required.")
     handler = factory_loader(factory_spec)()
+    reconcile = getattr(handler, "reconcile_on_startup", None)
+    if not callable(reconcile):
+        raise RuntimeError("Recovery handler lacks mandatory startup reconciliation.")
+    startup_result = reconcile(now=int(time.time()))
+    if not isinstance(startup_result, dict) or not isinstance(startup_result.get("quarantined_count"), int):
+        raise RuntimeError("Recovery startup reconciliation returned an invalid result.")
     return UnixRecoveryIPCServer(
         socket_path=socket_path,
         request_handler=handler,
