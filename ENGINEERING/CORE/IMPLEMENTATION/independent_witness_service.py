@@ -652,6 +652,35 @@ class IndependentWitnessService:
             "reason": reason,
         }
 
+    def reconcile_recovery_execution_with_dual_control(
+        self, *, authorization_id: str, receipt: dict, operator_approval: dict,
+        receipt_verifier, approval_verifier: Ed25519DualControlApprovalVerifier,
+        now: int,
+    ) -> dict:
+        """Reconcile only after receipt validation and receipt-bound Ed25519 approval.
+
+        This is the production-oriented entry point for the signed dual-control
+        path. The trusted approver key set must be provisioned independently.
+        """
+        if not isinstance(approval_verifier, Ed25519DualControlApprovalVerifier):
+            raise TypeError("A trusted Ed25519 dual-control approval verifier is required.")
+        if not isinstance(receipt, dict):
+            raise ValueError("Recovery outcome receipt must be an object.")
+        receipt_sha256 = hashlib.sha256(_canonical(receipt)).hexdigest()
+
+        def verify_bound_approval(approval):
+            return approval_verifier.verify(
+                approval, authorization_id=authorization_id,
+                receipt_sha256=receipt_sha256, now=now,
+            )
+
+        return self.reconcile_recovery_execution(
+            authorization_id=authorization_id, receipt=receipt,
+            operator_approval=operator_approval,
+            receipt_verifier=receipt_verifier,
+            operator_approval_verifier=verify_bound_approval, now=now,
+        )
+
     def reconcile_recovery_execution(
         self, *, authorization_id: str, receipt: dict, operator_approval: dict,
         receipt_verifier, operator_approval_verifier, now: int,
