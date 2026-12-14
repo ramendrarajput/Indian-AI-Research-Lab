@@ -1097,6 +1097,15 @@ class ProtectedRecoveryFacade:
         self._joint_security_reconciliation_verifier = joint_security_reconciliation_verifier
         self._restore_executor = restore_executor
 
+    def reconcile_on_startup(self, *, now: int) -> dict:
+        """Quarantine incomplete durable executions before accepting IPC traffic."""
+        reconcile = getattr(
+            self._witness_service, "quarantine_incomplete_recovery_executions", None,
+        )
+        if not callable(reconcile):
+            raise RuntimeError("Witness service lacks startup recovery reconciliation.")
+        return reconcile(now=now)
+
     def execute(self, request: RecoveryExecutionRequest) -> dict:
         if type(request) is not RecoveryExecutionRequest:
             raise TypeError("Protected recovery requires a RecoveryExecutionRequest.")
@@ -1133,6 +1142,13 @@ class ProtectedRecoveryIPCHandler:
             raise TypeError("facade must support execute().")
         self._authenticator = authenticator
         self._facade = facade
+
+    def reconcile_on_startup(self, *, now: int) -> dict:
+        """Run durable recovery quarantine through the trusted facade."""
+        reconcile = getattr(self._facade, "reconcile_on_startup", None)
+        if not callable(reconcile):
+            raise RuntimeError("Protected recovery facade lacks startup reconciliation.")
+        return reconcile(now=now)
 
     def handle(self, envelope: dict, *, now: int) -> dict:
         authenticated = self._authenticator.verify_and_consume(envelope, now=now)
