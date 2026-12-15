@@ -1461,6 +1461,102 @@ class Ed25519DualControlApprovalVerifier:
         return True
 
 
+class AuthenticatedEd25519DualControlApprovalVerifier(Ed25519DualControlApprovalVerifier):
+    """Require an independently signed, one-time IdP assertion for the approver."""
+
+    _ENVELOPE_FIELDS = {"approval", "identity_assertion"}
+    _ASSERTION_FIELDS = {
+        "issuer_id", "subject", "audience", "issued_at", "expires_at",
+        "token_id", "signature",
+    }
+
+    def __init__(self, *, operator_key_registry: SQLiteOperatorKeyLifecycleRegistry,
+                 trusted_identity_issuers: dict[str, bytes], audience: str,
+                 replay_database: str | Path, max_assertion_lifetime: int = 300):
+        super().__init__(operator_key_registry=operator_key_registry)
+        if not isinstance(trusted_identity_issuers, dict) or not trusted_identity_issuers:
+            raise ValueError("At least one trusted identity issuer is required.")
+        if not isinstance(audience, str) or not audience.strip():
+            raise ValueError("Identity assertion audience is required.")
+        if (isinstance(max_assertion_lifetime, bool)
+                or not isinstance(max_assertion_lifetime, int)
+                or max_assertion_lifetime < 1 or max_assertion_lifetime > 3600):
+            raise ValueError("Identity assertion lifetime limit is invalid.")
+        self._issuer_keys = {}
+        for issuer_id, raw_key in trusted_identity_issuers.items():
+            if (not isinstance(issuer_id, str) or not issuer_id.strip()
+                    or not isinstance(raw_key, bytes) or len(raw_key) != 32):
+                raise ValueError("Trusted identity issuer key entry is invalid.")
+            self._issuer_keys[issuer_id] = Ed25519PublicKey.from_public_bytes(raw_key)
+        self._audience = audience
+        self._max_assertion_lifetime = max_assertion_lifetime
+        self._replay_database = str(replay_database)
+        Path(self._replay_database).parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self._replay_database, timeout=10.0) as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS consumed_identity_assertions (
+                    issuer_id TEXT NOT NULL,
+                    token_id TEXT NOT NULL,
+                    subject TEXT NOT NULL,
+                    consumed_at INTEGER NOT NULL,
+                    PRIMARY KEY(issuer_id,token_id)
+                )
+            """)
+
+    def verify(self, approval_envelope: dict, *, authorization_id: str,
+               receipt_sha256: str, now: int) -> bool:
+        if (not isinstance(approval_envelope, dict)
+                or set(approval_envelope) != self._ENVELOPE_FIELDS):
+            raise PermissionError("Authenticated approval envelope schema is invalid.")
+        approval = approval_envelope["approval"]
+        assertion = approval_envelope["identity_assertion"]
+        if not isinstance(approval, dict) or not isinstance(assertion, dict):
+            raise PermissionError("Approval and identity assertion must be objects.")
+        if set(assertion) != self._ASSERTION_FIELDS:
+            raise PermissionError("Identity assertion schema is invalid.")
+        issuer_id = assertion.get("issuer_id")
+        if issuer_id not in self._issuer_keys:
+            raise PermissionError("Identity assertion issuer is not trusted.")
+        subject = assertion.get("subject")
+        token_id = assertion.get("token_id")
+        issued_at, expires_at = assertion.get("issued_at"), assertion.get("expires_at")
+        if (not isinstance(subject, str) or not subject.strip()
+                or not isinstance(token_id, str) or not token_id.strip()
+                or len(token_id) > 256
+                or assertion.get("audience") != self._audience
+                or isinstance(issued_at, bool) or not isinstance(issued_at, int)
+                or isinstance(expires_at, bool) or not isinstance(expires_at, int)
+                or issued_at < 0 or expires_at <= issued_at
+                or expires_at - issued_at > self._max_assertion_lifetime
+                or now < issued_at or now > expires_at):
+            raise PermissionError("Identity assertion claims or validity are invalid.")
+        if not isinstance(approval, dict) or approval.get("approver_id") != subject:
+            raise PermissionError("Authenticated identity does not match the approval approver.")
+        try:
+            signature = base64.b64decode(assertion["signature"], validate=True)
+            payload = {key: value for key, value in assertion.items() if key != "signature"}
+            self._issuer_keys[issuer_id].verify(signature, _canonical(payload))
+        except (ValueError, TypeError, InvalidSignature) as error:
+            raise PermissionError("Identity assertion signature is invalid.") from error
+
+        # Consume the IdP assertion exactly once, before allowing approval use.
+        try:
+            with sqlite3.connect(self._replay_database, timeout=10.0) as db:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute(
+                    """INSERT INTO consumed_identity_assertions
+                       (issuer_id,token_id,subject,consumed_at) VALUES(?,?,?,?)""",
+                    (issuer_id, token_id, subject, now),
+                )
+        except sqlite3.IntegrityError as error:
+            raise PermissionError("Identity assertion replay detected.") from error
+
+        return super().verify(
+            approval, authorization_id=authorization_id,
+            receipt_sha256=receipt_sha256, now=now,
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class RecoveryExecutionRequest:
     """Immutable typed input accepted by the protected recovery facade."""
