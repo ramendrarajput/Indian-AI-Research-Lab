@@ -19,7 +19,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives import serialization
 from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
     IndependentWitnessService, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,
-    ProtectedRecoveryIPCHandler, Ed25519DualControlApprovalVerifier, _canonical,
+    ProtectedRecoveryIPCHandler, Ed25519DualControlApprovalVerifier, SQLiteOperatorKeyLifecycleRegistry, _canonical,
 )
 
 
@@ -1512,6 +1512,86 @@ class PostgreSQLExternalCheckpointStoreTests(unittest.TestCase):
                 cleanup.commit()
             finally:
                 cleanup.close()
+
+
+class OperatorKeyLifecycleRegistryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.registry = SQLiteOperatorKeyLifecycleRegistry(
+            database=str(Path(self.temp.name) / "operator-keys.sqlite3")
+        )
+        self.private_key = Ed25519PrivateKey.generate()
+        self.public_key = self.private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+
+    def test_register_resolve_rotate_and_revoke_key(self):
+        first = self.registry.register_operator_key(
+            operator_id="independent-operator", public_key=self.public_key, now=10,
+        )
+        self.assertEqual(first["key_version"], 1)
+        self.assertEqual(
+            self.registry.resolve_operator_public_key(
+                operator_id="independent-operator", now=11,
+            ), self.public_key,
+        )
+        next_private = Ed25519PrivateKey.generate()
+        next_public = next_private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        second = self.registry.rotate_operator_key(
+            operator_id="independent-operator", public_key=next_public, now=20,
+        )
+        self.assertEqual(second["key_version"], 2)
+        self.assertEqual(
+            self.registry.resolve_operator_public_key(
+                operator_id="independent-operator", now=20,
+            ), next_public,
+        )
+        self.assertTrue(self.registry.revoke_operator_key(
+            operator_id="independent-operator", key_version=2, now=30,
+        ))
+        with self.assertRaisesRegex(PermissionError, "no unique active"):
+            self.registry.resolve_operator_public_key(
+                operator_id="independent-operator", now=31,
+            )
+        self.assertEqual(
+            self.registry.verify_lifecycle_audit()["events_verified"], 3,
+        )
+
+    def test_registry_backed_verifier_rejects_revoked_operator_key(self):
+        self.registry.register_operator_key(
+            operator_id="independent-operator", public_key=self.public_key, now=10,
+        )
+        verifier = Ed25519DualControlApprovalVerifier(
+            operator_key_registry=self.registry,
+        )
+        approval = {
+            "schema_version": 1, "approval_id": "registry-approval",
+            "authorization_id": "registry-auth", "receipt_sha256": "a" * 64,
+            "requester_id": "requesting-operator",
+            "approver_id": "independent-operator",
+            "decision": "APPROVE_RECONCILIATION",
+            "issued_at": 10, "expires_at": 100,
+        }
+        approval["signature"] = base64.b64encode(
+            self.private_key.sign(_canonical(approval))
+        ).decode("ascii")
+        self.assertTrue(verifier.verify(
+            approval, authorization_id="registry-auth",
+            receipt_sha256="a" * 64, now=50,
+        ))
+        self.registry.revoke_operator_key(
+            operator_id="independent-operator", key_version=1, now=60,
+        )
+        with self.assertRaisesRegex(PermissionError, "no unique active"):
+            verifier.verify(
+                approval, authorization_id="registry-auth",
+                receipt_sha256="a" * 64, now=70,
+            )
 
 
 class DualControlApprovalVerifierTests(unittest.TestCase):
