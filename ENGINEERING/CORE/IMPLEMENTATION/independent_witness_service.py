@@ -1467,7 +1467,7 @@ class AuthenticatedEd25519DualControlApprovalVerifier(Ed25519DualControlApproval
     _ENVELOPE_FIELDS = {"approval", "identity_assertion"}
     _ASSERTION_FIELDS = {
         "issuer_id", "subject", "audience", "issued_at", "expires_at",
-        "token_id", "signature",
+        "token_id", "approval_sha256", "signature",
     }
 
     def __init__(self, *, operator_key_registry: SQLiteOperatorKeyLifecycleRegistry,
@@ -1532,6 +1532,9 @@ class AuthenticatedEd25519DualControlApprovalVerifier(Ed25519DualControlApproval
             raise PermissionError("Identity assertion claims or validity are invalid.")
         if not isinstance(approval, dict) or approval.get("approver_id") != subject:
             raise PermissionError("Authenticated identity does not match the approval approver.")
+        approval_digest = hashlib.sha256(_canonical(approval)).hexdigest()
+        if assertion.get("approval_sha256") != approval_digest:
+            raise PermissionError("Identity assertion is not bound to this exact approval.")
         try:
             signature = base64.b64decode(assertion["signature"], validate=True)
             payload = {key: value for key, value in assertion.items() if key != "signature"}
@@ -1539,7 +1542,12 @@ class AuthenticatedEd25519DualControlApprovalVerifier(Ed25519DualControlApproval
         except (ValueError, TypeError, InvalidSignature) as error:
             raise PermissionError("Identity assertion signature is invalid.") from error
 
-        # Consume the IdP assertion exactly once, before allowing approval use.
+        # Verify the approval before consuming the one-time identity assertion.
+        # The unique database key makes concurrent replay attempts single-winner.
+        verified = super().verify(
+            approval, authorization_id=authorization_id,
+            receipt_sha256=receipt_sha256, now=now,
+        )
         try:
             with sqlite3.connect(self._replay_database, timeout=10.0) as db:
                 db.execute("BEGIN IMMEDIATE")
@@ -1550,11 +1558,7 @@ class AuthenticatedEd25519DualControlApprovalVerifier(Ed25519DualControlApproval
                 )
         except sqlite3.IntegrityError as error:
             raise PermissionError("Identity assertion replay detected.") from error
-
-        return super().verify(
-            approval, authorization_id=authorization_id,
-            receipt_sha256=receipt_sha256, now=now,
-        )
+        return verified
 
 
 @dataclass(frozen=True, slots=True)
