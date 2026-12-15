@@ -1785,6 +1785,8 @@ class OIDCOperatorIdentityApprovalVerifier(Ed25519DualControlApprovalVerifier):
                 or approval.get("approver_id") != operator_id
                 or claims.get("approval_sha256") != hashlib.sha256(_canonical(approval)).hexdigest()):
             raise PermissionError("OIDC identity token is not bound to this approval operator and digest.")
+        if self._subject_binding_registry is not None and self._registry is not None:
+            self._registry.resolve_operator_public_key(operator_id=operator_id, now=now)
 
         # Validate both the operator's Ed25519 approval and the receipt before
         # atomically consuming the OIDC jti; invalid approvals do not burn tokens.
