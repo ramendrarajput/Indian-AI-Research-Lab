@@ -1561,6 +1561,77 @@ class AuthenticatedEd25519DualControlApprovalVerifier(Ed25519DualControlApproval
         return verified
 
 
+class SQLiteOIDCSubjectBindingRegistry:
+    """Immutable mapping from an OIDC issuer/subject pair to a BRAHMA operator ID."""
+
+    def __init__(self, *, database: str | Path):
+        self.database = str(database)
+        Path(self.database).parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS oidc_operator_subject_bindings (
+                    issuer TEXT NOT NULL,
+                    subject TEXT NOT NULL,
+                    operator_id TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK(status IN ('ACTIVE','REVOKED')),
+                    created_at INTEGER NOT NULL,
+                    revoked_at INTEGER,
+                    PRIMARY KEY(issuer,subject),
+                    UNIQUE(issuer,operator_id)
+                )
+            """)
+
+    def bind_subject(self, *, issuer: str, subject: str, operator_id: str, now: int) -> dict:
+        values = (issuer, subject, operator_id)
+        if any(not isinstance(value, str) or not value.strip() or len(value) > 512
+               for value in values):
+            raise ValueError("OIDC subject binding fields are invalid.")
+        if isinstance(now, bool) or not isinstance(now, int) or now < 0:
+            raise ValueError("OIDC subject binding timestamp is invalid.")
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute(
+                "SELECT operator_id,status FROM oidc_operator_subject_bindings WHERE issuer=? AND subject=?",
+                (issuer, subject),
+            ).fetchone()
+            if existing is not None:
+                if existing == (operator_id, "ACTIVE"):
+                    return {"issuer":issuer,"subject":subject,"operator_id":operator_id,"created":False}
+                raise PermissionError("OIDC subject binding is immutable; existing binding cannot be replaced.")
+            try:
+                db.execute(
+                    """INSERT INTO oidc_operator_subject_bindings
+                       (issuer,subject,operator_id,status,created_at)
+                       VALUES(?,?,?,'ACTIVE',?)""",
+                    (issuer,subject,operator_id,now),
+                )
+            except sqlite3.IntegrityError as error:
+                raise PermissionError("OIDC operator ID is already bound to another subject.") from error
+        return {"issuer":issuer,"subject":subject,"operator_id":operator_id,"created":True}
+
+    def resolve_operator_id(self, *, issuer: str, subject: str) -> str:
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            rows = db.execute(
+                """SELECT operator_id FROM oidc_operator_subject_bindings
+                   WHERE issuer=? AND subject=? AND status='ACTIVE'""",
+                (issuer,subject),
+            ).fetchall()
+        if len(rows) != 1:
+            raise PermissionError("OIDC subject has no unique active BRAHMA operator binding.")
+        return rows[0][0]
+
+    def revoke_subject(self, *, issuer: str, subject: str, now: int) -> bool:
+        if isinstance(now, bool) or not isinstance(now, int) or now < 0:
+            raise ValueError("OIDC subject revocation timestamp is invalid.")
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            changed = db.execute(
+                """UPDATE oidc_operator_subject_bindings SET status='REVOKED',revoked_at=?
+                   WHERE issuer=? AND subject=? AND status='ACTIVE'""",
+                (now,issuer,subject),
+            ).rowcount
+        return changed == 1
+
+
 class OIDCOperatorIdentityApprovalVerifier(Ed25519DualControlApprovalVerifier):
     """Verify an OIDC RS256 ID token and a separate operator-signed approval.
 
@@ -1574,6 +1645,7 @@ class OIDCOperatorIdentityApprovalVerifier(Ed25519DualControlApprovalVerifier):
     def __init__(self, *, operator_key_registry: SQLiteOperatorKeyLifecycleRegistry,
                  trusted_issuer: str, trusted_jwks_uri: str, audience: str,
                  oidc_configuration_provider, replay_database: str | Path,
+                 subject_binding_registry: SQLiteOIDCSubjectBindingRegistry | None = None,
                  max_token_lifetime: int = 600, clock_skew: int = 60):
         super().__init__(operator_key_registry=operator_key_registry)
         if any(not isinstance(value, str) or not value.strip()
@@ -1591,6 +1663,11 @@ class OIDCOperatorIdentityApprovalVerifier(Ed25519DualControlApprovalVerifier):
         self._jwks_uri = trusted_jwks_uri
         self._audience = audience
         self._configuration_provider = oidc_configuration_provider
+        if subject_binding_registry is not None and not isinstance(
+            subject_binding_registry, SQLiteOIDCSubjectBindingRegistry
+        ):
+            raise TypeError("OIDC subject binding registry has an invalid type.")
+        self._subject_binding_registry = subject_binding_registry
         self._max_token_lifetime = max_token_lifetime
         self._clock_skew = clock_skew
         self._replay_database = str(replay_database)
@@ -1699,10 +1776,15 @@ class OIDCOperatorIdentityApprovalVerifier(Ed25519DualControlApprovalVerifier):
                 or now < not_before - self._clock_skew
                 or now > expires_at + self._clock_skew):
             raise PermissionError("OIDC identity token claims or validity are invalid.")
+        operator_id = (
+            self._subject_binding_registry.resolve_operator_id(
+                issuer=self._issuer, subject=subject,
+            ) if self._subject_binding_registry is not None else subject
+        )
         if (not isinstance(approval, dict)
-                or approval.get("approver_id") != subject
+                or approval.get("approver_id") != operator_id
                 or claims.get("approval_sha256") != hashlib.sha256(_canonical(approval)).hexdigest()):
-            raise PermissionError("OIDC identity token is not bound to this approval subject and digest.")
+            raise PermissionError("OIDC identity token is not bound to this approval operator and digest.")
 
         # Validate both the operator's Ed25519 approval and the receipt before
         # atomically consuming the OIDC jti; invalid approvals do not burn tokens.
