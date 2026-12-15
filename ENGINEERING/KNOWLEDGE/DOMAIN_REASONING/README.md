@@ -639,3 +639,8 @@ The first full test run for the Ed25519 dual-control approval primitive found on
 ### Integrated receipt-bound dual-control reconciliation
 
 Added `reconcile_recovery_execution_with_dual_control` as the signed-approval entry point for the recovery reconciliation state machine. It computes the canonical SHA-256 digest of the exact independent receipt, verifies the approval with `Ed25519DualControlApprovalVerifier` against that digest, authorization ID, and current time, and delegates to the existing reconciliation transaction only after the receipt and approval gates pass. The legacy callback-based method remains available for existing test/integration adapters; production callers requiring dual control should use the new entry point and supply an independently provisioned trusted approver key set. Added integration tests for a valid signed approval and for receipt-substitution rejection while preserving quarantine state. This does not itself deploy operator identity authentication or key custody; those remain external trust dependencies.
+
+
+### Dual-control integration test import correction
+
+The first CI run after adding the signed receipt-bound reconciliation integration reported one test error: the positive-path test referenced `hashlib.sha256` without importing `hashlib` in the test module. The production reconciliation implementation and the receipt-substitution negative-path test were not implicated. Added the missing standard-library import; rerun the full workflow to verify the positive path and PostgreSQL checkpoint suite together.
