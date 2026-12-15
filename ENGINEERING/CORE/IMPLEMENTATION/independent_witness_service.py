@@ -1200,6 +1200,198 @@ class IndependentWitnessService:
         )
 
 
+class SQLiteOperatorKeyLifecycleRegistry:
+    """Durable allow-list for operator Ed25519 keys with rotation and revocation.
+
+    Store this registry in a separately administered database with restricted
+    write access and protected backups. SQLite is a local persistence adapter,
+    not an independent identity provider or HSM.
+    """
+
+    def __init__(self, *, database: str | Path):
+        self.database = str(database)
+        Path(self.database).parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS operator_signing_keys (
+                    operator_id TEXT NOT NULL,
+                    key_version INTEGER NOT NULL,
+                    public_key BLOB NOT NULL,
+                    fingerprint TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK(status IN ('ACTIVE','REVOKED')),
+                    valid_from INTEGER NOT NULL,
+                    valid_until INTEGER,
+                    revoked_at INTEGER,
+                    PRIMARY KEY(operator_id,key_version)
+                )
+            """)
+            db.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS one_active_operator_key
+                ON operator_signing_keys(operator_id) WHERE status='ACTIVE'
+            """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS operator_key_lifecycle_audit (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    event_json TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL UNIQUE
+                )
+            """)
+
+    @staticmethod
+    def _validate_key(operator_id: str, public_key: bytes, now: int):
+        if not isinstance(operator_id, str) or not operator_id.strip() or len(operator_id) > 128:
+            raise ValueError("Operator identity is invalid.")
+        if not isinstance(public_key, bytes) or len(public_key) != 32:
+            raise ValueError("Operator Ed25519 public key must be 32 bytes.")
+        if isinstance(now, bool) or not isinstance(now, int) or now < 0:
+            raise ValueError("Operator key lifecycle timestamp is invalid.")
+        Ed25519PublicKey.from_public_bytes(public_key)
+
+    def _append_audit(self, db, event: dict):
+        previous = db.execute(
+            "SELECT event_hash FROM operator_key_lifecycle_audit ORDER BY event_id DESC LIMIT 1"
+        ).fetchone()
+        previous_hash = "0" * 64 if previous is None else previous[0]
+        encoded = _canonical(event).decode("utf-8")
+        event_hash = hashlib.sha256(
+            previous_hash.encode("ascii") + encoded.encode("utf-8")
+        ).hexdigest()
+        db.execute(
+            "INSERT INTO operator_key_lifecycle_audit(event_json,previous_hash,event_hash) VALUES(?,?,?)",
+            (encoded, previous_hash, event_hash),
+        )
+
+    def register_operator_key(self, *, operator_id: str, public_key: bytes,
+                              now: int, valid_until: int | None = None) -> dict:
+        self._validate_key(operator_id, public_key, now)
+        if valid_until is not None and (
+            isinstance(valid_until, bool) or not isinstance(valid_until, int)
+            or valid_until <= now
+        ):
+            raise ValueError("Operator key validity end must be later than registration.")
+        fingerprint = hashlib.sha256(public_key).hexdigest()
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            active = db.execute(
+                "SELECT key_version FROM operator_signing_keys WHERE operator_id=? AND status='ACTIVE'",
+                (operator_id,),
+            ).fetchone()
+            if active is not None:
+                raise ValueError("Operator already has an active key; use rotate_operator_key().")
+            version = db.execute(
+                "SELECT COALESCE(MAX(key_version),0)+1 FROM operator_signing_keys WHERE operator_id=?",
+                (operator_id,),
+            ).fetchone()[0]
+            db.execute(
+                """INSERT INTO operator_signing_keys
+                   (operator_id,key_version,public_key,fingerprint,status,valid_from,valid_until)
+                   VALUES(?,?,?,?, 'ACTIVE', ?, ?)""",
+                (operator_id, version, public_key, fingerprint, now, valid_until),
+            )
+            self._append_audit(db, {
+                "event":"OPERATOR_KEY_REGISTERED","operator_id":operator_id,
+                "key_version":version,"fingerprint":fingerprint,"occurred_at":now,
+            })
+        return {"operator_id":operator_id,"key_version":version,"fingerprint":fingerprint}
+
+    def rotate_operator_key(self, *, operator_id: str, public_key: bytes,
+                            now: int, valid_until: int | None = None) -> dict:
+        self._validate_key(operator_id, public_key, now)
+        if valid_until is not None and (
+            isinstance(valid_until, bool) or not isinstance(valid_until, int)
+            or valid_until <= now
+        ):
+            raise ValueError("Operator key validity end must be later than rotation.")
+        fingerprint = hashlib.sha256(public_key).hexdigest()
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            active = db.execute(
+                "SELECT key_version FROM operator_signing_keys WHERE operator_id=? AND status='ACTIVE'",
+                (operator_id,),
+            ).fetchone()
+            if active is None:
+                raise ValueError("Cannot rotate an operator without an active key.")
+            old_version = active[0]
+            version = old_version + 1
+            db.execute(
+                """UPDATE operator_signing_keys SET status='REVOKED',revoked_at=?
+                   WHERE operator_id=? AND key_version=? AND status='ACTIVE'""",
+                (now, operator_id, old_version),
+            )
+            db.execute(
+                """INSERT INTO operator_signing_keys
+                   (operator_id,key_version,public_key,fingerprint,status,valid_from,valid_until)
+                   VALUES(?,?,?,?, 'ACTIVE', ?, ?)""",
+                (operator_id, version, public_key, fingerprint, now, valid_until),
+            )
+            self._append_audit(db, {
+                "event":"OPERATOR_KEY_ROTATED","operator_id":operator_id,
+                "previous_version":old_version,"key_version":version,
+                "fingerprint":fingerprint,"occurred_at":now,
+            })
+        return {"operator_id":operator_id,"key_version":version,"fingerprint":fingerprint}
+
+    def revoke_operator_key(self, *, operator_id: str, key_version: int, now: int) -> bool:
+        if not isinstance(operator_id, str) or not operator_id.strip():
+            raise ValueError("Operator identity is invalid.")
+        if isinstance(key_version, bool) or not isinstance(key_version, int) or key_version < 1:
+            raise ValueError("Operator key version is invalid.")
+        if isinstance(now, bool) or not isinstance(now, int) or now < 0:
+            raise ValueError("Operator key revocation timestamp is invalid.")
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                """SELECT fingerprint FROM operator_signing_keys
+                   WHERE operator_id=? AND key_version=? AND status='ACTIVE'""",
+                (operator_id,key_version),
+            ).fetchone()
+            if row is None:
+                return False
+            db.execute(
+                """UPDATE operator_signing_keys SET status='REVOKED',revoked_at=?
+                   WHERE operator_id=? AND key_version=? AND status='ACTIVE'""",
+                (now,operator_id,key_version),
+            )
+            self._append_audit(db, {
+                "event":"OPERATOR_KEY_REVOKED","operator_id":operator_id,
+                "key_version":key_version,"fingerprint":row[0],"occurred_at":now,
+            })
+        return True
+
+    def resolve_operator_public_key(self, *, operator_id: str, now: int) -> bytes:
+        if isinstance(now, bool) or not isinstance(now, int) or now < 0:
+            raise PermissionError("Operator key lookup timestamp is invalid.")
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            rows = db.execute(
+                """SELECT public_key,valid_from,valid_until FROM operator_signing_keys
+                   WHERE operator_id=? AND status='ACTIVE'""",
+                (operator_id,),
+            ).fetchall()
+        if len(rows) != 1:
+            raise PermissionError("Operator has no unique active signing key.")
+        public_key, valid_from, valid_until = rows[0]
+        if now < valid_from or (valid_until is not None and now > valid_until):
+            raise PermissionError("Operator signing key is outside its validity window.")
+        return bytes(public_key)
+
+    def verify_lifecycle_audit(self) -> dict:
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            rows = db.execute(
+                """SELECT event_json,previous_hash,event_hash
+                   FROM operator_key_lifecycle_audit ORDER BY event_id"""
+            ).fetchall()
+        previous_hash = "0" * 64
+        for event_json, recorded_previous, recorded_hash in rows:
+            expected = hashlib.sha256(
+                previous_hash.encode("ascii") + event_json.encode("utf-8")
+            ).hexdigest()
+            if recorded_previous != previous_hash or recorded_hash != expected:
+                raise ValueError("Operator key lifecycle audit integrity failure.")
+            previous_hash = recorded_hash
+        return {"events_verified":len(rows),"head_hash":previous_hash}
+
+
 class Ed25519DualControlApprovalVerifier:
     """Verify signed, receipt-bound recovery approvals from a distinct operator.
 
@@ -1213,15 +1405,20 @@ class Ed25519DualControlApprovalVerifier:
         "signature",
     }
 
-    def __init__(self, *, trusted_operator_keys: dict[str, bytes]):
-        if not isinstance(trusted_operator_keys, dict) or not trusted_operator_keys:
-            raise ValueError("At least one trusted operator public key is required.")
+    def __init__(self, *, trusted_operator_keys: dict[str, bytes] | None = None,
+                 operator_key_registry: SQLiteOperatorKeyLifecycleRegistry | None = None):
+        if (trusted_operator_keys is None) == (operator_key_registry is None):
+            raise ValueError("Provide exactly one trusted key map or durable operator key registry.")
         self._keys = {}
-        for operator_id, raw_key in trusted_operator_keys.items():
-            if (not isinstance(operator_id, str) or not operator_id.strip()
-                    or not isinstance(raw_key, bytes) or len(raw_key) != 32):
-                raise ValueError("Trusted operator key entries are invalid.")
-            self._keys[operator_id] = Ed25519PublicKey.from_public_bytes(raw_key)
+        self._registry = operator_key_registry
+        if trusted_operator_keys is not None:
+            if not isinstance(trusted_operator_keys, dict) or not trusted_operator_keys:
+                raise ValueError("At least one trusted operator public key is required.")
+            for operator_id, raw_key in trusted_operator_keys.items():
+                if (not isinstance(operator_id, str) or not operator_id.strip()
+                        or not isinstance(raw_key, bytes) or len(raw_key) != 32):
+                    raise ValueError("Trusted operator key entries are invalid.")
+                self._keys[operator_id] = Ed25519PublicKey.from_public_bytes(raw_key)
 
     def verify(self, approval: dict, *, authorization_id: str,
                receipt_sha256: str, now: int) -> bool:
@@ -1235,8 +1432,15 @@ class Ed25519DualControlApprovalVerifier:
                 or not isinstance(approver, str) or not approver.strip()
                 or requester == approver):
             raise PermissionError("Dual-control requires a distinct requester and approver.")
-        if approver not in self._keys:
-            raise PermissionError("Recovery approver is not trusted.")
+        if self._registry is not None:
+            approver_public_key = self._registry.resolve_operator_public_key(
+                operator_id=approver, now=now,
+            )
+            approver_key = Ed25519PublicKey.from_public_bytes(approver_public_key)
+        else:
+            if approver not in self._keys:
+                raise PermissionError("Recovery approver is not trusted.")
+            approver_key = self._keys[approver]
         if (approval.get("authorization_id") != authorization_id
                 or approval.get("receipt_sha256") != receipt_sha256):
             raise PermissionError("Dual-control approval evidence binding mismatch.")
@@ -1251,7 +1455,7 @@ class Ed25519DualControlApprovalVerifier:
         try:
             signature = base64.b64decode(approval["signature"], validate=True)
             payload = {key: value for key, value in approval.items() if key != "signature"}
-            self._keys[approver].verify(signature, _canonical(payload))
+            approver_key.verify(signature, _canonical(payload))
         except (ValueError, TypeError, InvalidSignature) as error:
             raise PermissionError("Dual-control approval signature is invalid.") from error
         return True
