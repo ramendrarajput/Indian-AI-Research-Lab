@@ -19,7 +19,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives import serialization
 from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
     IndependentWitnessService, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,
-    ProtectedRecoveryIPCHandler, Ed25519DualControlApprovalVerifier, SQLiteOperatorKeyLifecycleRegistry, _canonical,
+    ProtectedRecoveryIPCHandler, Ed25519DualControlApprovalVerifier, SQLiteOperatorKeyLifecycleRegistry, AuthenticatedEd25519DualControlApprovalVerifier, _canonical,
 )
 
 
@@ -1513,6 +1513,86 @@ class PostgreSQLExternalCheckpointStoreTests(unittest.TestCase):
             finally:
                 cleanup.close()
 
+
+class AuthenticatedOperatorIdentityVerifierTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.registry = SQLiteOperatorKeyLifecycleRegistry(
+            database=str(Path(self.temp.name) / "operator.sqlite3")
+        )
+        self.operator_private = Ed25519PrivateKey.generate()
+        self.operator_public = self.operator_private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
+        )
+        self.registry.register_operator_key(
+            operator_id="approver-1", public_key=self.operator_public, now=1,
+        )
+        self.issuer_private = Ed25519PrivateKey.generate()
+        self.issuer_public = self.issuer_private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
+        )
+        self.verifier = AuthenticatedEd25519DualControlApprovalVerifier(
+            operator_key_registry=self.registry,
+            trusted_identity_issuers={"corp-idp": self.issuer_public},
+            audience="brahma-recovery",
+            replay_database=str(Path(self.temp.name) / "identity-replay.sqlite3"),
+        )
+
+    def _envelope(self, token_id="token-001"):
+        approval = {
+            "schema_version": 1, "approval_id": "approval-authenticated",
+            "authorization_id": "auth-identity", "receipt_sha256": "a" * 64,
+            "requester_id": "requester-1", "approver_id": "approver-1",
+            "decision": "APPROVE_RECONCILIATION",
+            "issued_at": 100, "expires_at": 200,
+        }
+        approval["signature"] = base64.b64encode(
+            self.operator_private.sign(_canonical(approval))
+        ).decode("ascii")
+        assertion = {
+            "issuer_id": "corp-idp", "subject": "approver-1",
+            "audience": "brahma-recovery", "issued_at": 100,
+            "expires_at": 150, "token_id": token_id,
+            "approval_sha256": hashlib.sha256(_canonical(approval)).hexdigest(),
+        }
+        assertion["signature"] = base64.b64encode(
+            self.issuer_private.sign(_canonical(assertion))
+        ).decode("ascii")
+        return {"approval": approval, "identity_assertion": assertion}
+
+    def test_valid_authenticated_identity_and_approval(self):
+        self.assertTrue(self.verifier.verify(
+            self._envelope(), authorization_id="auth-identity",
+            receipt_sha256="a" * 64, now=120,
+        ))
+
+    def test_identity_assertion_replay_is_rejected(self):
+        envelope = self._envelope()
+        self.assertTrue(self.verifier.verify(
+            envelope, authorization_id="auth-identity",
+            receipt_sha256="a" * 64, now=120,
+        ))
+        with self.assertRaisesRegex(PermissionError, "replay"):
+            self.verifier.verify(
+                envelope, authorization_id="auth-identity",
+                receipt_sha256="a" * 64, now=120,
+            )
+
+    def test_identity_assertion_subject_and_audience_are_bound(self):
+        envelope = self._envelope("token-002")
+        envelope["identity_assertion"]["subject"] = "different-operator"
+        envelope["identity_assertion"]["signature"] = base64.b64encode(
+            self.issuer_private.sign(_canonical({
+                key: value for key, value in envelope["identity_assertion"].items()
+                if key != "signature"
+            }))
+        ).decode("ascii")
+        with self.assertRaisesRegex(PermissionError, "does not match"):
+            self.verifier.verify(
+                envelope, authorization_id="auth-identity",
+                receipt_sha256="a" * 64, now=120,
+            )
 
 class OperatorKeyLifecycleRegistryTests(unittest.TestCase):
     def setUp(self):
