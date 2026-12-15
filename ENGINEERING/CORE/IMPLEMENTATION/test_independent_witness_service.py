@@ -1,5 +1,6 @@
 """Tests for the independent recovery witness service core."""
 import ast
+import hashlib
 import base64
 import json
 import multiprocessing
