@@ -644,3 +644,10 @@ Added `reconcile_recovery_execution_with_dual_control` as the signed-approval en
 ### Dual-control integration test import correction
 
 The first CI run after adding the signed receipt-bound reconciliation integration reported one test error: the positive-path test referenced `hashlib.sha256` without importing `hashlib` in the test module. The production reconciliation implementation and the receipt-substitution negative-path test were not implicated. Added the missing standard-library import; rerun the full workflow to verify the positive path and PostgreSQL checkpoint suite together.
+
+
+### Durable operator identity-key lifecycle and revocation
+
+Added `SQLiteOperatorKeyLifecycleRegistry` as a persistent trust-store adapter for Ed25519 operator public keys. It supports registration, monotonically versioned rotation, explicit revocation, validity windows, SHA-256 key fingerprints, and a hash-chained lifecycle audit ledger. The dual-control approval verifier can now resolve the approver key from this registry at verification time, so a revoked or out-of-window key cannot authorize a new reconciliation. Tests cover register/resolve/rotate/revoke, lifecycle audit verification, registry-backed signature verification, and rejection after revocation.
+
+Security boundary: this component manages public-key trust records; it does not authenticate the human operator, protect private signing keys, or make its local SQLite database tamper-proof against a privileged host administrator. Production deployment must bind operator IDs to an independently authenticated identity provider, keep private keys in a separate protected signing service/HSM, and administer/backup the registry independently. CI must pass before this change is considered validated.
