@@ -1561,6 +1561,163 @@ class AuthenticatedEd25519DualControlApprovalVerifier(Ed25519DualControlApproval
         return verified
 
 
+class OIDCOperatorIdentityApprovalVerifier(Ed25519DualControlApprovalVerifier):
+    """Verify an OIDC RS256 ID token and a separate operator-signed approval.
+
+    The configuration provider must fetch OIDC discovery/JWKS over validated
+    TLS and return the current discovery issuer, jwks_uri and JWKS document.
+    This class never follows arbitrary URLs supplied by an untrusted token.
+    """
+
+    _ENVELOPE_FIELDS = {"approval", "identity_token"}
+
+    def __init__(self, *, operator_key_registry: SQLiteOperatorKeyLifecycleRegistry,
+                 trusted_issuer: str, trusted_jwks_uri: str, audience: str,
+                 oidc_configuration_provider, replay_database: str | Path,
+                 max_token_lifetime: int = 600, clock_skew: int = 60):
+        super().__init__(operator_key_registry=operator_key_registry)
+        if any(not isinstance(value, str) or not value.strip()
+               for value in (trusted_issuer, trusted_jwks_uri, audience)):
+            raise ValueError("Trusted OIDC issuer, JWKS URI, and audience are required.")
+        if not callable(oidc_configuration_provider):
+            raise TypeError("OIDC configuration provider must be callable.")
+        if (isinstance(max_token_lifetime, bool) or not isinstance(max_token_lifetime, int)
+                or max_token_lifetime < 1 or max_token_lifetime > 3600):
+            raise ValueError("OIDC token lifetime limit is invalid.")
+        if (isinstance(clock_skew, bool) or not isinstance(clock_skew, int)
+                or clock_skew < 0 or clock_skew > 300):
+            raise ValueError("OIDC clock skew is invalid.")
+        self._issuer = trusted_issuer
+        self._jwks_uri = trusted_jwks_uri
+        self._audience = audience
+        self._configuration_provider = oidc_configuration_provider
+        self._max_token_lifetime = max_token_lifetime
+        self._clock_skew = clock_skew
+        self._replay_database = str(replay_database)
+        Path(self._replay_database).parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self._replay_database, timeout=10.0) as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS consumed_oidc_tokens (
+                    issuer TEXT NOT NULL,
+                    token_id TEXT NOT NULL,
+                    subject TEXT NOT NULL,
+                    consumed_at INTEGER NOT NULL,
+                    PRIMARY KEY(issuer,token_id)
+                )
+            """)
+
+    @staticmethod
+    def _b64url_decode(value: str) -> bytes:
+        if not isinstance(value, str) or not value or len(value) > 16384:
+            raise PermissionError("OIDC token encoding is invalid.")
+        try:
+            return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+        except (ValueError, TypeError) as error:
+            raise PermissionError("OIDC token encoding is invalid.") from error
+
+    def _verify_rs256(self, token: str) -> dict:
+        if not isinstance(token, str) or len(token) > 32768:
+            raise PermissionError("OIDC identity token is invalid or oversized.")
+        parts = token.split(".")
+        if len(parts) != 3:
+            raise PermissionError("OIDC identity token must be a compact JWT.")
+        try:
+            header = json.loads(self._b64url_decode(parts[0]))
+            claims = json.loads(self._b64url_decode(parts[1]))
+            signature = self._b64url_decode(parts[2])
+        except (json.JSONDecodeError, UnicodeDecodeError) as error:
+            raise PermissionError("OIDC identity token JSON is invalid.") from error
+        if (not isinstance(header, dict) or header.get("alg") != "RS256"
+                or not isinstance(header.get("kid"), str) or not header["kid"]
+                or not isinstance(claims, dict)):
+            raise PermissionError("OIDC token header or algorithm is not permitted.")
+
+        # Fetch current discovery/JWKS on each verification so rotation is observed.
+        try:
+            configuration = self._configuration_provider(self._issuer)
+        except Exception as error:
+            raise PermissionError("OIDC issuer configuration is unavailable.") from error
+        if (not isinstance(configuration, dict)
+                or configuration.get("issuer") != self._issuer
+                or configuration.get("jwks_uri") != self._jwks_uri
+                or not isinstance(configuration.get("jwks"), dict)):
+            raise PermissionError("OIDC discovery metadata does not match trusted issuer configuration.")
+        keys = configuration["jwks"].get("keys")
+        if not isinstance(keys, list):
+            raise PermissionError("OIDC JWKS key set is invalid.")
+        matches = [key for key in keys if isinstance(key, dict)
+                   and key.get("kid") == header["kid"]]
+        if len(matches) != 1:
+            raise PermissionError("OIDC signing key ID is missing or ambiguous.")
+        jwk = matches[0]
+        if (jwk.get("kty") != "RSA" or jwk.get("use", "sig") != "sig"
+                or jwk.get("alg", "RS256") != "RS256"
+                or not isinstance(jwk.get("n"), str)
+                or not isinstance(jwk.get("e"), str)):
+            raise PermissionError("OIDC JWKS key is not an allowed RSA signing key.")
+        try:
+            from cryptography.hazmat.primitives.asymmetric import rsa, padding
+            from cryptography.hazmat.primitives import hashes
+            modulus = int.from_bytes(self._b64url_decode(jwk["n"]), "big")
+            exponent = int.from_bytes(self._b64url_decode(jwk["e"]), "big")
+            if modulus.bit_length() < 2048 or exponent < 3 or exponent % 2 == 0:
+                raise ValueError("RSA key parameters are too weak or invalid.")
+            public_key = rsa.RSAPublicNumbers(exponent, modulus).public_key()
+            public_key.verify(
+                signature, (parts[0] + "." + parts[1]).encode("ascii"),
+                padding.PKCS1v15(), hashes.SHA256(),
+            )
+        except (ValueError, TypeError, InvalidSignature) as error:
+            raise PermissionError("OIDC identity token signature is invalid.") from error
+        return claims
+
+    def verify(self, approval_envelope: dict, *, authorization_id: str,
+               receipt_sha256: str, now: int) -> bool:
+        if (not isinstance(approval_envelope, dict)
+                or set(approval_envelope) != self._ENVELOPE_FIELDS):
+            raise PermissionError("OIDC approval envelope schema is invalid.")
+        approval = approval_envelope["approval"]
+        claims = self._verify_rs256(approval_envelope["identity_token"])
+        subject, token_id = claims.get("sub"), claims.get("jti")
+        issued_at, expires_at = claims.get("iat"), claims.get("exp")
+        audience_claim = claims.get("aud")
+        audiences = [audience_claim] if isinstance(audience_claim, str) else audience_claim
+        if (not isinstance(subject, str) or not subject.strip()
+                or not isinstance(token_id, str) or not token_id.strip()
+                or len(token_id) > 256
+                or not isinstance(audiences, list) or self._audience not in audiences
+                or (len(audiences) > 1 and claims.get("azp") != self._audience)
+                or isinstance(issued_at, bool) or not isinstance(issued_at, int)
+                or isinstance(expires_at, bool) or not isinstance(expires_at, int)
+                or issued_at < 0 or expires_at <= issued_at
+                or expires_at - issued_at > self._max_token_lifetime
+                or now < issued_at - self._clock_skew
+                or now > expires_at + self._clock_skew):
+            raise PermissionError("OIDC identity token claims or validity are invalid.")
+        if (not isinstance(approval, dict)
+                or approval.get("approver_id") != subject
+                or claims.get("approval_sha256") != hashlib.sha256(_canonical(approval)).hexdigest()):
+            raise PermissionError("OIDC identity token is not bound to this approval subject and digest.")
+
+        # Validate both the operator's Ed25519 approval and the receipt before
+        # atomically consuming the OIDC jti; invalid approvals do not burn tokens.
+        verified = super().verify(
+            approval, authorization_id=authorization_id,
+            receipt_sha256=receipt_sha256, now=now,
+        )
+        try:
+            with sqlite3.connect(self._replay_database, timeout=10.0) as db:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute(
+                    """INSERT INTO consumed_oidc_tokens
+                       (issuer,token_id,subject,consumed_at) VALUES(?,?,?,?)""",
+                    (self._issuer, token_id, subject, now),
+                )
+        except sqlite3.IntegrityError as error:
+            raise PermissionError("OIDC identity token replay detected.") from error
+        return verified
+
+
 @dataclass(frozen=True, slots=True)
 class RecoveryExecutionRequest:
     """Immutable typed input accepted by the protected recovery facade."""
