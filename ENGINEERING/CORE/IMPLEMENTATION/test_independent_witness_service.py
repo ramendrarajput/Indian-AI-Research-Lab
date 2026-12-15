@@ -20,7 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives import serialization
 from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
     IndependentWitnessService, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,
-    ProtectedRecoveryIPCHandler, Ed25519DualControlApprovalVerifier, SQLiteOperatorKeyLifecycleRegistry, AuthenticatedEd25519DualControlApprovalVerifier, OIDCOperatorIdentityApprovalVerifier, _canonical,
+    ProtectedRecoveryIPCHandler, Ed25519DualControlApprovalVerifier, SQLiteOperatorKeyLifecycleRegistry, AuthenticatedEd25519DualControlApprovalVerifier, OIDCOperatorIdentityApprovalVerifier, SQLiteOIDCSubjectBindingRegistry, ZeroTrustRecoveryApprovalGateway, _canonical,
 )
 
 
@@ -1515,6 +1515,49 @@ class PostgreSQLExternalCheckpointStoreTests(unittest.TestCase):
                 cleanup.close()
 
 
+class OIDCSubjectBindingRegistryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.registry = SQLiteOIDCSubjectBindingRegistry(
+            database=str(Path(self.temp.name) / "subject-bindings.sqlite3")
+        )
+
+    def test_subject_binding_is_immutable_and_resolvable(self):
+        result = self.registry.bind_subject(
+            issuer="https://issuer.example/", subject="oidc-subject-123",
+            operator_id="brahma-operator-7", now=10,
+        )
+        self.assertTrue(result["created"])
+        self.assertEqual(
+            self.registry.resolve_operator_id(
+                issuer="https://issuer.example/", subject="oidc-subject-123",
+            ), "brahma-operator-7",
+        )
+        self.assertFalse(self.registry.bind_subject(
+            issuer="https://issuer.example/", subject="oidc-subject-123",
+            operator_id="brahma-operator-7", now=11,
+        )["created"])
+        with self.assertRaisesRegex(PermissionError, "immutable"):
+            self.registry.bind_subject(
+                issuer="https://issuer.example/", subject="oidc-subject-123",
+                operator_id="different-operator", now=12,
+            )
+
+    def test_subject_binding_revocation_fails_closed(self):
+        self.registry.bind_subject(
+            issuer="https://issuer.example/", subject="oidc-subject-456",
+            operator_id="brahma-operator-8", now=10,
+        )
+        self.assertTrue(self.registry.revoke_subject(
+            issuer="https://issuer.example/", subject="oidc-subject-456", now=20,
+        ))
+        with self.assertRaisesRegex(PermissionError, "no unique active"):
+            self.registry.resolve_operator_id(
+                issuer="https://issuer.example/", subject="oidc-subject-456",
+            )
+
+
 class OIDCOperatorIdentityApprovalVerifierTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -1611,6 +1654,82 @@ class OIDCOperatorIdentityApprovalVerifierTests(unittest.TestCase):
         envelope["identity_token"]=parts[0]+"."+p+"."+self._b64(signature)
         with self.assertRaisesRegex(PermissionError,"issuer claim mismatch"):
             self.verifier.verify(envelope,authorization_id="oidc-auth",receipt_sha256="b"*64,now=120)
+
+
+class ZeroTrustRecoveryApprovalGatewayTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        registry = SQLiteOperatorKeyLifecycleRegistry(
+            database=str(Path(self.temp.name) / "operator-keys.sqlite3")
+        )
+        operator_key = Ed25519PrivateKey.generate()
+        operator_public = operator_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
+        )
+        registry.register_operator_key(
+            operator_id="approver-2", public_key=operator_public, now=1,
+        )
+        issuer_key = rsa.generate_private_key(public_exponent=65537,key_size=2048)
+        numbers = issuer_key.public_key().public_numbers()
+        b64 = lambda raw: base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+        jwk = {
+            "kty":"RSA","use":"sig","alg":"RS256","kid":"gateway-key",
+            "n":b64(numbers.n.to_bytes((numbers.n.bit_length()+7)//8,"big")),
+            "e":b64(numbers.e.to_bytes((numbers.e.bit_length()+7)//8,"big")),
+        }
+        self.verifier = OIDCOperatorIdentityApprovalVerifier(
+            operator_key_registry=registry,
+            trusted_issuer="https://issuer.example/",
+            trusted_jwks_uri="https://issuer.example/jwks",
+            audience="brahma-recovery",
+            oidc_configuration_provider=lambda issuer:{
+                "issuer":"https://issuer.example/",
+                "jwks_uri":"https://issuer.example/jwks","jwks":{"keys":[jwk]},
+            },
+            replay_database=str(Path(self.temp.name)/"replay.sqlite3"),
+        )
+
+    def test_gateway_rejects_requester_impersonation_before_reconciliation(self):
+        class Service:
+            called = False
+            def reconcile_recovery_execution_with_dual_control(self, **kwargs):
+                self.called = True
+        service = Service()
+        gateway = ZeroTrustRecoveryApprovalGateway(
+            recovery_service=service, receipt_verifier=lambda receipt:True,
+            approval_verifier=self.verifier,
+        )
+        with self.assertRaisesRegex(PermissionError, "does not match authenticated"):
+            gateway.reconcile(
+                authenticated_requester_id="authenticated-user",
+                authorization_id="auth-1", receipt={},
+                approval_envelope={"approval":{"requester_id":"spoofed-user"}},
+                now=100,
+            )
+        self.assertFalse(service.called)
+
+    def test_gateway_rejects_self_approval(self):
+        class Service:
+            called = False
+            def reconcile_recovery_execution_with_dual_control(self, **kwargs):
+                self.called = True
+        service = Service()
+        gateway = ZeroTrustRecoveryApprovalGateway(
+            recovery_service=service, receipt_verifier=lambda receipt:True,
+            approval_verifier=self.verifier,
+        )
+        with self.assertRaisesRegex(PermissionError, "self-approval"):
+            gateway.reconcile(
+                authenticated_requester_id="same-user",
+                authorization_id="auth-1", receipt={},
+                approval_envelope={"approval":{
+                    "requester_id":"same-user","approver_id":"same-user",
+                    "decision":"APPROVE_RECONCILIATION",
+                }},
+                now=100,
+            )
+        self.assertFalse(service.called)
 
 
 class AuthenticatedOperatorIdentityVerifierTests(unittest.TestCase):
