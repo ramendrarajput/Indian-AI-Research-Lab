@@ -1632,6 +1632,46 @@ class OIDCOperatorIdentityApprovalVerifierTests(unittest.TestCase):
             receipt_sha256="b"*64,now=120,
         ))
 
+    def test_oidc_subject_is_mapped_to_immutable_brahma_operator_id(self):
+        bindings = SQLiteOIDCSubjectBindingRegistry(
+            database=str(Path(self.temp.name) / "subject-map.sqlite3")
+        )
+        bindings.bind_subject(
+            issuer=self.configuration["issuer"], subject="oidc-approver",
+            operator_id="brahma-operator-42", now=2,
+        )
+        mapped_verifier = OIDCOperatorIdentityApprovalVerifier(
+            operator_key_registry=self.operator_registry,
+            trusted_issuer=self.configuration["issuer"],
+            trusted_jwks_uri=self.configuration["jwks_uri"],
+            audience="brahma-recovery",
+            oidc_configuration_provider=lambda issuer:self.configuration,
+            replay_database=str(Path(self.temp.name) / "mapped-replay.sqlite3"),
+            subject_binding_registry=bindings,
+        )
+        envelope = self._envelope("mapped-jti")
+        envelope["approval"]["approver_id"] = "brahma-operator-42"
+        envelope["approval"]["signature"] = base64.b64encode(
+            self.operator_private.sign(_canonical({
+                key:value for key,value in envelope["approval"].items()
+                if key != "signature"
+            }))
+        ).decode("ascii")
+        parts=envelope["identity_token"].split(".")
+        claims=json.loads(base64.urlsafe_b64decode(parts[1]+"="*(-len(parts[1])%4)))
+        claims["approval_sha256"]=hashlib.sha256(_canonical(envelope["approval"])).hexdigest()
+        p=self._b64(_canonical(claims))
+        signing_input=(parts[0]+"."+p).encode("ascii")
+        signature=self.issuer_private.sign(
+            signing_input,
+            __import__("cryptography.hazmat.primitives.asymmetric.padding",fromlist=["PKCS1v15"]).PKCS1v15(),
+            __import__("cryptography.hazmat.primitives.hashes",fromlist=["SHA256"]).SHA256(),
+        )
+        envelope["identity_token"]=parts[0]+"."+p+"."+self._b64(signature)
+        self.assertTrue(mapped_verifier.verify(
+            envelope,authorization_id="oidc-auth",receipt_sha256="b"*64,now=120,
+        ))
+
     def test_oidc_jti_replay_is_rejected(self):
         envelope=self._envelope()
         self.verifier.verify(envelope,authorization_id="oidc-auth",receipt_sha256="b"*64,now=120)
