@@ -674,3 +674,8 @@ Added `SQLiteOIDCSubjectBindingRegistry` to map the immutable pair (OIDC issuer,
 Added `ZeroTrustRecoveryApprovalGateway` as the policy entry point for recovery reconciliation. It requires the requester identity from the authenticated API principal, matches it to the signed approval requester, rejects self-approval and unsupported decisions, and delegates only through the OIDC-backed dual-control verifier and independent receipt verifier. Tests cover immutable subject mapping, revocation, mapped operator verification, requester impersonation rejection, and self-approval rejection.
 
 Trust boundary: the gateway does not authenticate HTTP sessions itself; the hosting API must derive `authenticated_requester_id` from verified server-side credentials, never from a request body. The SQLite subject registry is a local adapter and needs independent administration, backups, and access control in production. Full CI is the acceptance gate.
+
+
+### OIDC mapped-operator regression correction
+
+The new mapped-subject integration test initially created an immutable OIDC subject-to-operator mapping but did not provision the corresponding BRAHMA operator's Ed25519 public key in the separate operator key registry. The verifier correctly failed closed because a mapped identity without an active signing key cannot approve recovery. Updated the test fixture to provision the mapped operator key explicitly; no production trust check was weakened. CI rerun required.
