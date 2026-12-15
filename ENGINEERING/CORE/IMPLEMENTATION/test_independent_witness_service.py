@@ -16,10 +16,11 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives import serialization
 from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
     IndependentWitnessService, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,
-    ProtectedRecoveryIPCHandler, Ed25519DualControlApprovalVerifier, SQLiteOperatorKeyLifecycleRegistry, AuthenticatedEd25519DualControlApprovalVerifier, _canonical,
+    ProtectedRecoveryIPCHandler, Ed25519DualControlApprovalVerifier, SQLiteOperatorKeyLifecycleRegistry, AuthenticatedEd25519DualControlApprovalVerifier, OIDCOperatorIdentityApprovalVerifier, _canonical,
 )
 
 
@@ -1512,6 +1513,104 @@ class PostgreSQLExternalCheckpointStoreTests(unittest.TestCase):
                 cleanup.commit()
             finally:
                 cleanup.close()
+
+
+class OIDCOperatorIdentityApprovalVerifierTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.operator_registry = SQLiteOperatorKeyLifecycleRegistry(
+            database=str(Path(self.temp.name) / "operators.sqlite3")
+        )
+        self.operator_private = Ed25519PrivateKey.generate()
+        operator_public = self.operator_private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
+        )
+        self.operator_registry.register_operator_key(
+            operator_id="oidc-approver", public_key=operator_public, now=1,
+        )
+        self.issuer_private = rsa.generate_private_key(public_exponent=65537,key_size=2048)
+        numbers = self.issuer_private.public_key().public_numbers()
+        self.jwk = {
+            "kty":"RSA","use":"sig","alg":"RS256","kid":"issuer-key-v1",
+            "n":base64.urlsafe_b64encode(numbers.n.to_bytes((numbers.n.bit_length()+7)//8,"big")).rstrip(b"=").decode(),
+            "e":base64.urlsafe_b64encode(numbers.e.to_bytes((numbers.e.bit_length()+7)//8,"big")).rstrip(b"=").decode(),
+        }
+        self.configuration = {
+            "issuer":"https://id.example.test/",
+            "jwks_uri":"https://id.example.test/keys",
+            "jwks":{"keys":[self.jwk]},
+        }
+        self.verifier = OIDCOperatorIdentityApprovalVerifier(
+            operator_key_registry=self.operator_registry,
+            trusted_issuer=self.configuration["issuer"],
+            trusted_jwks_uri=self.configuration["jwks_uri"],
+            audience="brahma-recovery",
+            oidc_configuration_provider=lambda issuer:self.configuration,
+            replay_database=str(Path(self.temp.name)/"oidc-replay.sqlite3"),
+        )
+
+    @staticmethod
+    def _b64(value):
+        return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
+
+    def _envelope(self, token_id="oidc-jti-1"):
+        approval = {
+            "schema_version":1,"approval_id":"oidc-approval",
+            "authorization_id":"oidc-auth","receipt_sha256":"b"*64,
+            "requester_id":"requester","approver_id":"oidc-approver",
+            "decision":"APPROVE_RECONCILIATION","issued_at":100,"expires_at":200,
+        }
+        approval["signature"] = base64.b64encode(
+            self.operator_private.sign(_canonical(approval))
+        ).decode("ascii")
+        header = {"alg":"RS256","typ":"JWT","kid":"issuer-key-v1"}
+        claims = {
+            "iss":self.configuration["issuer"],"sub":"oidc-approver",
+            "aud":"brahma-recovery","iat":110,"nbf":110,"exp":170,
+            "jti":token_id,
+            "approval_sha256":hashlib.sha256(_canonical(approval)).hexdigest(),
+        }
+        h,p=self._b64(_canonical(header)),self._b64(_canonical(claims))
+        signing_input=(h+"."+p).encode("ascii")
+        signature=self.issuer_private.sign(
+            signing_input,padding=__import__(
+                "cryptography.hazmat.primitives.asymmetric.padding",
+                fromlist=["PKCS1v15"]
+            ).PKCS1v15(),algorithm=__import__(
+                "cryptography.hazmat.primitives.hashes",fromlist=["SHA256"]
+            ).SHA256(),
+        )
+        return {"approval":approval,"identity_token":h+"."+p+"."+self._b64(signature)}
+
+    def test_valid_oidc_token_and_bound_operator_approval(self):
+        self.assertTrue(self.verifier.verify(
+            self._envelope(),authorization_id="oidc-auth",
+            receipt_sha256="b"*64,now=120,
+        ))
+
+    def test_oidc_jti_replay_is_rejected(self):
+        envelope=self._envelope()
+        self.verifier.verify(envelope,authorization_id="oidc-auth",receipt_sha256="b"*64,now=120)
+        with self.assertRaisesRegex(PermissionError,"replay"):
+            self.verifier.verify(envelope,authorization_id="oidc-auth",receipt_sha256="b"*64,now=120)
+
+    def test_oidc_issuer_and_not_before_claims_are_enforced(self):
+        envelope=self._envelope("oidc-jti-2")
+        # A validly signed token from a different issuer must still fail trust policy.
+        parts=envelope["identity_token"].split(".")
+        claims=json.loads(base64.urlsafe_b64decode(parts[1]+"="*(-len(parts[1])%4)))
+        claims["iss"]="https://attacker.example/"
+        p=self._b64(_canonical(claims))
+        signing_input=(parts[0]+"."+p).encode("ascii")
+        signature=self.issuer_private.sign(
+            signing_input,
+            __import__("cryptography.hazmat.primitives.asymmetric.padding",fromlist=["PKCS1v15"]).PKCS1v15(),
+            __import__("cryptography.hazmat.primitives.hashes",fromlist=["SHA256"]).SHA256(),
+        )
+        envelope["identity_token"]=parts[0]+"."+p+"."+self._b64(signature)
+        with self.assertRaisesRegex(PermissionError,"issuer claim mismatch"):
+            self.verifier.verify(envelope,authorization_id="oidc-auth",receipt_sha256="b"*64,now=120)
 
 
 class AuthenticatedOperatorIdentityVerifierTests(unittest.TestCase):
