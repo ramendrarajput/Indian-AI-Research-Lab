@@ -1640,6 +1640,14 @@ class OIDCOperatorIdentityApprovalVerifierTests(unittest.TestCase):
             issuer=self.configuration["issuer"], subject="oidc-approver",
             operator_id="brahma-operator-42", now=2,
         )
+        self.operator_registry.register_operator_key(
+            operator_id="brahma-operator-42",
+            public_key=self.operator_private.public_key().public_bytes(
+                encoding=serialization.Encoding.Raw,
+                format=serialization.PublicFormat.Raw,
+            ),
+            now=2,
+        )
         mapped_verifier = OIDCOperatorIdentityApprovalVerifier(
             operator_key_registry=self.operator_registry,
             trusted_issuer=self.configuration["issuer"],
