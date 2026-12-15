@@ -44,7 +44,7 @@ nav a.ext{color:var(--mute);text-decoration:none;flex:none}
 .ph h1{font-size:clamp(38px,7vw,68px);color:var(--gold)}
 .ph p{color:var(--mute);max-width:60ch;margin-top:12px}
 /* ---- LIVE INTELLIGENCE (canvas animations) ---- */
-#bgfx{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;opacity:.5}
+#bgfx{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;opacity:.8}
 .live{background:#070a22;border:1px solid #f5b21a40;border-radius:16px;padding:12px;color:#cfd6ff;margin-top:6px;box-shadow:0 10px 40px #0003}
 .lv-grid{display:grid;grid-template-columns:1.35fr 1fr;gap:12px}
 .lv-col{display:grid;gap:12px;grid-template-rows:auto auto}
@@ -75,6 +75,14 @@ nav a.ext{color:var(--mute);text-decoration:none;flex:none}
 .tr-out b{color:#f5b21a}.tr-out em{font-style:normal;color:#ff8b8b}
 .tr-ctl textarea{background:#050820;border:1px solid #39c5b455;border-radius:8px;color:#e8ecff;padding:8px 10px;font:500 12px/1.4 "Spline Sans Mono",monospace;width:100%;resize:vertical}
 .tr-ctl optgroup,.tr-calc optgroup{color:#f5b21a;background:#0a0f2e}.tr-ctl option,.tr-calc option{color:#e8ecff;background:#0a0f2e}
+.tr-ctl .tr-r2{align-items:end}
+.tr-fib{cursor:pointer;background:transparent;border:1px solid #f5b21a;border-radius:6px;color:#f5b21a;font:600 10px "Spline Sans Mono",monospace;padding:3px 8px;text-transform:uppercase;letter-spacing:.06em}
+.tr-fib:disabled{opacity:.5;cursor:default}
+#trfi{display:block;width:100%}
+.tr-file{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tr-file input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.tr-fbtn{cursor:pointer;border-radius:8px;padding:8px 10px;font:600 12px "Spline Sans Mono",monospace;border:1px dashed #39c5b4;background:transparent;color:#39c5b4;flex:1;text-align:center;min-width:120px}
+.tr-fbtn:hover,.tr-file input:focus-visible+.tr-fbtn{background:#39c5b422}
 .tr-hint{font:500 11px/1.5 "Spline Sans Mono",monospace;color:#6f77a8}
 @media(max-width:760px){.tr-grid{grid-template-columns:1fr}.tr-calc .tr-r3{grid-template-columns:1fr}}
 #lvnn{aspect-ratio:4/3.1}#lvtr{aspect-ratio:16/9}#lvcode{aspect-ratio:16/10}
@@ -1071,17 +1079,34 @@ function lvDrawCode(t){
  var ly=H-lh*3-8;x.fillStyle="rgba(57,197,180,.22)";x.fillRect(8,ly-6,W-16,1);
  for(i=0;i<3;i++){var li=(Math.floor(t*1.3)+i)%LV_LOG.length;x.fillStyle=i===2?"#8ef0c4":"#6f77a8";x.fillText("["+("000"+(Math.floor(t*1.3)+i+1)).slice(-4)+"] "+LV_LOG[li],10,ly+i*lh)}
 }
+function lvRgb(c,def){
+ c=(c||"").trim();var m=/^#?([0-9a-f]{6})$/i.exec(c);if(m){var n=parseInt(m[1],16);return [n>>16&255,n>>8&255,n&255]}
+ m=/^#?([0-9a-f]{3})$/i.exec(c);if(m){var h=m[1];return [parseInt(h[0]+h[0],16),parseInt(h[1]+h[1],16),parseInt(h[2]+h[2],16)]}
+ m=/rgba?\((\d+)[ ,]+(\d+)[ ,]+(\d+)/.exec(c);return m?[+m[1],+m[2],+m[3]]:def;
+}
 function lvBg(t){
  var c=LIVE.bg;if(!c)return;var d=Math.min(1.5,window.devicePixelRatio||1),W=innerWidth,H=innerHeight;
  if(c.width!==Math.round(W*d)||c.height!==Math.round(H*d)){c.width=Math.round(W*d);c.height=Math.round(H*d);LIVE.ps=[]}
  var x=c.getContext("2d");x.setTransform(c.width/W,0,0,c.height/H,0,0);x.clearRect(0,0,W,H);
- var N=W<700?26:48,ps=LIVE.ps,i,j;
- if(!ps.length)for(i=0;i<N;i++)ps.push([Math.random()*W,Math.random()*H,(Math.random()-.5)*.25,(Math.random()-.5)*.25]);
- var cs=getComputedStyle(document.documentElement),gold=cs.getPropertyValue("--gold").trim()||"#f5b21a",teal=cs.getPropertyValue("--teal").trim()||"#39c5b4";
- for(i=0;i<N;i++){var p=ps[i];p[0]+=p[2];p[1]+=p[3];if(p[0]<0||p[0]>W)p[2]*=-1;if(p[1]<0||p[1]>H)p[3]*=-1}
- x.lineWidth=1;x.strokeStyle=teal;
- for(i=0;i<N;i++)for(j=i+1;j<N;j++){var dx=ps[i][0]-ps[j][0],dy=ps[i][1]-ps[j][1],dd=dx*dx+dy*dy;if(dd<19600){x.globalAlpha=.22*(1-dd/19600);x.beginPath();x.moveTo(ps[i][0],ps[i][1]);x.lineTo(ps[j][0],ps[j][1]);x.stroke()}}
- x.globalAlpha=.5;x.fillStyle=gold;for(i=0;i<N;i++){x.beginPath();x.arc(ps[i][0],ps[i][1],1.8,0,6.283);x.fill()}x.globalAlpha=1;
+ var N=W<700?28:52,ps=LIVE.ps,i,j,D2=22500;
+ if(!ps.length)for(i=0;i<N;i++)ps.push([Math.random()*W,Math.random()*H,(Math.random()-.5)*.22,(Math.random()-.5)*.22,2.4+Math.random()*4.2,Math.random()*6,2.6+Math.random()*2.2,Math.random()<.5?0:1]);
+ var cs=getComputedStyle(document.documentElement),gold=lvRgb(cs.getPropertyValue("--gold"),[245,178,26]),teal=lvRgb(cs.getPropertyValue("--teal"),[57,197,180]);
+ var dk=function(a,f){return [Math.round(a[0]*f),Math.round(a[1]*f),Math.round(a[2]*f)]},rg=function(a,al){return "rgba("+a[0]+","+a[1]+","+a[2]+","+al+")"};
+ var fire=[];
+ for(i=0;i<N;i++){var p=ps[i];p[0]+=p[2];p[1]+=p[3];if(p[0]<0||p[0]>W)p[2]*=-1;if(p[1]<0||p[1]>H)p[3]*=-1;
+  var age=((t-p[5])%p[4]+p[4])%p[4];fire.push(age)}
+ x.lineWidth=1;
+ for(i=0;i<N;i++)for(j=i+1;j<N;j++){var dx=ps[i][0]-ps[j][0],dy=ps[i][1]-ps[j][1],dd=dx*dx+dy*dy;
+  if(dd<D2){var near=1-dd/D2,a=ps[i],b=ps[j],act=Math.max(Math.exp(-fire[i]*2.2),Math.exp(-fire[j]*2.2));
+   x.strokeStyle=rg(dk(teal,0.62),(0.14+0.3*act)*near+0.03);x.beginPath();x.moveTo(a[0],a[1]);x.lineTo(b[0],b[1]);x.stroke();
+   // spike travelling along the edge from the neuron that just fired
+   var s=fire[i]<fire[j]?i:j,e=s===i?j:i,ag=fire[s];
+   if(ag<0.9){var u=ag/0.9;x.beginPath();x.arc(ps[s][0]+(ps[e][0]-ps[s][0])*u,ps[s][1]+(ps[e][1]-ps[s][1])*u,1.6,0,6.283);x.fillStyle=rg(ps[s][7]?gold:teal,0.85*(1-u)*near+0.05);x.fill()}}}
+ for(i=0;i<N;i++){var q=ps[i],fl=Math.exp(-fire[i]*3.2),base=q[7]?gold:teal,r0=2.6+q[6]*0.35,cr=r0+1.8*fl;
+  if(fl>0.04){var gr=x.createRadialGradient(q[0],q[1],0,q[0],q[1],r0*6+10*fl);gr.addColorStop(0,rg(base,0.55*fl));gr.addColorStop(1,rg(base,0));x.fillStyle=gr;x.beginPath();x.arc(q[0],q[1],r0*6+10*fl,0,6.283);x.fill()}
+  x.beginPath();x.arc(q[0],q[1],cr,0,6.283);x.fillStyle=rg(dk(base,0.32+0.68*fl),0.95);x.fill();
+  x.lineWidth=1;x.strokeStyle=rg(base,0.35+0.55*fl);x.stroke();
+  x.beginPath();x.arc(q[0],q[1],Math.max(0.7,cr*0.38),0,6.283);x.fillStyle=rg(dk(base,0.2+0.8*fl),0.9);x.fill()}
 }
 function lvFrame(ms){
  LIVE.raf=0;if(!LIVE.run)return;var t=(ms-LIVE.t0)/1000;
@@ -1106,7 +1131,7 @@ function initLive(){
 var TR_DS={circles:["Circles","bin"],xor:["XOR","bin"],spiral:["Spiral (2 arms)","bin"],blobs:["Two blobs","bin"],moons:["Two moons","bin"],checker:["Checkerboard","bin"],gq:["Gaussian quantiles","bin"],lin:["Linearly separable","bin"],
  blobs3:["Three blobs","multi"],spiral3:["Spiral (3 arms)","multi"],quad4:["Four quadrants","multi"],rings3:["Concentric rings (3)","multi"],
  sine:["Sine wave","reg"],quad:["Quadratic","reg"],linr:["Linear + noise","reg"],cubic:["Cubic","reg"],step:["Step function","reg"],abs:["Absolute value","reg"],sinc:["Sinc","reg"],expo:["Exponential","reg"],
- csvc:["Your CSV: classification (x1,x2,label)","bin"],csvr:["Your CSV: regression (x,y)","reg"]};
+ csv:["Your CSV (auto-detect task)","bin"]};
 var TR_LOSS={
  bin:[["bce","Binary cross-entropy (log loss)"],["focal","Focal loss (γ=2)"],["hinge","Hinge (SVM)"],["sqhinge","Squared hinge"],["exp","Exponential (AdaBoost)"],["brier","Brier / MSE on probability"]],
  multi:[["cce","Categorical cross-entropy"],["ls","Cross-entropy + label smoothing 0.1"],["mhinge","Multiclass hinge (Weston-Watkins)"],["brierm","Brier / MSE on softmax"]],
@@ -1124,24 +1149,27 @@ var ACT={
 function trOptions(a,sel){return a.map(function(o){return '<option value="'+o[0]+'"'+(o[0]===sel?" selected":"")+'>'+o[1]+'</option>'}).join("")}
 function trDsOptions(){
  var g=function(lab,keys){return '<optgroup label="'+lab+'">'+keys.map(function(k){return '<option value="'+k+'">'+TR_DS[k][0]+'</option>'}).join("")+'</optgroup>'};
- return g("Binary classification",["circles","xor","spiral","blobs","moons","checker","gq","lin"])+g("Multi-class classification",["blobs3","spiral3","quad4","rings3"])+g("Regression",["sine","quad","linr","cubic","step","abs","sinc","expo"])+g("Your own data",["csvc","csvr"]);
+ return g("Binary classification",["circles","xor","spiral","blobs","moons","checker","gq","lin"])+g("Multi-class classification",["blobs3","spiral3","quad4","rings3"])+g("Regression",["sine","quad","linr","cubic","step","abs","sinc","expo"])+g("Your own data",["csv"]);
 }
 function trainBlk(){
 var op=function(v,l){return '<option value="'+v+'">'+l+'</option>'};
 return '<div class="live trn" id="trainer"><div class="lv-t" style="padding:2px 4px 10px"><span>'+t("Khud train karein — asli neural network, aapke browser me","Train it yourself — a real neural network, in your browser")+'</span><i id="trarch">in → H → H → out</i></div>'
 +'<div class="tr-grid"><div class="lv-c tr-ctl">'
 +'<label>'+t("Dataset","Dataset")+'<select id="trds">'+trDsOptions()+'</select></label>'
-+'<textarea id="trcsv" rows="5" spellcheck="false" style="display:none" placeholder="x1,x2,label&#10;0.1,0.5,0&#10;1.2,-0.3,1"></textarea>'
++'<div class="tr-file"><label class="tr-fbtn" for="trfile">📂 '+t("CSV file upload karein","Upload CSV file")+'</label><input id="trfile" type="file" accept=".csv,.tsv,.txt,text/csv,text/plain"><button type="button" id="trsmp" class="tr-fbtn">⬇ '+t("Sample CSV","Sample CSV")+'</button></div>'
++'<textarea id="trcsv" rows="5" spellcheck="false" style="display:none" placeholder="age,city,income,churn&#10;25,Delhi,40000,no&#10;41,Pune,82000,yes"></textarea>'
++'<div class="tr-r2" id="trcsvopt" style="display:none"><label>Target column<select id="trtgt"></select></label><label>Task<select id="trtk">'+op("auto","Auto-detect")+op("cls","Classification")+op("reg","Regression")+'</select></label></div>'
 +'<label>'+t("Loss function","Loss function")+'<select id="trloss"></select></label>'
 +'<div class="tr-r2"><label>Optimizer<select id="tropt">'+trOptions(TR_OPT.map(function(o){return [o[0],o[1]]}),"adam")+'</select></label><label>Activation<select id="tract">'+op("tanh","tanh")+op("relu","ReLU")+op("leaky","Leaky ReLU")+op("elu","ELU")+op("sigmoid","Sigmoid")+op("swish","Swish")+op("softplus","Softplus")+'</select></label></div>'
 +'<div class="tr-r2"><label>Learning rate<input id="trlr" type="number" min="0.0001" max="5" step="0.01" value="0.03"></label><label>Epochs<input id="trep" type="number" min="1" max="3000" step="50" value="400"></label></div>'
 +'<div class="tr-r2"><label>'+t("Hidden units","Hidden units")+'<input id="trh" type="number" min="2" max="24" step="1" value="8"></label><label>'+t("Hidden layers","Hidden layers")+'<input id="trl" type="number" min="1" max="4" step="1" value="2"></label></div>'
 +'<div class="tr-r2"><label>Batch size<select id="trbs_">'+op("0","Full batch")+op("64","64")+op("32","32")+op("16","16")+op("1","1 (online SGD)")+'</select></label><label>Regularization<select id="trreg">'+op("none","None")+op("l2","L2 (weight decay)")+op("l1","L1 (lasso)")+'</select></label></div>'
-+'<label>'+t("Reg. strength (lambda)","Reg. strength (lambda)")+'<input id="trlam" type="number" min="0" max="1" step="0.001" value="0.01"></label>'
++'<div class="tr-r2"><label>'+t("Reg. strength (lambda)","Reg. strength (lambda)")+'<input id="trlam" type="number" min="0" max="1" step="0.001" value="0.01"></label><label>Validation split<select id="trvs">'+op("0","None")+op("20","20% holdout")+op("30","30% holdout")+'</select></label></div>'
 +'<div class="tr-btns"><button class="p" id="trgo" type="button">▶ Train</button><button id="trstop" type="button" disabled>■ Stop</button><button id="trrst" type="button">↺ Reset</button></div>'
 +'<p class="tr-hint" id="trmsg"></p></div>'
 +'<div class="tr-vis"><div class="lv-c"><div class="lv-t"><span id="trvt">Decision boundary</span><i id="trbs">epoch 0</i></div><canvas id="trbd"></canvas></div>'
-+'<div class="lv-c"><div class="lv-t"><span>Loss</span><i id="trls_s">–</i></div><canvas id="trls"></canvas><div class="tr-stat"><span>loss <b id="trL">–</b></span><span><span id="trAk">accuracy</span> <b id="trA">–</b></span><span>params <b id="trP">–</b></span></div></div></div></div>'
++'<div class="lv-c"><div class="lv-t"><span>Loss</span><i id="trls_s">–</i></div><canvas id="trls"></canvas><div class="tr-stat"><span>loss <b id="trL">–</b></span><span><span id="trAk">accuracy</span> <b id="trA">–</b></span><span>params <b id="trP">–</b></span><span id="trVw" style="display:none">val <b id="trV">–</b></span></div></div>'
++'<div class="lv-c"><div class="lv-t"><span>'+t("Feature importance (permutation)","Feature importance (permutation)")+'</span><i><button type="button" id="trfib" class="tr-fib">compute</button></i></div><canvas id="trfi" style="height:70px"></canvas><p class="tr-hint" id="trfih" style="padding:0 12px 10px"></p></div></div></div>'
 +'<div class="lv-c tr-calc"><div class="lv-t" style="padding:0"><span>'+t("Loss calculator — apne numbers daalo","Loss calculator — enter your own numbers")+'</span></div>'
 +'<div class="tr-r3"><label><span id="clal">y true</span><input id="clyt" value="1, 0, 1, 1"></label><label>y pred<input id="clyp" value="0.9, 0.2, 0.6, 0.8"></label><label>Loss<select id="clty">'
 +'<optgroup label="Regression">'+op("mse","MSE")+op("rmse","RMSE")+op("mae","MAE")+op("mape","MAPE (%)")+op("huber","Huber (δ=1)")+op("logcosh","Log-cosh")+op("quant","Quantile (τ=0.9)")+'</optgroup>'
@@ -1152,21 +1180,79 @@ return '<div class="live trn" id="trainer"><div class="lv-t" style="padding:2px 
 var TR={raf:0,run:false,ds:null,ep:0,loss:[],P:null,G:null,M:null,V:null,U:null,t:0,cfg:null,o:null,idx:null,rng:null,task:"bin",nin:2,nout:1,acc:0,oc:null};
 function trRng(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;var t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function trStd(a){var m=0,s=0,i;for(i=0;i<a.length;i++)m+=a[i];m/=a.length;for(i=0;i<a.length;i++)s+=(a[i]-m)*(a[i]-m);s=Math.sqrt(s/a.length)||1;return [m,s]}
+function trSplit(l,d){var out=[],cur="",q=false,c,i;for(i=0;i<l.length;i++){c=l[i];if(c==='"'){if(q&&l[i+1]==='"'){cur+='"';i++}else q=!q}else if(!q&&c===d){out.push(cur.trim());cur=""}else cur+=c}out.push(cur.trim());return out}
+function trMiss(v){return v===""||/^(na|n\/a|nan|null|none|\?)$/i.test(v)}
+function trNum(v){return !trMiss(v)&&isFinite(Number(v))}
+function trCsvParse(){
+ var raw=document.getElementById("trcsv").value,lines=raw.split(/\r?\n/).filter(function(l){return l.trim()!==""}).slice(0,2501);
+ if(!lines.length)return null;
+ var delim=null,best=1;[",","\t",";"].forEach(function(d){var n=trSplit(lines[0],d).length;if(n>best){best=n;delim=d}});
+ var rows=lines.map(function(l){return delim?trSplit(l,delim):l.trim().split(/\s+/)}),nc=rows[0].length,c;
+ var header=rows[0].every(function(v){return !trNum(v)});
+ var names=rows[0].map(function(v,i){return header&&v?v:"col"+(i+1)});
+ var data=(header?rows.slice(1):rows).filter(function(r){return r.length===nc}).slice(0,2000),types=[];
+ for(c=0;c<nc;c++){var tot=0,cnt=0;data.forEach(function(r){var v=r[c];if(trMiss(v))return;tot++;if(trNum(v))cnt++});types.push(tot>0&&cnt>=0.9*tot?"num":"cat")}
+ return {names:names,data:data,types:types,nc:nc};
+}
+function trCsvUI(m){
+ var sel=document.getElementById("trtgt"),sig=m.names.join("|")+"#"+m.nc;
+ if(sel.getAttribute("data-sig")!==sig){sel.setAttribute("data-sig",sig);sel.innerHTML=m.names.map(function(n,i){return '<option value="'+i+'"'+(i===m.nc-1?" selected":"")+'>'+String(n).replace(/[<>&"]/g,"")+' ('+m.types[i]+')</option>'}).join("")}
+}
+function trPca(X){
+ var n=X.length,d=X[0].length,mu=new Float64Array(d),C=[],i,j,k,V=[],c,P=[];
+ for(i=0;i<n;i++)for(j=0;j<d;j++)mu[j]+=X[i][j]/n;
+ for(j=0;j<d;j++){C.push(new Float64Array(d))}
+ for(i=0;i<n;i++)for(j=0;j<d;j++){var a=X[i][j]-mu[j];for(k=0;k<d;k++)C[j][k]+=a*(X[i][k]-mu[k])/n}
+ for(c=0;c<2;c++){
+  var v=new Float64Array(d),w=new Float64Array(d),it,nm,lam=0;for(j=0;j<d;j++)v[j]=1+0.37*((j*7+c*3)%5);
+  for(it=0;it<80;it++){
+   for(j=0;j<d;j++){var sm=0;for(k=0;k<d;k++)sm+=C[j][k]*v[k];w[j]=sm}
+   nm=0;for(j=0;j<d;j++)nm+=w[j]*w[j];nm=Math.sqrt(nm)||1;lam=nm;for(j=0;j<d;j++)v[j]=w[j]/nm}
+  V.push(v);for(j=0;j<d;j++)for(k=0;k<d;k++)C[j][k]-=lam*v[j]*v[k]}
+ for(i=0;i<n;i++){var p1=0,p2=0;for(j=0;j<d;j++){var z=X[i][j]-mu[j];p1+=z*V[0][j];p2+=z*V[1][j]}
+  if(d<2)p2=((i*37)%100/100-0.5)*0.4;P.push([p1,p2])}
+ return P;
+}
+function trCsvData(){
+ var m=trCsvParse(),E=function(a,b){return {err:t(a,b)}};
+ if(!m)return E("CSV khaali hai — file upload karein ya data paste karein.","The CSV is empty — upload a file or paste data.");
+ if(m.nc<2||m.data.length<6)return E("CSV me kam se kam 2 columns aur 6 rows chahiye.","The CSV needs at least 2 columns and 6 rows.");
+ trCsvUI(m);
+ var ti=parseInt(document.getElementById("trtgt").value,10);if(!(ti>=0&&ti<m.nc))ti=m.nc-1;
+ var tk=document.getElementById("trtk").value,tnum=m.types[ti]==="num",rows=m.data.filter(function(r){return !trMiss(r[ti])&&(!tnum||trNum(r[ti]))}),c,i,j;
+ if(rows.length<6)return E("Target column me kaafi valid values nahi hain.","The target column has too few valid values.");
+ if(tk==="auto"){var uq={};rows.forEach(function(r){uq[r[ti]]=1});tk=(tnum&&(Object.keys(uq).length>10||rows.some(function(r){return Number(r[ti])%1!==0})))?"reg":"cls"}
+ if(tk==="reg"&&!tnum)return E("Regression ke liye target numeric hona chahiye — koi aur target column chunein.","Regression needs a numeric target — choose another target column.");
+ var cols=[],names=[],nNum=0,nCat=0;
+ var groups=[];
+ for(c=0;c<m.nc;c++){if(c===ti)continue;var g0=cols.length;
+  if(m.types[c]==="num"){var vals=rows.map(function(r){return trNum(r[c])?Number(r[c]):null}),ok=vals.filter(function(v){return v!==null}),sd=trStd(ok.length?ok:[0]);
+   cols.push(vals.map(function(v){return v===null?0:(v-sd[0])/sd[1]}));names.push(m.names[c]);nNum++}
+  else{var cnt={};rows.forEach(function(r){var v=trMiss(r[c])?"missing":r[c];cnt[v]=(cnt[v]||0)+1});
+   var cats=Object.keys(cnt).sort(function(a,b){return cnt[b]-cnt[a]}),keep=cats.length>12?cats.slice(0,11):cats,other=cats.length>12;
+   keep.forEach(function(cv){cols.push(rows.map(function(r){var v=trMiss(r[c])?"missing":r[c];return v===cv?1:0}));names.push(m.names[c]+"="+cv)});
+   if(other){cols.push(rows.map(function(r){var v=trMiss(r[c])?"missing":r[c];return keep.indexOf(v)<0?1:0}));names.push(m.names[c]+"=other")}
+   nCat++}
+  groups.push({n:m.names[c],c:(function(a,b){var r=[],k;for(k=a;k<b;k++)r.push(k);return r})(g0,cols.length)})}
+ var nin=cols.length;
+ if(nin<1)return E("Koi feature column nahi mila.","No feature columns found.");
+ if(nin>40)return E("Encode hone ke baad "+nin+" features ho gaye (max 40) — kuch high-cardinality columns hata dein.","That is "+nin+" features after encoding (max 40) — remove some high-cardinality columns.");
+ var X=rows.map(function(r,k){var a=[];for(j=0;j<nin;j++)a.push(cols[j][k]);return a}),Y=[],D={nin:nin,X:X,names:names,groups:groups};
+ if(tk==="reg"){var ys=rows.map(function(r){return Number(r[ti])}),sy=trStd(ys);Y=ys.map(function(v){return (v-sy[0])/sy[1]});D.task="reg";D.K=2}
+ else{var lab={},ul=[];rows.forEach(function(r){var v=String(r[ti]);if(!(v in lab)){lab[v]=1;ul.push(v)}});
+  ul.sort(function(a,b){return tnum?Number(a)-Number(b):(a<b?-1:a>b?1:0)});
+  if(ul.length<2||ul.length>8)return E("Classification ke liye target me 2 se 8 alag classes chahiye (abhi "+ul.length+"). Task ko Regression par karein ya doosra target chunein.","Classification needs 2 to 8 distinct classes in the target (found "+ul.length+"). Switch task to Regression or pick another target.");
+  Y=rows.map(function(r){return ul.indexOf(String(r[ti]))});D.K=ul.length;D.task=D.K===2?"bin":"multi";D.classes=ul}
+ D.Y=Y;
+ if(D.task==="reg"){var yy=Y.slice().sort(function(a,b){return a-b}),lo=yy[0],hi=yy[yy.length-1],pad=(hi-lo)*0.18||0.5;D.y0=lo-pad;D.y1=hi+pad;D.x0=Math.min.apply(null,X.map(function(a){return a[0]}))-0.1;D.x1=Math.max.apply(null,X.map(function(a){return a[0]}))+0.1}
+ if(nin===2&&D.task!=="reg"){var mx=0;X.forEach(function(a){mx=Math.max(mx,Math.abs(a[0]),Math.abs(a[1]))});D.R=Math.max(1.2,mx*1.1)}
+ D.pp=null;if(!(nin===1&&D.task==="reg")&&!(nin===2&&D.task!=="reg")&&D.task!=="reg")D.pp=trPca(X);
+ D.desc=m.names[ti]+" → "+(D.task==="reg"?"regression":D.K+"-class classification"+(D.classes?" ("+D.classes.slice(0,4).join(", ")+(D.classes.length>4?"…":"")+")":""))+" · "+rows.length+" rows · "+nNum+" numeric + "+nCat+" categorical → "+nin+" input features";
+ return D;
+}
 function trData(key){
  var info=TR_DS[key],task=info[1],r=trRng(7),X=[],Y=[],i,N=200,g=function(){return(r()+r()+r()-1.5)*0.7},D={task:task,K:2,nin:2,R:1.55};
- if(key==="csvc"||key==="csvr"){
-  var rows=document.getElementById("trcsv").value.split(/\r?\n/).map(function(l){return l.trim()}).filter(Boolean).map(function(l){return l.split(/[,\t;\s]+/).map(Number)}).filter(function(a){return a.every(isFinite)&&a.length>=(key==="csvr"?2:3)}).slice(0,2000);
-  if(rows.length<6)return {err:t("CSV me kam se kam 6 valid rows chahiye (header line chhod di jati hai).","The CSV needs at least 6 valid numeric rows (a header line is skipped).")};
-  if(key==="csvc"){
-   var u=[],m={};rows.forEach(function(a){var l=a[2];if(!(l in m)){m[l]=1;u.push(l)}});u.sort(function(p,q){return p-q});
-   if(u.length<2||u.length>6)return {err:t("Labels 2 se 6 alag classes ke hone chahiye.","Labels must contain 2 to 6 distinct classes.")};
-   var sx=trStd(rows.map(function(a){return a[0]})),sy=trStd(rows.map(function(a){return a[1]})),mx=0;
-   rows.forEach(function(a){var p=(a[0]-sx[0])/sx[1],q=(a[1]-sy[0])/sy[1];X.push([p,q]);Y.push(u.indexOf(a[2]));mx=Math.max(mx,Math.abs(p),Math.abs(q))});
-   D.K=u.length;D.task=D.K===2?"bin":"multi";D.R=Math.max(1.2,mx*1.1);
-  }else{
-   var xs=rows.map(function(a){return a[0]}),mn=Math.min.apply(null,xs),mxx=Math.max.apply(null,xs),sc=(mxx-mn)||1,sY=trStd(rows.map(function(a){return a[1]}));
-   rows.forEach(function(a){X.push([((a[0]-mn)/sc)*2-1]);Y.push((a[1]-sY[0])/sY[1])});D.nin=1;
-  }
+ if(key==="csv"){return trCsvData()
  }else{
   if(task==="reg"){
    D.nin=1;N=120;
@@ -1207,7 +1293,22 @@ function trInit(cfg){
  TR.o=o;TR.P=new Float64Array(n);TR.G=new Float64Array(n);TR.M=new Float64Array(n);TR.V=new Float64Array(n);TR.U=new Float64Array(n);TR.isW=new Uint8Array(n);
  for(l=0;l<sz.length-1;l++){var sc=Math.sqrt((l===0?2:1)/sz[l])*(l===0?1.2:1.7);for(i=0;i<sz[l]*sz[l+1];i++){TR.P[o.w[l]+i]=(r()*2-1)*sc;TR.isW[o.w[l]+i]=1}}
  TR.rg=cfg.lam>0?(cfg.reg==="l2"?2:cfg.reg==="l1"?1:0):0;
- TR.t=0;TR.ep=0;TR.loss=[];TR.rng=trRng(99);TR.idx=[];for(i=0;i<TR.ds.X.length;i++)TR.idx.push(i);
+ TR.t=0;TR.ep=0;TR.loss=[];TR.vloss=[];TR.vacc=0;TR.imp=null;TR.rng=trRng(99);trSplitIdx(cfg);
+}
+function trSplitIdx(cfg){
+ var N0=TR.ds.X.length,all=[],i,j,q,D=TR.ds;for(i=0;i<N0;i++)all.push(i);
+ TR.isVal=new Uint8Array(N0);TR.vidx=[];
+ if(cfg.vs>0&&N0>=30){var rr=trRng(123);for(i=N0-1;i>0;i--){j=Math.floor(rr()*(i+1));q=all[i];all[i]=all[j];all[j]=q}
+  var nv=Math.round(N0*cfg.vs/100);for(i=0;i<nv;i++){TR.vidx.push(all[i]);TR.isVal[all[i]]=1}TR.idx=all.slice(nv)}else TR.idx=all;
+ var ss=function(list){if(!list.length)return 1;var m=0,s2=0,k;for(k=0;k<list.length;k++)m+=D.Y[list[k]];m/=list.length;for(k=0;k<list.length;k++)s2+=(D.Y[list[k]]-m)*(D.Y[list[k]]-m);return s2||1};
+ TR.sstTr=ss(TR.idx);TR.sstVa=ss(TR.vidx);
+}
+function trVal(){
+ if(!TR.vidx.length)return;
+ var st=trSt(),K=TR.nout,dz=new Float64Array(K),pr=new Float64Array(K),D=TR.ds,task=TR.task,tot=0,ok=0,ssr=0,i,j,k,am,n=TR.vidx.length;
+ for(i=0;i<n;i++){k=TR.vidx[i];trFwd(D.X[k],st);tot+=trLG(st.o,D.Y[k],TR.cfg.loss,task,dz,pr);
+  if(task==="reg")ssr+=(st.o[0]-D.Y[k])*(st.o[0]-D.Y[k]);else if(task==="bin"){if((st.o[0]>0)===(D.Y[k]===1))ok++}else{am=0;for(j=1;j<K;j++)if(st.o[j]>st.o[am])am=j;if(am===D.Y[k])ok++}}
+ TR.vloss.push(tot/n);TR.vacc=task==="reg"?Math.max(-9,1-ssr/TR.sstVa):ok/n;
 }
 function trSt(){var sz=TR.sz,z=[],a=[],l;for(l=1;l<sz.length-1;l++){z.push(new Float64Array(sz[l]));a.push(new Float64Array(sz[l]))}return {z:z,a:a,o:new Float64Array(TR.nout)}}
 function trFwd(x,st){
@@ -1260,7 +1361,7 @@ function trStep(nb){
    else{P[i]-=lr*(M[i]/b1t)/(Math.sqrt(vh)+eps);if(op==="adamw")P[i]-=lr*0.01*P[i]}}}
 }
 function trEpoch(){
- var cfg=TR.cfg,P=TR.P,G=TR.G,o=TR.o,sz=TR.sz,D=TR.ds,N=D.X.length,K=TR.nout,task=TR.task,B=cfg.bs>0?Math.min(cfg.bs,N):N,idx=TR.idx,df=ACT[cfg.act][1],NL=sz.length-1;
+ var cfg=TR.cfg,P=TR.P,G=TR.G,o=TR.o,sz=TR.sz,D=TR.ds,N=TR.idx.length,K=TR.nout,task=TR.task,B=cfg.bs>0?Math.min(cfg.bs,N):N,idx=TR.idx,df=ACT[cfg.act][1],NL=sz.length-1;
  var st=trSt(),dz=new Float64Array(K),pr=new Float64Array(K),tot=0,ok=0,ssr=0,i,j,k,q,b0,x,y,L,l,delta,nd,prev,nin,nout;
  if(B<N){for(i=N-1;i>0;i--){j=Math.floor(TR.rng()*(i+1));q=idx[i];idx[i]=idx[j];idx[j]=q}}
  for(b0=0;b0<N;b0+=B){var nb=Math.min(B,N-b0);G.fill(0);
@@ -1272,36 +1373,96 @@ function trEpoch(){
     for(i=0;i<nout;i++){G[ob+i]+=delta[i];for(j=0;j<nin;j++)G[ow+i*nin+j]+=delta[i]*prev[j]}
     if(l>0){nd=new Float64Array(nin);for(j=0;j<nin;j++){var s=0;for(i=0;i<nout;i++)s+=delta[i]*P[ow+i*nin+j];nd[j]=s*df(st.z[l-1][j],st.a[l-1][j])}delta=nd}}}
   trStep(nb)}
- TR.ep++;TR.loss.push(tot/N);TR.acc=task==="reg"?Math.max(-9,1-ssr/D.sst):ok/N;return tot/N;
+ TR.ep++;TR.loss.push(tot/N);TR.acc=task==="reg"?Math.max(-9,1-ssr/TR.sstTr):ok/N;trVal();return tot/N;
+}
+function trProj(x,W,H,mode){
+ var D=TR.ds,st=trSt(),n=D.X.length,i,K=TR.nout,pr=new Float64Array(K),L=40,R=W-14,T=14,B=H-26,px=[],py=[],bad=[],col=[];
+ var cl=function(c){var a=TR_PAL[c%TR_PAL.length];return "rgb("+a[0]+","+a[1]+","+a[2]+")"};
+ for(i=0;i<n;i++){trFwd(D.X[i],st);
+  if(mode==="pca"){px.push(D.pp[i][0]);py.push(D.pp[i][1]);var pc;if(TR.task==="bin")pc=st.o[0]>0?1:0;else{pc=0;for(var j=1;j<K;j++)if(st.o[j]>st.o[pc])pc=j}bad.push(pc!==D.Y[i]);col.push(TR.task==="bin"?(D.Y[i]?0:1):D.Y[i])}
+  else{px.push(D.Y[i]);py.push(st.o[0]);bad.push(false);col.push(-1)}}
+ var x0=Math.min.apply(null,px),x1=Math.max.apply(null,px),y0=Math.min.apply(null,py),y1=Math.max.apply(null,py);
+ if(mode==="pva"){x0=y0=Math.min(D.y0,Math.min.apply(null,py));x1=y1=Math.max(D.y1,Math.max.apply(null,py))}
+ var pdx=(x1-x0)*0.08||0.5,pdy=(y1-y0)*0.08||0.5;x0-=pdx;x1+=pdx;y0-=pdy;y1+=pdy;
+ var sx=function(v){return L+(v-x0)/(x1-x0)*(R-L)},sy=function(v){return B-(v-y0)/(y1-y0)*(B-T)};
+ x.strokeStyle="rgba(143,151,200,.2)";x.lineWidth=1;for(i=0;i<=4;i++){var gy=T+(B-T)*i/4;x.beginPath();x.moveTo(L,gy);x.lineTo(R,gy);x.stroke()}
+ if(mode==="pva"){x.beginPath();x.moveTo(sx(x0),sy(y0));x.lineTo(sx(x1),sy(y1));x.strokeStyle="rgba(57,197,180,.7)";x.setLineDash([6,4]);x.stroke();x.setLineDash([])}
+ for(i=0;i<n;i++){var X=sx(px[i]),Y=sy(py[i]),v=TR.isVal&&TR.isVal[i];
+  if(bad[i]){x.beginPath();x.arc(X,Y,7,0,6.283);x.strokeStyle="#ff5c5c";x.lineWidth=2;x.stroke()}
+  x.beginPath();x.arc(X,Y,3.2,0,6.283);x.fillStyle=mode==="pva"?"#f5b21a":cl(col[i]);x.fill();x.strokeStyle=v?"#ffffff":"#070a22";x.lineWidth=v?1.6:1;x.stroke()}
+ x.fillStyle="#6f77a8";x.font="500 10px 'Spline Sans Mono',monospace";x.textAlign="left";
+ x.fillText(mode==="pva"?"x: actual (standardised)  y: predicted  - - ideal":"colour = true class · red ring = wrong · white edge = validation",L,H-8);
+}
+
+function trGroups(){
+ var D=TR.ds;if(D.groups)return D.groups;
+ var g=[],i;if(D.nin===1)g.push({n:"x",c:[0]});else for(i=0;i<D.nin;i++)g.push({n:"x"+(i+1),c:[i]});
+ return g;
+}
+function trLossOn(list,gc,perm){
+ var D=TR.ds,st=trSt(),K=TR.nout,dz=new Float64Array(K),pr=new Float64Array(K),tot=0,i,k,x,c,y;
+ for(i=0;i<list.length;i++){k=list[i];x=D.X[k];
+  if(gc){x=x.slice();var src=D.X[list[perm[i]]];for(c=0;c<gc.length;c++)x[gc[c]]=src[gc[c]]}
+  trFwd(x,st);tot+=trLG(st.o,D.Y[k],TR.cfg.loss,TR.task,dz,pr)}
+ return tot/list.length;
+}
+function trImpDraw(){
+ var cv=document.getElementById("trfi"),hint=document.getElementById("trfih");if(!cv)return;
+ var imp=TR.imp;
+ if(!imp){cv.style.height="56px";var f0=lvFit(cv);f0.x.clearRect(0,0,f0.w,f0.h);f0.x.fillStyle="#6f77a8";f0.x.font="500 11px 'Spline Sans Mono',monospace";f0.x.textAlign="left";f0.x.fillText(t("Model train karke 'compute' dabao — har feature ko shuffle karke dekhte hain loss kitna badhta hai.","Train the model, then press 'compute' — each feature is shuffled to see how much the loss rises."),14,26);if(hint)hint.textContent="";return}
+ var n=imp.length,rh=24;cv.style.height=(n*rh+20)+"px";
+ var f=lvFit(cv),x=f.x,W=f.w,mx=Math.max.apply(null,imp.map(function(o){return o.v}).concat([1e-9])),i;
+ x.clearRect(0,0,f.w,f.h);x.font="500 11px 'Spline Sans Mono',monospace";x.textBaseline="middle";
+ for(i=0;i<n;i++){var o=imp[i],y=10+i*rh,bw=Math.max(0,o.v)/mx*(W-210),nm=o.n.length>20?o.n.slice(0,19)+"…":o.n;
+  x.textAlign="right";x.fillStyle="#cfd6ff";x.fillText(nm,128,y+rh/2-2);
+  x.fillStyle="rgba(57,197,180,.18)";x.fillRect(136,y+3,W-210,rh-10);
+  x.fillStyle=o.v>0?"#39c5b4":"#6f77a8";x.fillRect(136,y+3,bw,rh-10);
+  x.textAlign="left";x.fillStyle="#f5b21a";x.fillText((o.v>=0?"+":"")+o.v.toFixed(3),142+Math.max(bw,0)>W-70?W-66:142+bw,y+rh/2-2)}
+ if(hint)hint.textContent=t("Bada bar = us feature par model ka zyada nirbhar hona. Basis: ","Longer bar = the model relies on that feature more. Basis: ")+(TR.impOn||"")+".";
+}
+function trImportance(){
+ if(!TR.P||!TR.ds||TR.ep===0){trMsg(t("Pehle model train karein.","Train the model first."));return}
+ var btn=document.getElementById("trfib"),list=TR.vidx&&TR.vidx.length?TR.vidx:TR.idx,gs=trGroups(),base=trLossOn(list),res=[],gi=0,r=trRng(2024),reps=5;
+ TR.impOn=(TR.vidx&&TR.vidx.length?"validation":"training")+" data, "+list.length+" rows, "+reps+" shuffles";
+ if(btn){btn.disabled=true;btn.textContent="…"}
+ function step(){
+  if(gi>=gs.length){res.sort(function(a,b){return b.v-a.v});TR.imp=res;if(btn){btn.disabled=false;btn.textContent="recompute"}trImpDraw();return}
+  var g=gs[gi],acc=0,k,i,j,q,perm;
+  for(k=0;k<reps;k++){perm=list.map(function(_,ii){return ii});for(i=perm.length-1;i>0;i--){j=Math.floor(r()*(i+1));q=perm[i];perm[i]=perm[j];perm[j]=q}acc+=trLossOn(list,g.c,perm)-base}
+  res.push({n:g.n,v:acc/reps});gi++;setTimeout(step,0);
+ }
+ step();
 }
 function trDraw(){
  var bd=document.getElementById("trbd"),ls=document.getElementById("trls");if(!bd||!ls||!TR.ds||!TR.P)return;
- var f=lvFit(bd),x=f.x,W=f.w,H=f.h,st=trSt(),i,j,D=TR.ds,task=TR.task,pr=new Float64Array(TR.nout);
+ var f=lvFit(bd),x=f.x,W=f.w,H=f.h,st=trSt(),i,j,D=TR.ds,task=TR.task,pr=new Float64Array(TR.nout),mode=task==="reg"?(D.nin===1?"curve":"pva"):(D.nin===2?"heat":"pca");
  x.clearRect(0,0,W,H);
- if(task==="reg"){
+ if(mode==="curve"){
   var X0=D.x0,X1=D.x1,Y0=D.y0,Y1=D.y1,sx=function(v){return 28+(v-X0)/(X1-X0)*(W-40)},sy=function(v){return H-18-(v-Y0)/(Y1-Y0)*(H-30)};
   x.strokeStyle="rgba(143,151,200,.2)";x.lineWidth=1;for(i=0;i<=4;i++){var gy=12+(H-30)*i/4;x.beginPath();x.moveTo(28,gy);x.lineTo(W-12,gy);x.stroke()}
   for(i=0;i<D.X.length;i++){x.beginPath();x.arc(sx(D.X[i][0]),sy(D.Y[i]),3,0,6.283);x.fillStyle="#f5b21a";x.fill()}
   x.beginPath();for(i=0;i<=160;i++){var xv=X0+(X1-X0)*i/160;trFwd([xv],st);var yy=Math.max(Y0-1,Math.min(Y1+1,st.o[0]));i?x.lineTo(sx(xv),sy(yy)):x.moveTo(sx(xv),sy(yy))}
   x.strokeStyle="#39c5b4";x.lineWidth=2.5;x.shadowColor="#39c5b4";x.shadowBlur=8;x.stroke();x.shadowBlur=0;
   x.fillStyle="#6f77a8";x.font="500 10px 'Spline Sans Mono',monospace";x.textAlign="left";x.fillText("● data   ━ model",32,H-4);
- }else{
+ }else if(mode==="heat"){
   var G=44,R=D.R,oc=TR.oc||(TR.oc=document.createElement("canvas"));oc.width=G;oc.height=G;var ox=oc.getContext("2d"),im=ox.createImageData(G,G);
   for(i=0;i<G;i++)for(j=0;j<G;j++){trFwd([((i+.5)/G*2-1)*R,(1-(j+.5)/G*2)*R],st);var kk=(j*G+i)*4,col,c;
    if(task==="bin"){var p=1/(1+Math.exp(-Math.max(-30,Math.min(30,st.o[0]))));col=p>0.5?TR_PAL[0]:TR_PAL[1];c=Math.abs(p-0.5)*2}
    else{trSoft(st.o,pr);var am=0;for(var q=1;q<pr.length;q++)if(pr[q]>pr[am])am=q;col=TR_PAL[am];c=(pr[am]-1/pr.length)/(1-1/pr.length)}
    im.data[kk]=col[0];im.data[kk+1]=col[1];im.data[kk+2]=col[2];im.data[kk+3]=Math.round(255*(0.1+0.4*c))}
   ox.putImageData(im,0,0);x.imageSmoothingEnabled=true;x.imageSmoothingQuality="high";x.drawImage(oc,0,0,W,H);
-  for(i=0;i<D.X.length;i++){var X=(D.X[i][0]/R+1)/2*W,Y=(1-D.X[i][1]/R)/2*H,cc=task==="bin"?TR_PAL[D.Y[i]?0:1]:TR_PAL[D.Y[i]];x.beginPath();x.arc(X,Y,3.2,0,6.283);x.fillStyle="rgb("+cc[0]+","+cc[1]+","+cc[2]+")";x.fill();x.strokeStyle="#070a22";x.lineWidth=1;x.stroke()}
- }
+  for(i=0;i<D.X.length;i++){var X=(D.X[i][0]/R+1)/2*W,Y=(1-D.X[i][1]/R)/2*H,cc=task==="bin"?TR_PAL[D.Y[i]?0:1]:TR_PAL[D.Y[i]];x.beginPath();x.arc(X,Y,3.2,0,6.283);x.fillStyle="rgb("+cc[0]+","+cc[1]+","+cc[2]+")";x.fill();x.strokeStyle=(TR.isVal&&TR.isVal[i])?"#ffffff":"#070a22";x.lineWidth=(TR.isVal&&TR.isVal[i])?1.6:1;x.stroke()}
+ }else{trProj(x,W,H,mode)}
  var f2=lvFit(ls),y=f2.x,w=f2.w,h=f2.h;y.clearRect(0,0,w,h);
- var Ls=TR.loss.filter(isFinite),L0=34,Rr=w-10,T=10,B=h-18,mx=Math.max.apply(null,Ls.concat([0.5])),cap=TR.cfg.ep;
+ var Ls=TR.loss.filter(isFinite),Vl=(TR.vloss||[]).filter(isFinite),L0=34,Rr=w-10,T=10,B=h-18,mx=Math.max.apply(null,Ls.concat(Vl,[0.5])),cap=TR.cfg.ep;
  y.strokeStyle="rgba(143,151,200,.18)";y.lineWidth=1;for(i=0;i<=3;i++){var yy2=T+(B-T)*i/3;y.beginPath();y.moveTo(L0,yy2);y.lineTo(Rr,yy2);y.stroke()}
  y.fillStyle="#6f77a8";y.font="500 10px 'Spline Sans Mono',monospace";y.textAlign="right";y.fillText(Math.min(mx,99).toFixed(2),L0-4,T+8);y.fillText("0",L0-4,B);y.textAlign="center";y.fillText("epoch "+cap,Rr-30,h-4);
  if(Ls.length>1){y.beginPath();for(i=0;i<Ls.length;i++){var X2=L0+(Rr-L0)*i/Math.max(cap-1,1),Y2=B-(B-T)*Math.min(1,Ls[i]/mx);i?y.lineTo(X2,Y2):y.moveTo(X2,Y2)}y.strokeStyle="#f5b21a";y.lineWidth=2;y.shadowColor="#f5b21a";y.shadowBlur=6;y.stroke();y.shadowBlur=0}
+ if(Vl.length>1){y.beginPath();for(i=0;i<Vl.length;i++){var X3=L0+(Rr-L0)*i/Math.max(cap-1,1),Y3=B-(B-T)*Math.min(1,Vl[i]/mx);i?y.lineTo(X3,Y3):y.moveTo(X3,Y3)}y.strokeStyle="#39c5b4";y.lineWidth=2;y.setLineDash([5,3]);y.stroke();y.setLineDash([]);y.fillStyle="#39c5b4";y.textAlign="left";y.fillText("- - validation",L0+6,T+8)}
  var last=TR.loss.length?TR.loss[TR.loss.length-1]:null,e=function(id,v){var el=document.getElementById(id);if(el)el.textContent=v};
  e("trL",last==null?"–":last.toFixed(4));e("trAk",task==="reg"?"R²":"accuracy");e("trA",last==null?"–":(task==="reg"?TR.acc.toFixed(3):(TR.acc*100).toFixed(1)+"%"));e("trP",TR.P.length);e("trarch",TR.sz.join(" → "));e("trbs","epoch "+TR.ep);e("trls_s",last==null?"–":"loss "+last.toFixed(3));
- e("trvt",task==="reg"?"Fitted curve":task==="multi"?"Decision regions":"Decision boundary");
+ e("trvt",mode==="curve"?"Fitted curve":mode==="pva"?"Predicted vs actual":mode==="pca"?"Data in 2 principal components":task==="multi"?"Decision regions":"Decision boundary");
+ var vw=document.getElementById("trVw");if(vw){vw.style.display=(TR.vidx&&TR.vidx.length)?"inline":"none";e("trV",TR.vloss&&TR.vloss.length?(task==="reg"?"R² "+TR.vacc.toFixed(3):(TR.vacc*100).toFixed(1)+"%"):"–")}
 }
 function trMsg(m){var el=document.getElementById("trmsg");if(el)el.textContent=m}
 function trLoop(){
@@ -1310,13 +1471,13 @@ function trLoop(){
  for(k=0;k<per&&TR.ep<TR.cfg.ep;k++)trEpoch();
  l=TR.loss[TR.loss.length-1];trDraw();
  if(!isFinite(l)||l>1e4){trStop();trMsg(t("Loss phat gaya (NaN/bahut bada) — learning rate zyada hai ya optimizer is setting ke liye theek nahi. Lr kam karke dobara try karo.","Loss blew up (NaN / huge) — the learning rate is too high for this optimizer. Lower it and retry."));return}
- if(TR.ep>=TR.cfg.ep){trStop();trMsg(t("Training poori. Final loss ","Training complete. Final loss ")+l.toFixed(4)+(TR.task==="reg"?", R² "+TR.acc.toFixed(3):", accuracy "+(TR.acc*100).toFixed(1)+"%")+".");return}
+ if(TR.ep>=TR.cfg.ep){trStop();trMsg(t("Training poori. Final loss ","Training complete. Final loss ")+l.toFixed(4)+(TR.task==="reg"?", R² "+TR.acc.toFixed(3):", accuracy "+(TR.acc*100).toFixed(1)+"%")+".");trImportance();return}
  TR.raf=requestAnimationFrame(trLoop);
 }
 function trStop(){TR.run=false;if(TR.raf){cancelAnimationFrame(TR.raf);TR.raf=0}var a=document.getElementById("trgo"),b=document.getElementById("trstop");if(a)a.disabled=false;if(b)b.disabled=true}
 function trCfg(){
  var v=function(id){return document.getElementById(id).value},num=function(id,lo,hi,d){var x=parseFloat(v(id));if(!isFinite(x))x=d;return Math.min(hi,Math.max(lo,x))};
- return {ds:v("trds"),loss:v("trloss"),lr:num("trlr",0.0001,5,0.03),ep:Math.round(num("trep",1,3000,400)),h:Math.round(num("trh",2,24,8)),L:Math.round(num("trl",1,4,2)),reg:v("trreg"),lam:num("trlam",0,1,0.01),act:v("tract"),opt:v("tropt"),bs:parseInt(v("trbs_"),10)||0};
+ return {ds:v("trds"),loss:v("trloss"),lr:num("trlr",0.0001,5,0.03),ep:Math.round(num("trep",1,3000,400)),h:Math.round(num("trh",2,24,8)),L:Math.round(num("trl",1,4,2)),reg:v("trreg"),lam:num("trlam",0,1,0.01),act:v("tract"),opt:v("tropt"),bs:parseInt(v("trbs_"),10)||0,vs:parseInt(v("trvs"),10)||0};
 }
 function trFillLoss(task){
  var sel=document.getElementById("trloss"),cur=sel.value,list=TR_LOSS[task],ok=list.some(function(o){return o[0]===cur});
@@ -1324,14 +1485,14 @@ function trFillLoss(task){
 }
 function trBuild(){
  var key=document.getElementById("trds").value,D=trData(key),err=null;
- document.getElementById("trcsv").style.display=(key==="csvc"||key==="csvr")?"block":"none";
- if(D.err){err=D.err;D=trData(key==="csvr"?"sine":"circles")}
+ document.getElementById("trcsv").style.display=key==="csv"?"block":"none";document.getElementById("trcsvopt").style.display=key==="csv"?"grid":"none";
+ if(D.err){err=D.err;D=trData("circles")}
  TR.ds=D;TR.task=D.task;TR.nin=D.nin;TR.nout=D.task==="multi"?D.K:1;
  trFillLoss(D.task);TR.cfg=trCfg();trInit(TR.cfg);return err;
 }
 function trReset(){
- trStop();var err=trBuild();trDraw();
- trMsg(err||t("Naya model taiyaar. Parameters badlo aur Train dabao — bahut bada learning rate loss ko phad bhi sakta hai!","Fresh model ready. Change any parameter and press Train — a learning rate that is too big can blow the loss up!"));
+ trStop();var err=trBuild();trDraw();trImpDraw();var fb=document.getElementById("trfib");if(fb){fb.disabled=false;fb.textContent="compute"}
+ trMsg(err||(TR.ds.desc?TR.ds.desc+t(" — Train dabao.",". Press Train."):t("Naya model taiyaar. Parameters badlo aur Train dabao — bahut bada learning rate loss ko phad bhi sakta hai!","Fresh model ready. Change any parameter and press Train — a learning rate that is too big can blow the loss up!")));
 }
 function trGo(){
  if(TR.run)return;
@@ -1378,13 +1539,34 @@ function clCalc(){
  var sum=terms.reduce(function(p,q){return p+q},0);res=sum/n;if(ty==="rmse")res=Math.sqrt(res);
  out.innerHTML=info[0]+"<br>"+terms.map(function(x,k){return "#"+(k+1)+": "+x.toFixed(4)}).join(" &nbsp;·&nbsp; ")+"<br>Σ = "+sum.toFixed(4)+" &nbsp;/&nbsp; n = "+n+(ty==="rmse"?" &nbsp;⇒&nbsp; √"+(sum/n).toFixed(4):"")+" &nbsp;⇒&nbsp; <b>loss = "+res.toFixed(4)+(ty==="mape"?" %":"")+"</b>";
 }
+function trFile(inp){
+ var f=inp.files&&inp.files[0];if(!f)return;
+ if(f.size>2000000){trMsg(t("File 2 MB se badi hai — chhoti CSV chunein.","File is over 2 MB — please choose a smaller CSV."));inp.value="";return}
+ var r=new FileReader();
+ r.onerror=function(){trMsg(t("File padh nahi payi.","Could not read the file."))};
+ r.onload=function(){
+  document.getElementById("trcsv").value=String(r.result||"");document.getElementById("trds").value="csv";
+  document.getElementById("trtgt").removeAttribute("data-sig");document.getElementById("trtk").value="auto";
+  var vs=document.getElementById("trvs");if(vs.value==="0")vs.value="20";
+  trStop();var err=trBuild();trDraw();trImpDraw();
+  trMsg(err||f.name+" · "+TR.ds.desc+t(" — Train dabao.",". Press Train."));
+ };
+ r.readAsText(f);inp.value="";
+}
+function trSample(){
+ var r=trRng(5),rows=["age,income,city,plan,churn"],cities=["Delhi","Mumbai","Pune","Chennai"],plans=["basic","pro","premium"],i;
+ for(i=0;i<240;i++){var age=18+Math.floor(r()*52),inc=15000+Math.floor(r()*105000),city=cities[Math.floor(r()*4)],plan=plans[Math.floor(r()*3)];
+  var sc=(plan==="basic"?1.1:plan==="pro"?0.2:-0.9)+(inc<40000?0.8:-0.2)+(age<30?0.5:-0.1)+(city==="Mumbai"?0.3:0)+(r()-.5)*1.1;
+  rows.push([age,inc,city,plan,sc>0.6?"yes":"no"].join(","))}
+ try{var b=new Blob([rows.join("\n")+"\n"],{type:"text/csv"}),u=URL.createObjectURL(b),el=document.createElement("a");el.href=u;el.download="brahma_sample_customers.csv";document.body.appendChild(el);el.click();document.body.removeChild(el);setTimeout(function(){URL.revokeObjectURL(u)},500)}catch(e){}
+}
 function initTrainer(){
  TR.run=false;if(TR.raf){cancelAnimationFrame(TR.raf);TR.raf=0}
  var go=document.getElementById("trgo");if(!go)return;
  go.onclick=trGo;document.getElementById("trstop").onclick=function(){trStop();trMsg(t("Roka gaya.","Stopped."))};document.getElementById("trrst").onclick=trReset;
- ["trds","tract","trh","trl","trloss","trbs_","trreg"].forEach(function(id){document.getElementById(id).onchange=trReset});
+ ["trds","tract","trh","trl","trloss","trbs_","trreg","trtgt","trtk","trvs"].forEach(function(id){document.getElementById(id).onchange=trReset});
  document.getElementById("tropt").onchange=function(){var o=TR_OPT.filter(function(x){return x[0]===this.value}.bind(this))[0];if(o)document.getElementById("trlr").value=o[2];trReset()};
- document.getElementById("trcsv").onchange=trReset;document.getElementById("trlam").onchange=trReset;
+ document.getElementById("trcsv").onchange=trReset;document.getElementById("trfile").onchange=function(){trFile(this)};document.getElementById("trsmp").onclick=trSample;document.getElementById("trfib").onclick=trImportance;document.getElementById("trlam").onchange=trReset;
  document.getElementById("trlr").value=0.03;
  ["clyt","clyp"].forEach(function(id){document.getElementById(id).oninput=clCalc});
  document.getElementById("clty").onchange=function(){var d={bce:["1, 0, 1, 1","0.9, 0.2, 0.6, 0.8"],focal:["1, 0, 1, 1","0.9, 0.2, 0.6, 0.8"],hinge:["1, -1, 1, -1","0.8, -0.5, -0.2, 0.3"],sqhinge:["1, -1, 1, -1","0.8, -0.5, -0.2, 0.3"],exp:["1, -1, 1, -1","0.8, -0.5, -0.2, 0.3"],cce:["0, 1, 0","0.1, 0.7, 0.2"],kl:["0.3, 0.5, 0.2","0.25, 0.45, 0.3"],cosine:["1, 2, 3","2, 1, 4"]}[this.value]||["3, -0.5, 2, 7","2.5, 0, 2, 8"];document.getElementById("clyt").value=d[0];document.getElementById("clyp").value=d[1];clCalc()};
