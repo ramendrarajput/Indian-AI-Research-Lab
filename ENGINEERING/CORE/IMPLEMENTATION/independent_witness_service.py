@@ -1680,7 +1680,10 @@ class OIDCOperatorIdentityApprovalVerifier(Ed25519DualControlApprovalVerifier):
         claims = self._verify_rs256(approval_envelope["identity_token"])
         subject, token_id = claims.get("sub"), claims.get("jti")
         issued_at, expires_at = claims.get("iat"), claims.get("exp")
+        not_before = claims.get("nbf", issued_at)
         audience_claim = claims.get("aud")
+        if claims.get("iss") != self._issuer:
+            raise PermissionError("OIDC identity token issuer claim mismatch.")
         audiences = [audience_claim] if isinstance(audience_claim, str) else audience_claim
         if (not isinstance(subject, str) or not subject.strip()
                 or not isinstance(token_id, str) or not token_id.strip()
@@ -1689,9 +1692,11 @@ class OIDCOperatorIdentityApprovalVerifier(Ed25519DualControlApprovalVerifier):
                 or (len(audiences) > 1 and claims.get("azp") != self._audience)
                 or isinstance(issued_at, bool) or not isinstance(issued_at, int)
                 or isinstance(expires_at, bool) or not isinstance(expires_at, int)
-                or issued_at < 0 or expires_at <= issued_at
+                or isinstance(not_before, bool) or not isinstance(not_before, int)
+                or issued_at < 0 or expires_at <= issued_at or not_before > expires_at
                 or expires_at - issued_at > self._max_token_lifetime
                 or now < issued_at - self._clock_skew
+                or now < not_before - self._clock_skew
                 or now > expires_at + self._clock_skew):
             raise PermissionError("OIDC identity token claims or validity are invalid.")
         if (not isinstance(approval, dict)
