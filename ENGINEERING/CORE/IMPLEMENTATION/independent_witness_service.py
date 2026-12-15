@@ -1805,6 +1805,48 @@ class OIDCOperatorIdentityApprovalVerifier(Ed25519DualControlApprovalVerifier):
         return verified
 
 
+class ZeroTrustRecoveryApprovalGateway:
+    """Policy-enforcing entry point for identity-bound recovery reconciliation.
+
+    authenticated_requester_id must come from the already authenticated API
+    principal, never from a caller-controlled request body.
+    """
+
+    def __init__(self, *, recovery_service, receipt_verifier,
+                 approval_verifier: OIDCOperatorIdentityApprovalVerifier):
+        if not callable(receipt_verifier):
+            raise TypeError("Independent receipt verifier is required.")
+        if not isinstance(approval_verifier, OIDCOperatorIdentityApprovalVerifier):
+            raise TypeError("OIDC operator identity verifier is required.")
+        self._service = recovery_service
+        self._receipt_verifier = receipt_verifier
+        self._approval_verifier = approval_verifier
+
+    def reconcile(self, *, authenticated_requester_id: str,
+                  authorization_id: str, receipt: dict,
+                  approval_envelope: dict, now: int) -> dict:
+        if (not isinstance(authenticated_requester_id, str)
+                or not authenticated_requester_id.strip()):
+            raise PermissionError("Authenticated requester identity is required.")
+        if not isinstance(approval_envelope, dict):
+            raise PermissionError("Identity-bound approval envelope is required.")
+        approval = approval_envelope.get("approval")
+        if not isinstance(approval, dict):
+            raise PermissionError("Signed operator approval is missing.")
+        if approval.get("requester_id") != authenticated_requester_id:
+            raise PermissionError("Approval requester does not match authenticated API principal.")
+        if approval.get("approver_id") == authenticated_requester_id:
+            raise PermissionError("Zero-trust policy forbids self-approval.")
+        if approval.get("decision") != "APPROVE_RECONCILIATION":
+            raise PermissionError("Approval decision is not allowed by recovery policy.")
+        return self._service.reconcile_recovery_execution_with_dual_control(
+            authorization_id=authorization_id, receipt=receipt,
+            operator_approval=approval_envelope,
+            receipt_verifier=self._receipt_verifier,
+            approval_verifier=self._approval_verifier, now=now,
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class RecoveryExecutionRequest:
     """Immutable typed input accepted by the protected recovery facade."""
