@@ -2035,6 +2035,103 @@ class ZeroTrustRecoveryApprovalGateway:
         )
 
 
+class DualControlPolicyAdministrationGateway:
+    """Require two distinct trusted Ed25519 administrators for policy mutations.
+
+    Approval signatures bind the exact action payload. Approval IDs are
+    consumed durably before the mutation; a failed mutation therefore requires
+    fresh approvals rather than permitting replay.
+    """
+    _FIELDS = {"admin_id", "approval_id", "action", "payload_sha256",
+               "issued_at", "expires_at", "signature"}
+
+    def __init__(self, *, policy_registry: SQLiteRecoveryAuthorizationPolicyRegistry,
+                 trusted_admin_public_keys: dict[str, bytes],
+                 replay_database: str | Path, max_approval_lifetime: int = 300):
+        if not isinstance(policy_registry, SQLiteRecoveryAuthorizationPolicyRegistry):
+            raise TypeError("A trusted recovery policy registry is required.")
+        if not isinstance(trusted_admin_public_keys, dict) or len(trusted_admin_public_keys) < 2:
+            raise ValueError("At least two trusted policy administrators are required.")
+        self._registry = policy_registry
+        self._keys = {}
+        for admin_id, raw_key in trusted_admin_public_keys.items():
+            if (not isinstance(admin_id, str) or not admin_id.strip()
+                    or not isinstance(raw_key, bytes) or len(raw_key) != 32):
+                raise ValueError("Trusted administrator key entry is invalid.")
+            self._keys[admin_id] = Ed25519PublicKey.from_public_bytes(raw_key)
+        if (isinstance(max_approval_lifetime, bool)
+                or not isinstance(max_approval_lifetime, int)
+                or not 1 <= max_approval_lifetime <= 3600):
+            raise ValueError("Policy approval lifetime is invalid.")
+        self._lifetime = max_approval_lifetime
+        self._database = str(replay_database)
+        Path(self._database).parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self._database, timeout=10.0) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS consumed_policy_admin_approvals (
+                approval_id TEXT PRIMARY KEY, admin_id TEXT NOT NULL,
+                consumed_at INTEGER NOT NULL)""")
+
+    def _authorize(self, *, action: str, payload: dict, approvals: list, now: int) -> None:
+        if (isinstance(now, bool) or not isinstance(now, int) or now < 0
+                or not isinstance(approvals, list) or len(approvals) != 2):
+            raise PermissionError("Exactly two valid policy administrator approvals are required.")
+        digest = hashlib.sha256(_canonical(payload)).hexdigest()
+        seen_admins, seen_ids, verified = set(), set(), []
+        for approval in approvals:
+            if not isinstance(approval, dict) or set(approval) != self._FIELDS:
+                raise PermissionError("Policy administrator approval schema is invalid.")
+            admin_id, approval_id = approval["admin_id"], approval["approval_id"]
+            issued, expires = approval["issued_at"], approval["expires_at"]
+            if (admin_id not in self._keys or not isinstance(approval_id, str)
+                    or not approval_id.strip() or admin_id in seen_admins
+                    or approval_id in seen_ids or approval["action"] != action
+                    or approval["payload_sha256"] != digest
+                    or isinstance(issued, bool) or not isinstance(issued, int)
+                    or isinstance(expires, bool) or not isinstance(expires, int)
+                    or issued > now or expires < now or expires <= issued
+                    or expires - issued > self._lifetime):
+                raise PermissionError("Policy administrator approval is invalid or expired.")
+            signed = {key:value for key,value in approval.items() if key != "signature"}
+            try:
+                signature = base64.b64decode(approval["signature"], validate=True)
+                self._keys[admin_id].verify(signature, _canonical(signed))
+            except (ValueError, InvalidSignature, TypeError) as error:
+                raise PermissionError("Policy administrator signature is invalid.") from error
+            seen_admins.add(admin_id)
+            seen_ids.add(approval_id)
+            verified.append((approval_id, admin_id))
+        with sqlite3.connect(self._database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            for approval_id, admin_id in verified:
+                if db.execute("SELECT 1 FROM consumed_policy_admin_approvals WHERE approval_id=?",
+                              (approval_id,)).fetchone():
+                    raise PermissionError("Policy administrator approval replay detected.")
+            db.executemany(
+                "INSERT INTO consumed_policy_admin_approvals VALUES(?,?,?)",
+                [(approval_id, admin_id, now) for approval_id, admin_id in verified],
+            )
+
+    def activate_policy(self, *, max_risk: str, expires_at: int, now: int,
+                        reason: str, approvals: list) -> dict:
+        payload = {"max_risk":max_risk,"expires_at":expires_at,"now":now,"reason":reason}
+        self._authorize(action="ACTIVATE_POLICY", payload=payload, approvals=approvals, now=now)
+        return self._registry.activate_policy(
+            max_risk=max_risk, expires_at=expires_at, now=now, reason=reason)
+
+    def disable_policy(self, *, version: int, now: int, reason: str,
+                       approvals: list) -> bool:
+        payload = {"version":version,"now":now,"reason":reason}
+        self._authorize(action="DISABLE_POLICY", payload=payload, approvals=approvals, now=now)
+        return self._registry.disable_policy(version=version, now=now, reason=reason)
+
+    def activate_emergency_stop(self, *, now: int, reason: str,
+                                approvals: list) -> None:
+        payload = {"now":now,"reason":reason}
+        self._authorize(action="ACTIVATE_EMERGENCY_STOP", payload=payload,
+                        approvals=approvals, now=now)
+        self._registry.activate_emergency_stop(now=now, reason=reason)
+
+
 @dataclass(frozen=True, slots=True)
 class RecoveryExecutionRequest:
     """Immutable typed input accepted by the protected recovery facade."""
