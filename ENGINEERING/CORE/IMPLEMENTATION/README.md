@@ -1672,3 +1672,19 @@ would bypass this ledger. A crash after `EXECUTION_STARTED` must be treated
 as an uncertain side effect and quarantined for reconciliation, not retried
 blindly. Production use still requires an independently authenticated executor
 result, protected database custody, and crash-window integration tests.
+
+
+### Dual-control policy administration gateway
+
+`DualControlPolicyAdministrationGateway` is the administrative entry point for
+recovery policy mutations. It requires exactly two distinct trusted Ed25519
+administrator signatures for policy activation, policy disablement, and
+emergency-stop activation. Signatures bind the action and canonical payload
+digest, have a bounded validity interval, and carry durable one-time approval
+IDs. Replay IDs are consumed before the registry mutation; if the mutation
+fails, fresh approvals are required. No emergency-stop deactivation operation
+is exposed. The registry's direct mutation methods remain privileged internal
+APIs: production callers must expose the gateway, not the raw registry.
+Trusted-key provisioning, key rotation/revocation, authenticated administrator
+identity binding, and independent protection/backup of the replay database
+remain deployment responsibilities.
