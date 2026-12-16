@@ -1740,6 +1740,22 @@ class RecoveryAuthorizationPolicyRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "expired"):
             self.registry.evaluate(version=policy2["version"], risk_level="LOW", now=151)
 
+    def test_newer_policy_supersedes_previous_version(self):
+        first = self.registry.activate_policy(
+            max_risk="CRITICAL", expires_at=500, now=100, reason="initial",
+        )
+        second = self.registry.activate_policy(
+            max_risk="LOW", expires_at=600, now=110, reason="tightened",
+        )
+        self.assertEqual(second["version"], first["version"] + 1)
+        with self.assertRaisesRegex(PermissionError, "superseded"):
+            self.registry.evaluate(
+                version=first["version"], risk_level="LOW", now=120,
+            )
+        self.assertTrue(self.registry.evaluate(
+            version=second["version"], risk_level="LOW", now=120,
+        )["allowed"])
+
     def test_emergency_stop_blocks_policy_and_has_no_implicit_clear(self):
         policy = self.registry.activate_policy(
             max_risk="CRITICAL", expires_at=500, now=100, reason="incident policy",
