@@ -20,7 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives import serialization
 from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
     IndependentWitnessService, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,
-    ProtectedRecoveryIPCHandler, Ed25519DualControlApprovalVerifier, SQLiteOperatorKeyLifecycleRegistry, AuthenticatedEd25519DualControlApprovalVerifier, OIDCOperatorIdentityApprovalVerifier, SQLiteOIDCSubjectBindingRegistry, SQLiteRecoveryAuthorizationPolicyRegistry, ZeroTrustRecoveryApprovalGateway, _canonical,
+    ProtectedRecoveryIPCHandler, Ed25519DualControlApprovalVerifier, SQLiteOperatorKeyLifecycleRegistry, AuthenticatedEd25519DualControlApprovalVerifier, OIDCOperatorIdentityApprovalVerifier, SQLiteOIDCSubjectBindingRegistry, SQLiteRecoveryAuthorizationPolicyRegistry, ZeroTrustRecoveryApprovalGateway, DualControlPolicyAdministrationGateway, _canonical,
 )
 
 
@@ -2788,5 +2788,28 @@ class DualControlPolicyAdministrationGatewayTests(unittest.TestCase):
                    "reason":"approved"}
         approvals = self._approvals("ACTIVATE_POLICY", payload)
         approvals[0]["payload_sha256"] = "0" * 64
+        with self.assertRaises(PermissionError):
+            self.gateway.activate_policy(**payload, approvals=approvals)
+
+    def test_disable_and_emergency_stop_require_dual_control(self):
+        payload = {"max_risk":"HIGH","expires_at":500,"now":120,"reason":"initial"}
+        self.gateway.activate_policy(**payload,
+            approvals=self._approvals("ACTIVATE_POLICY", payload))
+        disable = {"version":1,"now":130,"reason":"retire policy"}
+        self.assertTrue(self.gateway.disable_policy(**disable,
+            approvals=self._approvals("DISABLE_POLICY", disable,
+                ids=("disable-a","disable-b"))))
+        stop = {"now":140,"reason":"incident response"}
+        self.gateway.activate_emergency_stop(**stop,
+            approvals=self._approvals("ACTIVATE_EMERGENCY_STOP", stop,
+                ids=("stop-a","stop-b")))
+        with self.assertRaises(PermissionError):
+            self.registry.evaluate(version=1, risk_level="LOW", now=141)
+        self.assertFalse(hasattr(self.gateway, "deactivate_emergency_stop"))
+
+    def test_single_or_duplicate_administrator_is_rejected(self):
+        payload = {"max_risk":"HIGH","expires_at":500,"now":120,"reason":"reject"}
+        approvals = self._approvals("ACTIVATE_POLICY", payload)
+        approvals[1] = dict(approvals[0], approval_id="different-id")
         with self.assertRaises(PermissionError):
             self.gateway.activate_policy(**payload, approvals=approvals)
