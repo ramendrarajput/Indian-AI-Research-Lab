@@ -1,5 +1,6 @@
 """Unit tests for the initial BRAHMA Security & Authority Enforcement Layer."""
 import unittest
+from types import SimpleNamespace
 
 try:
     from .security_manager import (
@@ -14,11 +15,11 @@ except ImportError:  # Direct execution from this directory.
 class SecurityManagerTests(unittest.TestCase):
     def setUp(self):
         self.principal = Principal(
-            "agent:research", frozenset({"memory.read"}), authenticated=True
+            "agent:research", frozenset({"memory.read"}), authenticated=True, credential="valid"
         )
         self.manager = SecurityManager(rules=[
             PolicyRule("agent:research", "memory.read", "memory:public")
-        ])
+        ], principal_verifier=lambda token: SimpleNamespace(subject="agent:research", permissions=frozenset({"memory.read"})))
         self.manager.initialize()
 
     def test_explicit_policy_and_permission_allow(self):
@@ -42,11 +43,11 @@ class SecurityManagerTests(unittest.TestCase):
 
     def test_high_impact_action_denies_without_approval_provider(self):
         principal = Principal(
-            "operator:1", frozenset({"data.delete"}), authenticated=True
+            "operator:1", frozenset({"data.delete"}), authenticated=True, credential="valid"
         )
         manager = SecurityManager(rules=[
             PolicyRule("operator:1", "data.delete", "record:42")
-        ])
+        ], principal_verifier=lambda token: SimpleNamespace(subject="operator:1", permissions=frozenset({"data.delete"})))
         manager.initialize()
         decision = manager.authorize(AuthorizationRequest(
             principal, "data.delete", "record:42", "approval-123"
@@ -78,10 +79,11 @@ class SecurityManagerTests(unittest.TestCase):
                     and kwargs["approval_reference"] == "signed-ref"
                 )
 
-        principal = Principal("operator:1", frozenset({"data.delete"}), authenticated=True)
+        principal = Principal("operator:1", frozenset({"data.delete"}), authenticated=True, credential="valid")
         manager = SecurityManager(
             rules=[PolicyRule("operator:1", "data.delete", "record:42")],
             approval_provider=Approver(),
+            principal_verifier=lambda token: SimpleNamespace(subject="operator:1", permissions=frozenset({"data.delete"})),
         )
         manager.initialize()
         approved = manager.authorize(AuthorizationRequest(
@@ -100,6 +102,7 @@ class SecurityManagerTests(unittest.TestCase):
         manager = SecurityManager(
             rules=[PolicyRule("agent:research", "memory.read", "memory:public")],
             audit_sink=broken_sink,
+            principal_verifier=lambda token: SimpleNamespace(subject="agent:research", permissions=frozenset({"memory.read"})),
         )
         manager.initialize()
         decision = manager.authorize(AuthorizationRequest(

@@ -48,6 +48,8 @@ class RuntimeContext:
 
     # Single Kernel security enforcement point.
     security_manager: Any = None
+    identity_auth: Any = None
+    execution_guard: Any = None
     storage_manager: Any = None
 
     state: dict[str, Any] = field(default_factory=dict)
