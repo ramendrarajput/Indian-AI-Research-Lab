@@ -20,7 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives import serialization
 from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
     IndependentWitnessService, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,
-    ProtectedRecoveryIPCHandler, Ed25519DualControlApprovalVerifier, SQLiteOperatorKeyLifecycleRegistry, AuthenticatedEd25519DualControlApprovalVerifier, OIDCOperatorIdentityApprovalVerifier, SQLiteOIDCSubjectBindingRegistry, ZeroTrustRecoveryApprovalGateway, _canonical,
+    ProtectedRecoveryIPCHandler, Ed25519DualControlApprovalVerifier, SQLiteOperatorKeyLifecycleRegistry, AuthenticatedEd25519DualControlApprovalVerifier, OIDCOperatorIdentityApprovalVerifier, SQLiteOIDCSubjectBindingRegistry, SQLiteRecoveryAuthorizationPolicyRegistry, ZeroTrustRecoveryApprovalGateway, _canonical,
 )
 
 
@@ -1702,6 +1702,65 @@ class OIDCOperatorIdentityApprovalVerifierTests(unittest.TestCase):
         envelope["identity_token"]=parts[0]+"."+p+"."+self._b64(signature)
         with self.assertRaisesRegex(PermissionError,"issuer claim mismatch"):
             self.verifier.verify(envelope,authorization_id="oidc-auth",receipt_sha256="b"*64,now=120)
+
+
+class RecoveryAuthorizationPolicyRegistryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.registry = SQLiteRecoveryAuthorizationPolicyRegistry(
+            database=str(Path(self.temp.name) / "recovery-policy.sqlite3")
+        )
+
+    def test_versioned_policy_allows_risk_at_or_below_ceiling(self):
+        policy = self.registry.activate_policy(
+            max_risk="HIGH", expires_at=500, now=100, reason="approved recovery policy",
+        )
+        self.assertEqual(policy["version"], 1)
+        self.assertTrue(self.registry.evaluate(
+            version=1, risk_level="HIGH", now=120,
+        )["allowed"])
+        with self.assertRaisesRegex(PermissionError, "exceeds"):
+            self.registry.evaluate(version=1, risk_level="CRITICAL", now=120)
+
+    def test_missing_disabled_and_expired_policies_fail_closed(self):
+        with self.assertRaisesRegex(PermissionError, "missing or disabled"):
+            self.registry.evaluate(version=99, risk_level="LOW", now=120)
+        policy = self.registry.activate_policy(
+            max_risk="LOW", expires_at=150, now=100, reason="short policy",
+        )
+        self.assertTrue(self.registry.disable_policy(
+            version=policy["version"], now=110, reason="withdrawn",
+        ))
+        with self.assertRaisesRegex(PermissionError, "missing or disabled"):
+            self.registry.evaluate(version=policy["version"], risk_level="LOW", now=120)
+        policy2 = self.registry.activate_policy(
+            max_risk="LOW", expires_at=150, now=110, reason="expiring policy",
+        )
+        with self.assertRaisesRegex(PermissionError, "expired"):
+            self.registry.evaluate(version=policy2["version"], risk_level="LOW", now=151)
+
+    def test_emergency_stop_blocks_policy_and_has_no_implicit_clear(self):
+        policy = self.registry.activate_policy(
+            max_risk="CRITICAL", expires_at=500, now=100, reason="incident policy",
+        )
+        self.registry.activate_emergency_stop(now=120, reason="suspected compromise")
+        with self.assertRaisesRegex(PermissionError, "emergency stop"):
+            self.registry.evaluate(version=policy["version"], risk_level="LOW", now=121)
+        self.assertFalse(hasattr(self.registry, "deactivate_emergency_stop"))
+
+    def test_policy_change_audit_chain_detects_tampering(self):
+        policy = self.registry.activate_policy(
+            max_risk="MEDIUM", expires_at=500, now=100, reason="initial",
+        )
+        self.registry.disable_policy(version=policy["version"], now=110, reason="retired")
+        self.registry.activate_emergency_stop(now=120, reason="incident")
+        self.assertTrue(self.registry.verify_audit_chain())
+        with sqlite3.connect(self.registry.database) as db:
+            db.execute(
+                "UPDATE recovery_authorization_policy_audit SET event_json='{}' WHERE event_id=1"
+            )
+        self.assertFalse(self.registry.verify_audit_chain())
 
 
 class ZeroTrustRecoveryApprovalGatewayTests(unittest.TestCase):
