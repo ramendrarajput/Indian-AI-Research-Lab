@@ -2727,3 +2727,66 @@ class RecoveryExecutionStateMachineTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DualControlPolicyAdministrationGatewayTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.registry = SQLiteRecoveryAuthorizationPolicyRegistry(
+            database=str(Path(self.temp.name) / "policy.sqlite3"))
+        self.private = {
+            "admin-a": Ed25519PrivateKey.generate(),
+            "admin-b": Ed25519PrivateKey.generate(),
+        }
+        self.gateway = DualControlPolicyAdministrationGateway(
+            policy_registry=self.registry,
+            trusted_admin_public_keys={
+                name:key.public_key().public_bytes(
+                    encoding=serialization.Encoding.Raw,
+                    format=serialization.PublicFormat.Raw)
+                for name,key in self.private.items()
+            },
+            replay_database=str(Path(self.temp.name) / "admin-replay.sqlite3"))
+
+    def _approvals(self, action, payload, ids=("approval-a", "approval-b")):
+        digest = hashlib.sha256(_canonical(payload)).hexdigest()
+        result = []
+        for (admin_id, key), approval_id in zip(self.private.items(), ids):
+            approval = {"admin_id":admin_id,"approval_id":approval_id,
+                        "action":action,"payload_sha256":digest,
+                        "issued_at":100,"expires_at":200}
+            approval["signature"] = base64.b64encode(
+                key.sign(_canonical(approval))).decode("ascii")
+            result.append(approval)
+        return result
+
+    def test_policy_activation_requires_two_distinct_signed_admins(self):
+        payload = {"max_risk":"HIGH","expires_at":500,"now":120,
+                   "reason":"dual approved policy"}
+        policy = self.gateway.activate_policy(
+            **payload, approvals=self._approvals("ACTIVATE_POLICY", payload))
+        self.assertEqual(policy["version"], 1)
+        self.assertTrue(self.registry.evaluate(
+            version=1, risk_level="HIGH", now=130)["allowed"])
+
+    def test_policy_admin_approval_replay_is_rejected(self):
+        payload = {"max_risk":"MEDIUM","expires_at":500,"now":120,
+                   "reason":"first activation"}
+        approvals = self._approvals("ACTIVATE_POLICY", payload)
+        self.gateway.activate_policy(**payload, approvals=approvals)
+        second = {"max_risk":"LOW","expires_at":600,"now":130,
+                  "reason":"second activation"}
+        with self.assertRaisesRegex(PermissionError, "replay"):
+            self.gateway.activate_policy(
+                **second, approvals=self._approvals(
+                    "ACTIVATE_POLICY", second,
+                    ids=("approval-a","approval-c")))
+
+    def test_policy_admin_payload_tampering_is_rejected(self):
+        payload = {"max_risk":"LOW","expires_at":500,"now":120,
+                   "reason":"approved"}
+        approvals = self._approvals("ACTIVATE_POLICY", payload)
+        approvals[0]["payload_sha256"] = "0" * 64
+        with self.assertRaises(PermissionError):
+            self.gateway.activate_policy(**payload, approvals=approvals)
