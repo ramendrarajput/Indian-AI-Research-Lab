@@ -1712,6 +1712,22 @@ class RecoveryAuthorizationPolicyRegistryTests(unittest.TestCase):
             database=str(Path(self.temp.name) / "recovery-policy.sqlite3")
         )
 
+    def test_invalid_policy_inputs_are_rejected(self):
+        with self.assertRaises(ValueError):
+            self.registry.activate_policy(
+                max_risk="UNKNOWN", expires_at=500, now=100, reason="invalid risk",
+            )
+        with self.assertRaises(ValueError):
+            self.registry.activate_policy(
+                max_risk="LOW", expires_at=100, now=100, reason="non-positive window",
+            )
+        with self.assertRaises(ValueError):
+            self.registry.activate_policy(
+                max_risk="LOW", expires_at=500, now=100, reason="",
+            )
+        with self.assertRaises(PermissionError):
+            self.registry.evaluate(version=1, risk_level="UNCLASSIFIED", now=120)
+
     def test_versioned_policy_allows_risk_at_or_below_ceiling(self):
         policy = self.registry.activate_policy(
             max_risk="HIGH", expires_at=500, now=100, reason="approved recovery policy",
