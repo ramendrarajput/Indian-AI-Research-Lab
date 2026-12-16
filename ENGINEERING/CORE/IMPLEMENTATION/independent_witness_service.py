@@ -1957,10 +1957,15 @@ class SQLiteRecoveryAuthorizationPolicyRegistry:
                 """SELECT max_risk,expires_at,enabled FROM recovery_authorization_policies
                    WHERE version=?""", (version,),
             ).fetchone()
+            latest_version = db.execute(
+                "SELECT COALESCE(MAX(version),0) FROM recovery_authorization_policies"
+            ).fetchone()[0]
         if stop is None or stop[0]:
             raise PermissionError("Recovery authorization emergency stop is active.")
         if policy is None or not policy[2]:
             raise PermissionError("Recovery authorization policy is missing or disabled.")
+        if version != latest_version:
+            raise PermissionError("Recovery authorization policy version is superseded.")
         if now > policy[1]:
             raise PermissionError("Recovery authorization policy has expired.")
         if self._RISK[risk_level] > self._RISK[policy[0]]:
