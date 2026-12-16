@@ -1835,9 +1835,51 @@ class SQLiteRecoveryAuthorizationPolicyRegistry:
                 )
             """)
             db.execute("""
+                CREATE TABLE IF NOT EXISTS recovery_authorization_policy_audit (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    event_json TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL UNIQUE
+                )
+            """)
+            db.execute("""
                 INSERT OR IGNORE INTO recovery_authorization_emergency_stop
                 (singleton,active,changed_at,reason) VALUES(1,0,0,'initial state')
             """)
+
+    @staticmethod
+    def _append_audit_event(db, event: dict) -> None:
+        previous = db.execute(
+            "SELECT event_hash FROM recovery_authorization_policy_audit ORDER BY event_id DESC LIMIT 1"
+        ).fetchone()
+        previous_hash = previous[0] if previous else "0" * 64
+        event_json = _canonical(event).decode("utf-8")
+        event_hash = hashlib.sha256(
+            previous_hash.encode("ascii") + event_json.encode("utf-8")
+        ).hexdigest()
+        db.execute(
+            """INSERT INTO recovery_authorization_policy_audit
+               (event_json,previous_hash,event_hash) VALUES(?,?,?)""",
+            (event_json,previous_hash,event_hash),
+        )
+
+    def verify_audit_chain(self) -> bool:
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            rows = db.execute(
+                """SELECT event_json,previous_hash,event_hash
+                   FROM recovery_authorization_policy_audit ORDER BY event_id"""
+            ).fetchall()
+        previous_hash = "0" * 64
+        for event_json, recorded_previous, recorded_hash in rows:
+            if recorded_previous != previous_hash:
+                return False
+            expected = hashlib.sha256(
+                previous_hash.encode("ascii") + event_json.encode("utf-8")
+            ).hexdigest()
+            if expected != recorded_hash:
+                return False
+            previous_hash = recorded_hash
+        return True
 
     def activate_policy(self, *, max_risk: str, expires_at: int,
                         now: int, reason: str) -> dict:
@@ -1860,6 +1902,11 @@ class SQLiteRecoveryAuthorizationPolicyRegistry:
                    VALUES(?,?,?,1,?,?)""",
                 (version,max_risk,expires_at,now,reason),
             )
+            self._append_audit_event(db, {
+                "event":"POLICY_ACTIVATED","version":version,
+                "max_risk":max_risk,"expires_at":expires_at,"created_at":now,
+                "reason":reason,
+            })
         return {"version":version,"max_risk":max_risk,"expires_at":expires_at}
 
     def disable_policy(self, *, version: int, now: int, reason: str) -> bool:
@@ -1868,10 +1915,16 @@ class SQLiteRecoveryAuthorizationPolicyRegistry:
                 or not isinstance(reason, str) or not reason.strip()):
             raise ValueError("Recovery policy disable request is invalid.")
         with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
             changed = db.execute(
                 """UPDATE recovery_authorization_policies SET enabled=0
                    WHERE version=? AND enabled=1""", (version,),
             ).rowcount
+            if changed:
+                self._append_audit_event(db, {
+                    "event":"POLICY_DISABLED","version":version,
+                    "changed_at":now,"reason":reason,
+                })
         return changed == 1
 
     def activate_emergency_stop(self, *, now: int, reason: str) -> None:
@@ -1879,11 +1932,17 @@ class SQLiteRecoveryAuthorizationPolicyRegistry:
                 or not isinstance(reason, str) or not reason.strip() or len(reason) > 1024):
             raise ValueError("Emergency stop activation requires a valid time and reason.")
         with sqlite3.connect(self.database, timeout=10.0) as db:
-            db.execute(
+            db.execute("BEGIN IMMEDIATE")
+            changed = db.execute(
                 """UPDATE recovery_authorization_emergency_stop
-                   SET active=1,changed_at=?,reason=? WHERE singleton=1""",
+                   SET active=1,changed_at=?,reason=? WHERE singleton=1 AND active=0""",
                 (now,reason),
-            )
+            ).rowcount
+            if changed:
+                self._append_audit_event(db, {
+                    "event":"EMERGENCY_STOP_ACTIVATED",
+                    "changed_at":now,"reason":reason,
+                })
 
     def evaluate(self, *, version: int, risk_level: str, now: int) -> dict:
         if (isinstance(version, bool) or not isinstance(version, int) or version < 1
