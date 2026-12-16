@@ -1807,6 +1807,109 @@ class OIDCOperatorIdentityApprovalVerifier(Ed25519DualControlApprovalVerifier):
         return verified
 
 
+class SQLiteRecoveryAuthorizationPolicyRegistry:
+    """Versioned fail-closed recovery policy with a durable emergency stop."""
+
+    _RISK = {"LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
+
+    def __init__(self, *, database: str | Path):
+        self.database = str(database)
+        Path(self.database).parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS recovery_authorization_policies (
+                    version INTEGER PRIMARY KEY,
+                    max_risk TEXT NOT NULL,
+                    expires_at INTEGER NOT NULL,
+                    enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+                    created_at INTEGER NOT NULL,
+                    reason TEXT NOT NULL
+                )
+            """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS recovery_authorization_emergency_stop (
+                    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                    active INTEGER NOT NULL CHECK(active IN (0,1)),
+                    changed_at INTEGER NOT NULL,
+                    reason TEXT NOT NULL
+                )
+            """)
+            db.execute("""
+                INSERT OR IGNORE INTO recovery_authorization_emergency_stop
+                (singleton,active,changed_at,reason) VALUES(1,0,0,'initial state')
+            """)
+
+    def activate_policy(self, *, max_risk: str, expires_at: int,
+                        now: int, reason: str) -> dict:
+        if max_risk not in self._RISK:
+            raise ValueError("Recovery policy max_risk is invalid.")
+        if (isinstance(expires_at, bool) or not isinstance(expires_at, int)
+                or isinstance(now, bool) or not isinstance(now, int)
+                or expires_at <= now or now < 0):
+            raise ValueError("Recovery policy validity interval is invalid.")
+        if not isinstance(reason, str) or not reason.strip() or len(reason) > 1024:
+            raise ValueError("Recovery policy activation reason is required.")
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            version = db.execute(
+                "SELECT COALESCE(MAX(version),0)+1 FROM recovery_authorization_policies"
+            ).fetchone()[0]
+            db.execute(
+                """INSERT INTO recovery_authorization_policies
+                   (version,max_risk,expires_at,enabled,created_at,reason)
+                   VALUES(?,?,?,1,?,?)""",
+                (version,max_risk,expires_at,now,reason),
+            )
+        return {"version":version,"max_risk":max_risk,"expires_at":expires_at}
+
+    def disable_policy(self, *, version: int, now: int, reason: str) -> bool:
+        if (isinstance(version, bool) or not isinstance(version, int) or version < 1
+                or isinstance(now, bool) or not isinstance(now, int) or now < 0
+                or not isinstance(reason, str) or not reason.strip()):
+            raise ValueError("Recovery policy disable request is invalid.")
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            changed = db.execute(
+                """UPDATE recovery_authorization_policies SET enabled=0
+                   WHERE version=? AND enabled=1""", (version,),
+            ).rowcount
+        return changed == 1
+
+    def activate_emergency_stop(self, *, now: int, reason: str) -> None:
+        if (isinstance(now, bool) or not isinstance(now, int) or now < 0
+                or not isinstance(reason, str) or not reason.strip() or len(reason) > 1024):
+            raise ValueError("Emergency stop activation requires a valid time and reason.")
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute(
+                """UPDATE recovery_authorization_emergency_stop
+                   SET active=1,changed_at=?,reason=? WHERE singleton=1""",
+                (now,reason),
+            )
+
+    def evaluate(self, *, version: int, risk_level: str, now: int) -> dict:
+        if (isinstance(version, bool) or not isinstance(version, int) or version < 1
+                or isinstance(now, bool) or not isinstance(now, int) or now < 0
+                or risk_level not in self._RISK):
+            raise PermissionError("Recovery authorization policy context is invalid.")
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            stop = db.execute(
+                "SELECT active,reason FROM recovery_authorization_emergency_stop WHERE singleton=1"
+            ).fetchone()
+            policy = db.execute(
+                """SELECT max_risk,expires_at,enabled FROM recovery_authorization_policies
+                   WHERE version=?""", (version,),
+            ).fetchone()
+        if stop is None or stop[0]:
+            raise PermissionError("Recovery authorization emergency stop is active.")
+        if policy is None or not policy[2]:
+            raise PermissionError("Recovery authorization policy is missing or disabled.")
+        if now > policy[1]:
+            raise PermissionError("Recovery authorization policy has expired.")
+        if self._RISK[risk_level] > self._RISK[policy[0]]:
+            raise PermissionError("Recovery risk level exceeds the active policy ceiling.")
+        return {"allowed":True,"policy_version":version,"risk_level":risk_level,
+                "max_risk":policy[0],"expires_at":policy[1]}
+
+
 class ZeroTrustRecoveryApprovalGateway:
     """Policy-enforcing entry point for identity-bound recovery reconciliation.
 
@@ -1815,18 +1918,29 @@ class ZeroTrustRecoveryApprovalGateway:
     """
 
     def __init__(self, *, recovery_service, receipt_verifier,
-                 approval_verifier: OIDCOperatorIdentityApprovalVerifier):
+                 approval_verifier: OIDCOperatorIdentityApprovalVerifier,
+                 policy_registry: SQLiteRecoveryAuthorizationPolicyRegistry | None = None,
+                 risk_classifier=None):
         if not callable(receipt_verifier):
             raise TypeError("Independent receipt verifier is required.")
         if not isinstance(approval_verifier, OIDCOperatorIdentityApprovalVerifier):
             raise TypeError("OIDC operator identity verifier is required.")
         self._service = recovery_service
         self._receipt_verifier = receipt_verifier
+        if policy_registry is not None and not isinstance(
+            policy_registry, SQLiteRecoveryAuthorizationPolicyRegistry
+        ):
+            raise TypeError("Recovery authorization policy registry has an invalid type.")
+        if risk_classifier is not None and not callable(risk_classifier):
+            raise TypeError("Risk classifier must be callable.")
         self._approval_verifier = approval_verifier
+        self._policy_registry = policy_registry
+        self._risk_classifier = risk_classifier
 
     def reconcile(self, *, authenticated_requester_id: str,
                   authorization_id: str, receipt: dict,
-                  approval_envelope: dict, now: int) -> dict:
+                  approval_envelope: dict, now: int,
+                  policy_version: int | None = None) -> dict:
         if (not isinstance(authenticated_requester_id, str)
                 or not authenticated_requester_id.strip()):
             raise PermissionError("Authenticated requester identity is required.")
@@ -1841,6 +1955,14 @@ class ZeroTrustRecoveryApprovalGateway:
             raise PermissionError("Zero-trust policy forbids self-approval.")
         if approval.get("decision") != "APPROVE_RECONCILIATION":
             raise PermissionError("Approval decision is not allowed by recovery policy.")
+        if self._policy_registry is None or self._risk_classifier is None:
+            raise PermissionError("Recovery authorization policy and trusted risk classifier are required.")
+        if policy_version is None:
+            raise PermissionError("Active recovery policy version is required.")
+        risk_level = self._risk_classifier(
+            authorization_id=authorization_id, receipt=receipt, approval=approval,
+        )
+        self._policy_registry.evaluate(version=policy_version,risk_level=risk_level,now=now)
         return self._service.reconcile_recovery_execution_with_dual_control(
             authorization_id=authorization_id, receipt=receipt,
             operator_approval=approval_envelope,
