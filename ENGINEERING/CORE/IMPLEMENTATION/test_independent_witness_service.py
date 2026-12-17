@@ -2813,3 +2813,68 @@ class DualControlPolicyAdministrationGatewayTests(unittest.TestCase):
         approvals[1] = dict(approvals[0], approval_id="different-id")
         with self.assertRaises(PermissionError):
             self.gateway.activate_policy(**payload, approvals=approvals)
+
+    def test_policy_gateway_uses_active_operator_key_version(self):
+        lifecycle = SQLiteOperatorKeyLifecycleRegistry(
+            database=str(Path(self.temp.name) / "admin-key-lifecycle.sqlite3"))
+        keypairs = dict(self.private)
+        versions = {}
+        for admin_id, key in keypairs.items():
+            versions[admin_id] = lifecycle.register_operator_key(
+                operator_id=admin_id,
+                public_key=key.public_key().public_bytes(
+                    encoding=serialization.Encoding.Raw,
+                    format=serialization.PublicFormat.Raw),
+                now=90)["key_version"]
+        gateway = DualControlPolicyAdministrationGateway(
+            policy_registry=self.registry, operator_key_registry=lifecycle,
+            replay_database=str(Path(self.temp.name) / "lifecycle-replay.sqlite3"))
+        payload = {"max_risk":"HIGH","expires_at":500,"now":120,
+                   "reason":"lifecycle verified"}
+        approvals = []
+        for admin_id, key in keypairs.items():
+            approval = {"admin_id":admin_id,"approval_id":"life-"+admin_id,
+                        "action":"ACTIVATE_POLICY",
+                        "payload_sha256":hashlib.sha256(_canonical(payload)).hexdigest(),
+                        "issued_at":100,"expires_at":200,
+                        "key_version":versions[admin_id]}
+            approval["signature"] = base64.b64encode(key.sign(_canonical(approval))).decode("ascii")
+            approvals.append(approval)
+        policy = gateway.activate_policy(**payload, approvals=approvals)
+        self.assertEqual(policy["version"], 1)
+        self.assertEqual(lifecycle.verify_lifecycle_audit()["events_verified"], 2)
+
+    def test_rotated_or_revoked_admin_key_rejects_old_approval(self):
+        lifecycle = SQLiteOperatorKeyLifecycleRegistry(
+            database=str(Path(self.temp.name) / "rotated-admin-keys.sqlite3"))
+        old_key = Ed25519PrivateKey.generate()
+        other_key = Ed25519PrivateKey.generate()
+        lifecycle.register_operator_key(operator_id="admin-a",
+            public_key=old_key.public_key().public_bytes(
+                encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw), now=90)
+        lifecycle.register_operator_key(operator_id="admin-b",
+            public_key=other_key.public_key().public_bytes(
+                encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw), now=90)
+        gateway = DualControlPolicyAdministrationGateway(
+            policy_registry=self.registry, operator_key_registry=lifecycle,
+            replay_database=str(Path(self.temp.name) / "rotated-replay.sqlite3"))
+        payload = {"max_risk":"HIGH","expires_at":500,"now":120,"reason":"old key"}
+        approvals=[]
+        for admin_id,key in (("admin-a",old_key),("admin-b",other_key)):
+            approval={"admin_id":admin_id,"approval_id":"old-"+admin_id,
+                      "action":"ACTIVATE_POLICY",
+                      "payload_sha256":hashlib.sha256(_canonical(payload)).hexdigest(),
+                      "issued_at":100,"expires_at":200,"key_version":1}
+            approval["signature"]=base64.b64encode(key.sign(_canonical(approval))).decode("ascii")
+            approvals.append(approval)
+        replacement=Ed25519PrivateKey.generate()
+        lifecycle.rotate_operator_key(operator_id="admin-a",
+            public_key=replacement.public_key().public_bytes(
+                encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw), now=125)
+        with self.assertRaises(PermissionError):
+            gateway.activate_policy(**payload, approvals=approvals)
+        self.assertFalse(self.registry.verify_audit_chain())
+        self.assertTrue(lifecycle.revoke_operator_key(
+            operator_id="admin-b", key_version=1, now=126))
+        with self.assertRaises(PermissionError):
+            gateway.activate_policy(**payload, approvals=approvals)
