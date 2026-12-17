@@ -1375,6 +1375,26 @@ class SQLiteOperatorKeyLifecycleRegistry:
             raise PermissionError("Operator signing key is outside its validity window.")
         return bytes(public_key)
 
+    def resolve_operator_key_record(self, *, operator_id: str, now: int) -> dict:
+        """Resolve active key metadata for signature verification and audit binding."""
+        if not isinstance(operator_id, str) or not operator_id.strip():
+            raise PermissionError("Operator identity is invalid.")
+        if isinstance(now, bool) or not isinstance(now, int) or now < 0:
+            raise PermissionError("Operator key lookup timestamp is invalid.")
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            rows = db.execute(
+                """SELECT key_version,public_key,fingerprint,valid_from,valid_until
+                   FROM operator_signing_keys
+                   WHERE operator_id=? AND status='ACTIVE'""", (operator_id,),
+            ).fetchall()
+        if len(rows) != 1:
+            raise PermissionError("Operator has no unique active signing key.")
+        version, public_key, fingerprint, valid_from, valid_until = rows[0]
+        if now < valid_from or (valid_until is not None and now > valid_until):
+            raise PermissionError("Operator signing key is outside its validity window.")
+        return {"operator_id":operator_id,"key_version":version,
+                "public_key":bytes(public_key),"fingerprint":fingerprint}
+
     def verify_lifecycle_audit(self) -> dict:
         with sqlite3.connect(self.database, timeout=10.0) as db:
             rows = db.execute(
@@ -2044,17 +2064,28 @@ class DualControlPolicyAdministrationGateway:
     """
     _FIELDS = {"admin_id", "approval_id", "action", "payload_sha256",
                "issued_at", "expires_at", "signature"}
+    _LIFECYCLE_FIELDS = _FIELDS | {"key_version"}
 
     def __init__(self, *, policy_registry: SQLiteRecoveryAuthorizationPolicyRegistry,
-                 trusted_admin_public_keys: dict[str, bytes],
-                 replay_database: str | Path, max_approval_lifetime: int = 300):
+                 replay_database: str | Path, trusted_admin_public_keys: dict[str, bytes] | None = None,
+                 operator_key_registry: SQLiteOperatorKeyLifecycleRegistry | None = None,
+                 max_approval_lifetime: int = 300):
         if not isinstance(policy_registry, SQLiteRecoveryAuthorizationPolicyRegistry):
             raise TypeError("A trusted recovery policy registry is required.")
-        if not isinstance(trusted_admin_public_keys, dict) or len(trusted_admin_public_keys) < 2:
+        if trusted_admin_public_keys is not None and operator_key_registry is not None:
+            raise ValueError("Choose static administrator keys or the lifecycle registry, not both.")
+        if operator_key_registry is not None and not isinstance(
+            operator_key_registry, SQLiteOperatorKeyLifecycleRegistry
+        ):
+            raise TypeError("Administrator key lifecycle registry has an invalid type.")
+        if operator_key_registry is None and (
+            not isinstance(trusted_admin_public_keys, dict) or len(trusted_admin_public_keys) < 2
+        ):
             raise ValueError("At least two trusted policy administrators are required.")
         self._registry = policy_registry
+        self._operator_key_registry = operator_key_registry
         self._keys = {}
-        for admin_id, raw_key in trusted_admin_public_keys.items():
+        for admin_id, raw_key in (trusted_admin_public_keys or {}).items():
             if (not isinstance(admin_id, str) or not admin_id.strip()
                     or not isinstance(raw_key, bytes) or len(raw_key) != 32):
                 raise ValueError("Trusted administrator key entry is invalid.")
@@ -2078,11 +2109,14 @@ class DualControlPolicyAdministrationGateway:
         digest = hashlib.sha256(_canonical(payload)).hexdigest()
         seen_admins, seen_ids, verified = set(), set(), []
         for approval in approvals:
-            if not isinstance(approval, dict) or set(approval) != self._FIELDS:
+            expected_fields = (self._LIFECYCLE_FIELDS if self._operator_key_registry
+                                is not None else self._FIELDS)
+            if not isinstance(approval, dict) or set(approval) != expected_fields:
                 raise PermissionError("Policy administrator approval schema is invalid.")
             admin_id, approval_id = approval["admin_id"], approval["approval_id"]
             issued, expires = approval["issued_at"], approval["expires_at"]
-            if (admin_id not in self._keys or not isinstance(approval_id, str)
+            if (not isinstance(admin_id, str) or not admin_id.strip()
+                    or (self._operator_key_registry is None and admin_id not in self._keys)
                     or not approval_id.strip() or admin_id in seen_admins
                     or approval_id in seen_ids or approval["action"] != action
                     or approval["payload_sha256"] != digest
@@ -2094,7 +2128,17 @@ class DualControlPolicyAdministrationGateway:
             signed = {key:value for key,value in approval.items() if key != "signature"}
             try:
                 signature = base64.b64decode(approval["signature"], validate=True)
-                self._keys[admin_id].verify(signature, _canonical(signed))
+                if self._operator_key_registry is not None:
+                    key_record = self._operator_key_registry.resolve_operator_key_record(
+                        operator_id=admin_id, now=now)
+                    key_version = approval.get("key_version")
+                    if (isinstance(key_version, bool) or not isinstance(key_version, int)
+                            or key_version != key_record["key_version"]):
+                        raise PermissionError("Administrator key version is stale or revoked.")
+                    public_key = Ed25519PublicKey.from_public_bytes(key_record["public_key"])
+                else:
+                    public_key = self._keys[admin_id]
+                public_key.verify(signature, _canonical(signed))
             except (ValueError, InvalidSignature, TypeError) as error:
                 raise PermissionError("Policy administrator signature is invalid.") from error
             seen_admins.add(admin_id)
