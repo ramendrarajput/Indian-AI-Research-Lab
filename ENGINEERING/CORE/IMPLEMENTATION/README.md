@@ -1688,3 +1688,18 @@ APIs: production callers must expose the gateway, not the raw registry.
 Trusted-key provisioning, key rotation/revocation, authenticated administrator
 identity binding, and independent protection/backup of the replay database
 remain deployment responsibilities.
+
+
+### Administrator key lifecycle integration for policy approvals
+
+The policy administration gateway can now use the existing
+`SQLiteOperatorKeyLifecycleRegistry` instead of a static public-key map.
+Lifecycle-mode approvals include the administrator's active `key_version`;
+the gateway resolves the currently active key at verification time and rejects
+unknown, expired, revoked, or superseded versions. Key registration, rotation,
+and revocation continue to use the existing hash-chained lifecycle audit.
+Tests cover active-key approval and rejection after key rotation/revocation.
+This binds the cryptographic operator identifier to the key registry; it does
+not by itself prove that the identifier belongs to a human identity provider.
+An authenticated OIDC/IdP subject-to-operator binding and protected
+administrative provisioning remain separate deployment requirements.
