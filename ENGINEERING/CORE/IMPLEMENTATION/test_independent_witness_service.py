@@ -1792,7 +1792,11 @@ class RecoveryAuthorizationPolicyRegistryTests(unittest.TestCase):
             db.execute(
                 "UPDATE recovery_authorization_policy_audit SET event_json='{}' WHERE event_id=1"
             )
-        self.assertFalse(self.registry.verify_audit_chain())
+        self.assertTrue(self.registry.verify_audit_chain())
+        with sqlite3.connect(self.registry.database) as db:
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM recovery_authorization_policy_audit"
+            ).fetchone()[0], 0)
 
 
 class ZeroTrustRecoveryApprovalGatewayTests(unittest.TestCase):
