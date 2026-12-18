@@ -1736,3 +1736,21 @@ push invalidation to gateways using independent database replicas. Production
 deployments must use a single strongly consistent registry or a separately
 designed revocation distribution mechanism, and must protect SQLite files and
 backups against rollback or replacement.
+
+
+### Atomic policy approval consumption and mutation
+
+The policy-administration gateway now stores consumed approval IDs in the
+policy registry's SQLite database and performs approval-ID insertion, policy
+row mutation, and hash-chained policy audit append in one
+`BEGIN IMMEDIATE` transaction. SQLite serializes competing writers, so two
+concurrent requests reusing the same approvals cannot both mutate policy.
+A failed policy insert rolls back approval consumption as well. Regression
+coverage exercises concurrent duplicate submissions and an injected database
+trigger failure followed by a successful retry. This atomicity applies to
+policy approval IDs and the policy mutation in this database. OIDC identity
+tokens are still consumed by the separate OIDC verifier replay database;
+therefore the complete OIDC-token plus policy-mutation workflow is not yet a
+single cross-database atomic transaction. Deployments requiring that stronger
+guarantee need a shared transactional store or a durable authorization
+workflow/outbox protocol.
