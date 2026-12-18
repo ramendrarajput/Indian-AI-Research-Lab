@@ -20,7 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa, padding
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives import serialization
 from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
-    IndependentWitnessService, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,
+    IndependentWitnessService, SQLiteExternalCheckpointStore, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,
     ProtectedRecoveryIPCHandler, Ed25519DualControlApprovalVerifier, SQLiteOperatorKeyLifecycleRegistry, AuthenticatedEd25519DualControlApprovalVerifier, OIDCOperatorIdentityApprovalVerifier, SQLiteOIDCSubjectBindingRegistry, SQLiteRecoveryAuthorizationPolicyRegistry, ZeroTrustRecoveryApprovalGateway, DualControlPolicyAdministrationGateway, _canonical,
 )
 
@@ -2192,6 +2192,54 @@ class OperatorKeyLifecycleRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "audit integrity failure"):
             self.registry.resolve_operator_key_record(
                 operator_id="tamper-operator", now=11,
+            )
+
+
+    def test_external_checkpoint_detects_lifecycle_audit_rollback_and_tampering(self):
+        external = SQLiteExternalCheckpointStore(
+            database=str(Path(self.temp.name) / "external-checkpoint.sqlite3")
+        )
+        anchored_registry = SQLiteOperatorKeyLifecycleRegistry(
+            database=str(Path(self.temp.name) / "anchored-keys.sqlite3"),
+            external_checkpoint_store=external,
+        )
+        anchored_registry.register_operator_key(
+            operator_id="anchored-operator", public_key=self.public_key, now=10,
+        )
+        checkpoint = anchored_registry.publish_lifecycle_checkpoint()
+        self.assertEqual(checkpoint["event_count"], 1)
+        self.assertEqual(
+            anchored_registry.resolve_operator_public_key(
+                operator_id="anchored-operator", now=11,
+            ), self.public_key,
+        )
+        # A valid local chain that is older/newer than the independently
+        # retained checkpoint must not silently authorize key resolution.
+        next_key = Ed25519PrivateKey.generate().public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        anchored_registry.rotate_operator_key(
+            operator_id="anchored-operator", public_key=next_key, now=20,
+        )
+        with self.assertRaisesRegex(PermissionError, "differs from its independent"):
+            anchored_registry.resolve_operator_public_key(
+                operator_id="anchored-operator", now=21,
+            )
+        anchored_registry.publish_lifecycle_checkpoint()
+        self.assertEqual(
+            anchored_registry.resolve_operator_public_key(
+                operator_id="anchored-operator", now=21,
+            ), next_key,
+        )
+        with sqlite3.connect(anchored_registry.database) as db:
+            db.execute(
+                "UPDATE operator_key_lifecycle_audit SET event_json=? WHERE event_id=1",
+                ('{"event":"REWRITTEN_HISTORY"}',),
+            )
+        with self.assertRaisesRegex(PermissionError, "audit integrity failure"):
+            anchored_registry.resolve_operator_public_key(
+                operator_id="anchored-operator", now=22,
             )
 
 
