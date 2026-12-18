@@ -3010,3 +3010,60 @@ class DualControlPolicyAdministrationGatewayTests(unittest.TestCase):
             operator_id="admin-b", key_version=1, now=126))
         with self.assertRaises(PermissionError):
             gateway.activate_policy(**payload, approvals=approvals)
+
+
+    def test_concurrent_requests_consume_same_approvals_exactly_once(self):
+        payload = {"max_risk":"HIGH","expires_at":500,"now":120,
+                   "reason":"concurrent authorization"}
+        approvals = self._approvals("ACTIVATE_POLICY", payload)
+        barrier = threading.Barrier(2)
+
+        def attempt():
+            barrier.wait(timeout=5)
+            try:
+                return self.gateway.activate_policy(**payload, approvals=approvals)
+            except PermissionError as error:
+                return error
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: attempt(), range(2)))
+        successes = [item for item in results if isinstance(item, dict)]
+        rejected = [item for item in results if isinstance(item, PermissionError)]
+        self.assertEqual(len(successes), 1)
+        self.assertEqual(len(rejected), 1)
+        self.assertRegex(str(rejected[0]), "replay")
+        with sqlite3.connect(self.registry.database) as db:
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM recovery_authorization_policies"
+            ).fetchone()[0], 1)
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM consumed_policy_admin_approvals"
+            ).fetchone()[0], 2)
+
+    def test_policy_mutation_failure_rolls_back_approval_consumption(self):
+        payload = {"max_risk":"HIGH","expires_at":500,"now":120,
+                   "reason":"transaction rollback"}
+        approvals = self._approvals("ACTIVATE_POLICY", payload)
+        with sqlite3.connect(self.registry.database) as db:
+            db.execute("""
+                CREATE TRIGGER fail_policy_insert BEFORE INSERT
+                ON recovery_authorization_policies
+                BEGIN SELECT RAISE(ABORT, 'simulated mutation failure'); END
+            """)
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "simulated mutation failure"):
+            self.gateway.activate_policy(**payload, approvals=approvals)
+        with sqlite3.connect(self.registry.database) as db:
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM consumed_policy_admin_approvals"
+            ).fetchone()[0], 0)
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM recovery_authorization_policies"
+            ).fetchone()[0], 0)
+        with sqlite3.connect(self.registry.database) as db:
+            db.execute("DROP TRIGGER fail_policy_insert")
+        result = self.gateway.activate_policy(**payload, approvals=approvals)
+        self.assertEqual(result["version"], 1)
+        with sqlite3.connect(self.registry.database) as db:
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM consumed_policy_admin_approvals"
+            ).fetchone()[0], 2)
