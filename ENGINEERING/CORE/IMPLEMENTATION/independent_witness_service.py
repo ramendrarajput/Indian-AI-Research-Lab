@@ -1201,40 +1201,66 @@ class IndependentWitnessService:
 
 
 class SignedExternalCheckpointStore:
-    """Add Ed25519 authenticity to an external monotonic checkpoint store.
+    """Ed25519-authenticated monotonic checkpoints with explicit signer trust.
 
-    The private signing key must be held outside the registry database
-    (prefer HSM/KMS). The verifier pins the corresponding public key and key ID.
+    Trusted signer keys are provisioned out-of-band. Rotation is performed by
+    constructing a new writer with the new active key and the full trusted key
+    set; old keys remain verification-only until explicitly revoked.
     """
     def __init__(self, *, store, signing_key: Ed25519PrivateKey,
-                 trusted_public_key: bytes, key_id: str, key_version: int = 1):
+                 trusted_public_key: bytes | None = None,
+                 key_id: str, key_version: int = 1,
+                 trusted_signers: dict | None = None,
+                 revoked_signers: set | None = None):
         if not callable(getattr(store, "put_if_newer", None)) or not callable(getattr(store, "get_latest", None)):
             raise TypeError("Checkpoint store must support put_if_newer and get_latest.")
         if not isinstance(signing_key, Ed25519PrivateKey):
             raise TypeError("Checkpoint signing key must be an Ed25519 private key.")
-        if not isinstance(trusted_public_key, bytes) or len(trusted_public_key) != 32:
-            raise ValueError("Trusted checkpoint public key must be 32 bytes.")
         if not isinstance(key_id, str) or not key_id.strip() or len(key_id) > 128:
             raise ValueError("Checkpoint signing key ID is invalid.")
         if isinstance(key_version, bool) or not isinstance(key_version, int) or key_version < 1:
             raise ValueError("Checkpoint signing key version is invalid.")
         derived = signing_key.public_key().public_bytes(
-            encoding=serialization.Encoding.Raw,
-            format=serialization.PublicFormat.Raw,
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
         )
-        if derived != trusted_public_key:
-            raise ValueError("Checkpoint signer does not match the pinned verification key.")
+        trust = dict(trusted_signers or {})
+        if trusted_public_key is not None:
+            trust[(key_id, key_version)] = trusted_public_key
+        if not trust:
+            raise ValueError("At least one trusted checkpoint signer is required.")
+        parsed = {}
+        for identity, public_bytes in trust.items():
+            if (not isinstance(identity, tuple) or len(identity) != 2
+                    or not isinstance(identity[0], str) or not identity[0].strip()
+                    or isinstance(identity[1], bool) or not isinstance(identity[1], int)
+                    or identity[1] < 1 or not isinstance(public_bytes, bytes)
+                    or len(public_bytes) != 32):
+                raise ValueError("Trusted checkpoint signer entry is invalid.")
+            parsed[identity] = Ed25519PublicKey.from_public_bytes(public_bytes)
+        active = (key_id, key_version)
+        if active not in parsed or parsed[active].public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw
+        ) != derived:
+            raise ValueError("Active checkpoint signer does not match its trusted public key.")
+        revoked = set(revoked_signers or set())
+        if not revoked.issubset(set(parsed)):
+            raise ValueError("Revoked checkpoint signer is not in the trusted signer set.")
+        if active in revoked:
+            raise ValueError("A revoked checkpoint signing key cannot be active.")
         self.store = store
         self.signing_key = signing_key
-        self.trusted_public_key = Ed25519PublicKey.from_public_bytes(trusted_public_key)
+        self.trusted_signers = parsed
+        self.revoked_signers = revoked
         self.key_id = key_id
         self.key_version = key_version
 
     def put_if_newer(self, checkpoint: dict) -> bool:
+        if not isinstance(checkpoint, dict):
+            raise ValueError("Checkpoint must be an object.")
         payload = {
             "schema_version": 1,
-            "event_count": checkpoint["event_count"],
-            "head_hash": checkpoint["head_hash"],
+            "event_count": checkpoint.get("event_count"),
+            "head_hash": checkpoint.get("head_hash"),
             "key_id": self.key_id,
             "key_version": self.key_version,
         }
@@ -1251,20 +1277,23 @@ class SignedExternalCheckpointStore:
             raise PermissionError("Signed external checkpoint envelope is invalid.")
         signature_text = envelope.get("signature")
         payload = {key: value for key, value in envelope.items() if key != "signature"}
-        if (payload.get("schema_version") != 1
-                or payload.get("key_id") != self.key_id
-                or payload.get("key_version") != self.key_version):
-            raise PermissionError("External checkpoint signing key identity is invalid.")
+        identity = (payload.get("key_id"), payload.get("key_version"))
+        verifier = self.trusted_signers.get(identity)
+        if verifier is None or identity in self.revoked_signers:
+            raise PermissionError("External checkpoint signer is unknown or revoked.")
+        if payload.get("schema_version") != 1:
+            raise PermissionError("External checkpoint schema version is unsupported.")
         try:
             signature = base64.b64decode(signature_text, validate=True)
-            self.trusted_public_key.verify(signature, _canonical(payload))
+            verifier.verify(signature, _canonical(payload))
         except (ValueError, TypeError, InvalidSignature) as error:
             raise PermissionError("External checkpoint signature verification failed.") from error
-        return {
-            "schema_version": payload["schema_version"],
-            "event_count": payload["event_count"],
-            "head_hash": payload["head_hash"],
-        }
+        count, head = payload.get("event_count"), payload.get("head_hash")
+        if (isinstance(count, bool) or not isinstance(count, int) or count < 0
+                or not isinstance(head, str) or len(head) != 64
+                or any(c not in "0123456789abcdef" for c in head)):
+            raise PermissionError("External checkpoint sequence or hash is invalid.")
+        return {"schema_version": 1, "event_count": count, "head_hash": head}
 
 
 class SQLiteOperatorKeyLifecycleRegistry:
