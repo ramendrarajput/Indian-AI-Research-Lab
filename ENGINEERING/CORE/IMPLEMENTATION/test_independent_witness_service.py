@@ -20,7 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa, padding
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives import serialization
 from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
-    IndependentWitnessService, SQLiteExternalCheckpointStore, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,
+    IndependentWitnessService, SQLiteExternalCheckpointStore, SignedExternalCheckpointStore, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,
     ProtectedRecoveryIPCHandler, Ed25519DualControlApprovalVerifier, SQLiteOperatorKeyLifecycleRegistry, AuthenticatedEd25519DualControlApprovalVerifier, OIDCOperatorIdentityApprovalVerifier, SQLiteOIDCSubjectBindingRegistry, SQLiteRecoveryAuthorizationPolicyRegistry, ZeroTrustRecoveryApprovalGateway, DualControlPolicyAdministrationGateway, _canonical,
 )
 
@@ -2240,6 +2240,48 @@ class OperatorKeyLifecycleRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "audit integrity failure"):
             anchored_registry.resolve_operator_public_key(
                 operator_id="anchored-operator", now=22,
+            )
+
+
+    def test_signed_external_checkpoint_verifies_and_rejects_tampering(self):
+        raw_store = SQLiteExternalCheckpointStore(
+            database=str(Path(self.temp.name) / "signed-checkpoints.sqlite3")
+        )
+        checkpoint_private = Ed25519PrivateKey.generate()
+        checkpoint_public = checkpoint_private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        signed_store = SignedExternalCheckpointStore(
+            store=raw_store, signing_key=checkpoint_private,
+            trusted_public_key=checkpoint_public, key_id="audit-anchor", key_version=1,
+        )
+        anchored = SQLiteOperatorKeyLifecycleRegistry(
+            database=str(Path(self.temp.name) / "signed-operator-keys.sqlite3"),
+            external_checkpoint_store=signed_store,
+        )
+        anchored.register_operator_key(
+            operator_id="signed-anchor-operator", public_key=self.public_key, now=10,
+        )
+        anchored.publish_lifecycle_checkpoint()
+        self.assertEqual(
+            anchored.resolve_operator_public_key(
+                operator_id="signed-anchor-operator", now=11,
+            ), self.public_key,
+        )
+        with sqlite3.connect(raw_store.database) as db:
+            row = db.execute(
+                "SELECT checkpoint_json FROM external_audit_checkpoints WHERE singleton=1"
+            ).fetchone()
+            envelope = json.loads(row[0])
+            envelope["head_hash"] = "f" * 64
+            db.execute(
+                "UPDATE external_audit_checkpoints SET checkpoint_json=? WHERE singleton=1",
+                (json.dumps(envelope, sort_keys=True, separators=(",", ":")),),
+            )
+        with self.assertRaisesRegex(PermissionError, "signature verification failed"):
+            anchored.resolve_operator_public_key(
+                operator_id="signed-anchor-operator", now=12,
             )
 
 
