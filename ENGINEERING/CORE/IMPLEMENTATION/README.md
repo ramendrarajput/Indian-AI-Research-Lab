@@ -1754,3 +1754,22 @@ therefore the complete OIDC-token plus policy-mutation workflow is not yet a
 single cross-database atomic transaction. Deployments requiring that stronger
 guarantee need a shared transactional store or a durable authorization
 workflow/outbox protocol.
+
+
+### Unified OIDC replay and policy mutation transaction
+
+For policy-administration flows using the OIDC verifier, the gateway now
+consolidates previously consumed OIDC token IDs into the policy registry's
+SQLite database and directs subsequent policy-admin token verification to
+that database. The verifier can validate an identity token and return its
+issuer, token ID, and subject without consuming the token. The gateway then
+checks and inserts both OIDC token IDs and Ed25519 approval IDs in the same
+`BEGIN IMMEDIATE` transaction as the policy mutation and audit append.
+Consequently, a failed mutation rolls back both forms of replay consumption,
+and a concurrent reuse cannot commit a second mutation. This guarantee covers
+the policy-administration OIDC method; the separate recovery reconciliation
+OIDC verification path continues to use its configured replay database and
+is not yet part of this atomic policy transaction. Existing replay records
+are copied during gateway initialization; operators must back up both
+databases before upgrade and ensure no older gateway process continues to
+write to the former replay database during migration.
