@@ -1773,3 +1773,19 @@ is not yet part of this atomic policy transaction. Existing replay records
 are copied during gateway initialization; operators must back up both
 databases before upgrade and ensure no older gateway process continues to
 write to the former replay database during migration.
+
+
+### Operator key lifecycle audit fail-closed resolution
+
+The durable operator key lifecycle registry now verifies its hash-chained
+lifecycle audit in the same read connection before resolving either an
+operator's active public key or its active key record. If any lifecycle event
+has been altered, removed, or reordered in a way that breaks the chain,
+resolution raises a permission error instead of trusting the current
+`ACTIVE` database row. This protects both recovery dual-control verification
+and OIDC-bound policy administrator key resolution, which reuse these lookup
+methods. Regression coverage tampers with a registered-key event and confirms
+that both lookup APIs fail closed. This detects audit-chain inconsistency; it
+does not independently prevent a privileged database administrator from
+rewriting the entire database and recomputing the chain. External checkpoints,
+restricted database custody, and anti-rollback backups remain required.
