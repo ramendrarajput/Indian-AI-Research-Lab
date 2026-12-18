@@ -1884,7 +1884,8 @@ class OIDCOperatorIdentityApprovalVerifier(Ed25519DualControlApprovalVerifier):
 
 
     def verify_policy_administrator_approval(self, envelope: dict, *,
-            action: str, payload_sha256: str, now: int) -> dict:
+            action: str, payload_sha256: str, now: int,
+            consume_token: bool = True) -> dict:
         """Verify OIDC subject, lifecycle key, and signed policy-admin approval."""
         if not self._subject_binding_registry:
             raise PermissionError("Policy administrator OIDC subject binding is required.")
@@ -1940,17 +1941,19 @@ class OIDCOperatorIdentityApprovalVerifier(Ed25519DualControlApprovalVerifier):
                 signature, _canonical(signed))
         except (ValueError, TypeError, InvalidSignature) as error:
             raise PermissionError("Policy administrator approval signature is invalid.") from error
-        try:
-            with sqlite3.connect(self._replay_database, timeout=10.0) as db:
-                db.execute("BEGIN IMMEDIATE")
-                db.execute(
-                    """INSERT INTO consumed_oidc_tokens
-                       (issuer,token_id,subject,consumed_at) VALUES(?,?,?,?)""",
-                    (self._issuer, token_id, subject, now))
-        except sqlite3.IntegrityError as error:
-            raise PermissionError("Policy administrator OIDC token replay detected.") from error
+        if consume_token:
+            try:
+                with sqlite3.connect(self._replay_database, timeout=10.0) as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    db.execute(
+                        """INSERT INTO consumed_oidc_tokens
+                           (issuer,token_id,subject,consumed_at) VALUES(?,?,?,?)""",
+                        (self._issuer, token_id, subject, now))
+            except sqlite3.IntegrityError as error:
+                raise PermissionError("Policy administrator OIDC token replay detected.") from error
         return {"admin_id":operator_id,"approval_id":approval["approval_id"],
-                "key_version":key_record["key_version"]}
+                "key_version":key_record["key_version"],"issuer":self._issuer,
+                "token_id":token_id,"subject":subject}
 
 
 class SQLiteRecoveryAuthorizationPolicyRegistry:
@@ -2245,6 +2248,25 @@ class DualControlPolicyAdministrationGateway:
             db.execute("""CREATE TABLE IF NOT EXISTS consumed_policy_admin_approvals (
                 approval_id TEXT PRIMARY KEY, admin_id TEXT NOT NULL,
                 consumed_at INTEGER NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS consumed_oidc_tokens (
+                issuer TEXT NOT NULL, token_id TEXT NOT NULL, subject TEXT NOT NULL,
+                consumed_at INTEGER NOT NULL, PRIMARY KEY(issuer,token_id))""")
+        if self._oidc_identity_verifier is not None:
+            # Consolidate historical OIDC replay records into the same durable
+            # database used for policy mutation, then use it for all verifier paths.
+            old_replay_database = self._oidc_identity_verifier._replay_database
+            if old_replay_database != self._database:
+                with sqlite3.connect(old_replay_database, timeout=10.0) as source:
+                    historical = source.execute(
+                        "SELECT issuer,token_id,subject,consumed_at FROM consumed_oidc_tokens"
+                    ).fetchall()
+                with sqlite3.connect(self._database, timeout=10.0) as target:
+                    target.executemany(
+                        """INSERT OR IGNORE INTO consumed_oidc_tokens
+                           (issuer,token_id,subject,consumed_at) VALUES(?,?,?,?)""",
+                        historical,
+                    )
+                self._oidc_identity_verifier._replay_database = self._database
 
     def _authorize(self, *, action: str, payload: dict, approvals: list, now: int) -> None:
         if (isinstance(now, bool) or not isinstance(now, int) or now < 0
@@ -2275,7 +2297,8 @@ class DualControlPolicyAdministrationGateway:
                 raise PermissionError("Policy administrator approval is invalid or expired.")
             if self._oidc_identity_verifier is not None:
                 identity = self._oidc_identity_verifier.verify_policy_administrator_approval(
-                    envelope, action=action, payload_sha256=digest, now=now)
+                    envelope, action=action, payload_sha256=digest, now=now,
+                    consume_token=False)
                 if identity["admin_id"] != admin_id or identity["approval_id"] != approval_id:
                     raise PermissionError("OIDC administrator identity binding mismatch.")
             else:
@@ -2297,7 +2320,11 @@ class DualControlPolicyAdministrationGateway:
                     raise PermissionError("Policy administrator signature is invalid.") from error
             seen_admins.add(admin_id)
             seen_ids.add(approval_id)
-            verified.append((approval_id, admin_id))
+            token_record = (
+                (identity["issuer"],identity["token_id"],identity["subject"])
+                if self._oidc_identity_verifier is not None else None
+            )
+            verified.append((approval_id, admin_id, token_record))
         return verified
 
     def _consume_and_mutate(self, *, action: str, payload: dict,
@@ -2309,16 +2336,32 @@ class DualControlPolicyAdministrationGateway:
         with sqlite3.connect(self._database, timeout=10.0) as db:
             db.execute("BEGIN IMMEDIATE")
             self._registry._require_audit_integrity()
-            for approval_id, admin_id in verified:
+            for approval_id, admin_id, token_record in verified:
                 if db.execute(
                     "SELECT 1 FROM consumed_policy_admin_approvals WHERE approval_id=?",
                     (approval_id,),
                 ).fetchone():
                     raise PermissionError("Policy administrator approval replay detected.")
+                if token_record is not None and db.execute(
+                    "SELECT 1 FROM consumed_oidc_tokens WHERE issuer=? AND token_id=?",
+                    (token_record[0],token_record[1]),
+                ).fetchone():
+                    raise PermissionError("OIDC identity token replay detected.")
             db.executemany(
                 "INSERT INTO consumed_policy_admin_approvals VALUES(?,?,?)",
-                [(approval_id, admin_id, now) for approval_id, admin_id in verified],
+                [(approval_id, admin_id, now) for approval_id, admin_id, _ in verified],
             )
+            oidc_records = [
+                (issuer,token_id,subject,now)
+                for _,_,token in verified if token is not None
+                for issuer,token_id,subject in [token]
+            ]
+            if oidc_records:
+                db.executemany(
+                    """INSERT INTO consumed_oidc_tokens
+                       (issuer,token_id,subject,consumed_at) VALUES(?,?,?,?)""",
+                    oidc_records,
+                )
             if action == "ACTIVATE_POLICY":
                 max_risk, expires_at, reason = (
                     payload["max_risk"], payload["expires_at"], payload["reason"])
