@@ -1363,6 +1363,7 @@ class SQLiteOperatorKeyLifecycleRegistry:
         if isinstance(now, bool) or not isinstance(now, int) or now < 0:
             raise PermissionError("Operator key lookup timestamp is invalid.")
         with sqlite3.connect(self.database, timeout=10.0) as db:
+            self._verify_lifecycle_audit_db(db)
             rows = db.execute(
                 """SELECT public_key,valid_from,valid_until FROM operator_signing_keys
                    WHERE operator_id=? AND status='ACTIVE'""",
@@ -1382,6 +1383,7 @@ class SQLiteOperatorKeyLifecycleRegistry:
         if isinstance(now, bool) or not isinstance(now, int) or now < 0:
             raise PermissionError("Operator key lookup timestamp is invalid.")
         with sqlite3.connect(self.database, timeout=10.0) as db:
+            self._verify_lifecycle_audit_db(db)
             rows = db.execute(
                 """SELECT key_version,public_key,fingerprint,valid_from,valid_until
                    FROM operator_signing_keys
@@ -1395,21 +1397,27 @@ class SQLiteOperatorKeyLifecycleRegistry:
         return {"operator_id":operator_id,"key_version":version,
                 "public_key":bytes(public_key),"fingerprint":fingerprint}
 
-    def verify_lifecycle_audit(self) -> dict:
-        with sqlite3.connect(self.database, timeout=10.0) as db:
-            rows = db.execute(
-                """SELECT event_json,previous_hash,event_hash
-                   FROM operator_key_lifecycle_audit ORDER BY event_id"""
-            ).fetchall()
+    @staticmethod
+    def _verify_lifecycle_audit_db(db) -> dict:
+        rows = db.execute(
+            """SELECT event_json,previous_hash,event_hash
+               FROM operator_key_lifecycle_audit ORDER BY event_id"""
+        ).fetchall()
         previous_hash = "0" * 64
         for event_json, recorded_previous, recorded_hash in rows:
             expected = hashlib.sha256(
                 previous_hash.encode("ascii") + event_json.encode("utf-8")
             ).hexdigest()
             if recorded_previous != previous_hash or recorded_hash != expected:
-                raise ValueError("Operator key lifecycle audit integrity failure.")
+                raise PermissionError(
+                    "Operator key lifecycle audit integrity failure; key resolution is disabled."
+                )
             previous_hash = recorded_hash
         return {"events_verified":len(rows),"head_hash":previous_hash}
+
+    def verify_lifecycle_audit(self) -> dict:
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            return self._verify_lifecycle_audit_db(db)
 
 
 class Ed25519DualControlApprovalVerifier:
