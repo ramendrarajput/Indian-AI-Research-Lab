@@ -1789,3 +1789,20 @@ that both lookup APIs fail closed. This detects audit-chain inconsistency; it
 does not independently prevent a privileged database administrator from
 rewriting the entire database and recomputing the chain. External checkpoints,
 restricted database custody, and anti-rollback backups remain required.
+
+
+### Independent external anchoring for operator key lifecycle
+
+`SQLiteOperatorKeyLifecycleRegistry` can now be configured with an
+independently administered checkpoint store implementing
+`put_if_newer` and `get_latest`. The registry publishes a checkpoint containing
+the verified lifecycle event count and audit head hash. When this integration
+is configured, both public-key resolution APIs require the local hash chain
+to match the externally retained checkpoint exactly; an unanchored extension,
+truncation/rollback, or altered local history fails closed. The included
+`SQLiteExternalCheckpointStore` is a reference compare-and-set adapter for
+development or single-host use only. Production deployments should use the
+existing PostgreSQL external checkpoint adapter or a separately administered
+WORM/remote service with protected signing keys, access controls, and backup
+retention. A hash checkpoint detects divergence but is not, by itself, a
+cryptographic signature or protection against compromise of both stores.
