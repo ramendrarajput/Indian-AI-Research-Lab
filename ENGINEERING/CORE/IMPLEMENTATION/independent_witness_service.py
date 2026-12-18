@@ -2238,8 +2238,9 @@ class DualControlPolicyAdministrationGateway:
                 or not 1 <= max_approval_lifetime <= 3600):
             raise ValueError("Policy approval lifetime is invalid.")
         self._lifetime = max_approval_lifetime
-        self._database = str(replay_database)
-        Path(self._database).parent.mkdir(parents=True, exist_ok=True)
+        # Approval consumption and policy mutation share one SQLite database
+        # and transaction. replay_database remains accepted for API compatibility.
+        self._database = self._registry.database
         with sqlite3.connect(self._database, timeout=10.0) as db:
             db.execute("""CREATE TABLE IF NOT EXISTS consumed_policy_admin_approvals (
                 approval_id TEXT PRIMARY KEY, admin_id TEXT NOT NULL,
@@ -2297,36 +2298,105 @@ class DualControlPolicyAdministrationGateway:
             seen_admins.add(admin_id)
             seen_ids.add(approval_id)
             verified.append((approval_id, admin_id))
+        return verified
+
+    def _consume_and_mutate(self, *, action: str, payload: dict,
+                            approvals: list, now: int):
+        verified = self._authorize(
+            action=action, payload=payload, approvals=approvals, now=now)
+        # Both replay consumption and the privileged mutation are committed
+        # together. A crash rolls back both; SQLite serializes competing writers.
         with sqlite3.connect(self._database, timeout=10.0) as db:
             db.execute("BEGIN IMMEDIATE")
+            self._registry._require_audit_integrity()
             for approval_id, admin_id in verified:
-                if db.execute("SELECT 1 FROM consumed_policy_admin_approvals WHERE approval_id=?",
-                              (approval_id,)).fetchone():
+                if db.execute(
+                    "SELECT 1 FROM consumed_policy_admin_approvals WHERE approval_id=?",
+                    (approval_id,),
+                ).fetchone():
                     raise PermissionError("Policy administrator approval replay detected.")
             db.executemany(
                 "INSERT INTO consumed_policy_admin_approvals VALUES(?,?,?)",
                 [(approval_id, admin_id, now) for approval_id, admin_id in verified],
             )
+            if action == "ACTIVATE_POLICY":
+                max_risk, expires_at, reason = (
+                    payload["max_risk"], payload["expires_at"], payload["reason"])
+                if max_risk not in self._registry._RISK:
+                    raise ValueError("Recovery policy max_risk is invalid.")
+                if (isinstance(expires_at, bool) or not isinstance(expires_at, int)
+                        or expires_at <= now or now < 0
+                        or not isinstance(reason, str) or not reason.strip()
+                        or len(reason) > 1024):
+                    raise ValueError("Recovery policy activation context is invalid.")
+                version = db.execute(
+                    "SELECT COALESCE(MAX(version),0)+1 FROM recovery_authorization_policies"
+                ).fetchone()[0]
+                db.execute(
+                    """INSERT INTO recovery_authorization_policies
+                       (version,max_risk,expires_at,enabled,created_at,reason)
+                       VALUES(?,?,?,1,?,?)""",
+                    (version,max_risk,expires_at,now,reason),
+                )
+                self._registry._append_audit_event(db, {
+                    "event":"POLICY_ACTIVATED","version":version,"max_risk":max_risk,
+                    "expires_at":expires_at,"created_at":now,"reason":reason,
+                    "admin_approval_ids":[item[0] for item in verified],
+                })
+                return {"version":version,"max_risk":max_risk,"expires_at":expires_at}
+            if action == "DISABLE_POLICY":
+                version, reason = payload["version"], payload["reason"]
+                if (isinstance(version, bool) or not isinstance(version, int)
+                        or version < 1 or now < 0 or not isinstance(reason, str)
+                        or not reason.strip()):
+                    raise ValueError("Recovery policy disable request is invalid.")
+                changed = db.execute(
+                    """UPDATE recovery_authorization_policies SET enabled=0
+                       WHERE version=? AND enabled=1""", (version,),
+                ).rowcount
+                if changed:
+                    self._registry._append_audit_event(db, {
+                        "event":"POLICY_DISABLED","version":version,
+                        "changed_at":now,"reason":reason,
+                        "admin_approval_ids":[item[0] for item in verified],
+                    })
+                return changed == 1
+            if action == "ACTIVATE_EMERGENCY_STOP":
+                reason = payload["reason"]
+                if (now < 0 or not isinstance(reason, str) or not reason.strip()
+                        or len(reason) > 1024):
+                    raise ValueError("Emergency stop activation context is invalid.")
+                changed = db.execute(
+                    """UPDATE recovery_authorization_emergency_stop
+                       SET active=1,changed_at=?,reason=? WHERE singleton=1 AND active=0""",
+                    (now,reason),
+                ).rowcount
+                if changed:
+                    self._registry._append_audit_event(db, {
+                        "event":"EMERGENCY_STOP_ACTIVATED","changed_at":now,
+                        "reason":reason,
+                        "admin_approval_ids":[item[0] for item in verified],
+                    })
+                return None
+            raise PermissionError("Unsupported policy administration action.")
 
     def activate_policy(self, *, max_risk: str, expires_at: int, now: int,
                         reason: str, approvals: list) -> dict:
         payload = {"max_risk":max_risk,"expires_at":expires_at,"now":now,"reason":reason}
-        self._authorize(action="ACTIVATE_POLICY", payload=payload, approvals=approvals, now=now)
-        return self._registry.activate_policy(
-            max_risk=max_risk, expires_at=expires_at, now=now, reason=reason)
+        return self._consume_and_mutate(
+            action="ACTIVATE_POLICY",payload=payload,approvals=approvals,now=now)
 
     def disable_policy(self, *, version: int, now: int, reason: str,
                        approvals: list) -> bool:
         payload = {"version":version,"now":now,"reason":reason}
-        self._authorize(action="DISABLE_POLICY", payload=payload, approvals=approvals, now=now)
-        return self._registry.disable_policy(version=version, now=now, reason=reason)
+        return self._consume_and_mutate(
+            action="DISABLE_POLICY",payload=payload,approvals=approvals,now=now)
 
     def activate_emergency_stop(self, *, now: int, reason: str,
                                 approvals: list) -> None:
         payload = {"now":now,"reason":reason}
-        self._authorize(action="ACTIVATE_EMERGENCY_STOP", payload=payload,
-                        approvals=approvals, now=now)
-        self._registry.activate_emergency_stop(now=now, reason=reason)
+        self._consume_and_mutate(
+            action="ACTIVATE_EMERGENCY_STOP",payload=payload,approvals=approvals,now=now)
 
 
 @dataclass(frozen=True, slots=True)
