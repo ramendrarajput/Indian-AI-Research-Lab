@@ -1794,6 +1794,21 @@ class OIDCOperatorIdentityApprovalVerifierTests(unittest.TestCase):
         result=gateway.activate_policy(**payload,approvals=envelopes)
         self.assertEqual(result["version"],1)
         self.assertTrue(policy_registry.verify_audit_chain())
+        # OIDC token replay records and policy approval consumption now share
+        # the policy database transaction.
+        with sqlite3.connect(policy_registry.database) as db:
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM consumed_oidc_tokens"
+            ).fetchone()[0], 2)
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM consumed_policy_admin_approvals"
+            ).fetchone()[0], 2)
+        with sqlite3.connect(verifier._replay_database) as db:
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM consumed_oidc_tokens"
+            ).fetchone()[0], 2)
+        with self.assertRaisesRegex(PermissionError, "replay"):
+            gateway.activate_policy(**payload,approvals=envelopes)
 
     def test_policy_gateway_rejects_oidc_subject_mapping_mismatch(self):
         bindings=SQLiteOIDCSubjectBindingRegistry(
