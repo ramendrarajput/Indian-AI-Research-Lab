@@ -1704,6 +1704,93 @@ class OIDCOperatorIdentityApprovalVerifierTests(unittest.TestCase):
             self.verifier.verify(envelope,authorization_id="oidc-auth",receipt_sha256="b"*64,now=120)
 
 
+    def test_policy_gateway_requires_oidc_subject_and_active_key_for_both_admins(self):
+        bindings = SQLiteOIDCSubjectBindingRegistry(
+            database=str(Path(self.temp.name) / "policy-admin-subjects.sqlite3"))
+        second_private = Ed25519PrivateKey.generate()
+        second_public = second_private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw)
+        self.operator_registry.register_operator_key(
+            operator_id="oidc-admin-two", public_key=second_public, now=2)
+        bindings.bind_subject(issuer=self.configuration["issuer"],
+            subject="oidc-approver", operator_id="oidc-approver", now=2)
+        bindings.bind_subject(issuer=self.configuration["issuer"],
+            subject="oidc-admin-two-subject", operator_id="oidc-admin-two", now=2)
+        verifier = OIDCOperatorIdentityApprovalVerifier(
+            operator_key_registry=self.operator_registry,
+            trusted_issuer=self.configuration["issuer"],
+            trusted_jwks_uri=self.configuration["jwks_uri"],
+            audience="brahma-policy-admin",
+            oidc_configuration_provider=lambda issuer:self.configuration,
+            replay_database=str(Path(self.temp.name) / "policy-admin-oidc-replay.sqlite3"),
+            subject_binding_registry=bindings)
+        policy_registry = SQLiteRecoveryAuthorizationPolicyRegistry(
+            database=str(Path(self.temp.name) / "policy-admin-policy.sqlite3"))
+        gateway = DualControlPolicyAdministrationGateway(
+            policy_registry=policy_registry,
+            operator_key_registry=self.operator_registry,
+            oidc_identity_verifier=verifier,
+            replay_database=str(Path(self.temp.name) / "policy-admin-approval-replay.sqlite3"))
+
+        payload={"max_risk":"HIGH","expires_at":500,"now":120,
+                 "reason":"OIDC dual-admin approval"}
+        digest=hashlib.sha256(_canonical(payload)).hexdigest()
+        envelopes=[]
+        for admin_id,subject,key,jti in (
+            ("oidc-approver","oidc-approver",self.operator_private,"policy-jti-one"),
+            ("oidc-admin-two","oidc-admin-two-subject",second_private,"policy-jti-two"),
+        ):
+            approval={"admin_id":admin_id,"approval_id":"approval-"+admin_id,
+                      "action":"ACTIVATE_POLICY","payload_sha256":digest,
+                      "issued_at":100,"expires_at":200,"key_version":1}
+            approval["signature"]=base64.b64encode(key.sign(_canonical(approval))).decode("ascii")
+            header={"alg":"RS256","typ":"JWT","kid":"issuer-key-v1"}
+            claims={"iss":self.configuration["issuer"],"sub":subject,
+                    "aud":"brahma-policy-admin","iat":110,"nbf":110,"exp":170,
+                    "jti":jti,
+                    "approval_sha256":hashlib.sha256(_canonical(approval)).hexdigest()}
+            h,p=self._b64(_canonical(header)),self._b64(_canonical(claims))
+            signing_input=(h+"."+p).encode("ascii")
+            sig=self.issuer_private.sign(signing_input,padding.PKCS1v15(),hashes.SHA256())
+            envelopes.append({"approval":approval,
+                              "identity_token":h+"."+p+"."+self._b64(sig)})
+        result=gateway.activate_policy(**payload,approvals=envelopes)
+        self.assertEqual(result["version"],1)
+        self.assertTrue(policy_registry.verify_audit_chain())
+
+    def test_policy_gateway_rejects_oidc_subject_mapping_mismatch(self):
+        bindings=SQLiteOIDCSubjectBindingRegistry(
+            database=str(Path(self.temp.name)/"policy-admin-bad-subjects.sqlite3"))
+        bindings.bind_subject(issuer=self.configuration["issuer"],
+            subject="different-subject",operator_id="oidc-approver",now=2)
+        verifier=OIDCOperatorIdentityApprovalVerifier(
+            operator_key_registry=self.operator_registry,
+            trusted_issuer=self.configuration["issuer"],
+            trusted_jwks_uri=self.configuration["jwks_uri"],
+            audience="brahma-policy-admin",
+            oidc_configuration_provider=lambda issuer:self.configuration,
+            replay_database=str(Path(self.temp.name)/"policy-admin-bad-oidc-replay.sqlite3"),
+            subject_binding_registry=bindings)
+        registry=SQLiteRecoveryAuthorizationPolicyRegistry(
+            database=str(Path(self.temp.name)/"policy-admin-bad-policy.sqlite3"))
+        gateway=DualControlPolicyAdministrationGateway(
+            policy_registry=registry,operator_key_registry=self.operator_registry,
+            oidc_identity_verifier=verifier,
+            replay_database=str(Path(self.temp.name)/"policy-admin-bad-approval-replay.sqlite3"))
+        payload={"max_risk":"LOW","expires_at":500,"now":120,"reason":"must reject"}
+        digest=hashlib.sha256(_canonical(payload)).hexdigest()
+        envelopes=[]
+        for admin_id in ("oidc-approver","missing-admin"):
+            approval={"admin_id":admin_id,"approval_id":"bad-"+admin_id,
+                      "action":"ACTIVATE_POLICY","payload_sha256":digest,
+                      "issued_at":100,"expires_at":200,"key_version":1,
+                      "signature":base64.b64encode(b"not-a-signature").decode("ascii")}
+            envelopes.append({"approval":approval,"identity_token":"invalid"})
+        with self.assertRaises(PermissionError):
+            gateway.activate_policy(**payload,approvals=envelopes)
+        self.assertTrue(registry.verify_audit_chain())
+
+
 class RecoveryAuthorizationPolicyRegistryTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
