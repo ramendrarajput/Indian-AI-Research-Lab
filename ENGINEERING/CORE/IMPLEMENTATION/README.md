@@ -1806,3 +1806,17 @@ existing PostgreSQL external checkpoint adapter or a separately administered
 WORM/remote service with protected signing keys, access controls, and backup
 retention. A hash checkpoint detects divergence but is not, by itself, a
 cryptographic signature or protection against compromise of both stores.
+
+
+### Ed25519-authenticated external lifecycle checkpoints
+
+The optional `SignedExternalCheckpointStore` wrapper authenticates the
+external monotonic checkpoint envelope with Ed25519. It pins a trusted public
+key, key ID, and key version; signs the canonical checkpoint payload before
+publication; and verifies the signature and signer identity before returning
+a checkpoint to the operator key registry. A modified checkpoint payload or
+unknown signer identity fails closed during key resolution. The private
+checkpoint signing key must be held outside the registry and checkpoint
+databases (prefer HSM/KMS custody). The initial adapter uses a pinned key and
+version; automated signing-key rotation and revocation remain a separate
+governance operation and must not be inferred from the registry's own audit.
