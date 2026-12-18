@@ -3005,7 +3005,7 @@ class DualControlPolicyAdministrationGatewayTests(unittest.TestCase):
             gateway.activate_policy(**payload, approvals=approvals)
         self.assertTrue(self.registry.verify_audit_chain())
         with sqlite3.connect(self.registry.database) as db:
-            self.assertEqual(db.execute(\"SELECT COUNT(*) FROM recovery_authorization_policy_audit\").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM recovery_authorization_policy_audit").fetchone()[0], 0)
         self.assertTrue(lifecycle.revoke_operator_key(
             operator_id="admin-b", key_version=1, now=126))
         with self.assertRaises(PermissionError):
