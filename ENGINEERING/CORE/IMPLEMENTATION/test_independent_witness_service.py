@@ -1916,11 +1916,13 @@ class RecoveryAuthorizationPolicyRegistryTests(unittest.TestCase):
             db.execute(
                 "UPDATE recovery_authorization_policy_audit SET event_json='{}' WHERE event_id=1"
             )
-        self.assertTrue(self.registry.verify_audit_chain())
-        with sqlite3.connect(self.registry.database) as db:
-            self.assertEqual(db.execute(
-                "SELECT COUNT(*) FROM recovery_authorization_policy_audit"
-            ).fetchone()[0], 0)
+        self.assertFalse(self.registry.verify_audit_chain())
+        with self.assertRaisesRegex(PermissionError, "audit integrity failure"):
+            self.registry.evaluate(version=policy["version"], risk_level="LOW", now=121)
+        with self.assertRaisesRegex(PermissionError, "audit integrity failure"):
+            self.registry.activate_policy(
+                max_risk="LOW", expires_at=600, now=130, reason="must fail closed",
+            )
 
 
 class ZeroTrustRecoveryApprovalGatewayTests(unittest.TestCase):
