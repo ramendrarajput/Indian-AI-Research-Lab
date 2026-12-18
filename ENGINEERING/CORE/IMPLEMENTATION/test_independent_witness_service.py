@@ -2176,6 +2176,25 @@ class OperatorKeyLifecycleRegistryTests(unittest.TestCase):
             )
 
 
+    def test_key_resolution_fails_closed_when_lifecycle_audit_is_tampered(self):
+        self.registry.register_operator_key(
+            operator_id="tamper-operator", public_key=self.public_key, now=10,
+        )
+        with sqlite3.connect(self.registry.database) as db:
+            db.execute(
+                "UPDATE operator_key_lifecycle_audit SET event_json=? WHERE event_id=1",
+                ('{"event":"FORGED_KEY_REGISTRATION"}',),
+            )
+        with self.assertRaisesRegex(PermissionError, "audit integrity failure"):
+            self.registry.resolve_operator_public_key(
+                operator_id="tamper-operator", now=11,
+            )
+        with self.assertRaisesRegex(PermissionError, "audit integrity failure"):
+            self.registry.resolve_operator_key_record(
+                operator_id="tamper-operator", now=11,
+            )
+
+
 class DualControlApprovalVerifierTests(unittest.TestCase):
     def setUp(self):
         self.requester = "operator-requester"
