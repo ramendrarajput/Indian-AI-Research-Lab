@@ -1827,6 +1827,76 @@ class OIDCOperatorIdentityApprovalVerifier(Ed25519DualControlApprovalVerifier):
         return verified
 
 
+    def verify_policy_administrator_approval(self, envelope: dict, *,
+            action: str, payload_sha256: str, now: int) -> dict:
+        """Verify OIDC subject, lifecycle key, and signed policy-admin approval."""
+        if not self._subject_binding_registry:
+            raise PermissionError("Policy administrator OIDC subject binding is required.")
+        if not isinstance(envelope, dict) or set(envelope) != {"approval", "identity_token"}:
+            raise PermissionError("Policy administrator identity envelope is invalid.")
+        approval = envelope["approval"]
+        required = {"admin_id","approval_id","action","payload_sha256",
+                    "issued_at","expires_at","key_version","signature"}
+        if not isinstance(approval, dict) or set(approval) != required:
+            raise PermissionError("Policy administrator approval fields are invalid.")
+        claims = self._verify_rs256(envelope["identity_token"])
+        subject, token_id = claims.get("sub"), claims.get("jti")
+        issued, expires = claims.get("iat"), claims.get("exp")
+        not_before = claims.get("nbf", issued)
+        audience_claim = claims.get("aud")
+        audiences = [audience_claim] if isinstance(audience_claim, str) else audience_claim
+        if (claims.get("iss") != self._issuer
+                or not isinstance(subject, str) or not subject.strip()
+                or not isinstance(token_id, str) or not token_id.strip()
+                or not isinstance(audiences, list) or self._audience not in audiences
+                or (len(audiences) > 1 and claims.get("azp") != self._audience)
+                or isinstance(issued, bool) or not isinstance(issued, int)
+                or isinstance(expires, bool) or not isinstance(expires, int)
+                or isinstance(not_before, bool) or not isinstance(not_before, int)
+                or expires <= issued or expires - issued > self._max_token_lifetime
+                or now < issued - self._clock_skew
+                or now < not_before - self._clock_skew
+                or now > expires + self._clock_skew):
+            raise PermissionError("Policy administrator OIDC token claims are invalid.")
+        operator_id = self._subject_binding_registry.resolve_operator_id(
+            issuer=self._issuer, subject=subject)
+        if (approval["admin_id"] != operator_id
+                or approval["action"] != action
+                or approval["payload_sha256"] != payload_sha256
+                or claims.get("approval_sha256") != hashlib.sha256(_canonical(approval)).hexdigest()):
+            raise PermissionError("OIDC identity is not bound to this exact policy approval.")
+        key_record = self._registry.resolve_operator_key_record(
+            operator_id=operator_id, now=now)
+        if (isinstance(approval["key_version"], bool)
+                or not isinstance(approval["key_version"], int)
+                or approval["key_version"] != key_record["key_version"]):
+            raise PermissionError("Policy administrator key version is stale or revoked.")
+        approval_issued, approval_expires = approval["issued_at"], approval["expires_at"]
+        if (isinstance(approval_issued, bool) or not isinstance(approval_issued, int)
+                or isinstance(approval_expires, bool) or not isinstance(approval_expires, int)
+                or approval_issued < 0 or approval_expires <= approval_issued
+                or now < approval_issued or now > approval_expires):
+            raise PermissionError("Policy administrator approval validity is invalid.")
+        try:
+            signature = base64.b64decode(approval["signature"], validate=True)
+            signed = {key:value for key,value in approval.items() if key != "signature"}
+            Ed25519PublicKey.from_public_bytes(key_record["public_key"]).verify(
+                signature, _canonical(signed))
+        except (ValueError, TypeError, InvalidSignature) as error:
+            raise PermissionError("Policy administrator approval signature is invalid.") from error
+        try:
+            with sqlite3.connect(self._replay_database, timeout=10.0) as db:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute(
+                    """INSERT INTO consumed_oidc_tokens
+                       (issuer,token_id,subject,consumed_at) VALUES(?,?,?,?)""",
+                    (self._issuer, token_id, subject, now))
+        except sqlite3.IntegrityError as error:
+            raise PermissionError("Policy administrator OIDC token replay detected.") from error
+        return {"admin_id":operator_id,"approval_id":approval["approval_id"],
+                "key_version":key_record["key_version"]}
+
+
 class SQLiteRecoveryAuthorizationPolicyRegistry:
     """Versioned fail-closed recovery policy with a durable emergency stop."""
 
@@ -2069,11 +2139,19 @@ class DualControlPolicyAdministrationGateway:
     def __init__(self, *, policy_registry: SQLiteRecoveryAuthorizationPolicyRegistry,
                  replay_database: str | Path, trusted_admin_public_keys: dict[str, bytes] | None = None,
                  operator_key_registry: SQLiteOperatorKeyLifecycleRegistry | None = None,
+                 oidc_identity_verifier: OIDCOperatorIdentityApprovalVerifier | None = None,
                  max_approval_lifetime: int = 300):
         if not isinstance(policy_registry, SQLiteRecoveryAuthorizationPolicyRegistry):
             raise TypeError("A trusted recovery policy registry is required.")
         if trusted_admin_public_keys is not None and operator_key_registry is not None:
             raise ValueError("Choose static administrator keys or the lifecycle registry, not both.")
+        if oidc_identity_verifier is not None and (
+            not isinstance(oidc_identity_verifier, OIDCOperatorIdentityApprovalVerifier)
+            or operator_key_registry is None
+            or oidc_identity_verifier._registry is not operator_key_registry
+            or oidc_identity_verifier._subject_binding_registry is None
+        ):
+            raise TypeError("OIDC administrator verification requires the same lifecycle registry and an active subject-binding registry.")
         if operator_key_registry is not None and not isinstance(
             operator_key_registry, SQLiteOperatorKeyLifecycleRegistry
         ):
@@ -2084,6 +2162,7 @@ class DualControlPolicyAdministrationGateway:
             raise ValueError("At least two trusted policy administrators are required.")
         self._registry = policy_registry
         self._operator_key_registry = operator_key_registry
+        self._oidc_identity_verifier = oidc_identity_verifier
         self._keys = {}
         for admin_id, raw_key in (trusted_admin_public_keys or {}).items():
             if (not isinstance(admin_id, str) or not admin_id.strip()
@@ -2108,10 +2187,14 @@ class DualControlPolicyAdministrationGateway:
             raise PermissionError("Exactly two valid policy administrator approvals are required.")
         digest = hashlib.sha256(_canonical(payload)).hexdigest()
         seen_admins, seen_ids, verified = set(), set(), []
-        for approval in approvals:
+        for envelope in approvals:
+            approval = envelope.get("approval") if self._oidc_identity_verifier else envelope
             expected_fields = (self._LIFECYCLE_FIELDS if self._operator_key_registry
                                 is not None else self._FIELDS)
-            if not isinstance(approval, dict) or set(approval) != expected_fields:
+            if (not isinstance(approval, dict) or set(approval) != expected_fields
+                    or (self._oidc_identity_verifier and (
+                        not isinstance(envelope, dict)
+                        or set(envelope) != {"approval", "identity_token"}))):
                 raise PermissionError("Policy administrator approval schema is invalid.")
             admin_id, approval_id = approval["admin_id"], approval["approval_id"]
             issued, expires = approval["issued_at"], approval["expires_at"]
@@ -2125,22 +2208,28 @@ class DualControlPolicyAdministrationGateway:
                     or issued > now or expires < now or expires <= issued
                     or expires - issued > self._lifetime):
                 raise PermissionError("Policy administrator approval is invalid or expired.")
-            signed = {key:value for key,value in approval.items() if key != "signature"}
-            try:
-                signature = base64.b64decode(approval["signature"], validate=True)
-                if self._operator_key_registry is not None:
-                    key_record = self._operator_key_registry.resolve_operator_key_record(
-                        operator_id=admin_id, now=now)
-                    key_version = approval.get("key_version")
-                    if (isinstance(key_version, bool) or not isinstance(key_version, int)
-                            or key_version != key_record["key_version"]):
-                        raise PermissionError("Administrator key version is stale or revoked.")
-                    public_key = Ed25519PublicKey.from_public_bytes(key_record["public_key"])
-                else:
-                    public_key = self._keys[admin_id]
-                public_key.verify(signature, _canonical(signed))
-            except (ValueError, InvalidSignature, TypeError) as error:
-                raise PermissionError("Policy administrator signature is invalid.") from error
+            if self._oidc_identity_verifier is not None:
+                identity = self._oidc_identity_verifier.verify_policy_administrator_approval(
+                    envelope, action=action, payload_sha256=digest, now=now)
+                if identity["admin_id"] != admin_id or identity["approval_id"] != approval_id:
+                    raise PermissionError("OIDC administrator identity binding mismatch.")
+            else:
+                signed = {key:value for key,value in approval.items() if key != "signature"}
+                try:
+                    signature = base64.b64decode(approval["signature"], validate=True)
+                    if self._operator_key_registry is not None:
+                        key_record = self._operator_key_registry.resolve_operator_key_record(
+                            operator_id=admin_id, now=now)
+                        key_version = approval.get("key_version")
+                        if (isinstance(key_version, bool) or not isinstance(key_version, int)
+                                or key_version != key_record["key_version"]):
+                            raise PermissionError("Administrator key version is stale or revoked.")
+                        public_key = Ed25519PublicKey.from_public_bytes(key_record["public_key"])
+                    else:
+                        public_key = self._keys[admin_id]
+                    public_key.verify(signature, _canonical(signed))
+                except (ValueError, InvalidSignature, TypeError) as error:
+                    raise PermissionError("Policy administrator signature is invalid.") from error
             seen_admins.add(admin_id)
             seen_ids.add(approval_id)
             verified.append((approval_id, admin_id))
