@@ -1703,3 +1703,20 @@ This binds the cryptographic operator identifier to the key registry; it does
 not by itself prove that the identifier belongs to a human identity provider.
 An authenticated OIDC/IdP subject-to-operator binding and protected
 administrative provisioning remain separate deployment requirements.
+
+
+### OIDC-bound policy administrator approvals
+
+The dual-control policy gateway now supports an OIDC identity-verification mode.
+Each administrator approval envelope must carry a signed RS256 identity token
+from the configured issuer, with the configured audience, current validity
+window, unique token ID, and an `approval_sha256` claim bound to the exact
+Ed25519-signed policy approval. The immutable OIDC issuer/subject binding maps
+the authenticated subject to a BRAHMA operator ID; the active operator key and
+key version are then resolved from the existing lifecycle registry. Both
+administrators must pass this chain independently. OIDC token IDs are consumed
+in the verifier's durable replay database, while approval IDs are consumed by
+the policy gateway. Deployment must protect both databases and provision
+issuer discovery/JWKS through a validated TLS configuration provider. This
+does not replace human administrator onboarding, recovery procedures, or
+independent protection of the identity-provider account.
