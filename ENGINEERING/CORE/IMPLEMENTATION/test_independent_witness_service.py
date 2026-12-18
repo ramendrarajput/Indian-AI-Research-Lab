@@ -1545,6 +1545,42 @@ class OIDCSubjectBindingRegistryTests(unittest.TestCase):
                 operator_id="different-operator", now=12,
             )
 
+    def test_subject_binding_audit_records_bind_and_revoke(self):
+        self.registry.bind_subject(
+            issuer="https://issuer.example/", subject="audit-subject",
+            operator_id="audit-operator", now=10,
+        )
+        self.assertTrue(self.registry.verify_audit_chain())
+        self.assertTrue(self.registry.revoke_subject(
+            issuer="https://issuer.example/", subject="audit-subject", now=20,
+        ))
+        self.assertTrue(self.registry.verify_audit_chain())
+        with sqlite3.connect(self.registry.database) as db:
+            events = [json.loads(row[0]) for row in db.execute(
+                "SELECT event_json FROM oidc_subject_binding_audit ORDER BY event_id"
+            )]
+        self.assertEqual([event["event"] for event in events],
+                         ["OIDC_SUBJECT_BOUND", "OIDC_SUBJECT_REVOKED"])
+
+    def test_subject_binding_audit_tampering_fails_closed(self):
+        self.registry.bind_subject(
+            issuer="https://issuer.example/", subject="tamper-subject",
+            operator_id="tamper-operator", now=10,
+        )
+        with sqlite3.connect(self.registry.database) as db:
+            db.execute(
+                "UPDATE oidc_subject_binding_audit SET event_json='{}' WHERE event_id=1"
+            )
+        self.assertFalse(self.registry.verify_audit_chain())
+        with self.assertRaisesRegex(PermissionError, "audit integrity failure"):
+            self.registry.resolve_operator_id(
+                issuer="https://issuer.example/", subject="tamper-subject",
+            )
+        with self.assertRaisesRegex(PermissionError, "audit integrity failure"):
+            self.registry.revoke_subject(
+                issuer="https://issuer.example/", subject="tamper-subject", now=20,
+            )
+
     def test_subject_binding_revocation_fails_closed(self):
         self.registry.bind_subject(
             issuer="https://issuer.example/", subject="oidc-subject-456",
