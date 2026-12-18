@@ -16,7 +16,8 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric import rsa, padding
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives import serialization
 from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
     IndependentWitnessService, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,
@@ -2964,7 +2965,9 @@ class DualControlPolicyAdministrationGatewayTests(unittest.TestCase):
                 encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw), now=125)
         with self.assertRaises(PermissionError):
             gateway.activate_policy(**payload, approvals=approvals)
-        self.assertFalse(self.registry.verify_audit_chain())
+        self.assertTrue(self.registry.verify_audit_chain())
+        with sqlite3.connect(self.registry.database) as db:
+            self.assertEqual(db.execute(\"SELECT COUNT(*) FROM recovery_authorization_policy_audit\").fetchone()[0], 0)
         self.assertTrue(lifecycle.revoke_operator_key(
             operator_id="admin-b", key_version=1, now=126))
         with self.assertRaises(PermissionError):
