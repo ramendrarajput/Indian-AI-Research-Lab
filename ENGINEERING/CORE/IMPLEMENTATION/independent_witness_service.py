@@ -1993,6 +1993,10 @@ class SQLiteRecoveryAuthorizationPolicyRegistry:
                 (singleton,active,changed_at,reason) VALUES(1,0,0,'initial state')
             """)
 
+    def _require_audit_integrity(self) -> None:
+        if not self.verify_audit_chain():
+            raise PermissionError("Recovery policy audit integrity failure; privileged operations are disabled.")
+
     @staticmethod
     def _append_audit_event(db, event: dict) -> None:
         previous = db.execute(
@@ -2029,6 +2033,7 @@ class SQLiteRecoveryAuthorizationPolicyRegistry:
 
     def activate_policy(self, *, max_risk: str, expires_at: int,
                         now: int, reason: str) -> dict:
+        self._require_audit_integrity()
         if max_risk not in self._RISK:
             raise ValueError("Recovery policy max_risk is invalid.")
         if (isinstance(expires_at, bool) or not isinstance(expires_at, int)
@@ -2056,6 +2061,7 @@ class SQLiteRecoveryAuthorizationPolicyRegistry:
         return {"version":version,"max_risk":max_risk,"expires_at":expires_at}
 
     def disable_policy(self, *, version: int, now: int, reason: str) -> bool:
+        self._require_audit_integrity()
         if (isinstance(version, bool) or not isinstance(version, int) or version < 1
                 or isinstance(now, bool) or not isinstance(now, int) or now < 0
                 or not isinstance(reason, str) or not reason.strip()):
@@ -2074,6 +2080,7 @@ class SQLiteRecoveryAuthorizationPolicyRegistry:
         return changed == 1
 
     def activate_emergency_stop(self, *, now: int, reason: str) -> None:
+        self._require_audit_integrity()
         if (isinstance(now, bool) or not isinstance(now, int) or now < 0
                 or not isinstance(reason, str) or not reason.strip() or len(reason) > 1024):
             raise ValueError("Emergency stop activation requires a valid time and reason.")
@@ -2091,6 +2098,7 @@ class SQLiteRecoveryAuthorizationPolicyRegistry:
                 })
 
     def evaluate(self, *, version: int, risk_level: str, now: int) -> dict:
+        self._require_audit_integrity()
         if (isinstance(version, bool) or not isinstance(version, int) or version < 1
                 or isinstance(now, bool) or not isinstance(now, int) or now < 0
                 or risk_level not in self._RISK):
