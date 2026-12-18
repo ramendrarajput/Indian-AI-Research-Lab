@@ -1208,8 +1208,15 @@ class SQLiteOperatorKeyLifecycleRegistry:
     not an independent identity provider or HSM.
     """
 
-    def __init__(self, *, database: str | Path):
+    def __init__(self, *, database: str | Path,
+                 external_checkpoint_store=None):
         self.database = str(database)
+        self.external_checkpoint_store = external_checkpoint_store
+        if (external_checkpoint_store is not None
+                and not callable(getattr(external_checkpoint_store, "put_if_newer", None))
+                or external_checkpoint_store is not None
+                and not callable(getattr(external_checkpoint_store, "get_latest", None))):
+            raise TypeError("External checkpoint store must support put_if_newer and get_latest.")
         Path(self.database).parent.mkdir(parents=True, exist_ok=True)
         with sqlite3.connect(self.database, timeout=10.0) as db:
             db.execute("""
@@ -1359,11 +1366,38 @@ class SQLiteOperatorKeyLifecycleRegistry:
             })
         return True
 
+    def publish_lifecycle_checkpoint(self) -> dict:
+        """Anchor the verified current audit head in the separately administered store."""
+        if self.external_checkpoint_store is None:
+            raise RuntimeError("No independent external checkpoint store is configured.")
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            local = self._verify_lifecycle_audit_db(db)
+        checkpoint = {
+            "schema_version": 1,
+            "event_count": local["events_verified"],
+            "head_hash": local["head_hash"],
+        }
+        if self.external_checkpoint_store.put_if_newer(checkpoint) is not True:
+            raise PermissionError("External lifecycle checkpoint rejected a stale or conflicting head.")
+        return checkpoint
+
+    def _verify_external_lifecycle_checkpoint(self, local: dict) -> None:
+        if self.external_checkpoint_store is None:
+            return
+        checkpoint = self.external_checkpoint_store.get_latest()
+        if not isinstance(checkpoint, dict):
+            raise PermissionError("Independent operator key lifecycle checkpoint is missing.")
+        if (checkpoint.get("schema_version") != 1
+                or checkpoint.get("event_count") != local["events_verified"]
+                or checkpoint.get("head_hash") != local["head_hash"]):
+            raise PermissionError("Operator key lifecycle differs from its independent external checkpoint.")
+
     def resolve_operator_public_key(self, *, operator_id: str, now: int) -> bytes:
         if isinstance(now, bool) or not isinstance(now, int) or now < 0:
             raise PermissionError("Operator key lookup timestamp is invalid.")
         with sqlite3.connect(self.database, timeout=10.0) as db:
-            self._verify_lifecycle_audit_db(db)
+            local_audit = self._verify_lifecycle_audit_db(db)
+            self._verify_external_lifecycle_checkpoint(local_audit)
             rows = db.execute(
                 """SELECT public_key,valid_from,valid_until FROM operator_signing_keys
                    WHERE operator_id=? AND status='ACTIVE'""",
@@ -1383,7 +1417,8 @@ class SQLiteOperatorKeyLifecycleRegistry:
         if isinstance(now, bool) or not isinstance(now, int) or now < 0:
             raise PermissionError("Operator key lookup timestamp is invalid.")
         with sqlite3.connect(self.database, timeout=10.0) as db:
-            self._verify_lifecycle_audit_db(db)
+            local_audit = self._verify_lifecycle_audit_db(db)
+            self._verify_external_lifecycle_checkpoint(local_audit)
             rows = db.execute(
                 """SELECT key_version,public_key,fingerprint,valid_from,valid_until
                    FROM operator_signing_keys
