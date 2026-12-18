@@ -2285,6 +2285,69 @@ class OperatorKeyLifecycleRegistryTests(unittest.TestCase):
             )
 
 
+    def test_signed_checkpoint_key_rotation_preserves_old_verification_and_revocation(self):
+        raw = SQLiteExternalCheckpointStore(
+            database=str(Path(self.temp.name) / "rotation-checkpoints.sqlite3")
+        )
+        old_private = Ed25519PrivateKey.generate()
+        old_public = old_private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
+        )
+        new_private = Ed25519PrivateKey.generate()
+        new_public = new_private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
+        )
+        old_writer = SignedExternalCheckpointStore(
+            store=raw, signing_key=old_private, trusted_public_key=old_public,
+            key_id="checkpoint-key", key_version=1,
+        )
+        self.assertTrue(old_writer.put_if_newer({
+            "event_count": 1, "head_hash": "1" * 64,
+        }))
+        rotated_writer = SignedExternalCheckpointStore(
+            store=raw, signing_key=new_private, key_id="checkpoint-key",
+            key_version=2,
+            trusted_signers={
+                ("checkpoint-key", 1): old_public,
+                ("checkpoint-key", 2): new_public,
+            },
+        )
+        self.assertEqual(rotated_writer.get_latest()["event_count"], 1)
+        self.assertTrue(rotated_writer.put_if_newer({
+            "event_count": 2, "head_hash": "2" * 64,
+        }))
+        self.assertEqual(rotated_writer.get_latest()["event_count"], 2)
+        old_key_revoked = SignedExternalCheckpointStore(
+            store=raw, signing_key=new_private, key_id="checkpoint-key",
+            key_version=2,
+            trusted_signers={
+                ("checkpoint-key", 1): old_public,
+                ("checkpoint-key", 2): new_public,
+            },
+            revoked_signers={("checkpoint-key", 1)},
+        )
+        self.assertEqual(old_key_revoked.get_latest()["event_count"], 2)
+
+        old_only_raw = SQLiteExternalCheckpointStore(
+            database=str(Path(self.temp.name) / "revoked-old-checkpoint.sqlite3")
+        )
+        self.assertTrue(SignedExternalCheckpointStore(
+            store=old_only_raw, signing_key=old_private,
+            trusted_public_key=old_public, key_id="checkpoint-key", key_version=1,
+        ).put_if_newer({"event_count": 1, "head_hash": "3" * 64}))
+        revoked_verifier = SignedExternalCheckpointStore(
+            store=old_only_raw, signing_key=new_private, key_id="checkpoint-key",
+            key_version=2,
+            trusted_signers={
+                ("checkpoint-key", 1): old_public,
+                ("checkpoint-key", 2): new_public,
+            },
+            revoked_signers={("checkpoint-key", 1)},
+        )
+        with self.assertRaisesRegex(PermissionError, "unknown or revoked"):
+            revoked_verifier.get_latest()
+
+
 class DualControlApprovalVerifierTests(unittest.TestCase):
     def setUp(self):
         self.requester = "operator-requester"
