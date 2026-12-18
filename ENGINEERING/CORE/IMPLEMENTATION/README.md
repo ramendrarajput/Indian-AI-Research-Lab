@@ -1820,3 +1820,16 @@ checkpoint signing key must be held outside the registry and checkpoint
 databases (prefer HSM/KMS custody). The initial adapter uses a pinned key and
 version; automated signing-key rotation and revocation remain a separate
 governance operation and must not be inferred from the registry's own audit.
+
+
+### Checkpoint signer rotation and revocation
+
+`SignedExternalCheckpointStore` now accepts an out-of-band trusted signer
+set keyed by `(key_id, key_version)`, plus an explicit revoked-signer set.
+A newly configured writer can sign with a higher key version while retaining
+the old public key for verification of an already-published checkpoint.
+Revoked signers are rejected even when their public keys remain in the trust
+set. Rotation requires the new public key to be provisioned through an
+independent trust channel; this API does not itself establish that trust.
+Regression tests cover old-checkpoint verification after rotation, signing
+with the new version, and rejection of a checkpoint signed by a revoked key.
