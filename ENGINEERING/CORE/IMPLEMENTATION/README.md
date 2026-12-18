@@ -1720,3 +1720,19 @@ the policy gateway. Deployment must protect both databases and provision
 issuer discovery/JWKS through a validated TLS configuration provider. This
 does not replace human administrator onboarding, recovery procedures, or
 independent protection of the identity-provider account.
+
+
+### OIDC subject revocation and fail-closed audit integrity
+
+OIDC subject bindings now have a hash-chained audit log recording binding and
+revocation events. Subject resolution refuses to proceed if the audit chain is
+invalid, so a revoked subject is denied on subsequent token verification by
+all gateway instances sharing the same SQLite registry. Revocation and its
+audit event are committed in one immediate SQLite transaction. The recovery
+policy registry also checks its hash chain before policy activation,
+disablement, emergency-stop mutation, and policy evaluation; integrity failure
+fails closed. The guarantee is shared-database visibility, not instantaneous
+push invalidation to gateways using independent database replicas. Production
+deployments must use a single strongly consistent registry or a separately
+designed revocation distribution mechanism, and must protect SQLite files and
+backups against rollback or replacement.
