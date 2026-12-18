@@ -1600,6 +1600,48 @@ class SQLiteOIDCSubjectBindingRegistry:
                     UNIQUE(issuer,operator_id)
                 )
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS oidc_subject_binding_audit (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    event_json TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL UNIQUE
+                )
+            """)
+
+    @staticmethod
+    def _append_audit_event(db, event: dict) -> None:
+        previous = db.execute(
+            "SELECT event_hash FROM oidc_subject_binding_audit ORDER BY event_id DESC LIMIT 1"
+        ).fetchone()
+        previous_hash = previous[0] if previous else "0" * 64
+        event_json = _canonical(event).decode("utf-8")
+        event_hash = hashlib.sha256(
+            previous_hash.encode("ascii") + event_json.encode("utf-8")
+        ).hexdigest()
+        db.execute(
+            """INSERT INTO oidc_subject_binding_audit
+               (event_json,previous_hash,event_hash) VALUES(?,?,?)""",
+            (event_json,previous_hash,event_hash),
+        )
+
+    def verify_audit_chain(self) -> bool:
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            rows = db.execute(
+                """SELECT event_json,previous_hash,event_hash
+                   FROM oidc_subject_binding_audit ORDER BY event_id"""
+            ).fetchall()
+        previous_hash = "0" * 64
+        for event_json, recorded_previous, recorded_hash in rows:
+            if recorded_previous != previous_hash:
+                return False
+            expected = hashlib.sha256(
+                previous_hash.encode("ascii") + event_json.encode("utf-8")
+            ).hexdigest()
+            if expected != recorded_hash:
+                return False
+            previous_hash = recorded_hash
+        return True
 
     def bind_subject(self, *, issuer: str, subject: str, operator_id: str, now: int) -> dict:
         values = (issuer, subject, operator_id)
@@ -1625,11 +1667,17 @@ class SQLiteOIDCSubjectBindingRegistry:
                        VALUES(?,?,?,'ACTIVE',?)""",
                     (issuer,subject,operator_id,now),
                 )
+                self._append_audit_event(db, {
+                    "event":"OIDC_SUBJECT_BOUND","issuer":issuer,"subject":subject,
+                    "operator_id":operator_id,"created_at":now,
+                })
             except sqlite3.IntegrityError as error:
                 raise PermissionError("OIDC operator ID is already bound to another subject.") from error
         return {"issuer":issuer,"subject":subject,"operator_id":operator_id,"created":True}
 
     def resolve_operator_id(self, *, issuer: str, subject: str) -> str:
+        if not self.verify_audit_chain():
+            raise PermissionError("OIDC subject binding audit integrity failure; identity resolution is disabled.")
         with sqlite3.connect(self.database, timeout=10.0) as db:
             rows = db.execute(
                 """SELECT operator_id FROM oidc_operator_subject_bindings
@@ -1643,12 +1691,20 @@ class SQLiteOIDCSubjectBindingRegistry:
     def revoke_subject(self, *, issuer: str, subject: str, now: int) -> bool:
         if isinstance(now, bool) or not isinstance(now, int) or now < 0:
             raise ValueError("OIDC subject revocation timestamp is invalid.")
+        if not self.verify_audit_chain():
+            raise PermissionError("OIDC subject binding audit integrity failure; revocation is disabled.")
         with sqlite3.connect(self.database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
             changed = db.execute(
                 """UPDATE oidc_operator_subject_bindings SET status='REVOKED',revoked_at=?
                    WHERE issuer=? AND subject=? AND status='ACTIVE'""",
                 (now,issuer,subject),
             ).rowcount
+            if changed:
+                self._append_audit_event(db, {
+                    "event":"OIDC_SUBJECT_REVOKED","issuer":issuer,"subject":subject,
+                    "revoked_at":now,
+                })
         return changed == 1
 
 
