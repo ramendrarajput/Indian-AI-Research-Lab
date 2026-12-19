@@ -1975,3 +1975,23 @@ reconciliation must inspect the restore target and supporting evidence before
 any separately authorized corrective action. Receipt persistence is atomic
 with the journal transition, but external executor side effects are not part
 of the SQLite transaction.
+
+
+### Fail-closed startup reconciliation across recovery ledgers
+
+The grant-enforcing IPC handler now performs a coordinated startup gate before
+the daemon can accept privileged recovery requests. It first quarantines
+incomplete execution-grant journal entries, then runs the existing witness
+recovery quarantine, verifies the IPC key lifecycle audit hash chain, and
+checks execution-journal consistency. Completed journal entries are checked
+against their persisted receipt content and Ed25519 signature. Any invalid
+audit chain, missing or mismatched receipt, unknown journal state, or
+unreconciled started execution raises a startup error and leaves the service
+closed.
+
+The journal consistency check intentionally treats legacy consumed-grant rows
+without a journal row as pre-journal history; it does not silently infer a
+completion state for them. The gate verifies only the IPC key lifecycle chain
+available in this handler and the grant execution journal; other audit stores
+must be independently reconciled by their owning services. This gate does not
+prove external restore side effects and does not retry quarantined work.
