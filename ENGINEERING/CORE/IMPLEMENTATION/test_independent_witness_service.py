@@ -3642,3 +3642,112 @@ class ExecutionAuthorizedRecoveryIPCHandlerTests(unittest.TestCase):
             authenticator=Auth(), facade=Never(), execution_authority=Never())
         with self.assertRaisesRegex(PermissionError, "clock"):
             handler.handle({}, now=500)
+
+
+class VerifiedPrivilegedExecutionGrantGatewayTests(unittest.TestCase):
+    def setUp(self):
+        self.payload = {"restore_target": "vault-primary", "bundle_sha256": "a" * 64}
+        self.receipt = {"authorization_id": "recovery-55", "receipt": "signed"}
+        self.approvals = [
+            {"approval": {"authorization_id": "recovery-55", "requester_id": "requester",
+                          "approver_id": "operator-a", "signature": "sig-a"}},
+            {"approval": {"authorization_id": "recovery-55", "requester_id": "requester",
+                          "approver_id": "operator-b", "signature": "sig-b"}},
+        ]
+
+    def _gateway(self, *, receipt_ok=True, policy_error=None, trust_error=None):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
+            VerifiedPrivilegedExecutionGrantGateway,
+        )
+        calls = {"approvals": [], "policy": [], "trust": [], "issued": []}
+        class Authority:
+            def issue(inner, **kwargs):
+                calls["issued"].append(kwargs)
+                return {"grant_id": "g" * 64, "signature": "signed-grant"}
+        class ApprovalVerifier:
+            def verify(inner, envelope, **kwargs):
+                calls["approvals"].append((envelope, kwargs))
+                return True
+        class Policy:
+            def evaluate(inner, **kwargs):
+                calls["policy"].append(kwargs)
+                if policy_error:
+                    raise PermissionError("policy denied")
+                return {"allowed": True}
+        class Trust:
+            def verify_and_consume(inner, **kwargs):
+                calls["trust"].append(kwargs)
+                if trust_error:
+                    raise PermissionError("snapshot rejected")
+                return {"verified": True, "snapshot_id": "c" * 64}
+        gateway = VerifiedPrivilegedExecutionGrantGateway(
+            execution_authority=Authority(),
+            receipt_verifier=lambda receipt: receipt_ok,
+            approval_verifier=ApprovalVerifier(),
+            policy_registry=Policy(),
+            risk_classifier=lambda **kwargs: "HIGH",
+            trust_snapshot_authority=Trust(),
+        )
+        return gateway, calls
+
+    def _issue(self, gateway, approvals=None, **overrides):
+        args = {
+            "operation": "PROTECTED_RECOVERY_RESTORE",
+            "payload": self.payload,
+            "authenticated_requester_id": "requester",
+            "receipt": self.receipt,
+            "approvals": self.approvals if approvals is None else approvals,
+            "policy_version": 3,
+            "trust_snapshot": {"snapshot_id": "snapshot"},
+            "now": 100,
+        }
+        args.update(overrides)
+        return gateway.issue(**args)
+
+    def test_grant_issued_only_after_receipt_two_signatures_policy_and_snapshot(self):
+        gateway, calls = self._gateway()
+        grant = self._issue(gateway)
+        self.assertEqual(grant["signature"], "signed-grant")
+        self.assertEqual(len(calls["approvals"]), 2)
+        self.assertEqual(calls["policy"], [{"version": 3, "risk_level": "HIGH", "now": 100}])
+        self.assertEqual(len(calls["trust"]), 1)
+        self.assertEqual(len(calls["issued"]), 1)
+        issued = calls["issued"][0]
+        self.assertEqual(issued["approver_ids"], ["operator-a", "operator-b"])
+        self.assertEqual(issued["trust_snapshot_id"], "c" * 64)
+
+    def test_invalid_receipt_stops_before_approval_policy_and_issuance(self):
+        gateway, calls = self._gateway(receipt_ok=False)
+        with self.assertRaisesRegex(PermissionError, "receipt verification"):
+            self._issue(gateway)
+        self.assertEqual(calls["approvals"], [])
+        self.assertEqual(calls["issued"], [])
+
+    def test_duplicate_approver_rejected(self):
+        gateway, calls = self._gateway()
+        duplicate = [self.approvals[0], self.approvals[0]]
+        with self.assertRaisesRegex(PermissionError, "distinct"):
+            self._issue(gateway, approvals=duplicate)
+        self.assertEqual(calls["issued"], [])
+
+    def test_policy_denial_prevents_trust_consumption_and_grant_issue(self):
+        gateway, calls = self._gateway(policy_error=True)
+        with self.assertRaisesRegex(PermissionError, "policy denied"):
+            self._issue(gateway)
+        self.assertEqual(calls["trust"], [])
+        self.assertEqual(calls["issued"], [])
+
+    def test_trust_snapshot_rejection_prevents_grant_issue(self):
+        gateway, calls = self._gateway(trust_error=True)
+        with self.assertRaisesRegex(PermissionError, "snapshot rejected"):
+            self._issue(gateway)
+        self.assertEqual(calls["issued"], [])
+
+    def test_approvals_must_bind_same_recovery_authorization(self):
+        gateway, calls = self._gateway()
+        approvals = [self.approvals[0], {
+            "approval": dict(self.approvals[1]["approval"], authorization_id="recovery-other")
+        }]
+        with self.assertRaisesRegex(PermissionError, "same recovery authorization"):
+            self._issue(gateway, approvals=approvals)
+        self.assertEqual(calls["issued"], [])
