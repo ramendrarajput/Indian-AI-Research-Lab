@@ -1863,3 +1863,19 @@ opt-in integration: deployments must explicitly supply every required audit
 source. It verifies source integrity independently; it does not yet create a
 single atomic cross-database snapshot or replace each source's own external
 checkpoint and custody requirements.
+
+
+### Signed cross-database trust snapshots
+
+`CrossDatabaseTrustSnapshot` issues a short-lived Ed25519-signed envelope
+containing the evidence returned by every configured `UnifiedAuditTrustVerifier`
+source. Verification checks signer identity/version, signature, issue/expiry
+window, current source evidence equality, and a durable one-time snapshot ID
+before consuming it. `ZeroTrustRecoveryApprovalGateway` can require this
+snapshot on privileged reconciliation instead of performing only an
+unversioned audit check. A changed source between issuance and use invalidates
+the snapshot; a consumed snapshot cannot be replayed. The snapshot signing key
+must be independently provisioned and protected. This is a freshness and
+consistency check over sequential source reads, not a distributed transaction
+or globally atomic database snapshot; high-assurance deployments still need
+source-level monotonic checkpoints and coordinated database isolation.
