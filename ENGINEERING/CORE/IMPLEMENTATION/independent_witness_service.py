@@ -2969,6 +2969,44 @@ class SingleUsePrivilegedExecutionAuthorization:
                 "payload_sha256": row[4], "outcome": row[5],
                 "quarantine_reason": row[6]}
 
+    def verify_journal_consistency(self) -> dict:
+        """Check journal/consumed-grant/receipt invariants without guessing side effects."""
+        with sqlite3.connect(self._database, timeout=10.0) as db:
+            rows = db.execute(
+                """SELECT j.grant_id,j.state,j.outcome,c.grant_id,
+                          r.receipt_json,r.receipt_signature
+                   FROM execution_grant_journal j
+                   LEFT JOIN consumed_execution_grants c ON c.grant_id=j.grant_id
+                   LEFT JOIN execution_grant_receipts r ON r.grant_id=j.grant_id
+                   ORDER BY j.grant_id"""
+            ).fetchall()
+        failures = []
+        for grant_id, state, outcome, consumed_id, receipt_json, receipt_signature in rows:
+            if consumed_id is None:
+                failures.append({"grant_id": grant_id, "reason": "JOURNAL_WITHOUT_CONSUMED_GRANT"})
+                continue
+            if state == "RECEIPT_CREATED":
+                if receipt_json is None or receipt_signature is None or outcome not in ("SUCCEEDED", "FAILED"):
+                    failures.append({"grant_id": grant_id, "reason": "RECEIPT_STATE_MISMATCH"})
+                    continue
+                try:
+                    receipt_body = json.loads(receipt_json)
+                    if (receipt_body.get("grant_id") != grant_id
+                            or receipt_body.get("outcome") != outcome
+                            or receipt_body.get("signature") is not None):
+                        failures.append({"grant_id": grant_id, "reason": "RECEIPT_CONTENT_MISMATCH"})
+                except (TypeError, ValueError):
+                    failures.append({"grant_id": grant_id, "reason": "RECEIPT_JSON_INVALID"})
+            elif state == "QUARANTINED":
+                if receipt_json is not None or receipt_signature is not None:
+                    failures.append({"grant_id": grant_id, "reason": "QUARANTINE_HAS_RECEIPT"})
+            elif state == "EXECUTION_STARTED":
+                failures.append({"grant_id": grant_id, "reason": "INCOMPLETE_EXECUTION_NOT_RECONCILED"})
+            else:
+                failures.append({"grant_id": grant_id, "reason": "UNKNOWN_JOURNAL_STATE"})
+        return {"valid": not failures, "checked_journal_entries": len(rows),
+                "failures": failures}
+
     def verify_receipt(self, receipt: dict) -> bool:
         if not isinstance(receipt, dict) or not isinstance(receipt.get("signature"), str):
             return False
@@ -3688,10 +3726,25 @@ class ExecutionAuthorizedRecoveryIPCHandler:
         self._execution_authority = execution_authority
 
     def reconcile_on_startup(self, *, now: int) -> dict:
-        reconcile = getattr(self._facade, "reconcile_on_startup", None)
-        if not callable(reconcile):
+        """Reconcile all durable security ledgers before the daemon accepts IPC."""
+        grant_reconcile = self._execution_authority.reconcile_incomplete(now=now)
+        facade_reconcile = getattr(self._facade, "reconcile_on_startup", None)
+        if not callable(facade_reconcile):
             raise RuntimeError("Protected recovery facade lacks startup reconciliation.")
-        return reconcile(now=now)
+        recovery_reconcile = facade_reconcile(now=now)
+        audit_check = self._authenticator.verify_key_audit_chain()
+        journal_check = self._execution_authority.verify_journal_consistency()
+        if not isinstance(audit_check, dict) or audit_check.get("valid") is not True:
+            raise RuntimeError("Recovery IPC key audit chain verification failed; service remains closed.")
+        if not isinstance(journal_check, dict) or journal_check.get("valid") is not True:
+            raise RuntimeError("Execution grant journal consistency failed; service remains closed.")
+        return {
+            "status": "READY",
+            "execution_grants": grant_reconcile,
+            "recovery_executions": recovery_reconcile,
+            "ipc_audit_chain": audit_check,
+            "execution_journal": journal_check,
+        }
 
     def handle(self, envelope: dict, *, now: int) -> dict:
         authenticated = self._authenticator.verify_and_consume(envelope, now=now)
