@@ -3845,3 +3845,90 @@ class ExecutionGrantCrashJournalTests(unittest.TestCase):
                 authenticated_requester_id="requester", now=201,
                 executor=lambda payload: self.fail("quarantined grant must never retry"),
             )
+
+
+class RecoveryStartupSecurityReconciliationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.private = Ed25519PrivateKey.generate()
+        self.public = self.private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
+        )
+        self.authority = SingleUsePrivilegedExecutionAuthorization(
+            signing_key=self.private, trusted_public_key=self.public,
+            database=Path(self.temp.name) / "startup.sqlite3",
+            key_id="startup-test", key_version=1,
+        )
+        self.payload = {"checkpoint": "f" * 64}
+        self.grant = self.authority.issue(
+            operation="RESTORE", payload=self.payload, requester_id="requester",
+            approver_ids=["admin-a", "admin-b"], policy_version=1,
+            trust_snapshot_id="a" * 64, now=10,
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def _journal_started(self):
+        digest = hashlib.sha256(_canonical(self.payload)).hexdigest()
+        with sqlite3.connect(self.authority._database) as db:
+            db.execute("INSERT INTO consumed_execution_grants VALUES(?,?,?,?)",
+                       (self.grant["grant_id"], 11, "requester", digest))
+            db.execute(
+                """INSERT INTO execution_grant_journal
+                   (grant_id,state,started_at,updated_at,requester_id,payload_sha256,
+                    outcome,quarantine_reason) VALUES(?,?,?,?,?,?,NULL,NULL)""",
+                (self.grant["grant_id"], "EXECUTION_STARTED", 11, 11, "requester", digest),
+            )
+
+    def test_journal_consistency_detects_unreconciled_started_execution(self):
+        self._journal_started()
+        report = self.authority.verify_journal_consistency()
+        self.assertFalse(report["valid"])
+        self.assertEqual(report["failures"][0]["reason"], "INCOMPLETE_EXECUTION_NOT_RECONCILED")
+
+    def test_quarantine_is_consistent_and_preserves_consumed_grant(self):
+        self._journal_started()
+        self.authority.reconcile_incomplete(now=20)
+        report = self.authority.verify_journal_consistency()
+        self.assertTrue(report["valid"])
+        self.assertEqual(self.authority.get_execution_state(self.grant["grant_id"])["state"], "QUARANTINED")
+
+    def test_completed_receipt_signature_is_verified_by_journal_check(self):
+        self.authority.execute(
+            grant=self.grant, operation="RESTORE", payload=self.payload,
+            authenticated_requester_id="requester", now=11,
+            executor=lambda payload: {"done": True},
+        )
+        self.assertTrue(self.authority.verify_journal_consistency()["valid"])
+        with sqlite3.connect(self.authority._database) as db:
+            db.execute(
+                "UPDATE execution_grant_receipts SET receipt_signature=? WHERE grant_id=?",
+                ("invalid-signature", self.grant["grant_id"]),
+            )
+        report = self.authority.verify_journal_consistency()
+        self.assertFalse(report["valid"])
+        self.assertEqual(
+            report["failures"][0]["reason"],
+            "RECEIPT_SIGNATURE_OR_CONTENT_INVALID",
+        )
+
+    def test_startup_handler_fails_closed_on_invalid_audit_or_journal(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
+            ExecutionAuthorizedRecoveryIPCHandler,
+        )
+        class Auth:
+            def verify_key_audit_chain(inner):
+                return {"valid": False, "verified_events": 0}
+        class Facade:
+            def reconcile_on_startup(inner, *, now):
+                return {"quarantined": 0}
+        class Authority:
+            def reconcile_incomplete(inner, *, now):
+                return {"quarantined_count": 0, "automatic_retry": False}
+            def verify_journal_consistency(inner):
+                return {"valid": True, "checked_journal_entries": 0, "failures": []}
+        handler = ExecutionAuthorizedRecoveryIPCHandler(
+            authenticator=Auth(), facade=Facade(), execution_authority=Authority())
+        with self.assertRaisesRegex(RuntimeError, "audit chain"):
+            handler.reconcile_on_startup(now=20)
