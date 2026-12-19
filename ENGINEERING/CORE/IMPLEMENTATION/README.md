@@ -1879,3 +1879,16 @@ must be independently provisioned and protected. This is a freshness and
 consistency check over sequential source reads, not a distributed transaction
 or globally atomic database snapshot; high-assurance deployments still need
 source-level monotonic checkpoints and coordinated database isolation.
+
+
+### Request-bound trust snapshots for privileged recovery
+
+Trust snapshots now carry a signed request context in addition to audit
+evidence. The recovery reconciliation gateway derives the expected context
+from the authenticated requester, authorization ID, canonical receipt digest,
+canonical approval-envelope digest, operation name, and selected policy
+version. Snapshot verification requires an exact context match before it is
+consumed, so a valid snapshot cannot be transferred to another authorization,
+requester, receipt, approval, or policy version. Snapshot issuers must create
+the context using the same canonical fields; unbound legacy snapshots are
+not accepted by a gateway configured to require snapshots.
