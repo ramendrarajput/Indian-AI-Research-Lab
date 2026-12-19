@@ -20,7 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa, padding
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives import serialization
 from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
-    IndependentWitnessService, SQLiteExternalCheckpointStore, SignedExternalCheckpointStore, UnifiedAuditTrustVerifier, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,
+    IndependentWitnessService, SQLiteExternalCheckpointStore, SignedExternalCheckpointStore, UnifiedAuditTrustVerifier, CrossDatabaseTrustSnapshot, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,
     ProtectedRecoveryIPCHandler, Ed25519DualControlApprovalVerifier, SQLiteOperatorKeyLifecycleRegistry, AuthenticatedEd25519DualControlApprovalVerifier, OIDCOperatorIdentityApprovalVerifier, SQLiteOIDCSubjectBindingRegistry, SQLiteRecoveryAuthorizationPolicyRegistry, ZeroTrustRecoveryApprovalGateway, DualControlPolicyAdministrationGateway, _canonical,
 )
 
@@ -2076,6 +2076,56 @@ class RecoveryAuthorizationPolicyRegistryTests(unittest.TestCase):
             )
         with self.assertRaisesRegex(PermissionError, "oidc_subject_bindings"):
             verifier.verify()
+
+
+    def test_cross_database_snapshot_detects_stale_state_and_replay(self):
+        class MutableAuditSource:
+            def __init__(self):
+                self.sequence = 1
+            def verify_audit_chain(self):
+                return {"events_verified": self.sequence, "head_hash": str(self.sequence) * 64}
+        source = MutableAuditSource()
+        verifier = UnifiedAuditTrustVerifier(audit_sources={"mutable_audit": source})
+        private = Ed25519PrivateKey.generate()
+        public = private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
+        )
+        authority = CrossDatabaseTrustSnapshot(
+            audit_verifier=verifier, signing_key=private, trusted_public_key=public,
+            replay_database=str(Path(self.temp.name) / "trust-snapshot-replay.sqlite3"),
+            key_id="trust-snapshot-key", key_version=1,
+        )
+        snapshot = authority.issue(now=100, ttl_seconds=20)
+        self.assertTrue(authority.verify_and_consume(snapshot=snapshot, now=101)["verified"])
+        with self.assertRaisesRegex(PermissionError, "replay"):
+            authority.verify_and_consume(snapshot=snapshot, now=102)
+
+        fresh = authority.issue(now=110, ttl_seconds=20)
+        source.sequence = 2
+        with self.assertRaisesRegex(PermissionError, "stale"):
+            authority.verify_and_consume(snapshot=fresh, now=111)
+
+    def test_cross_database_snapshot_rejects_signature_and_expiry(self):
+        class StaticAuditSource:
+            def verify_audit_chain(self):
+                return {"events_verified": 1, "head_hash": "a" * 64}
+        verifier = UnifiedAuditTrustVerifier(audit_sources={"audit": StaticAuditSource()})
+        private = Ed25519PrivateKey.generate()
+        public = private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
+        )
+        authority = CrossDatabaseTrustSnapshot(
+            audit_verifier=verifier, signing_key=private, trusted_public_key=public,
+            replay_database=str(Path(self.temp.name) / "snapshot-expiry.sqlite3"),
+            key_id="snapshot-key", key_version=1,
+        )
+        snapshot = authority.issue(now=200, ttl_seconds=5)
+        with self.assertRaisesRegex(PermissionError, "expired or malformed"):
+            authority.verify_and_consume(snapshot=snapshot, now=205)
+        tampered = dict(snapshot)
+        tampered["expires_at"] = 260
+        with self.assertRaisesRegex(PermissionError, "signature failed"):
+            authority.verify_and_consume(snapshot=tampered, now=201)
 
 
 class ZeroTrustRecoveryApprovalGatewayTests(unittest.TestCase):
