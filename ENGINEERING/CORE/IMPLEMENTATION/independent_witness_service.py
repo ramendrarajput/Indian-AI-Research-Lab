@@ -2991,10 +2991,11 @@ class SingleUsePrivilegedExecutionAuthorization:
                     continue
                 try:
                     receipt_body = json.loads(receipt_json)
+                    receipt = {**receipt_body, "signature": receipt_signature}
                     if (receipt_body.get("grant_id") != grant_id
                             or receipt_body.get("outcome") != outcome
-                            or receipt_body.get("signature") is not None):
-                        failures.append({"grant_id": grant_id, "reason": "RECEIPT_CONTENT_MISMATCH"})
+                            or not self.verify_receipt(receipt)):
+                        failures.append({"grant_id": grant_id, "reason": "RECEIPT_SIGNATURE_OR_CONTENT_INVALID"})
                 except (TypeError, ValueError):
                     failures.append({"grant_id": grant_id, "reason": "RECEIPT_JSON_INVALID"})
             elif state == "QUARANTINED":
