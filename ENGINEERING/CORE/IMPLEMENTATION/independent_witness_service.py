@@ -2767,6 +2767,157 @@ class DualControlPolicyAdministrationGateway:
             action="ACTIVATE_EMERGENCY_STOP",payload=payload,approvals=approvals,now=now)
 
 
+class SingleUsePrivilegedExecutionAuthorization:
+    """Signed, exact-request-bound, one-use execution grant and completion receipt.
+
+    Keep the signing key and this authority inside the trusted recovery process.
+    Grant consumption is durable before executor invocation; crashes require
+    reconciliation and must not trigger automatic retries.
+    """
+    def __init__(self, *, signing_key: Ed25519PrivateKey, trusted_public_key: bytes,
+                 database: str | Path, key_id: str, key_version: int = 1):
+        if not isinstance(signing_key, Ed25519PrivateKey):
+            raise TypeError("Execution authorization signer must be Ed25519.")
+        if not isinstance(trusted_public_key, bytes) or len(trusted_public_key) != 32:
+            raise ValueError("Execution authorization trust root must be 32 bytes.")
+        raw = signing_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
+        )
+        if raw != trusted_public_key:
+            raise ValueError("Execution authorization signer does not match trust root.")
+        if not isinstance(key_id, str) or not key_id.strip() or len(key_id) > 128:
+            raise ValueError("Execution authorization key ID is invalid.")
+        if isinstance(key_version, bool) or not isinstance(key_version, int) or key_version < 1:
+            raise ValueError("Execution authorization key version is invalid.")
+        self._signer = signing_key
+        self._verifier = Ed25519PublicKey.from_public_bytes(trusted_public_key)
+        self._database, self._key_id, self._key_version = str(database), key_id, key_version
+        Path(self._database).parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self._database, timeout=10.0) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS consumed_execution_grants (
+                grant_id TEXT PRIMARY KEY, consumed_at INTEGER NOT NULL,
+                requester_id TEXT NOT NULL, payload_sha256 TEXT NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS execution_grant_receipts (
+                grant_id TEXT PRIMARY KEY, receipt_json TEXT NOT NULL,
+                receipt_signature TEXT NOT NULL)""")
+
+    def issue(self, *, operation: str, payload: dict, requester_id: str,
+              approver_ids: list[str], policy_version: int, trust_snapshot_id: str,
+              now: int, ttl_seconds: int = 30) -> dict:
+        if not isinstance(operation, str) or not operation.strip() or len(operation) > 128:
+            raise ValueError("Privileged operation name is invalid.")
+        if not isinstance(requester_id, str) or not requester_id.strip():
+            raise ValueError("Authenticated requester identity is required.")
+        if (not isinstance(approver_ids, list) or len(approver_ids) != 2
+                or any(not isinstance(x, str) or not x.strip() for x in approver_ids)
+                or len(set(approver_ids)) != 2 or requester_id in approver_ids):
+            raise PermissionError("Two distinct non-requester approvers are required.")
+        if isinstance(policy_version, bool) or not isinstance(policy_version, int) or policy_version < 1:
+            raise ValueError("Execution policy version is invalid.")
+        if not isinstance(trust_snapshot_id, str) or len(trust_snapshot_id) != 64:
+            raise ValueError("Verified trust snapshot ID is required.")
+        if (isinstance(now, bool) or not isinstance(now, int) or now < 0
+                or isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int)
+                or not 1 <= ttl_seconds <= 120):
+            raise ValueError("Execution grant validity window is invalid.")
+        body = {
+            "schema_version": 1, "grant_id": secrets.token_hex(32),
+            "operation": operation,
+            "payload_sha256": hashlib.sha256(_canonical(payload)).hexdigest(),
+            "requester_id": requester_id, "approver_ids": sorted(approver_ids),
+            "policy_version": policy_version, "trust_snapshot_id": trust_snapshot_id,
+            "issued_at": now, "expires_at": now + ttl_seconds,
+            "key_id": self._key_id, "key_version": self._key_version,
+        }
+        return {**body, "signature": base64.b64encode(
+            self._signer.sign(_canonical(body))
+        ).decode("ascii")}
+
+    def execute(self, *, grant: dict, operation: str, payload: dict,
+                authenticated_requester_id: str, now: int, executor) -> dict:
+        if not callable(executor):
+            raise TypeError("Privileged executor must be callable.")
+        if not isinstance(grant, dict):
+            raise PermissionError("Signed privileged execution grant is required.")
+        signature = grant.get("signature")
+        body = {key: value for key, value in grant.items() if key != "signature"}
+        digest = hashlib.sha256(_canonical(payload)).hexdigest()
+        if (body.get("schema_version") != 1 or body.get("key_id") != self._key_id
+                or body.get("key_version") != self._key_version
+                or not isinstance(body.get("grant_id"), str) or len(body["grant_id"]) != 64
+                or body.get("operation") != operation or body.get("payload_sha256") != digest
+                or body.get("requester_id") != authenticated_requester_id
+                or not isinstance(authenticated_requester_id, str)
+                or isinstance(now, bool) or not isinstance(now, int) or now < 0
+                or isinstance(body.get("issued_at"), bool) or not isinstance(body.get("issued_at"), int)
+                or isinstance(body.get("expires_at"), bool) or not isinstance(body.get("expires_at"), int)
+                or body["issued_at"] > now or body["expires_at"] <= now
+                or body["expires_at"] - body["issued_at"] > 120
+                or not isinstance(body.get("approver_ids"), list)
+                or len(body["approver_ids"]) != 2 or len(set(body["approver_ids"])) != 2
+                or authenticated_requester_id in body["approver_ids"]
+                or isinstance(body.get("policy_version"), bool)
+                or not isinstance(body.get("policy_version"), int) or body["policy_version"] < 1
+                or not isinstance(body.get("trust_snapshot_id"), str)
+                or len(body["trust_snapshot_id"]) != 64):
+            raise PermissionError("Privileged execution grant is expired, malformed, or mismatched.")
+        try:
+            self._verifier.verify(base64.b64decode(signature, validate=True), _canonical(body))
+        except (ValueError, TypeError, InvalidSignature) as error:
+            raise PermissionError("Privileged execution grant signature failed.") from error
+        try:
+            with sqlite3.connect(self._database, timeout=10.0) as db:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute(
+                    "INSERT INTO consumed_execution_grants VALUES(?,?,?,?)",
+                    (body["grant_id"], now, authenticated_requester_id, digest),
+                )
+        except sqlite3.IntegrityError as error:
+            raise PermissionError("Privileged execution grant replay detected.") from error
+        try:
+            result = executor(payload=payload)
+            if not isinstance(result, dict):
+                raise TypeError("Privileged executor must return an object.")
+            outcome = "SUCCEEDED"
+            result_digest = hashlib.sha256(_canonical(result)).hexdigest()
+        except Exception as error:
+            result, outcome = None, "FAILED"
+            result_digest = hashlib.sha256(_canonical(
+                {"error_type": type(error).__name__}
+            )).hexdigest()
+        receipt_body = {
+            "schema_version": 1, "grant_id": body["grant_id"],
+            "operation": operation, "payload_sha256": digest,
+            "requester_id": authenticated_requester_id,
+            "approver_ids": body["approver_ids"],
+            "policy_version": body["policy_version"],
+            "trust_snapshot_id": body["trust_snapshot_id"],
+            "outcome": outcome, "result_sha256": result_digest, "completed_at": now,
+            "key_id": self._key_id, "key_version": self._key_version,
+        }
+        receipt_signature = base64.b64encode(
+            self._signer.sign(_canonical(receipt_body))
+        ).decode("ascii")
+        with sqlite3.connect(self._database, timeout=10.0) as db:
+            db.execute("INSERT INTO execution_grant_receipts VALUES(?,?,?)", (
+                body["grant_id"], _canonical(receipt_body).decode("utf-8"), receipt_signature,
+            ))
+        receipt = {**receipt_body, "signature": receipt_signature}
+        return {"status": outcome, "result": result, "receipt": receipt}
+
+    def verify_receipt(self, receipt: dict) -> bool:
+        if not isinstance(receipt, dict) or not isinstance(receipt.get("signature"), str):
+            return False
+        body = {key: value for key, value in receipt.items() if key != "signature"}
+        try:
+            self._verifier.verify(
+                base64.b64decode(receipt["signature"], validate=True), _canonical(body)
+            )
+        except (ValueError, TypeError, InvalidSignature):
+            return False
+        return body.get("key_id") == self._key_id and body.get("key_version") == self._key_version
+
+
 @dataclass(frozen=True, slots=True)
 class RecoveryExecutionRequest:
     """Immutable typed input accepted by the protected recovery facade."""
