@@ -20,7 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa, padding
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives import serialization
 from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
-    IndependentWitnessService, SQLiteExternalCheckpointStore, SignedExternalCheckpointStore, UnifiedAuditTrustVerifier, CrossDatabaseTrustSnapshot, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,
+    IndependentWitnessService, SQLiteExternalCheckpointStore, SignedExternalCheckpointStore, UnifiedAuditTrustVerifier, CrossDatabaseTrustSnapshot, SingleUsePrivilegedExecutionAuthorization, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,
     ProtectedRecoveryIPCHandler, Ed25519DualControlApprovalVerifier, SQLiteOperatorKeyLifecycleRegistry, AuthenticatedEd25519DualControlApprovalVerifier, OIDCOperatorIdentityApprovalVerifier, SQLiteOIDCSubjectBindingRegistry, SQLiteRecoveryAuthorizationPolicyRegistry, ZeroTrustRecoveryApprovalGateway, DualControlPolicyAdministrationGateway, _canonical,
 )
 
@@ -2624,6 +2624,95 @@ class DualControlApprovalVerifierTests(unittest.TestCase):
             self.verifier.verify(
                 approval, authorization_id=self.authorization_id,
                 receipt_sha256=self.receipt_sha256, now=150,
+            )
+
+
+class SingleUsePrivilegedExecutionAuthorizationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.private = Ed25519PrivateKey.generate()
+        self.public = self.private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
+        )
+        self.authority = SingleUsePrivilegedExecutionAuthorization(
+            signing_key=self.private, trusted_public_key=self.public,
+            database=Path(self.temp.name) / "execution-grants.sqlite3",
+            key_id="execution-grant-test", key_version=1,
+        )
+        self.payload = {"restore_bundle_sha256": "a" * 64, "target": "recovery-test"}
+        self.grant = self.authority.issue(
+            operation="RESTORE_BUNDLE", payload=self.payload,
+            requester_id="requester-a", approver_ids=["admin-a", "admin-b"],
+            policy_version=4, trust_snapshot_id="b" * 64, now=100, ttl_seconds=20,
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_exact_request_executes_once_and_returns_signed_receipt(self):
+        calls = []
+        result = self.authority.execute(
+            grant=self.grant, operation="RESTORE_BUNDLE", payload=self.payload,
+            authenticated_requester_id="requester-a", now=101,
+            executor=lambda payload: calls.append(payload) or {"restored": True},
+        )
+        self.assertEqual(result["status"], "SUCCEEDED")
+        self.assertEqual(calls, [self.payload])
+        self.assertTrue(self.authority.verify_receipt(result["receipt"]))
+        with self.assertRaisesRegex(PermissionError, "replay"):
+            self.authority.execute(
+                grant=self.grant, operation="RESTORE_BUNDLE", payload=self.payload,
+                authenticated_requester_id="requester-a", now=102,
+                executor=lambda payload: calls.append(payload) or {"restored": True},
+            )
+        self.assertEqual(len(calls), 1)
+
+    def test_payload_operation_and_requester_substitution_are_rejected(self):
+        altered = dict(self.payload, target="attacker-target")
+        for kwargs in (
+            {"operation": "DELETE_BACKUP", "payload": self.payload,
+             "authenticated_requester_id": "requester-a"},
+            {"operation": "RESTORE_BUNDLE", "payload": altered,
+             "authenticated_requester_id": "requester-a"},
+            {"operation": "RESTORE_BUNDLE", "payload": self.payload,
+             "authenticated_requester_id": "requester-b"},
+        ):
+            with self.assertRaises(PermissionError):
+                self.authority.execute(
+                    grant=self.grant, now=101, executor=lambda payload: {"ok": True},
+                    **kwargs,
+                )
+
+    def test_expired_or_tampered_grant_never_calls_executor(self):
+        calls = []
+        with self.assertRaisesRegex(PermissionError, "expired"):
+            self.authority.execute(
+                grant=self.grant, operation="RESTORE_BUNDLE", payload=self.payload,
+                authenticated_requester_id="requester-a", now=120,
+                executor=lambda payload: calls.append(payload),
+            )
+        tampered = dict(self.grant, policy_version=5)
+        with self.assertRaisesRegex(PermissionError, "signature"):
+            self.authority.execute(
+                grant=tampered, operation="RESTORE_BUNDLE", payload=self.payload,
+                authenticated_requester_id="requester-a", now=101,
+                executor=lambda payload: calls.append(payload),
+            )
+        self.assertEqual(calls, [])
+
+    def test_executor_failure_still_consumes_grant_and_emits_signed_receipt(self):
+        result = self.authority.execute(
+            grant=self.grant, operation="RESTORE_BUNDLE", payload=self.payload,
+            authenticated_requester_id="requester-a", now=101,
+            executor=lambda payload: (_ for _ in ()).throw(RuntimeError("simulated")),
+        )
+        self.assertEqual(result["status"], "FAILED")
+        self.assertTrue(self.authority.verify_receipt(result["receipt"]))
+        with self.assertRaisesRegex(PermissionError, "replay"):
+            self.authority.execute(
+                grant=self.grant, operation="RESTORE_BUNDLE", payload=self.payload,
+                authenticated_requester_id="requester-a", now=102,
+                executor=lambda payload: {"ok": True},
             )
 
 
