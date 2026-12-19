@@ -1833,3 +1833,17 @@ set. Rotation requires the new public key to be provisioned through an
 independent trust channel; this API does not itself establish that trust.
 Regression tests cover old-checkpoint verification after rotation, signing
 with the new version, and rejection of a checkpoint signed by a revoked key.
+
+
+### PostgreSQL persistence for signed external checkpoints
+
+The existing `PostgreSQLExternalCheckpointStore` persists the complete canonical
+checkpoint envelope, including `key_id`, `key_version`, and Ed25519
+`signature`, rather than stripping signer metadata. It uses a monotonic
+atomic UPSERT and rejects rollback, same-sequence equivocation, and sequence
+advancement without a changed audit head. The signed wrapper verifies the
+retrieved envelope before the operator key registry accepts its checkpoint.
+Tests cover signed envelope round-trip and signature-tampering rejection
+through the PostgreSQL adapter using a deterministic DB-API test double;
+live concurrent PostgreSQL integration remains conditional on
+`BRAHMA_TEST_POSTGRES_DSN` and a disposable test database.
