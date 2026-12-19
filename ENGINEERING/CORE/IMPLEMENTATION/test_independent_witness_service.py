@@ -3546,3 +3546,99 @@ class DualControlPolicyAdministrationGatewayTests(unittest.TestCase):
             self.assertEqual(db.execute(
                 "SELECT COUNT(*) FROM consumed_policy_admin_approvals"
             ).fetchone()[0], 2)
+
+
+class ExecutionAuthorizedRecoveryIPCHandlerTests(unittest.TestCase):
+    def setUp(self):
+        self.payload = {
+            "authorization_id": "auth-42",
+            "bundle": {"checkpoint": {"sequence": 9}},
+            "idempotency_key": "idem-42",
+            "now": 500,
+            "attestation": {"bundle_sha256": "b" * 64},
+            "execution_grant": {"grant_id": "signed-grant"},
+        }
+
+    def test_grant_is_verified_before_facade_executor_runs(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
+            ExecutionAuthorizedRecoveryIPCHandler,
+        )
+        calls = []
+        class Auth:
+            def verify_and_consume(inner, envelope, *, now):
+                return {"principal": "operator-7", "payload": self.payload}
+        class Facade:
+            def execute(inner, request):
+                calls.append(request)
+                return {"state": "RESTORED"}
+            def reconcile_on_startup(inner, *, now):
+                return {"quarantined": 0}
+        class Authority:
+            def execute(inner, **kwargs):
+                self.assertEqual(kwargs["operation"], "PROTECTED_RECOVERY_RESTORE")
+                self.assertEqual(kwargs["authenticated_requester_id"], "operator-7")
+                self.assertEqual(kwargs["grant"], {"grant_id": "signed-grant"})
+                self.assertEqual(kwargs["payload"]["authorization_id"], "auth-42")
+                result = kwargs["executor"](payload=kwargs["payload"])
+                return {"status": "SUCCEEDED", "result": result,
+                        "receipt": {"grant_id": "signed-grant", "signature": "sig"}}
+        handler = ExecutionAuthorizedRecoveryIPCHandler(
+            authenticator=Auth(), facade=Facade(), execution_authority=Authority())
+        result = handler.handle({"signed": "ipc"}, now=500)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(result["status"], "accepted")
+        self.assertEqual(result["principal"], "operator-7")
+        self.assertEqual(result["result"], {"state": "RESTORED"})
+        self.assertEqual(result["receipt"]["grant_id"], "signed-grant")
+
+    def test_missing_grant_schema_rejected_before_authority_or_facade(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
+            ExecutionAuthorizedRecoveryIPCHandler,
+        )
+        payload = dict(self.payload)
+        payload.pop("execution_grant")
+        class Auth:
+            def verify_and_consume(inner, envelope, *, now):
+                return {"principal": "operator-7", "payload": payload}
+        class Never:
+            def execute(inner, **kwargs):
+                self.fail("execution authority must not be called")
+        handler = ExecutionAuthorizedRecoveryIPCHandler(
+            authenticator=Auth(), facade=Never(), execution_authority=Never())
+        with self.assertRaisesRegex(PermissionError, "payload schema"):
+            handler.handle({}, now=500)
+
+    def test_authenticated_principal_mismatch_rejected_by_execution_authority(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
+            ExecutionAuthorizedRecoveryIPCHandler,
+        )
+        class Auth:
+            def verify_and_consume(inner, envelope, *, now):
+                return {"principal": "operator-attacker", "payload": self.payload}
+        class Facade:
+            def execute(inner, request):
+                self.fail("facade must not run when grant identity check fails")
+        class Authority:
+            def execute(inner, **kwargs):
+                self.assertEqual(kwargs["authenticated_requester_id"], "operator-attacker")
+                raise PermissionError("grant requester mismatch")
+        handler = ExecutionAuthorizedRecoveryIPCHandler(
+            authenticator=Auth(), facade=Facade(), execution_authority=Authority())
+        with self.assertRaisesRegex(PermissionError, "requester mismatch"):
+            handler.handle({}, now=500)
+
+    def test_request_clock_mismatch_rejected_before_authority(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
+            ExecutionAuthorizedRecoveryIPCHandler,
+        )
+        payload = dict(self.payload, now=499)
+        class Auth:
+            def verify_and_consume(inner, envelope, *, now):
+                return {"principal": "operator-7", "payload": payload}
+        class Never:
+            def execute(inner, **kwargs):
+                self.fail("execution authority must not be called")
+        handler = ExecutionAuthorizedRecoveryIPCHandler(
+            authenticator=Auth(), facade=Never(), execution_authority=Never())
+        with self.assertRaisesRegex(PermissionError, "clock"):
+            handler.handle({}, now=500)
