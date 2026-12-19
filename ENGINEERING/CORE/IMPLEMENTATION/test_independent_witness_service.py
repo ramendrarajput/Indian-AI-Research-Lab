@@ -2108,7 +2108,7 @@ class RecoveryAuthorizationPolicyRegistryTests(unittest.TestCase):
             snapshot=snapshot, now=101, expected_context=context
         )["verified"])
         with self.assertRaisesRegex(PermissionError, "replay"):
-            authority.verify_and_consume(snapshot=snapshot, now=102)
+            authority.verify_and_consume(snapshot=snapshot, now=102, expected_context=context)
 
         fresh = authority.issue(now=110, ttl_seconds=20, context=context)
         wrong_context = dict(context, authorization_id="auth-002")
@@ -2118,7 +2118,7 @@ class RecoveryAuthorizationPolicyRegistryTests(unittest.TestCase):
             )
         source.sequence = 2
         with self.assertRaisesRegex(PermissionError, "stale"):
-            authority.verify_and_consume(snapshot=fresh, now=111)
+            authority.verify_and_consume(snapshot=fresh, now=111, expected_context=context)
 
     def test_cross_database_snapshot_rejects_signature_and_expiry(self):
         class StaticAuditSource:
