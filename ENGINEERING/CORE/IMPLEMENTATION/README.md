@@ -1952,3 +1952,26 @@ implemented; this gateway does not infer their trustworthiness. Trust snapshot
 consumption is intentionally one-time, so a failed later issuance step requires
 a fresh snapshot. The lower-level `issue()` method remains a signing primitive
 and must not be exposed directly to untrusted callers.
+
+
+### Crash-safe privileged execution grant journal
+
+The single-use execution authority now persists an explicit journal alongside
+its consumed-grant ledger and signed completion receipts. A grant is recorded
+as `EXECUTION_STARTED` in the same SQLite transaction that consumes it,
+before the privileged executor is invoked. After the executor returns, the
+signed receipt and `RECEIPT_CREATED` state transition are committed together
+in one transaction.
+
+At startup, `reconcile_incomplete(now=...)` moves any remaining
+`EXECUTION_STARTED` records to `QUARANTINED` with the reason
+`PROCESS_CRASH_OR_INCOMPLETE_RECEIPT`. It never retries the executor.
+`get_execution_state(grant_id)` exposes the durable state for controlled
+operator review. A quarantined grant remains consumed, so replay is rejected.
+
+This journal makes the uncertainty window visible and fail-closed; it cannot
+prove whether an external side effect occurred before a process crash. Operator
+reconciliation must inspect the restore target and supporting evidence before
+any separately authorized corrective action. Receipt persistence is atomic
+with the journal transition, but external executor side effects are not part
+of the SQLite transaction.
