@@ -1523,7 +1523,7 @@ class PostgreSQLExternalCheckpointStoreTests(unittest.TestCase):
             "key_version": 3, "signature": "signed-envelope",
         }
         encoded = json.dumps(raw_checkpoint, sort_keys=True, separators=(",", ":"))
-        store, connection = self._store([None, (12, "c" * 64, encoded)])
+        store, connection = self._store([None, (12, "c" * 64, encoded), (encoded,)])
         self.assertTrue(store.put_if_newer(raw_checkpoint))
         self.assertEqual(store.get_latest(), raw_checkpoint)
         self.assertEqual(connection.commits, 2)
