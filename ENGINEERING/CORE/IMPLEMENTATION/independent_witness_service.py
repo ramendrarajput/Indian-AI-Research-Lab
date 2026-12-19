@@ -1551,6 +1551,14 @@ class SQLiteOperatorKeyLifecycleRegistry:
             return self._verify_lifecycle_audit_db(db)
 
 
+    def verify_trust_state(self) -> dict:
+        """Verify local lifecycle history and its configured independent anchor."""
+        with sqlite3.connect(self.database, timeout=10.0) as db:
+            local = self._verify_lifecycle_audit_db(db)
+            self._verify_external_lifecycle_checkpoint(local)
+        return local
+
+
 class Ed25519DualControlApprovalVerifier:
     """Verify signed, receipt-bound recovery approvals from a distinct operator.
 
@@ -2270,6 +2278,55 @@ class SQLiteRecoveryAuthorizationPolicyRegistry:
                 "max_risk":policy[0],"expires_at":policy[1]}
 
 
+class UnifiedAuditTrustVerifier:
+    """Fail-closed verification across named security audit registries.
+
+    Each source must expose verify_trust_state(), verify_lifecycle_audit(),
+    or verify_audit_chain(). A source may return True or a non-empty evidence
+    dictionary; False, None, malformed results, or exceptions reject access.
+    """
+    def __init__(self, *, audit_sources: dict[str, object]):
+        if not isinstance(audit_sources, dict) or not audit_sources:
+            raise ValueError("At least one named audit source is required.")
+        self._sources = {}
+        for name, source in audit_sources.items():
+            if not isinstance(name, str) or not name.strip() or source is None:
+                raise ValueError("Audit source name and object are required.")
+            method = next((getattr(source, method_name, None) for method_name in (
+                "verify_trust_state", "verify_lifecycle_audit", "verify_audit_chain"
+            ) if callable(getattr(source, method_name, None))), None)
+            if method is None:
+                raise TypeError(f"Audit source {name!r} has no supported verification method.")
+            self._sources[name] = (source, method)
+
+    def verify(self) -> dict:
+        evidence = {}
+        for name, (_, verifier) in self._sources.items():
+            try:
+                result = verifier()
+            except Exception as error:
+                raise PermissionError(
+                    f"Unified audit trust verification failed for {name}."
+                ) from error
+            if result is False or result is None:
+                raise PermissionError(
+                    f"Unified audit trust verification failed for {name}."
+                )
+            if isinstance(result, dict):
+                if not result:
+                    raise PermissionError(
+                        f"Unified audit trust evidence is empty for {name}."
+                    )
+                evidence[name] = result
+            elif result is True:
+                evidence[name] = {"verified": True}
+            else:
+                raise PermissionError(
+                    f"Unified audit trust evidence is malformed for {name}."
+                )
+        return {"verified_sources": sorted(evidence), "evidence": evidence}
+
+
 class ZeroTrustRecoveryApprovalGateway:
     """Policy-enforcing entry point for identity-bound recovery reconciliation.
 
@@ -2280,7 +2337,8 @@ class ZeroTrustRecoveryApprovalGateway:
     def __init__(self, *, recovery_service, receipt_verifier,
                  approval_verifier: OIDCOperatorIdentityApprovalVerifier,
                  policy_registry: SQLiteRecoveryAuthorizationPolicyRegistry | None = None,
-                 risk_classifier=None):
+                 risk_classifier=None,
+                 audit_trust_verifier: UnifiedAuditTrustVerifier | None = None):
         if not callable(receipt_verifier):
             raise TypeError("Independent receipt verifier is required.")
         if not isinstance(approval_verifier, OIDCOperatorIdentityApprovalVerifier):
@@ -2294,8 +2352,13 @@ class ZeroTrustRecoveryApprovalGateway:
         if risk_classifier is not None and not callable(risk_classifier):
             raise TypeError("Risk classifier must be callable.")
         self._approval_verifier = approval_verifier
+        if audit_trust_verifier is not None and not isinstance(
+            audit_trust_verifier, UnifiedAuditTrustVerifier
+        ):
+            raise TypeError("Unified audit trust verifier has an invalid type.")
         self._policy_registry = policy_registry
         self._risk_classifier = risk_classifier
+        self._audit_trust_verifier = audit_trust_verifier
 
     def reconcile(self, *, authenticated_requester_id: str,
                   authorization_id: str, receipt: dict,
@@ -2304,6 +2367,8 @@ class ZeroTrustRecoveryApprovalGateway:
         if (not isinstance(authenticated_requester_id, str)
                 or not authenticated_requester_id.strip()):
             raise PermissionError("Authenticated requester identity is required.")
+        if self._audit_trust_verifier is not None:
+            self._audit_trust_verifier.verify()
         if not isinstance(approval_envelope, dict):
             raise PermissionError("Identity-bound approval envelope is required.")
         approval = approval_envelope.get("approval")
