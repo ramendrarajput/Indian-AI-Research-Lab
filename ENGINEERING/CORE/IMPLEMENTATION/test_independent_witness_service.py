@@ -1516,6 +1516,34 @@ class PostgreSQLExternalCheckpointStoreTests(unittest.TestCase):
                 cleanup.close()
 
 
+    def test_postgres_signed_store_round_trips_signed_checkpoint(self):
+        raw_checkpoint = {
+            "schema_version": 1, "event_count": 12,
+            "head_hash": "c" * 64, "key_id": "pg-anchor",
+            "key_version": 3, "signature": "signed-envelope",
+        }
+        encoded = json.dumps(raw_checkpoint, sort_keys=True, separators=(",", ":"))
+        store, connection = self._store([None, (12, "c" * 64, encoded)])
+        self.assertTrue(store.put_if_newer(raw_checkpoint))
+        self.assertEqual(store.get_latest(), raw_checkpoint)
+        self.assertEqual(connection.commits, 2)
+        self.assertEqual(connection.rollbacks, 0)
+        self.assertTrue(connection.closed)
+
+    def test_postgres_signed_store_preserves_signature_in_canonical_payload(self):
+        checkpoint = {
+            "schema_version": 1, "event_count": 13,
+            "head_hash": "d" * 64, "key_id": "pg-anchor",
+            "key_version": 4, "signature": "base64-signature",
+        }
+        encoded = json.dumps(checkpoint, sort_keys=True, separators=(",", ":"))
+        store, connection = self._store([(13,)])
+        self.assertTrue(store.put_if_newer(checkpoint))
+        self.assertEqual(connection._cursor.statements[0][1], (
+            13, "d" * 64, encoded,
+        ))
+
+
 class OIDCSubjectBindingRegistryTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
