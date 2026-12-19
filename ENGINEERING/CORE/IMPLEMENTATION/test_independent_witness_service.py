@@ -20,7 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa, padding
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives import serialization
 from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
-    IndependentWitnessService, SQLiteExternalCheckpointStore, SignedExternalCheckpointStore, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,
+    IndependentWitnessService, SQLiteExternalCheckpointStore, SignedExternalCheckpointStore, UnifiedAuditTrustVerifier, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,
     ProtectedRecoveryIPCHandler, Ed25519DualControlApprovalVerifier, SQLiteOperatorKeyLifecycleRegistry, AuthenticatedEd25519DualControlApprovalVerifier, OIDCOperatorIdentityApprovalVerifier, SQLiteOIDCSubjectBindingRegistry, SQLiteRecoveryAuthorizationPolicyRegistry, ZeroTrustRecoveryApprovalGateway, DualControlPolicyAdministrationGateway, _canonical,
 )
 
@@ -2027,6 +2027,55 @@ class RecoveryAuthorizationPolicyRegistryTests(unittest.TestCase):
             self.registry.activate_policy(
                 max_risk="LOW", expires_at=600, now=130, reason="must fail closed",
             )
+
+
+    def test_unified_audit_trust_verifier_accepts_all_intact_sources(self):
+        policy = SQLiteRecoveryAuthorizationPolicyRegistry(
+            database=str(Path(self.temp.name) / "unified-policy.sqlite3")
+        )
+        policy.activate_policy(
+            max_risk="HIGH", expires_at=900, now=100, reason="unified trust test",
+        )
+        bindings = SQLiteOIDCSubjectBindingRegistry(
+            database=str(Path(self.temp.name) / "unified-bindings.sqlite3")
+        )
+        bindings.bind_subject(
+            issuer="https://issuer.example/", subject="subject-a",
+            operator_id="operator-a", now=101,
+        )
+        verifier = UnifiedAuditTrustVerifier(audit_sources={
+            "recovery_policy": policy,
+            "oidc_subject_bindings": bindings,
+        })
+        result = verifier.verify()
+        self.assertEqual(
+            result["verified_sources"], ["oidc_subject_bindings", "recovery_policy"]
+        )
+
+    def test_unified_audit_trust_verifier_fails_closed_on_one_tampered_source(self):
+        policy = SQLiteRecoveryAuthorizationPolicyRegistry(
+            database=str(Path(self.temp.name) / "unified-policy-tamper.sqlite3")
+        )
+        policy.activate_policy(
+            max_risk="HIGH", expires_at=900, now=100, reason="tamper test",
+        )
+        bindings = SQLiteOIDCSubjectBindingRegistry(
+            database=str(Path(self.temp.name) / "unified-bindings-tamper.sqlite3")
+        )
+        bindings.bind_subject(
+            issuer="https://issuer.example/", subject="subject-b",
+            operator_id="operator-b", now=101,
+        )
+        verifier = UnifiedAuditTrustVerifier(audit_sources={
+            "recovery_policy": policy,
+            "oidc_subject_bindings": bindings,
+        })
+        with sqlite3.connect(bindings.database) as db:
+            db.execute(
+                "UPDATE oidc_subject_binding_audit SET event_json='{}' WHERE event_id=1"
+            )
+        with self.assertRaisesRegex(PermissionError, "oidc_subject_bindings"):
+            verifier.verify()
 
 
 class ZeroTrustRecoveryApprovalGatewayTests(unittest.TestCase):
