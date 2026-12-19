@@ -1544,6 +1544,66 @@ class PostgreSQLExternalCheckpointStoreTests(unittest.TestCase):
         ))
 
 
+    def test_postgres_store_round_trips_signed_checkpoint_envelope(self):
+        signing_key = Ed25519PrivateKey.generate()
+        public_key = signing_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
+        )
+        class RoundTripCursor:
+            def __init__(self):
+                self.row = None
+                self.current = None
+            def execute(self, query, params=None):
+                if query.startswith("INSERT INTO"):
+                    count, head, encoded = params
+                    if self.row is None or count > self.row[0]:
+                        self.row = (count, head, encoded)
+                        self.current = (count,)
+                    else:
+                        self.current = None
+                elif query.startswith("SELECT event_count"):
+                    self.current = self.row
+                elif query.startswith("SELECT checkpoint_json"):
+                    self.current = None if self.row is None else (self.row[2],)
+                else:
+                    raise AssertionError("Unexpected SQL in fake PostgreSQL cursor.")
+            def fetchone(self):
+                return self.current
+        class RoundTripConnection:
+            def __init__(self):
+                self.cur = RoundTripCursor()
+            def cursor(self):
+                return self.cur
+            def commit(self):
+                pass
+            def rollback(self):
+                pass
+            def close(self):
+                pass
+        connection = RoundTripConnection()
+        postgres = PostgreSQLExternalCheckpointStore(connection_factory=lambda: connection)
+        signed = SignedExternalCheckpointStore(
+            store=postgres, signing_key=signing_key, trusted_public_key=public_key,
+            key_id="pg-checkpoint", key_version=1,
+        )
+        self.assertTrue(signed.put_if_newer({
+            "event_count": 4, "head_hash": "4" * 64,
+        }))
+        self.assertEqual(signed.get_latest(), {
+            "schema_version": 1, "event_count": 4, "head_hash": "4" * 64,
+        })
+        connection.cur.row = (
+            4, "4" * 64,
+            json.dumps({
+                "schema_version": 1, "event_count": 4, "head_hash": "f" * 64,
+                "key_id": "pg-checkpoint", "key_version": 1,
+                "signature": "invalid",
+            }, sort_keys=True, separators=(",", ":")),
+        )
+        with self.assertRaisesRegex(PermissionError, "signature verification failed"):
+            signed.get_latest()
+
+
 class OIDCSubjectBindingRegistryTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
