@@ -3496,3 +3496,71 @@ class UnixRecoveryIPCServer:
         self._server.server_close()
         if os.path.lexists(self.socket_path) and stat.S_ISSOCK(os.lstat(self.socket_path).st_mode):
             os.unlink(self.socket_path)
+
+
+class ExecutionAuthorizedRecoveryIPCHandler:
+    """Require a signed, single-use execution grant at the recovery IPC boundary.
+
+    The IPC principal is the authenticated requester identity. The grant is
+    checked against the exact typed recovery payload before the facade can run.
+    """
+    _PAYLOAD_FIELDS = {
+        "authorization_id", "bundle", "idempotency_key", "now",
+        "attestation", "execution_grant",
+    }
+    OPERATION = "PROTECTED_RECOVERY_RESTORE"
+
+    def __init__(self, *, authenticator: RecoveryIPCAuthenticator,
+                 facade: ProtectedRecoveryFacade,
+                 execution_authority: SingleUsePrivilegedExecutionAuthorization):
+        if not callable(getattr(authenticator, "verify_and_consume", None)):
+            raise TypeError("authenticator must support verify_and_consume().")
+        if not callable(getattr(facade, "execute", None)):
+            raise TypeError("facade must support execute().")
+        if not callable(getattr(execution_authority, "execute", None)):
+            raise TypeError("execution_authority must support execute().")
+        self._authenticator = authenticator
+        self._facade = facade
+        self._execution_authority = execution_authority
+
+    def reconcile_on_startup(self, *, now: int) -> dict:
+        reconcile = getattr(self._facade, "reconcile_on_startup", None)
+        if not callable(reconcile):
+            raise RuntimeError("Protected recovery facade lacks startup reconciliation.")
+        return reconcile(now=now)
+
+    def handle(self, envelope: dict, *, now: int) -> dict:
+        authenticated = self._authenticator.verify_and_consume(envelope, now=now)
+        if not isinstance(authenticated, dict) or not isinstance(authenticated.get("principal"), str):
+            raise PermissionError("Authenticated IPC principal is missing.")
+        payload = authenticated.get("payload")
+        if not isinstance(payload, dict) or set(payload) != self._PAYLOAD_FIELDS:
+            raise PermissionError("Execution-authorized recovery IPC payload schema is invalid.")
+        grant = payload["execution_grant"]
+        request_payload = {key: payload[key] for key in self._PAYLOAD_FIELDS
+                           if key != "execution_grant"}
+        if request_payload["now"] != now:
+            raise PermissionError("Recovery request clock does not match authenticated IPC time.")
+        request = RecoveryExecutionRequest(
+            authorization_id=request_payload["authorization_id"],
+            bundle=request_payload["bundle"],
+            idempotency_key=request_payload["idempotency_key"],
+            now=request_payload["now"],
+            attestation=request_payload["attestation"],
+        )
+        outcome = self._execution_authority.execute(
+            grant=grant,
+            operation=self.OPERATION,
+            payload=request_payload,
+            authenticated_requester_id=authenticated["principal"],
+            now=now,
+            executor=lambda payload: self._facade.execute(request),
+        )
+        if not isinstance(outcome, dict) or not isinstance(outcome.get("receipt"), dict):
+            raise RuntimeError("Execution authority returned an invalid completion receipt.")
+        return {
+            "status": "accepted" if outcome.get("status") == "SUCCEEDED" else "failed",
+            "principal": authenticated["principal"],
+            "result": outcome.get("result"),
+            "receipt": outcome["receipt"],
+        }
