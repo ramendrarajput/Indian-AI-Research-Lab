@@ -1932,3 +1932,23 @@ identities. The authority's grant issuer must independently validate dual
 control and trust evidence before issuing grants. This integration does not
 claim that a receipt independently proves the external restore target's
 resulting state.
+
+
+### Verified privileged execution grant issuance
+
+`VerifiedPrivilegedExecutionGrantGateway` is the higher-level issuance path
+for privileged recovery grants. It requires an independently verified recovery
+receipt, exactly two distinct signed approvals bound to the same recovery
+authorization and receipt digest, a trusted risk classification accepted by
+the active policy registry, and a signed cross-database trust snapshot whose
+context binds the operation, requester, exact payload digest, receipt digest,
+approval-envelope digest, approver identities, and policy version. Only after
+all checks succeed does it call the lower-level Ed25519 grant signer.
+
+The approval verifier must be configured with trusted operator keys or the
+durable operator key lifecycle registry. The receipt verifier and risk
+classifier are deployment trust dependencies and must be independently
+implemented; this gateway does not infer their trustworthiness. Trust snapshot
+consumption is intentionally one-time, so a failed later issuance step requires
+a fresh snapshot. The lower-level `issue()` method remains a signing primitive
+and must not be exposed directly to untrusted callers.
