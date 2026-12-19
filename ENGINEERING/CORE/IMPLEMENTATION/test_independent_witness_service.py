@@ -1545,6 +1545,7 @@ class PostgreSQLExternalCheckpointStoreTests(unittest.TestCase):
 
 
     def test_postgres_store_round_trips_signed_checkpoint_envelope(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import PostgreSQLExternalCheckpointStore
         signing_key = Ed25519PrivateKey.generate()
         public_key = signing_key.public_key().public_bytes(
             encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
