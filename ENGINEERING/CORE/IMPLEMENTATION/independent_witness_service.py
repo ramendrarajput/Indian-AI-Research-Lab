@@ -2955,12 +2955,13 @@ class VerifiedPrivilegedExecutionGrantGateway:
                 or not authenticated_requester_id.strip()
                 or isinstance(now, bool) or not isinstance(now, int) or now < 0):
             raise PermissionError("Privileged execution grant request is malformed.")
-        if not isinstance(receipt, dict) or not self._receipt_verifier(receipt):
+        if not isinstance(receipt, dict) or self._receipt_verifier(receipt) is not True:
             raise PermissionError("Independent recovery receipt verification failed.")
         if not isinstance(approvals, list) or len(approvals) != 2:
             raise PermissionError("Exactly two signed recovery approvals are required.")
         receipt_digest = hashlib.sha256(_canonical(receipt)).hexdigest()
         approver_ids = []
+        approval_authorization_ids = set()
         for approval in approvals:
             if not isinstance(approval, dict):
                 raise PermissionError("Signed recovery approval envelope is invalid.")
@@ -2969,17 +2970,23 @@ class VerifiedPrivilegedExecutionGrantGateway:
                     or signed_approval.get("requester_id") != authenticated_requester_id
                     or signed_approval.get("approver_id") == authenticated_requester_id):
                 raise PermissionError("Approval requester or approver identity mismatch.")
+            approval_authorization_id = signed_approval.get("authorization_id")
+            if not isinstance(approval_authorization_id, str) or not approval_authorization_id.strip():
+                raise PermissionError("Recovery authorization identity is missing from approval.")
+            approval_authorization_ids.add(approval_authorization_id)
             approver_id = signed_approval.get("approver_id")
             if not isinstance(approver_id, str) or not approver_id.strip():
                 raise PermissionError("Trusted recovery approver identity is missing.")
-            if not self._approval_verifier.verify(
-                approval, authorization_id=signed_approval.get("authorization_id"),
+            if self._approval_verifier.verify(
+                approval, authorization_id=approval_authorization_id,
                 receipt_sha256=receipt_digest, now=now,
-            ):
+            ) is not True:
                 raise PermissionError("Recovery approval signature verification failed.")
             approver_ids.append(approver_id)
         if len(set(approver_ids)) != 2:
             raise PermissionError("Two distinct recovery approvers are required.")
+        if len(approval_authorization_ids) != 1:
+            raise PermissionError("Dual-control approvals must bind the same recovery authorization.")
         risk_level = self._risk_classifier(
             operation=operation, payload=payload, receipt=receipt,
             approvals=approvals,
