@@ -2800,6 +2800,11 @@ class SingleUsePrivilegedExecutionAuthorization:
             db.execute("""CREATE TABLE IF NOT EXISTS execution_grant_receipts (
                 grant_id TEXT PRIMARY KEY, receipt_json TEXT NOT NULL,
                 receipt_signature TEXT NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS execution_grant_journal (
+                grant_id TEXT PRIMARY KEY, state TEXT NOT NULL,
+                started_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+                requester_id TEXT NOT NULL, payload_sha256 TEXT NOT NULL,
+                outcome TEXT, quarantine_reason TEXT)""")
 
     def issue(self, *, operation: str, payload: dict, requester_id: str,
               approver_ids: list[str], policy_version: int, trust_snapshot_id: str,
@@ -2872,6 +2877,14 @@ class SingleUsePrivilegedExecutionAuthorization:
                     "INSERT INTO consumed_execution_grants VALUES(?,?,?,?)",
                     (body["grant_id"], now, authenticated_requester_id, digest),
                 )
+                db.execute(
+                    """INSERT INTO execution_grant_journal
+                       (grant_id,state,started_at,updated_at,requester_id,payload_sha256,
+                        outcome,quarantine_reason)
+                       VALUES(?,?,?,?,?,?,NULL,NULL)""",
+                    (body["grant_id"], "EXECUTION_STARTED", now, now,
+                     authenticated_requester_id, digest),
+                )
         except sqlite3.IntegrityError as error:
             raise PermissionError("Privileged execution grant replay detected.") from error
         try:
@@ -2899,11 +2912,62 @@ class SingleUsePrivilegedExecutionAuthorization:
             self._signer.sign(_canonical(receipt_body))
         ).decode("ascii")
         with sqlite3.connect(self._database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute("INSERT INTO execution_grant_receipts VALUES(?,?,?)", (
                 body["grant_id"], _canonical(receipt_body).decode("utf-8"), receipt_signature,
             ))
+            db.execute(
+                """UPDATE execution_grant_journal
+                   SET state='RECEIPT_CREATED',updated_at=?,outcome=?
+                   WHERE grant_id=? AND state='EXECUTION_STARTED'""",
+                (now, outcome, body["grant_id"]),
+            )
+            if db.execute("SELECT changes()").fetchone()[0] != 1:
+                raise RuntimeError("Execution grant journal state transition failed.")
         receipt = {**receipt_body, "signature": receipt_signature}
         return {"status": outcome, "result": result, "receipt": receipt}
+
+    def reconcile_incomplete(self, *, now: int) -> dict:
+        """Quarantine started executions lacking a durable completion receipt.
+
+        This is deliberately not a retry mechanism: after a crash the external
+        executor's side effects may be uncertain and must be reconciled manually.
+        """
+        if isinstance(now, bool) or not isinstance(now, int) or now < 0:
+            raise ValueError("Execution reconciliation time is invalid.")
+        with sqlite3.connect(self._database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            rows = db.execute(
+                """SELECT grant_id FROM execution_grant_journal
+                   WHERE state='EXECUTION_STARTED' ORDER BY started_at,grant_id"""
+            ).fetchall()
+            for (grant_id,) in rows:
+                db.execute(
+                    """UPDATE execution_grant_journal
+                       SET state='QUARANTINED',updated_at=?,
+                           quarantine_reason='PROCESS_CRASH_OR_INCOMPLETE_RECEIPT'
+                       WHERE grant_id=? AND state='EXECUTION_STARTED'""",
+                    (now, grant_id),
+                )
+        return {"quarantined_count": len(rows),
+                "quarantined_grant_ids": [row[0] for row in rows],
+                "automatic_retry": False}
+
+    def get_execution_state(self, grant_id: str) -> dict | None:
+        if not isinstance(grant_id, str) or len(grant_id) != 64:
+            raise ValueError("Execution grant ID is invalid.")
+        with sqlite3.connect(self._database, timeout=10.0) as db:
+            row = db.execute(
+                """SELECT state,started_at,updated_at,requester_id,payload_sha256,
+                          outcome,quarantine_reason
+                   FROM execution_grant_journal WHERE grant_id=?""", (grant_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {"grant_id": grant_id, "state": row[0], "started_at": row[1],
+                "updated_at": row[2], "requester_id": row[3],
+                "payload_sha256": row[4], "outcome": row[5],
+                "quarantine_reason": row[6]}
 
     def verify_receipt(self, receipt: dict) -> bool:
         if not isinstance(receipt, dict) or not isinstance(receipt.get("signature"), str):
