@@ -2327,6 +2327,97 @@ class UnifiedAuditTrustVerifier:
         return {"verified_sources": sorted(evidence), "evidence": evidence}
 
 
+class CrossDatabaseTrustSnapshot:
+    """Short-lived Ed25519-signed snapshot of all configured audit sources.
+
+    Verification re-reads every source and requires exact evidence equality,
+    detecting mutation between snapshot issuance and privileged execution.
+    Snapshot IDs are consumed once in a durable SQLite replay database.
+    """
+    def __init__(self, *, audit_verifier: UnifiedAuditTrustVerifier,
+                 signing_key: Ed25519PrivateKey, trusted_public_key: bytes,
+                 replay_database: str | Path, key_id: str, key_version: int = 1):
+        if not isinstance(audit_verifier, UnifiedAuditTrustVerifier):
+            raise TypeError("Unified audit verifier is required.")
+        if not isinstance(signing_key, Ed25519PrivateKey):
+            raise TypeError("Trust snapshot signing key must be Ed25519.")
+        if not isinstance(trusted_public_key, bytes) or len(trusted_public_key) != 32:
+            raise ValueError("Trust snapshot trusted public key must be 32 bytes.")
+        derived = signing_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
+        )
+        if derived != trusted_public_key:
+            raise ValueError("Trust snapshot signer does not match trusted public key.")
+        if not isinstance(key_id, str) or not key_id.strip() or len(key_id) > 128:
+            raise ValueError("Trust snapshot key ID is invalid.")
+        if isinstance(key_version, bool) or not isinstance(key_version, int) or key_version < 1:
+            raise ValueError("Trust snapshot key version is invalid.")
+        self.audit_verifier = audit_verifier
+        self.signing_key = signing_key
+        self.trusted_public_key = Ed25519PublicKey.from_public_bytes(trusted_public_key)
+        self.key_id = key_id
+        self.key_version = key_version
+        self.replay_database = str(replay_database)
+        Path(self.replay_database).parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self.replay_database, timeout=10.0) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS consumed_trust_snapshots (
+                snapshot_id TEXT PRIMARY KEY, consumed_at INTEGER NOT NULL
+            )""")
+
+    def issue(self, *, now: int, ttl_seconds: int = 30) -> dict:
+        if (isinstance(now, bool) or not isinstance(now, int) or now < 0
+                or isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int)
+                or ttl_seconds < 1 or ttl_seconds > 300):
+            raise ValueError("Trust snapshot time-to-live is invalid.")
+        payload = {
+            "schema_version": 1, "snapshot_id": secrets.token_hex(32),
+            "issued_at": now, "expires_at": now + ttl_seconds,
+            "key_id": self.key_id, "key_version": self.key_version,
+            "audit_evidence": self.audit_verifier.verify(),
+        }
+        return {**payload, "signature": base64.b64encode(
+            self.signing_key.sign(_canonical(payload))
+        ).decode("ascii")}
+
+    def verify_and_consume(self, *, snapshot: dict, now: int) -> dict:
+        if not isinstance(snapshot, dict) or isinstance(now, bool) or not isinstance(now, int) or now < 0:
+            raise PermissionError("Cross-database trust snapshot is invalid.")
+        signature_text = snapshot.get("signature")
+        payload = {key: value for key, value in snapshot.items() if key != "signature"}
+        if (payload.get("schema_version") != 1 or payload.get("key_id") != self.key_id
+                or payload.get("key_version") != self.key_version
+                or not isinstance(payload.get("snapshot_id"), str)
+                or len(payload["snapshot_id"]) != 64
+                or isinstance(payload.get("issued_at"), bool)
+                or not isinstance(payload.get("issued_at"), int)
+                or isinstance(payload.get("expires_at"), bool)
+                or not isinstance(payload.get("expires_at"), int)
+                or payload["issued_at"] > now or payload["expires_at"] <= now
+                or payload["expires_at"] <= payload["issued_at"]
+                or payload["expires_at"] - payload["issued_at"] > 300):
+            raise PermissionError("Cross-database trust snapshot is expired or malformed.")
+        try:
+            self.trusted_public_key.verify(
+                base64.b64decode(signature_text, validate=True), _canonical(payload)
+            )
+        except (ValueError, TypeError, InvalidSignature) as error:
+            raise PermissionError("Cross-database trust snapshot signature failed.") from error
+        current = self.audit_verifier.verify()
+        if payload.get("audit_evidence") != current:
+            raise PermissionError("Cross-database trust snapshot is stale; audit state changed.")
+        try:
+            with sqlite3.connect(self.replay_database, timeout=10.0) as db:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute(
+                    "INSERT INTO consumed_trust_snapshots(snapshot_id,consumed_at) VALUES(?,?)",
+                    (payload["snapshot_id"], now),
+                )
+        except sqlite3.IntegrityError as error:
+            raise PermissionError("Cross-database trust snapshot replay detected.") from error
+        return {"verified": True, "snapshot_id": payload["snapshot_id"],
+                "expires_at": payload["expires_at"], "verified_sources": current["verified_sources"]}
+
+
 class ZeroTrustRecoveryApprovalGateway:
     """Policy-enforcing entry point for identity-bound recovery reconciliation.
 
@@ -2338,7 +2429,8 @@ class ZeroTrustRecoveryApprovalGateway:
                  approval_verifier: OIDCOperatorIdentityApprovalVerifier,
                  policy_registry: SQLiteRecoveryAuthorizationPolicyRegistry | None = None,
                  risk_classifier=None,
-                 audit_trust_verifier: UnifiedAuditTrustVerifier | None = None):
+                 audit_trust_verifier: UnifiedAuditTrustVerifier | None = None,
+                 trust_snapshot_authority: CrossDatabaseTrustSnapshot | None = None):
         if not callable(receipt_verifier):
             raise TypeError("Independent receipt verifier is required.")
         if not isinstance(approval_verifier, OIDCOperatorIdentityApprovalVerifier):
@@ -2358,16 +2450,26 @@ class ZeroTrustRecoveryApprovalGateway:
             raise TypeError("Unified audit trust verifier has an invalid type.")
         self._policy_registry = policy_registry
         self._risk_classifier = risk_classifier
+        if trust_snapshot_authority is not None and not isinstance(
+            trust_snapshot_authority, CrossDatabaseTrustSnapshot
+        ):
+            raise TypeError("Cross-database trust snapshot authority has an invalid type.")
         self._audit_trust_verifier = audit_trust_verifier
+        self._trust_snapshot_authority = trust_snapshot_authority
 
     def reconcile(self, *, authenticated_requester_id: str,
                   authorization_id: str, receipt: dict,
                   approval_envelope: dict, now: int,
-                  policy_version: int | None = None) -> dict:
+                  policy_version: int | None = None,
+                  trust_snapshot: dict | None = None) -> dict:
         if (not isinstance(authenticated_requester_id, str)
                 or not authenticated_requester_id.strip()):
             raise PermissionError("Authenticated requester identity is required.")
-        if self._audit_trust_verifier is not None:
+        if self._trust_snapshot_authority is not None:
+            if trust_snapshot is None:
+                raise PermissionError("Signed cross-database trust snapshot is required.")
+            self._trust_snapshot_authority.verify_and_consume(snapshot=trust_snapshot, now=now)
+        elif self._audit_trust_verifier is not None:
             self._audit_trust_verifier.verify()
         if not isinstance(approval_envelope, dict):
             raise PermissionError("Identity-bound approval envelope is required.")
