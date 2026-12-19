@@ -2918,6 +2918,99 @@ class SingleUsePrivilegedExecutionAuthorization:
         return body.get("key_id") == self._key_id and body.get("key_version") == self._key_version
 
 
+class VerifiedPrivilegedExecutionGrantGateway:
+    """Issue execution grants only after signed dual control, policy and trust checks.
+
+    This gateway composes the lower-level grant signer with independent
+    receipt/approval verification, active policy evaluation and a
+    request-context-bound cross-database trust snapshot.
+    """
+    def __init__(self, *, execution_authority, receipt_verifier,
+                 approval_verifier, policy_registry, risk_classifier,
+                 trust_snapshot_authority):
+        required = (
+            (execution_authority, "issue"),
+            (approval_verifier, "verify"),
+            (policy_registry, "evaluate"),
+            (trust_snapshot_authority, "verify_and_consume"),
+        )
+        if any(not callable(getattr(obj, method, None)) for obj, method in required):
+            raise TypeError("Grant issuance dependencies lack required verification methods.")
+        if not callable(receipt_verifier) or not callable(risk_classifier):
+            raise TypeError("Independent receipt verifier and trusted risk classifier are required.")
+        self._authority = execution_authority
+        self._receipt_verifier = receipt_verifier
+        self._approval_verifier = approval_verifier
+        self._policy_registry = policy_registry
+        self._risk_classifier = risk_classifier
+        self._trust = trust_snapshot_authority
+
+    def issue(self, *, operation: str, payload: dict,
+              authenticated_requester_id: str, receipt: dict,
+              approvals: list[dict], policy_version: int,
+              trust_snapshot: dict, now: int, ttl_seconds: int = 30) -> dict:
+        if (not isinstance(operation, str) or not operation.strip()
+                or not isinstance(payload, dict)
+                or not isinstance(authenticated_requester_id, str)
+                or not authenticated_requester_id.strip()
+                or isinstance(now, bool) or not isinstance(now, int) or now < 0):
+            raise PermissionError("Privileged execution grant request is malformed.")
+        if not isinstance(receipt, dict) or not self._receipt_verifier(receipt):
+            raise PermissionError("Independent recovery receipt verification failed.")
+        if not isinstance(approvals, list) or len(approvals) != 2:
+            raise PermissionError("Exactly two signed recovery approvals are required.")
+        receipt_digest = hashlib.sha256(_canonical(receipt)).hexdigest()
+        approver_ids = []
+        for approval in approvals:
+            if not isinstance(approval, dict):
+                raise PermissionError("Signed recovery approval envelope is invalid.")
+            signed_approval = approval.get("approval", approval)
+            if (not isinstance(signed_approval, dict)
+                    or signed_approval.get("requester_id") != authenticated_requester_id
+                    or signed_approval.get("approver_id") == authenticated_requester_id):
+                raise PermissionError("Approval requester or approver identity mismatch.")
+            approver_id = signed_approval.get("approver_id")
+            if not isinstance(approver_id, str) or not approver_id.strip():
+                raise PermissionError("Trusted recovery approver identity is missing.")
+            if not self._approval_verifier.verify(
+                approval, authorization_id=signed_approval.get("authorization_id"),
+                receipt_sha256=receipt_digest, now=now,
+            ):
+                raise PermissionError("Recovery approval signature verification failed.")
+            approver_ids.append(approver_id)
+        if len(set(approver_ids)) != 2:
+            raise PermissionError("Two distinct recovery approvers are required.")
+        risk_level = self._risk_classifier(
+            operation=operation, payload=payload, receipt=receipt,
+            approvals=approvals,
+        )
+        self._policy_registry.evaluate(
+            version=policy_version, risk_level=risk_level, now=now,
+        )
+        payload_digest = hashlib.sha256(_canonical(payload)).hexdigest()
+        context = {
+            "operation": operation,
+            "requester_id": authenticated_requester_id,
+            "payload_sha256": payload_digest,
+            "receipt_sha256": receipt_digest,
+            "approvals_sha256": hashlib.sha256(_canonical(approvals)).hexdigest(),
+            "approver_ids": sorted(approver_ids),
+            "policy_version": policy_version,
+        }
+        verified_snapshot = self._trust.verify_and_consume(
+            snapshot=trust_snapshot, now=now, expected_context=context,
+        )
+        snapshot_id = verified_snapshot.get("snapshot_id") if isinstance(verified_snapshot, dict) else None
+        if not isinstance(snapshot_id, str) or len(snapshot_id) != 64:
+            raise PermissionError("Verified trust snapshot did not return a valid snapshot ID.")
+        return self._authority.issue(
+            operation=operation, payload=payload,
+            requester_id=authenticated_requester_id,
+            approver_ids=approver_ids, policy_version=policy_version,
+            trust_snapshot_id=snapshot_id, now=now, ttl_seconds=ttl_seconds,
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class RecoveryExecutionRequest:
     """Immutable typed input accepted by the protected recovery facade."""
