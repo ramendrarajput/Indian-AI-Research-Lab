@@ -1911,3 +1911,24 @@ only after independently validating the dual-control signatures and trust
 snapshot, and must keep its signing key and execution entry point inside the
 trusted recovery service boundary. The receipt records the gate's outcome; it
 does not by itself prove an external restore target reached the intended state.
+
+
+### Execution-grant enforcement at the recovery IPC boundary
+
+`ExecutionAuthorizedRecoveryIPCHandler` is the grant-enforcing IPC adapter for
+privileged recovery. It requires an authenticated IPC principal and an exact
+payload schema containing a signed execution grant. The grant authority checks
+the grant against the canonical recovery request payload, operation identifier,
+authenticated principal, expiry, policy/snapshot bindings and its durable
+single-use ledger before invoking the protected facade. Missing grants,
+schema substitutions and request-clock mismatches are rejected before facade
+execution. The handler returns the signed completion receipt produced by the
+execution authority.
+
+The handler is an application boundary, not a replacement for transport
+security: the Unix socket adapter must continue to enforce peer UID policy,
+and the IPC authenticator keys must remain isolated to trusted service
+identities. The authority's grant issuer must independently validate dual
+control and trust evidence before issuing grants. This integration does not
+claim that a receipt independently proves the external restore target's
+resulting state.
