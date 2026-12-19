@@ -1847,3 +1847,19 @@ Tests cover signed envelope round-trip and signature-tampering rejection
 through the PostgreSQL adapter using a deterministic DB-API test double;
 live concurrent PostgreSQL integration remains conditional on
 `BRAHMA_TEST_POSTGRES_DSN` and a disposable test database.
+
+
+### Unified audit trust verification before privileged recovery
+
+`UnifiedAuditTrustVerifier` provides a fail-closed verification boundary
+across named security audit registries. It accepts the operator key lifecycle
+registry (including its independent signed checkpoint), recovery policy audit,
+and OIDC subject-binding audit through their existing verification interfaces.
+A missing, malformed, false, or exceptional verification result rejects the
+whole trust check and identifies the failing source without returning partial
+success. `ZeroTrustRecoveryApprovalGateway` can receive this verifier and
+runs it before processing a privileged reconciliation approval. This is an
+opt-in integration: deployments must explicitly supply every required audit
+source. It verifies source integrity independently; it does not yet create a
+single atomic cross-database snapshot or replace each source's own external
+checkpoint and custody requirements.
