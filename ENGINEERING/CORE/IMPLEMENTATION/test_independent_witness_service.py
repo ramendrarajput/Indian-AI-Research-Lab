@@ -3751,3 +3751,97 @@ class VerifiedPrivilegedExecutionGrantGatewayTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "same recovery authorization"):
             self._issue(gateway, approvals=approvals)
         self.assertEqual(calls["issued"], [])
+
+
+class ExecutionGrantCrashJournalTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.private = Ed25519PrivateKey.generate()
+        self.public = self.private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
+        )
+        self.authority = SingleUsePrivilegedExecutionAuthorization(
+            signing_key=self.private, trusted_public_key=self.public,
+            database=Path(self.temp.name) / "grant-journal.sqlite3",
+            key_id="journal-test", key_version=1,
+        )
+        self.payload = {"bundle_sha256": "d" * 64, "target": "vault"}
+        self.grant = self.authority.issue(
+            operation="RESTORE_BUNDLE", payload=self.payload,
+            requester_id="requester", approver_ids=["admin-a", "admin-b"],
+            policy_version=2, trust_snapshot_id="e" * 64, now=100,
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_execution_journal_moves_from_started_to_receipt_created(self):
+        result = self.authority.execute(
+            grant=self.grant, operation="RESTORE_BUNDLE", payload=self.payload,
+            authenticated_requester_id="requester", now=101,
+            executor=lambda payload: {"restored": True},
+        )
+        state = self.authority.get_execution_state(self.grant["grant_id"])
+        self.assertEqual(result["status"], "SUCCEEDED")
+        self.assertEqual(state["state"], "RECEIPT_CREATED")
+        self.assertEqual(state["outcome"], "SUCCEEDED")
+        self.assertIsNone(state["quarantine_reason"])
+
+    def test_incomplete_started_execution_is_quarantined_without_retry(self):
+        with sqlite3.connect(self.authority._database) as db:
+            db.execute(
+                """INSERT INTO consumed_execution_grants
+                   VALUES(?,?,?,?)""",
+                (self.grant["grant_id"], 101, "requester",
+                 hashlib.sha256(_canonical(self.payload)).hexdigest()),
+            )
+            db.execute(
+                """INSERT INTO execution_grant_journal
+                   (grant_id,state,started_at,updated_at,requester_id,payload_sha256,
+                    outcome,quarantine_reason)
+                   VALUES(?,?,?,?,?,?,NULL,NULL)""",
+                (self.grant["grant_id"], "EXECUTION_STARTED", 101, 101,
+                 "requester", hashlib.sha256(_canonical(self.payload)).hexdigest()),
+            )
+        result = self.authority.reconcile_incomplete(now=200)
+        state = self.authority.get_execution_state(self.grant["grant_id"])
+        self.assertEqual(result["quarantined_count"], 1)
+        self.assertFalse(result["automatic_retry"])
+        self.assertEqual(state["state"], "QUARANTINED")
+        self.assertEqual(state["quarantine_reason"], "PROCESS_CRASH_OR_INCOMPLETE_RECEIPT")
+
+    def test_completed_execution_is_not_quarantined_by_reconciliation(self):
+        self.authority.execute(
+            grant=self.grant, operation="RESTORE_BUNDLE", payload=self.payload,
+            authenticated_requester_id="requester", now=101,
+            executor=lambda payload: {"restored": True},
+        )
+        result = self.authority.reconcile_incomplete(now=200)
+        self.assertEqual(result["quarantined_count"], 0)
+        self.assertEqual(
+            self.authority.get_execution_state(self.grant["grant_id"])["state"],
+            "RECEIPT_CREATED",
+        )
+
+    def test_replay_remains_blocked_after_quarantine(self):
+        with sqlite3.connect(self.authority._database) as db:
+            db.execute(
+                "INSERT INTO consumed_execution_grants VALUES(?,?,?,?)",
+                (self.grant["grant_id"], 101, "requester",
+                 hashlib.sha256(_canonical(self.payload)).hexdigest()),
+            )
+            db.execute(
+                """INSERT INTO execution_grant_journal
+                   (grant_id,state,started_at,updated_at,requester_id,payload_sha256,
+                    outcome,quarantine_reason)
+                   VALUES(?,?,?,?,?,?,NULL,NULL)""",
+                (self.grant["grant_id"], "EXECUTION_STARTED", 101, 101,
+                 "requester", hashlib.sha256(_canonical(self.payload)).hexdigest()),
+            )
+        self.authority.reconcile_incomplete(now=200)
+        with self.assertRaisesRegex(PermissionError, "replay"):
+            self.authority.execute(
+                grant=self.grant, operation="RESTORE_BUNDLE", payload=self.payload,
+                authenticated_requester_id="requester", now=201,
+                executor=lambda payload: self.fail("quarantined grant must never retry"),
+            )
