@@ -2095,12 +2095,27 @@ class RecoveryAuthorizationPolicyRegistryTests(unittest.TestCase):
             replay_database=str(Path(self.temp.name) / "trust-snapshot-replay.sqlite3"),
             key_id="trust-snapshot-key", key_version=1,
         )
-        snapshot = authority.issue(now=100, ttl_seconds=20)
-        self.assertTrue(authority.verify_and_consume(snapshot=snapshot, now=101)["verified"])
+        context = {
+            "operation": "RECOVERY_RECONCILIATION",
+            "authorization_id": "auth-001",
+            "requester_id": "requester-a",
+            "receipt_sha256": "a" * 64,
+            "approval_sha256": "b" * 64,
+            "policy_version": 7,
+        }
+        snapshot = authority.issue(now=100, ttl_seconds=20, context=context)
+        self.assertTrue(authority.verify_and_consume(
+            snapshot=snapshot, now=101, expected_context=context
+        )["verified"])
         with self.assertRaisesRegex(PermissionError, "replay"):
             authority.verify_and_consume(snapshot=snapshot, now=102)
 
-        fresh = authority.issue(now=110, ttl_seconds=20)
+        fresh = authority.issue(now=110, ttl_seconds=20, context=context)
+        wrong_context = dict(context, authorization_id="auth-002")
+        with self.assertRaisesRegex(PermissionError, "context mismatch"):
+            authority.verify_and_consume(
+                snapshot=fresh, now=111, expected_context=wrong_context
+            )
         source.sequence = 2
         with self.assertRaisesRegex(PermissionError, "stale"):
             authority.verify_and_consume(snapshot=fresh, now=111)
