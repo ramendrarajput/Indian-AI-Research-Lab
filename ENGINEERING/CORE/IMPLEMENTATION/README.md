@@ -1892,3 +1892,22 @@ consumed, so a valid snapshot cannot be transferred to another authorization,
 requester, receipt, approval, or policy version. Snapshot issuers must create
 the context using the same canonical fields; unbound legacy snapshots are
 not accepted by a gateway configured to require snapshots.
+
+
+### Single-use signed privileged execution grants
+
+`SingleUsePrivilegedExecutionAuthorization` issues Ed25519-signed grants bound
+to the exact operation, canonical payload digest, authenticated requester,
+two distinct non-requester approver IDs, policy version, verified trust
+snapshot ID, and short validity window. The execution gate validates all
+bindings and the signature, then durably consumes the grant ID before calling
+the executor. A replay or substitution is rejected. Both successful and
+failed executor outcomes produce a signed completion receipt containing the
+grant and request bindings plus a result digest. Executor failures remain
+consumed and must be reconciled; they are never automatically retried.
+
+The grant authority is a lower-level primitive: deployments must issue grants
+only after independently validating the dual-control signatures and trust
+snapshot, and must keep its signing key and execution entry point inside the
+trusted recovery service boundary. The receipt records the gate's outcome; it
+does not by itself prove an external restore target reached the intended state.
