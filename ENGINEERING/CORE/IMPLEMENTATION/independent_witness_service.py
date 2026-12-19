@@ -2364,22 +2364,27 @@ class CrossDatabaseTrustSnapshot:
                 snapshot_id TEXT PRIMARY KEY, consumed_at INTEGER NOT NULL
             )""")
 
-    def issue(self, *, now: int, ttl_seconds: int = 30) -> dict:
+    def issue(self, *, now: int, ttl_seconds: int = 30, context: dict | None = None) -> dict:
         if (isinstance(now, bool) or not isinstance(now, int) or now < 0
                 or isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int)
                 or ttl_seconds < 1 or ttl_seconds > 300):
             raise ValueError("Trust snapshot time-to-live is invalid.")
+        if context is None:
+            context = {}
+        if not isinstance(context, dict):
+            raise ValueError("Trust snapshot context must be an object.")
         payload = {
             "schema_version": 1, "snapshot_id": secrets.token_hex(32),
             "issued_at": now, "expires_at": now + ttl_seconds,
             "key_id": self.key_id, "key_version": self.key_version,
+            "context": context,
             "audit_evidence": self.audit_verifier.verify(),
         }
         return {**payload, "signature": base64.b64encode(
             self.signing_key.sign(_canonical(payload))
         ).decode("ascii")}
 
-    def verify_and_consume(self, *, snapshot: dict, now: int) -> dict:
+    def verify_and_consume(self, *, snapshot: dict, now: int, expected_context: dict | None = None) -> dict:
         if not isinstance(snapshot, dict) or isinstance(now, bool) or not isinstance(now, int) or now < 0:
             raise PermissionError("Cross-database trust snapshot is invalid.")
         signature_text = snapshot.get("signature")
@@ -2402,6 +2407,10 @@ class CrossDatabaseTrustSnapshot:
             )
         except (ValueError, TypeError, InvalidSignature) as error:
             raise PermissionError("Cross-database trust snapshot signature failed.") from error
+        if expected_context is None:
+            expected_context = {}
+        if not isinstance(expected_context, dict) or payload.get("context") != expected_context:
+            raise PermissionError("Cross-database trust snapshot request context mismatch.")
         current = self.audit_verifier.verify()
         if payload.get("audit_evidence") != current:
             raise PermissionError("Cross-database trust snapshot is stale; audit state changed.")
@@ -2468,7 +2477,17 @@ class ZeroTrustRecoveryApprovalGateway:
         if self._trust_snapshot_authority is not None:
             if trust_snapshot is None:
                 raise PermissionError("Signed cross-database trust snapshot is required.")
-            self._trust_snapshot_authority.verify_and_consume(snapshot=trust_snapshot, now=now)
+            context = {
+                "operation": "RECOVERY_RECONCILIATION",
+                "authorization_id": authorization_id,
+                "requester_id": authenticated_requester_id,
+                "receipt_sha256": hashlib.sha256(_canonical(receipt)).hexdigest(),
+                "approval_sha256": hashlib.sha256(_canonical(approval_envelope)).hexdigest(),
+                "policy_version": policy_version,
+            }
+            self._trust_snapshot_authority.verify_and_consume(
+                snapshot=trust_snapshot, now=now, expected_context=context
+            )
         elif self._audit_trust_verifier is not None:
             self._audit_trust_verifier.verify()
         if not isinstance(approval_envelope, dict):
