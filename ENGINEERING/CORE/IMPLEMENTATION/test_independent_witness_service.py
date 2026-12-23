@@ -2665,6 +2665,22 @@ class DualControlApprovalVerifierTests(unittest.TestCase):
                 receipt_sha256=self.receipt_sha256, now=201,
             )
 
+    def test_real_ed25519_approval_rejects_wrong_trusted_operator_key(self):
+        approval = self._approval()
+        wrong_private = Ed25519PrivateKey.generate()
+        wrong_public = wrong_private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        verifier = Ed25519DualControlApprovalVerifier(
+            trusted_operator_keys={self.approver: wrong_public},
+        )
+        with self.assertRaisesRegex(PermissionError, "signature is invalid"):
+            verifier.verify(
+                approval, authorization_id=self.authorization_id,
+                receipt_sha256=self.receipt_sha256, now=150,
+            )
+
     def test_tampered_approval_signature_is_rejected(self):
         approval = self._approval()
         approval["approval_id"] = "tampered-approval-id"
