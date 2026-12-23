@@ -2089,3 +2089,31 @@ effect but before the authority commits its completion transaction remains
 ambiguous and requires querying the restore target using its idempotency key.
 A future reconciler must only observe and reconcile external state; it must not
 replay a consumed grant or repeat a restore automatically.
+
+
+### External recovery reconciliation for quarantined execution outbox
+
+`SingleUsePrivilegedExecutionAuthorization.reconcile_quarantined_execution()`
+adds an evidence-based resolution path for an outbox item quarantined after an
+incomplete execution. It requires an independently verified external receipt
+and a separate dual-control verifier. The dual-control verifier receives the
+grant ID, exact external-receipt digest, and reconciliation time, allowing the
+deployment's trusted approval service to verify approval bound to that receipt.
+
+The external receipt must bind the quarantined grant, operation, requester,
+payload digest, and observation time. An `EXECUTED` receipt records
+`RECONCILED_EXECUTED` and its external result digest. A `NOT_EXECUTED` receipt
+records `REAUTHORIZATION_REQUIRED`; the execution journal remains quarantined
+and the original grant remains consumed. Neither outcome retries the restore.
+The reconciliation evidence is stored in a separate append-only hash chain and
+included in journal consistency verification.
+
+This method deliberately accepts verifier callables rather than implementing
+an external restore-target protocol. Production deployments must supply
+verifiers backed by independently authenticated target evidence and a
+cryptographically verified dual-control approval service; test callbacks or
+self-asserted receipt fields are not production trust anchors. The local
+reconciliation hash chain is tamper-evident but not tamper-proof against full
+database rewrite, and should be externally checkpointed. A reconciled
+external receipt is not the same artifact as the execution authority's own
+signed completion receipt.
