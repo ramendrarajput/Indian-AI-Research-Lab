@@ -3644,6 +3644,35 @@ class ExecutionAuthorizedRecoveryIPCHandlerTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "requester mismatch"):
             handler.handle({}, now=500)
 
+    def test_restore_failure_is_recorded_with_same_correlation_id(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
+            ExecutionAuthorizedRecoveryIPCHandler,
+        )
+        event_ledger = _TestSecurityEventLedger()
+        class Auth:
+            def verify_and_consume(inner, envelope, *, now):
+                return {"principal": "operator-7", "payload": self.payload}
+        class Facade:
+            def execute(inner, request):
+                raise OSError("restore target unavailable")
+        class Authority:
+            def execute(inner, **kwargs):
+                with self.assertRaises(OSError):
+                    kwargs["executor"](payload=kwargs["payload"])
+                return {"status": "FAILED", "result": None,
+                        "receipt": {"grant_id": "signed-grant", "signature": "sig"}}
+        handler = ExecutionAuthorizedRecoveryIPCHandler(
+            authenticator=Auth(), facade=Facade(), execution_authority=Authority(),
+            event_ledger=event_ledger)
+        result = handler.handle({}, now=500)
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(
+            [event["event_type"] for event in event_ledger.events],
+            ["IPC_AUTHENTICATED", "GRANT_CONSUMED", "RESTORE_STARTED", "RESTORE_FAILED"],
+        )
+        self.assertTrue(all(event["correlation_id"] == "recovery-test-42"
+                            for event in event_ledger.events))
+
     def test_request_clock_mismatch_rejected_before_authority(self):
         from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
             ExecutionAuthorizedRecoveryIPCHandler,
