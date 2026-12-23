@@ -2136,6 +2136,23 @@ The adapter now also exposes reconcile(...), which reads the existing durable ou
 The privileged execution outbox now persists an explicit idempotency_key equal to the single-use grant ID in the same durable intent record. This gives the external status adapter a stable key to query after a crash; deployments must use this same key when dispatching the restore operation. The adapter requires the queried key to equal the key in the intent. The reconciliation authority already serializes the state transition in a SQLite IMMEDIATE transaction and only accepts QUARANTINED rows; a new regression test confirms a second reconciliation attempt is rejected after the first transition. The new test is source-added but has not yet been executed in a local or CI test run.
 
 
+### Cross-process recovery reconciliation regression coverage
+
+A process-concurrency regression test now starts two independent worker processes,
+each constructing its own execution-authority instance against the same SQLite
+database. A process barrier aligns both reconciliation attempts against one
+quarantined grant. The test requires exactly one `RECONCILED_EXECUTED` result,
+one rejected competing attempt, a single persisted outbox transition, and one
+valid reconciliation-chain event.
+
+This extends the earlier thread-level test: it exercises SQLite's inter-process
+locking and transaction arbitration rather than sharing one authority instance
+across threads. The test still uses verifier doubles, so it does not validate
+production receipt signatures, dual-control approval infrastructure, external
+restore-target behavior, or multi-host database deployment. CI execution is
+required before treating the regression as validated.
+
+
 ### Concurrent recovery reconciliation regression coverage
 
 A concurrency regression test now drives two threads through the same quarantined
