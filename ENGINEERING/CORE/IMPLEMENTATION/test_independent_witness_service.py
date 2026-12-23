@@ -3932,3 +3932,75 @@ class RecoveryStartupSecurityReconciliationTests(unittest.TestCase):
             authenticator=Auth(), facade=Facade(), execution_authority=Authority())
         with self.assertRaisesRegex(RuntimeError, "audit chain"):
             handler.reconcile_on_startup(now=20)
+
+
+class SignedRecoverySecurityAuditReportTests(unittest.TestCase):
+    def setUp(self):
+        self.private = Ed25519PrivateKey.generate()
+        self.public = self.private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        self.verification_calls = []
+        class AuditSource:
+            def verify_trust_state(inner):
+                self.verification_calls.append("ipc")
+                return {"valid": True, "head_hash": "a" * 64}
+        class AuditSourceTwo:
+            def verify_audit_chain(inner):
+                self.verification_calls.append("grant")
+                return True
+        self.verifier = UnifiedAuditTrustVerifier(
+            audit_sources={"ipc_key_lifecycle": AuditSource(),
+                           "execution_grants": AuditSourceTwo()}
+        )
+        from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
+            SignedRecoverySecurityAuditReport,
+        )
+        self.reporter = SignedRecoverySecurityAuditReport(
+            audit_verifier=self.verifier, signing_key=self.private,
+            trusted_public_key=self.public, key_id="audit-key", key_version=2,
+        )
+
+    def test_report_binds_correlation_and_verification_evidence(self):
+        report = self.reporter.create_report(now=900, correlation_id="recovery-op-77")
+        self.assertTrue(SignedRecoverySecurityAuditReport.verify_report(
+            report, trusted_public_key=self.public))
+        self.assertEqual(report["report"]["correlation_id"], "recovery-op-77")
+        self.assertEqual(report["report"]["verified_sources"],
+                         ["execution_grants", "ipc_key_lifecycle"])
+        self.assertEqual(self.verification_calls, ["ipc", "grant"])
+
+    def test_report_tampering_is_detected(self):
+        report = self.reporter.create_report(now=900, correlation_id="recovery-op-77")
+        altered = json.loads(json.dumps(report))
+        altered["report"]["evidence"]["ipc_key_lifecycle"]["head_hash"] = "b" * 64
+        self.assertFalse(SignedRecoverySecurityAuditReport.verify_report(
+            altered, trusted_public_key=self.public))
+
+    def test_report_rejects_wrong_public_key(self):
+        report = self.reporter.create_report(now=900, correlation_id="recovery-op-77")
+        wrong = Ed25519PrivateKey.generate().public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        self.assertFalse(SignedRecoverySecurityAuditReport.verify_report(
+            report, trusted_public_key=wrong))
+
+    def test_invalid_source_prevents_report_creation(self):
+        class InvalidSource:
+            def verify_audit_chain(inner):
+                return False
+        verifier = UnifiedAuditTrustVerifier(audit_sources={"tampered": InvalidSource()})
+        reporter = SignedRecoverySecurityAuditReport(
+            audit_verifier=verifier, signing_key=self.private,
+            trusted_public_key=self.public, key_id="audit-key", key_version=2,
+        )
+        with self.assertRaisesRegex(PermissionError, "verification failed"):
+            reporter.create_report(now=900, correlation_id="recovery-op-77")
+
+    def test_report_rejects_invalid_correlation_and_clock(self):
+        with self.assertRaises(ValueError):
+            self.reporter.create_report(now=True, correlation_id="recovery-op-77")
+        with self.assertRaises(ValueError):
+            self.reporter.create_report(now=900, correlation_id=" ")
