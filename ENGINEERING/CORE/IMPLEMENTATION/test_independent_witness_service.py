@@ -4004,3 +4004,89 @@ class SignedRecoverySecurityAuditReportTests(unittest.TestCase):
             self.reporter.create_report(now=True, correlation_id="recovery-op-77")
         with self.assertRaises(ValueError):
             self.reporter.create_report(now=900, correlation_id=" ")
+
+
+class SecurityEventCorrelationLedgerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.ledger = SecurityEventCorrelationLedger(
+            database=Path(self.temp.name) / "security-events.sqlite3"
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_appends_ordered_events_and_verifies_correlation_chain(self):
+        first = self.ledger.append(
+            correlation_id="recovery-100", event_type="APPROVAL_VERIFIED",
+            source="approval-gateway", occurred_at=100,
+            payload={"approver": "admin-a"},
+        )
+        second = self.ledger.append(
+            correlation_id="recovery-100", event_type="GRANT_CONSUMED",
+            source="execution-authority", occurred_at=101,
+            payload={"grant_id": "g" * 64},
+        )
+        self.assertEqual(first["sequence"], 1)
+        self.assertEqual(second["sequence"], 2)
+        self.assertTrue(self.ledger.verify(correlation_id="recovery-100")["valid"])
+        self.assertEqual(len(self.ledger.events(correlation_id="recovery-100")), 2)
+
+    def test_same_event_id_same_content_is_idempotent(self):
+        args = dict(
+            correlation_id="recovery-101", event_type="RESTORE_STARTED",
+            source="recovery-daemon", occurred_at=200,
+            payload={"target": "vault"}, event_id="event-fixed-1",
+        )
+        first = self.ledger.append(**args)
+        replay = self.ledger.append(**args)
+        self.assertFalse(first["idempotent_replay"])
+        self.assertTrue(replay["idempotent_replay"])
+        self.assertEqual(first["event_hash"], replay["event_hash"])
+
+    def test_event_id_cannot_be_reused_with_different_content(self):
+        self.ledger.append(
+            correlation_id="recovery-102", event_type="APPROVAL_VERIFIED",
+            source="approval-gateway", occurred_at=300,
+            payload={"approver": "admin-a"}, event_id="event-fixed-2",
+        )
+        with self.assertRaisesRegex(PermissionError, "reused"):
+            self.ledger.append(
+                correlation_id="recovery-102", event_type="APPROVAL_VERIFIED",
+                source="approval-gateway", occurred_at=300,
+                payload={"approver": "admin-b"}, event_id="event-fixed-2",
+            )
+
+    def test_timestamp_regression_is_rejected(self):
+        self.ledger.append(
+            correlation_id="recovery-103", event_type="FIRST",
+            source="test", occurred_at=400, payload={},
+        )
+        with self.assertRaisesRegex(PermissionError, "timestamp regressed"):
+            self.ledger.append(
+                correlation_id="recovery-103", event_type="SECOND",
+                source="test", occurred_at=399, payload={},
+            )
+
+    def test_hash_chain_tampering_is_detected(self):
+        self.ledger.append(
+            correlation_id="recovery-104", event_type="APPROVAL_VERIFIED",
+            source="approval-gateway", occurred_at=500,
+            payload={"approver": "admin-a"},
+        )
+        with sqlite3.connect(self.ledger._database) as db:
+            db.execute(
+                "UPDATE security_correlated_events SET event_type=? WHERE correlation_id=?",
+                ("APPROVAL_BYPASSED", "recovery-104"),
+            )
+        report = self.ledger.verify(correlation_id="recovery-104")
+        self.assertFalse(report["valid"])
+        self.assertEqual(report["failures"][0]["reason"], "EVENT_CHAIN_INTEGRITY_FAILURE")
+
+    def test_invalid_inputs_are_rejected(self):
+        with self.assertRaises(ValueError):
+            self.ledger.append(correlation_id=" ", event_type="EVENT",
+                               source="test", occurred_at=1, payload={})
+        with self.assertRaises(ValueError):
+            self.ledger.append(correlation_id="valid", event_type="EVENT",
+                               source="test", occurred_at=True, payload={})
