@@ -4439,6 +4439,8 @@ class ExternalRecoveryEvidenceAdapterTests(unittest.TestCase):
         class FakeAuthority:
             def get_outbox_state(self, grant_id):
                 return {"state": "COMPLETED", "intent": self_intent}
+            def reconcile_quarantined_execution(self, **kwargs):
+                raise AssertionError("Non-quarantined execution must never reach reconciliation.")
         self_intent = self.intent
         adapter = ExternalRecoveryEvidenceAdapter(
             query_status=lambda **kwargs: self.receipt,
