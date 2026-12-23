@@ -57,6 +57,7 @@ class BootManager:
         checkpoint_freshness_verifier=None, timestamp_attestation_provider=None,
         tsa_key_registry=None, timestamp_nonce_replay_store=None,
         require_checkpoint_freshness: bool = False,
+        tool_bindings=None,
     ) -> None:
         self.context = None
         self._session_registry = session_registry
@@ -76,6 +77,7 @@ class BootManager:
         if not isinstance(require_checkpoint_freshness, bool):
             raise TypeError("require_checkpoint_freshness must be a bool.")
         self._require_checkpoint_freshness = require_checkpoint_freshness
+        self._tool_bindings = tool_bindings
         self._secure_bootstrap = any(value is not None for value in (
             session_registry, session_lease, session_signature,
             authenticated_principal, capability_authority, execution_resource,
@@ -166,6 +168,8 @@ class BootManager:
                 self.context.bind_agent_capabilities(
                     authority=self._capability_authority
                 )
+                if self._tool_bindings is not None:
+                    self.context.bind_tool_access_gateway(bindings=self._tool_bindings)
                 self.context.orchestrator = Orchestrator.from_runtime_context(
                     self.context,
                     principal=self._authenticated_principal,
@@ -268,6 +272,8 @@ class BootManager:
             resource=self._execution_resource,
         )
         orchestrator.initialize(observation=observation, objective=objective)
+        if context.resolve("tool_access_gateway") is not None:
+            orchestrator.context.tool_access = context.bind_agent_tool_access(agent_id=agent_id)
         return orchestrator.execute_pipeline(agent, capability_token=token)
 
     # =========================================================================
