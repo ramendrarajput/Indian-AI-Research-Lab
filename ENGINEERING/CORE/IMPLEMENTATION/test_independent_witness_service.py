@@ -3554,6 +3554,8 @@ class _TestSecurityEventLedger:
     def append(self, **event):
         self.events.append(event)
         return {"event_id": "test-event", "sequence": len(self.events)}
+    def verify(self, *, correlation_id=None):
+        return {"valid": True, "verified_events": len(self.events), "failures": []}
 
 
 class ExecutionAuthorizedRecoveryIPCHandlerTests(unittest.TestCase):
