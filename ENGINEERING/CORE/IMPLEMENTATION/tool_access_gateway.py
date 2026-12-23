@@ -2,8 +2,31 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from types import MappingProxyType
 from typing import Any, Callable, Mapping
+
+
+def _freeze_payload(value: Any, *, depth: int = 0) -> Any:
+    """Copy JSON-like input into a recursively immutable, bounded value tree."""
+    if depth > 32:
+        raise ValueError("tool payload exceeds maximum nesting depth")
+    if value is None or isinstance(value, (str, bool, int)):
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError("tool payload numbers must be finite")
+        return value
+    if isinstance(value, Mapping):
+        frozen = {}
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise TypeError("tool payload object keys must be strings")
+            frozen[key] = _freeze_payload(item, depth=depth + 1)
+        return MappingProxyType(frozen)
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze_payload(item, depth=depth + 1) for item in value)
+    raise TypeError("tool payload must contain only JSON-compatible values")
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,7 +89,7 @@ class ToolAccessGateway:
             capability_token, agent_id=agent_id, action=binding.action, resource=binding.resource
         )
         # Handler is fetched only from immutable trusted registry, never caller input.
-        return binding.handler(MappingProxyType(dict(payload)))
+        frozen_payload = _freeze_payload(payload)\n        return binding.handler(frozen_payload)
 
     @property
     def registered_tool_ids(self) -> tuple[str, ...]:
