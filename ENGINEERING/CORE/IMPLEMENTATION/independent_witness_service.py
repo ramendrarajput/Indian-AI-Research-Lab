@@ -2902,6 +2902,7 @@ class SingleUsePrivilegedExecutionAuthorization:
                     "grant_id": body["grant_id"], "operation": operation,
                     "requester_id": authenticated_requester_id,
                     "payload_sha256": digest, "correlation_id": correlation_id,
+                    "idempotency_key": body["grant_id"],
                 }
                 db.execute(
                     """INSERT INTO recovery_execution_outbox
