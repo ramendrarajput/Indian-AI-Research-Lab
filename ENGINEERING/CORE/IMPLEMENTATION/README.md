@@ -2134,3 +2134,18 @@ The adapter now also exposes reconcile(...), which reads the existing durable ou
 ### Recovery reconciliation hardening: stable idempotency and replay rejection
 
 The privileged execution outbox now persists an explicit idempotency_key equal to the single-use grant ID in the same durable intent record. This gives the external status adapter a stable key to query after a crash; deployments must use this same key when dispatching the restore operation. The adapter requires the queried key to equal the key in the intent. The reconciliation authority already serializes the state transition in a SQLite IMMEDIATE transaction and only accepts QUARANTINED rows; a new regression test confirms a second reconciliation attempt is rejected after the first transition. The new test is source-added but has not yet been executed in a local or CI test run.
+
+
+### Concurrent recovery reconciliation regression coverage
+
+A concurrency regression test now drives two threads through the same quarantined
+execution reconciliation using a barrier so both attempts begin together. It
+asserts that exactly one transaction can move the outbox to
+`RECONCILED_EXECUTED`, the competing attempt is rejected, and the append-only
+reconciliation chain contains exactly one valid event. This validates the
+SQLite `BEGIN IMMEDIATE` serialization and conditional outbox state transition
+at the service boundary. The test uses verifier doubles and therefore validates
+local concurrency/state invariants, not production receipt cryptography or
+external restore-target behavior; CI must execute it before the change is
+considered validated.
+
