@@ -53,6 +53,7 @@ class TaskPlan:
                 priority=by_id[task_id].priority,
                 dependencies=list(by_id[task_id].dependencies),
                 task_id=task_id,
+                required_capabilities=by_id[task_id].required_capabilities,
             )
             for task_id in self.ordered_task_ids
         ]
