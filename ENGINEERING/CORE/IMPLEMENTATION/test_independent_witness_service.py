@@ -3591,14 +3591,22 @@ class ExecutionAuthorizedRecoveryIPCHandlerTests(unittest.TestCase):
                 result = kwargs["executor"](payload=kwargs["payload"])
                 return {"status": "SUCCEEDED", "result": result,
                         "receipt": {"grant_id": "signed-grant", "signature": "sig"}}
+        event_ledger = _TestSecurityEventLedger()
         handler = ExecutionAuthorizedRecoveryIPCHandler(
-            authenticator=Auth(), facade=Facade(), execution_authority=Authority(), event_ledger=_TestSecurityEventLedger())
+            authenticator=Auth(), facade=Facade(), execution_authority=Authority(),
+            event_ledger=event_ledger)
         result = handler.handle({"signed": "ipc"}, now=500)
         self.assertEqual(len(calls), 1)
         self.assertEqual(result["status"], "accepted")
         self.assertEqual(result["principal"], "operator-7")
         self.assertEqual(result["result"], {"state": "RESTORED"})
         self.assertEqual(result["receipt"]["grant_id"], "signed-grant")
+        self.assertEqual(
+            [event["event_type"] for event in event_ledger.events],
+            ["IPC_AUTHENTICATED", "GRANT_CONSUMED", "RESTORE_STARTED", "RESTORE_COMPLETED"],
+        )
+        self.assertTrue(all(event["correlation_id"] == "recovery-test-42"
+                            for event in event_ledger.events))
 
     def test_missing_grant_schema_rejected_before_authority_or_facade(self):
         from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
@@ -3632,7 +3640,7 @@ class ExecutionAuthorizedRecoveryIPCHandlerTests(unittest.TestCase):
                 self.assertEqual(kwargs["authenticated_requester_id"], "operator-attacker")
                 raise PermissionError("grant requester mismatch")
         handler = ExecutionAuthorizedRecoveryIPCHandler(
-            authenticator=Auth(), facade=Facade(), execution_authority=Authority())
+            authenticator=Auth(), facade=Facade(), execution_authority=Authority(), event_ledger=_TestSecurityEventLedger())
         with self.assertRaisesRegex(PermissionError, "requester mismatch"):
             handler.handle({}, now=500)
 
@@ -3648,7 +3656,7 @@ class ExecutionAuthorizedRecoveryIPCHandlerTests(unittest.TestCase):
             def execute(inner, **kwargs):
                 self.fail("execution authority must not be called")
         handler = ExecutionAuthorizedRecoveryIPCHandler(
-            authenticator=Auth(), facade=Never(), execution_authority=Never())
+            authenticator=Auth(), facade=Never(), execution_authority=Never(), event_ledger=_TestSecurityEventLedger())
         with self.assertRaisesRegex(PermissionError, "clock"):
             handler.handle({}, now=500)
 
