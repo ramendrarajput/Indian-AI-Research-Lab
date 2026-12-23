@@ -1995,3 +1995,21 @@ completion state for them. The gate verifies only the IPC key lifecycle chain
 available in this handler and the grant execution journal; other audit stores
 must be independently reconciled by their owning services. This gate does not
 prove external restore side effects and does not retry quarantined work.
+
+
+### Signed correlation-bound recovery security audit reports
+
+`SignedRecoverySecurityAuditReport` produces a compact Ed25519-signed report
+from the configured `UnifiedAuditTrustVerifier` sources. Each report carries a
+unique report ID, generation time, caller-supplied correlation ID, verified
+source names, source evidence, and signing key ID/version. The verifier checks
+the canonical report digest and Ed25519 signature, so modifications to report
+metadata or evidence are detected.
+
+The report is a point-in-time attestation of the configured verifiers'
+returned evidence. It does not automatically query every audit database,
+merge raw event streams, or prove external restore effects. Deployments must
+configure each required source explicitly; omitting a source means its
+integrity is outside this report's scope. Correlation IDs must be propagated
+consistently by the trusted caller across the originating IPC and recovery
+operations.
