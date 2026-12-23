@@ -2888,6 +2888,26 @@ class SingleUsePrivilegedExecutionAuthorizationTests(unittest.TestCase):
         self.assertEqual(self.authority.get_outbox_state(grant_id)["state"], "QUARANTINED")
 
 
+    def test_duplicate_reconciliation_is_rejected_after_first_commit(self):
+        grant_id = self._quarantine_for_reconciliation("e" * 64)
+        receipt = {"grant_id": grant_id, "operation": "RESTORE_BUNDLE",
+                   "requester_id": "requester-a", "payload_sha256": "d" * 64,
+                   "outcome": "NOT_EXECUTED", "observed_at": 160}
+        kwargs = dict(
+            grant_id=grant_id, external_receipt=receipt,
+            operator_approval={"approved": True},
+            external_receipt_verifier=lambda value: True,
+            dual_control_verifier=lambda approval, **values: True, now=170,
+        )
+        first = self.authority.reconcile_quarantined_execution(**kwargs)
+        self.assertEqual(first["state"], "REAUTHORIZATION_REQUIRED")
+        with self.assertRaisesRegex(PermissionError, "Only a quarantined"):
+            self.authority.reconcile_quarantined_execution(**kwargs)
+        self.assertTrue(self.authority.verify_reconciliation_chain()["valid"])
+        self.assertEqual(self.authority.get_outbox_state(grant_id)["state"],
+                         "REAUTHORIZATION_REQUIRED")
+
+
 class RecoveryExecutionStateMachineTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
