@@ -1053,5 +1053,30 @@ class CoordinatorDependencyTests(unittest.TestCase):
             self.assertTrue(coordinator._runtime_bound)
             self.assertIs(coordinator.task_state_store, store)
 
+    def test_execution_denies_agent_when_routed_capability_was_lost(self):
+        class CapabilityAgent:
+            capability_names = ("research",)
+            def run(self, task_context):
+                self.fail("Agent must not run after capability loss")
+
+        agent = CapabilityAgent()
+        registry = OrchestrationRegistry()
+        registry.register("researcher", agent)
+        agent.capability_names = ()
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [ScheduledTask(
+                "researcher", task_id="capability-drift",
+                required_capabilities=("research",),
+            )],
+        )
+        result = self.coordinator.execute(
+            schedule=schedule, registry=registry, context=self.context
+        )
+        self.assertFalse(result.success)
+        self.assertEqual(self.calls, [])
+        self.assertIn("no longer satisfies required capabilities", result.results[0].error)
+
+
 if __name__ == "__main__":
     unittest.main()
