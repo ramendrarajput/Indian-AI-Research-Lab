@@ -2803,6 +2803,113 @@ class SingleUsePrivilegedExecutionAuthorizationTests(unittest.TestCase):
         self.assertTrue(self.authority.verify_reconciliation_chain()["valid"])
         self.assertTrue(self.authority.verify_journal_consistency()["valid"])
 
+
+    def test_external_adapter_reconciles_executed_outcome_with_real_signatures(self):
+        grant_id = "f" * 64
+        with sqlite3.connect(self.authority._database) as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                "INSERT INTO consumed_execution_grants VALUES(?,?,?,?)",
+                (grant_id, 101, "requester-a", "d" * 64),
+            )
+            db.execute(
+                """INSERT INTO execution_grant_journal
+                   (grant_id,state,started_at,updated_at,requester_id,payload_sha256,
+                    outcome,quarantine_reason)
+                   VALUES(?,?,?,?,?,?,NULL,?)""",
+                (grant_id, "QUARANTINED", 101, 150, "requester-a", "d" * 64,
+                 "PROCESS_CRASH_OR_INCOMPLETE_RECEIPT"),
+            )
+            intent = {
+                "grant_id": grant_id, "operation": "RESTORE_BUNDLE",
+                "requester_id": "requester-a", "payload_sha256": "d" * 64,
+                "correlation_id": grant_id, "idempotency_key": grant_id,
+            }
+            db.execute(
+                """INSERT INTO recovery_execution_outbox
+                   (grant_id,correlation_id,state,intent_json,outcome,result_sha256,
+                    created_at,updated_at)
+                   VALUES(?,?, 'QUARANTINED', ?,NULL,NULL,101,150)""",
+                (grant_id, grant_id, _canonical(intent).decode("utf-8")),
+            )
+
+        receipt_private = Ed25519PrivateKey.generate()
+        receipt_public = receipt_private.public_key()
+        receipt_body = {
+            "schema_version": 1, "target_id": "vault-east",
+            "idempotency_key": grant_id, "grant_id": grant_id,
+            "operation": "RESTORE_BUNDLE", "requester_id": "requester-a",
+            "payload_sha256": "d" * 64, "outcome": "EXECUTED",
+            "observed_at": 160, "result_sha256": "9" * 64,
+            "key_id": "vault-receipt-key", "key_version": 1,
+        }
+        receipt = dict(
+            receipt_body,
+            signature=base64.b64encode(
+                receipt_private.sign(_canonical(receipt_body))
+            ).decode("ascii"),
+        )
+
+        def verify_receipt(value, *, target_id):
+            if target_id != "vault-east":
+                return False
+            try:
+                signature = base64.b64decode(value["signature"], validate=True)
+                body = {key: item for key, item in value.items() if key != "signature"}
+                receipt_public.verify(signature, _canonical(body))
+                return True
+            except (KeyError, ValueError, TypeError, InvalidSignature):
+                return False
+
+        approver_private = Ed25519PrivateKey.generate()
+        approver_public = approver_private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        receipt_digest = hashlib.sha256(_canonical(receipt)).hexdigest()
+        approval_body = {
+            "schema_version": 1, "approval_id": "approval-e2e-1",
+            "authorization_id": grant_id, "receipt_sha256": receipt_digest,
+            "requester_id": "requester-a", "approver_id": "operator-b",
+            "decision": "APPROVE_RECONCILIATION",
+            "issued_at": 150, "expires_at": 200,
+        }
+        approval = dict(
+            approval_body,
+            signature=base64.b64encode(
+                approver_private.sign(_canonical(approval_body))
+            ).decode("ascii"),
+        )
+        dual_control = Ed25519DualControlApprovalVerifier(
+            trusted_operator_keys={"operator-b": approver_public},
+        )
+        adapter = ExternalRecoveryEvidenceAdapter(
+            query_status=lambda **kwargs: receipt,
+            verify_receipt=verify_receipt,
+            trusted_target_ids={"vault-east"},
+        )
+
+        result = adapter.reconcile(
+            authority=self.authority, grant_id=grant_id,
+            target_id="vault-east", operator_approval=approval,
+            dual_control_verifier=lambda value, **kwargs: dual_control.verify(
+                value, authorization_id=kwargs["grant_id"],
+                receipt_sha256=kwargs["receipt_sha256"], now=kwargs["now"],
+            ),
+            now=170,
+        )
+        self.assertEqual(result["state"], "RECONCILED_EXECUTED")
+        self.assertEqual(result["evidence_sha256"], receipt_digest)
+        self.assertEqual(
+            self.authority.get_outbox_state(grant_id)["state"],
+            "RECONCILED_EXECUTED",
+        )
+        self.assertEqual(
+            self.authority.verify_reconciliation_chain()["checked_events"], 1,
+        )
+        self.assertTrue(self.authority.verify_reconciliation_chain()["valid"])
+        self.assertTrue(self.authority.verify_journal_consistency()["valid"])
+
     def test_exact_request_executes_once_and_returns_signed_receipt(self):
         calls = []
         result = self.authority.execute(
