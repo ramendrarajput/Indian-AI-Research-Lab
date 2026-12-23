@@ -4922,6 +4922,36 @@ class ExternalRecoveryEvidenceAdapterTests(unittest.TestCase):
                 idempotency_key="idem-123", now=121,
             )
 
+    def test_real_ed25519_receipt_rejects_wrong_trusted_public_key(self):
+        signer = Ed25519PrivateKey.generate()
+        wrong_public_key = Ed25519PrivateKey.generate().public_key()
+        body = dict(self.receipt)
+        body.pop("signature")
+        receipt = dict(
+            body,
+            signature=base64.b64encode(signer.sign(_canonical(body))).decode("ascii"),
+        )
+
+        def verify_with_wrong_key(value, *, target_id):
+            signature = base64.b64decode(value["signature"], validate=True)
+            signed_body = {key: item for key, item in value.items() if key != "signature"}
+            try:
+                wrong_public_key.verify(signature, _canonical(signed_body))
+                return True
+            except InvalidSignature:
+                return False
+
+        adapter = ExternalRecoveryEvidenceAdapter(
+            query_status=lambda **kwargs: receipt,
+            verify_receipt=verify_with_wrong_key,
+            trusted_target_ids={"vault-east"},
+        )
+        with self.assertRaisesRegex(PermissionError, "signature"):
+            adapter.observe(
+                intent=self.intent, target_id="vault-east",
+                idempotency_key="idem-123", now=121,
+            )
+
     def test_rejects_invalid_signature(self):
         adapter = ExternalRecoveryEvidenceAdapter(
             query_status=lambda **kwargs: self.receipt,
