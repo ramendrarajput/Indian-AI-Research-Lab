@@ -4254,6 +4254,9 @@ class ExecutionGrantCrashJournalTests(unittest.TestCase):
         verification = self.authority.verify_reconciliation_chain()
         self.assertTrue(verification["valid"])
         self.assertEqual(verification["checked_events"], 1)
+        consistency = self.authority.verify_journal_consistency()
+        self.assertTrue(consistency["valid"], consistency["failures"])
+        self.assertEqual(consistency["checked_journal_entries"], 1)
 
 
 class RecoveryStartupSecurityReconciliationTests(unittest.TestCase):
