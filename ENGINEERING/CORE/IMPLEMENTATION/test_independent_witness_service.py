@@ -2665,6 +2665,22 @@ class DualControlApprovalVerifierTests(unittest.TestCase):
                 receipt_sha256=self.receipt_sha256, now=201,
             )
 
+    def test_future_dated_signed_approval_is_rejected(self):
+        approval = self._approval()
+        payload = {key: value for key, value in approval.items() if key != "signature"}
+        payload["issued_at"] = 151
+        approval = dict(
+            payload,
+            signature=base64.b64encode(
+                self.private_key.sign(_canonical(payload))
+            ).decode("ascii"),
+        )
+        with self.assertRaisesRegex(PermissionError, "invalid timestamps"):
+            self.verifier.verify(
+                approval, authorization_id=self.authorization_id,
+                receipt_sha256=self.receipt_sha256, now=150,
+            )
+
     def test_real_ed25519_approval_rejects_wrong_trusted_operator_key(self):
         approval = self._approval()
         wrong_private = Ed25519PrivateKey.generate()
