@@ -4292,9 +4292,11 @@ class ExternalRecoveryEvidenceAdapter:
             raise ValueError("A complete durable execution intent is required.")
         if target_id not in self._trusted_target_ids:
             raise PermissionError("Recovery target is not in the trusted allowlist.")
+        expected_idempotency_key = intent.get("idempotency_key", intent["grant_id"])
         if (not isinstance(idempotency_key, str) or not idempotency_key.strip()
+                or idempotency_key != expected_idempotency_key
                 or isinstance(now, bool) or not isinstance(now, int) or now < 0):
-            raise ValueError("Idempotency key or observation time is invalid.")
+            raise ValueError("Idempotency key must match the durable execution intent.")
         receipt = self._query_status(
             target_id=target_id, idempotency_key=idempotency_key,
             grant_id=intent["grant_id"],
@@ -4329,3 +4331,36 @@ class ExternalRecoveryEvidenceAdapter:
             "receipt_sha256": hashlib.sha256(_canonical(receipt)).hexdigest(),
             "automatic_retry": False,
         }
+
+    def reconcile(
+        self, *, authority, grant_id: str, target_id: str,
+        operator_approval: dict, dual_control_verifier, now: int,
+    ) -> dict:
+        """Observe a quarantined grant and pass verified evidence to its authority."""
+        if not hasattr(authority, "get_outbox_state") or not hasattr(
+            authority, "reconcile_quarantined_execution"
+        ):
+            raise TypeError("A compatible privileged execution authority is required.")
+        outbox = authority.get_outbox_state(grant_id)
+        if outbox is None or outbox.get("state") != "QUARANTINED":
+            raise PermissionError("Only an existing quarantined outbox item can be reconciled.")
+        intent = outbox.get("intent")
+        if not isinstance(intent, dict):
+            raise PermissionError("Durable execution intent is unavailable.")
+        # The grant ID is the default durable idempotency key unless the intent
+        # explicitly carries a deployment-defined key.
+        idempotency_key = intent.get("idempotency_key", grant_id)
+        evidence = self.observe(
+            intent=intent, target_id=target_id,
+            idempotency_key=idempotency_key, now=now,
+        )
+        result = authority.reconcile_quarantined_execution(
+            grant_id=grant_id, external_receipt=evidence["receipt"],
+            operator_approval=operator_approval,
+            external_receipt_verifier=lambda receipt: (
+                self._verify_receipt(receipt, target_id=target_id) is True
+            ),
+            dual_control_verifier=dual_control_verifier, now=now,
+        )
+        return {**result, "target_id": target_id,
+                "evidence_sha256": evidence["receipt_sha256"]}
