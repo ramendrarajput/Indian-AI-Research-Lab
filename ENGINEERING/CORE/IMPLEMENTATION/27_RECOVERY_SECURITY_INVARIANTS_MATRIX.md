@@ -1,0 +1,62 @@
+# BRAHMA Recovery Security Invariants Matrix
+
+**Scope:** Execution Authorization Gate recovery evidence and reconciliation  
+**Branch:** `agentic-ai/execution-authorization-gate`  
+**Status:** Engineering verification matrix; not a production certification.
+
+This matrix records the security properties enforced by the current recovery implementation and the regression coverage maintained in `test_independent_witness_service.py`. A passing test demonstrates the tested software behavior under its test configuration; it does not certify deployment key custody, external infrastructure, or operational controls.
+
+## Invariant matrix
+
+| ID | Security invariant | Enforcement point | Regression evidence | Remaining boundary |
+|---|---|---|---|---|
+| REC-01 | Recovery status observation is read-only; the adapter must not execute or retry the external restore. | `ExternalRecoveryEvidenceAdapter.observe/reconcile` | Adapter and reconciliation tests; result reports `automatic_retry: false`. | A production transport must independently guarantee that its status-query endpoint is read-only. |
+| REC-02 | Only explicitly allowlisted target IDs may be queried. | Adapter trusted-target allowlist. | Trusted-target and receipt target-binding tests. | Production allowlist provisioning and change control. |
+| REC-03 | Receipt schema is exact; missing or unexpected fields are rejected. | `_RECEIPT_FIELDS` validation. | Invalid receipt schema tests. | Versioned schema migration policy for future receipt versions. |
+| REC-04 | Receipt signature and target identity must verify before evidence is accepted. | Injected `verify_receipt` callback; production verifier is deployment-supplied. | Real Ed25519 receipt verification, tampering, and wrong-key tests. | Production public-key distribution, rotation, revocation, and HSM/KMS custody. |
+| REC-05 | Receipt is bound to the durable intent: target, grant, operation, requester, payload digest, and idempotency key. | `ExternalRecoveryEvidenceAdapter.observe`. | Identity-substitution and idempotency-key mismatch tests. | External target must persist and honor the same idempotency contract. |
+| REC-06 | Receipt observation time must be a non-negative integer and cannot be in the future relative to the trusted caller time. | `observe` timestamp validation. | Timestamp validation tests. | Trusted clock source and cross-system clock-skew policy. |
+| REC-07 | Only unambiguous `EXECUTED` or `NOT_EXECUTED` outcomes are accepted. | Adapter outcome validation. | Both outcome end-to-end tests; ambiguous outcome rejection coverage. | Target-specific semantics for partial execution must be documented before integration. |
+| REC-08 | `EXECUTED` evidence carries a result digest; `NOT_EXECUTED` evidence carries no result digest. | Adapter result-digest validation. | Signed executed/not-executed integration tests. | Independent validation of the external result artifact and its digest. |
+| REC-09 | Operator approval is cryptographically verified and bound to the receipt evidence. | Dual-control verifier supplied to authority. | Real Ed25519 dual-control and receipt-digest binding tests. | Production operator identity proofing, separation of duties, key custody, and approval revocation. |
+| REC-10 | Expired or future-dated approvals are rejected. | Dual-control approval verifier. | Expired and future-dated approval tests. | Trusted time source and policy-configured maximum approval lifetime. |
+| REC-11 | Reconciliation is permitted only for a quarantined execution and is a one-way durable state transition. | Authority transaction and conditional state update. | Duplicate/conflicting receipt replay tests. | Operational recovery runbooks and operator escalation policy. |
+| REC-12 | Concurrent workers cannot both win the same reconciliation transition. | SQLite write transaction and conditional state update. | Thread-level and independent-process concurrency tests. | Multi-host deployment requires a database/locking design with equivalent guarantees. |
+| REC-13 | Reconciliation evidence is append-only and its hash chain is verifiable. | Reconciliation event persistence and chain verifier. | Chain-validity and single-event assertions in recovery tests. | Hash chains detect modification but do not alone prevent a privileged database administrator from rewriting the entire database; independent anchoring is required. |
+| REC-14 | Startup remains closed if required durable security ledgers fail verification. | `ExecutionAuthorizedRecoveryIPCHandler.reconcile_on_startup`. | Startup reconciliation and ledger-verification tests. | Deployment must ensure this startup gate is actually used by the service entrypoint. |
+| REC-15 | Authenticated recovery IPC requests are integrity-protected, time-bounded, and single-use. | `RecoveryIPCAuthenticator`. | IPC tampering, expiry/future-time, nonce replay, key rotation, and revocation tests. | Production IPC secret provisioning and host-level isolation. |
+
+## Current evidence and interpretation
+
+The active GitHub Actions workflow is **BRAHMA Agentic AI Tests**. The recovery test suite is part of a broader workflow that also exercises authorization, Runtime-to-SAEL integration, durable state, memory, Knowledge, and scientific revalidation components.
+
+The matrix deliberately distinguishes:
+- **Code invariant:** what the current implementation checks.
+- **Regression evidence:** what automated tests exercise.
+- **Deployment boundary:** what cannot be established by unit/integration tests alone.
+
+A green CI run is evidence that the workflow passed for the commit and environment shown by that run. It is not evidence that a real external recovery target, production identity provider, HSM/KMS, or multi-host database has been deployed and independently validated.
+
+## Release gates before production use
+
+1. Define and review the external target receipt contract, including partial/unknown outcomes and idempotency retention.
+2. Integrate production key registries with explicit key IDs, versions, rotation, revocation, and protected private-key custody.
+3. Bind operator approval to a trusted identity-provider subject and enforce independent requester/approver separation.
+4. Establish trusted time and clock-skew policy across Runtime, operators, TSA, and external targets.
+5. Select a multi-host durable database and prove atomic state-transition semantics under failover.
+6. Anchor audit checkpoints outside the database trust domain and test restore/tamper detection.
+7. Exercise the real service entrypoint to prove startup verification is mandatory and fail-closed.
+8. Complete threat modelling, operational runbooks, incident response, and independent security review.
+
+## Universal Intelligence architecture relationship
+
+The recovery authorization layer is a safety boundary for agentic execution. It is not the reasoning engine or multi-agent coordinator. As BRAHMA gains planning, delegation, tools, memory, and autonomous workflows, privileged side effects must pass through the same explicit authority model:
+
+`Plan → Capability Check → Authorization → Execution → Evidence → Audit → Review`
+
+Agents should receive only scoped capabilities, never direct access to privileged recovery executors, signing keys, or unrestricted storage. This keeps greater agent autonomy compatible with least privilege, verifiable actions, and human-governed recovery.
+
+---
+
+**Project BRAHMA — Indian AI Research Lab**  
+*Architecture becomes software here.*
