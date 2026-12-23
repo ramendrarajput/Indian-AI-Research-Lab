@@ -2062,3 +2062,30 @@ though an external side effect occurred. This uncertainty must be reconciled
 against the restore target; do not automatically retry the consumed grant.
 A transactional outbox or an independently queryable idempotent restore
 receipt is a required follow-up for stronger cross-resource consistency.
+
+
+### Durable recovery execution outbox
+
+The single-use execution authority now persists a recovery execution intent in
+`recovery_execution_outbox` in the same SQLite transaction that consumes the
+grant and creates the `EXECUTION_STARTED` journal row. The intent binds the
+grant ID, operation, authenticated requester, exact payload digest, and
+correlation ID. Its initial state is `PENDING`.
+
+When the executor returns or raises, the authority persists the signed
+completion receipt, updates the execution journal, and transitions the outbox
+to `COMPLETED` or `FAILED` in one SQLite transaction. The outbox retains the
+result digest, not the potentially sensitive result body. Startup reconciliation
+moves a pending outbox record to `QUARANTINED` alongside an incomplete journal
+entry; it never automatically retries a consumed grant. The journal consistency
+verifier now requires a matching outbox row and checks its state, outcome, and
+result digest against the signed receipt.
+
+`get_outbox_state(grant_id)` exposes the durable intent and state for
+investigation. This is a local transactional outbox for the grant authority's
+database; it is not a distributed transaction with the external restore target
+or the separate event-correlation database. A crash after an external side
+effect but before the authority commits its completion transaction remains
+ambiguous and requires querying the restore target using its idempotency key.
+A future reconciler must only observe and reconcile external state; it must not
+replay a consumed grant or repeat a restore automatically.
