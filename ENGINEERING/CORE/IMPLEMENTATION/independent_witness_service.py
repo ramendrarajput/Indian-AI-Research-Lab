@@ -2805,6 +2805,11 @@ class SingleUsePrivilegedExecutionAuthorization:
                 started_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
                 requester_id TEXT NOT NULL, payload_sha256 TEXT NOT NULL,
                 outcome TEXT, quarantine_reason TEXT)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS recovery_execution_outbox (
+                grant_id TEXT PRIMARY KEY, correlation_id TEXT NOT NULL,
+                state TEXT NOT NULL, intent_json TEXT NOT NULL,
+                outcome TEXT, result_sha256 TEXT,
+                created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)""")
 
     def issue(self, *, operation: str, payload: dict, requester_id: str,
               approver_ids: list[str], policy_version: int, trust_snapshot_id: str,
@@ -2885,6 +2890,22 @@ class SingleUsePrivilegedExecutionAuthorization:
                     (body["grant_id"], "EXECUTION_STARTED", now, now,
                      authenticated_requester_id, digest),
                 )
+                correlation_id = payload.get("correlation_id")
+                if not isinstance(correlation_id, str) or not correlation_id.strip():
+                    correlation_id = body["grant_id"]
+                intent = {
+                    "grant_id": body["grant_id"], "operation": operation,
+                    "requester_id": authenticated_requester_id,
+                    "payload_sha256": digest, "correlation_id": correlation_id,
+                }
+                db.execute(
+                    """INSERT INTO recovery_execution_outbox
+                       (grant_id,correlation_id,state,intent_json,outcome,result_sha256,
+                        created_at,updated_at)
+                       VALUES(?,?, 'PENDING', ?,NULL,NULL,?,?)""",
+                    (body["grant_id"], correlation_id,
+                     _canonical(intent).decode("utf-8"), now, now),
+                )
         except sqlite3.IntegrityError as error:
             raise PermissionError("Privileged execution grant replay detected.") from error
         try:
@@ -2924,6 +2945,15 @@ class SingleUsePrivilegedExecutionAuthorization:
             )
             if db.execute("SELECT changes()").fetchone()[0] != 1:
                 raise RuntimeError("Execution grant journal state transition failed.")
+            db.execute(
+                """UPDATE recovery_execution_outbox
+                   SET state=?,outcome=?,result_sha256=?,updated_at=?
+                   WHERE grant_id=? AND state='PENDING'""",
+                ("COMPLETED" if outcome == "SUCCEEDED" else "FAILED",
+                 outcome, result_digest, now, body["grant_id"]),
+            )
+            if db.execute("SELECT changes()").fetchone()[0] != 1:
+                raise RuntimeError("Recovery execution outbox transition failed.")
         receipt = {**receipt_body, "signature": receipt_signature}
         return {"status": outcome, "result": result, "receipt": receipt}
 
@@ -2949,9 +2979,31 @@ class SingleUsePrivilegedExecutionAuthorization:
                        WHERE grant_id=? AND state='EXECUTION_STARTED'""",
                     (now, grant_id),
                 )
+                db.execute(
+                    """UPDATE recovery_execution_outbox
+                       SET state='QUARANTINED',updated_at=?
+                       WHERE grant_id=? AND state='PENDING'""",
+                    (now, grant_id),
+                )
         return {"quarantined_count": len(rows),
                 "quarantined_grant_ids": [row[0] for row in rows],
                 "automatic_retry": False}
+
+    def get_outbox_state(self, grant_id: str) -> dict | None:
+        """Return durable execution intent state; never implies external side-effect success."""
+        if not isinstance(grant_id, str) or len(grant_id) != 64:
+            raise ValueError("Execution grant ID is invalid.")
+        with sqlite3.connect(self._database, timeout=10.0) as db:
+            row = db.execute(
+                """SELECT correlation_id,state,intent_json,outcome,result_sha256,
+                          created_at,updated_at
+                   FROM recovery_execution_outbox WHERE grant_id=?""", (grant_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {"grant_id": grant_id, "correlation_id": row[0], "state": row[1],
+                "intent": json.loads(row[2]), "outcome": row[3],
+                "result_sha256": row[4], "created_at": row[5], "updated_at": row[6]}
 
     def get_execution_state(self, grant_id: str) -> dict | None:
         if not isinstance(grant_id, str) or len(grant_id) != 64:
@@ -2974,19 +3026,28 @@ class SingleUsePrivilegedExecutionAuthorization:
         with sqlite3.connect(self._database, timeout=10.0) as db:
             rows = db.execute(
                 """SELECT j.grant_id,j.state,j.outcome,c.grant_id,
-                          r.receipt_json,r.receipt_signature
+                          r.receipt_json,r.receipt_signature,
+                          o.state,o.outcome,o.result_sha256
                    FROM execution_grant_journal j
                    LEFT JOIN consumed_execution_grants c ON c.grant_id=j.grant_id
                    LEFT JOIN execution_grant_receipts r ON r.grant_id=j.grant_id
+                   LEFT JOIN recovery_execution_outbox o ON o.grant_id=j.grant_id
                    ORDER BY j.grant_id"""
             ).fetchall()
         failures = []
-        for grant_id, state, outcome, consumed_id, receipt_json, receipt_signature in rows:
+        for (grant_id, state, outcome, consumed_id, receipt_json, receipt_signature,
+             outbox_state, outbox_outcome, outbox_result_sha256) in rows:
             if consumed_id is None:
                 failures.append({"grant_id": grant_id, "reason": "JOURNAL_WITHOUT_CONSUMED_GRANT"})
                 continue
+            if outbox_state is None:
+                failures.append({"grant_id": grant_id, "reason": "EXECUTION_OUTBOX_MISSING"})
+                continue
             if state == "RECEIPT_CREATED":
-                if receipt_json is None or receipt_signature is None or outcome not in ("SUCCEEDED", "FAILED"):
+                if (receipt_json is None or receipt_signature is None
+                        or outcome not in ("SUCCEEDED", "FAILED")
+                        or outbox_state not in ("COMPLETED", "FAILED")
+                        or outbox_outcome != outcome or not outbox_result_sha256):
                     failures.append({"grant_id": grant_id, "reason": "RECEIPT_STATE_MISMATCH"})
                     continue
                 try:
@@ -2999,9 +3060,12 @@ class SingleUsePrivilegedExecutionAuthorization:
                 except (TypeError, ValueError):
                     failures.append({"grant_id": grant_id, "reason": "RECEIPT_JSON_INVALID"})
             elif state == "QUARANTINED":
-                if receipt_json is not None or receipt_signature is not None:
-                    failures.append({"grant_id": grant_id, "reason": "QUARANTINE_HAS_RECEIPT"})
+                if (receipt_json is not None or receipt_signature is not None
+                        or outbox_state != "QUARANTINED"):
+                    failures.append({"grant_id": grant_id, "reason": "QUARANTINE_OUTBOX_MISMATCH"})
             elif state == "EXECUTION_STARTED":
+                if outbox_state != "PENDING":
+                    failures.append({"grant_id": grant_id, "reason": "INCOMPLETE_OUTBOX_STATE_MISMATCH"})
                 failures.append({"grant_id": grant_id, "reason": "INCOMPLETE_EXECUTION_NOT_RECONCILED"})
             else:
                 failures.append({"grant_id": grant_id, "reason": "UNKNOWN_JOURNAL_STATE"})
