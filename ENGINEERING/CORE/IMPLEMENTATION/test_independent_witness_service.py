@@ -2888,6 +2888,41 @@ class SingleUsePrivilegedExecutionAuthorizationTests(unittest.TestCase):
         self.assertEqual(self.authority.get_outbox_state(grant_id)["state"], "QUARANTINED")
 
 
+    def test_conflicting_receipt_replay_is_rejected_without_second_audit_event(self):
+        grant_id = self._quarantine_for_reconciliation("c" * 64)
+        first_receipt = {
+            "grant_id": grant_id, "operation": "RESTORE_BUNDLE",
+            "requester_id": "requester-a", "payload_sha256": "d" * 64,
+            "outcome": "NOT_EXECUTED", "observed_at": 160,
+        }
+        common = dict(
+            grant_id=grant_id, operator_approval={"approved": True},
+            external_receipt_verifier=lambda value: True,
+            dual_control_verifier=lambda approval, **values: True, now=170,
+        )
+        first = self.authority.reconcile_quarantined_execution(
+            external_receipt=first_receipt, **common,
+        )
+        self.assertEqual(first["state"], "REAUTHORIZATION_REQUIRED")
+
+        conflicting_receipt = dict(
+            first_receipt, outcome="EXECUTED", result_sha256="f" * 64,
+        )
+        with self.assertRaisesRegex(PermissionError, "Only a quarantined"):
+            self.authority.reconcile_quarantined_execution(
+                external_receipt=conflicting_receipt, **common,
+            )
+
+        self.assertEqual(
+            self.authority.get_outbox_state(grant_id)["state"],
+            "REAUTHORIZATION_REQUIRED",
+        )
+        self.assertEqual(
+            self.authority.verify_reconciliation_chain()["checked_events"], 1,
+        )
+        self.assertTrue(self.authority.verify_reconciliation_chain()["valid"])
+        self.assertTrue(self.authority.verify_journal_consistency()["valid"])
+
     def test_duplicate_reconciliation_is_rejected_after_first_commit(self):
         grant_id = self._quarantine_for_reconciliation("e" * 64)
         receipt = {"grant_id": grant_id, "operation": "RESTORE_BUNDLE",
