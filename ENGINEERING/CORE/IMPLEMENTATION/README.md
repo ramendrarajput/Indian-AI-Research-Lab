@@ -2013,3 +2013,26 @@ configure each required source explicitly; omitting a source means its
 integrity is outside this report's scope. Correlation IDs must be propagated
 consistently by the trusted caller across the originating IPC and recovery
 operations.
+
+
+### Correlation-bound security event ledger
+
+`SecurityEventCorrelationLedger` stores append-only event records grouped by a
+caller-supplied correlation ID. Each record includes a per-correlation sequence,
+unique event ID, event type, trusted source label, timestamp, canonical payload
+digest, previous-event hash, and current event hash. Payload contents are not
+copied into this ledger; only their SHA-256 digest is retained.
+
+The append operation uses a SQLite immediate transaction to serialize sequence
+allocation. Repeating an identical event ID and content is idempotent; reusing
+an event ID with different content is rejected. Timestamp regression within a
+correlation is rejected. The verifier recomputes each per-correlation hash
+chain and reports integrity failures; `events()` returns the ordered event
+metadata for investigation.
+
+The ledger is an audit primitive, not automatic instrumentation. Trusted
+components must explicitly append their lifecycle events and propagate the
+same correlation ID. A local SQLite hash chain is tamper-evident, not
+tamper-proof against an attacker who can rewrite the entire database; external
+checkpoints, access controls, backups, and independent verification remain
+necessary. Event timestamps rely on the trusted caller's clock.
