@@ -3739,6 +3739,9 @@ class ExecutionAuthorizedRecoveryIPCHandler:
         recovery_reconcile = facade_reconcile(now=now)
         audit_check = self._authenticator.verify_key_audit_chain()
         journal_check = self._execution_authority.verify_journal_consistency()
+        event_check = self._event_ledger.verify()
+        if not isinstance(event_check, dict) or event_check.get("valid") is not True:
+            raise RuntimeError("Security event correlation ledger verification failed; service remains closed.")
         if not isinstance(audit_check, dict) or audit_check.get("valid") is not True:
             raise RuntimeError("Recovery IPC key audit chain verification failed; service remains closed.")
         if not isinstance(journal_check, dict) or journal_check.get("valid") is not True:
@@ -3749,6 +3752,7 @@ class ExecutionAuthorizedRecoveryIPCHandler:
             "recovery_executions": recovery_reconcile,
             "ipc_audit_chain": audit_check,
             "execution_journal": journal_check,
+            "security_event_ledger": event_check,
         }
 
     def handle(self, envelope: dict, *, now: int) -> dict:
