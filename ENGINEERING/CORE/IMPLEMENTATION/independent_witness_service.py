@@ -4259,3 +4259,73 @@ class SecurityEventCorrelationLedger:
             "previous_hash": row[6], "event_hash": row[7],
         } for row in rows]
 
+
+
+
+class ExternalRecoveryEvidenceAdapter:
+    """Obtain independently authenticated, read-only recovery evidence.
+
+    The deployment supplies a target-status transport and a cryptographic
+    receipt verifier. This adapter never invokes restore or retries execution.
+    """
+    _RECEIPT_FIELDS = {
+        "schema_version", "target_id", "idempotency_key", "grant_id",
+        "operation", "requester_id", "payload_sha256", "outcome",
+        "observed_at", "result_sha256", "key_id", "key_version", "signature",
+    }
+
+    def __init__(self, *, query_status, verify_receipt, trusted_target_ids):
+        if not callable(query_status) or not callable(verify_receipt):
+            raise TypeError("Authenticated status query and receipt verifier are required.")
+        if (not isinstance(trusted_target_ids, (set, frozenset, tuple, list))
+                or not trusted_target_ids
+                or any(not isinstance(x, str) or not x.strip() for x in trusted_target_ids)):
+            raise ValueError("An explicit trusted recovery target allowlist is required.")
+        self._query_status = query_status
+        self._verify_receipt = verify_receipt
+        self._trusted_target_ids = frozenset(trusted_target_ids)
+
+    def observe(self, *, intent: dict, target_id: str, idempotency_key: str, now: int) -> dict:
+        """Query target status and return verified evidence; never mutate target state."""
+        required_intent = {"grant_id", "operation", "requester_id", "payload_sha256", "correlation_id"}
+        if not isinstance(intent, dict) or not required_intent.issubset(intent):
+            raise ValueError("A complete durable execution intent is required.")
+        if target_id not in self._trusted_target_ids:
+            raise PermissionError("Recovery target is not in the trusted allowlist.")
+        if (not isinstance(idempotency_key, str) or not idempotency_key.strip()
+                or isinstance(now, bool) or not isinstance(now, int) or now < 0):
+            raise ValueError("Idempotency key or observation time is invalid.")
+        receipt = self._query_status(
+            target_id=target_id, idempotency_key=idempotency_key,
+            grant_id=intent["grant_id"],
+        )
+        if not isinstance(receipt, dict) or set(receipt) != self._RECEIPT_FIELDS:
+            raise PermissionError("External target returned an invalid receipt schema.")
+        if self._verify_receipt(receipt, target_id=target_id) is not True:
+            raise PermissionError("External recovery receipt signature or target identity is invalid.")
+        expected = {
+            "schema_version": 1, "target_id": target_id,
+            "idempotency_key": idempotency_key, "grant_id": intent["grant_id"],
+            "operation": intent["operation"], "requester_id": intent["requester_id"],
+            "payload_sha256": intent["payload_sha256"],
+        }
+        if any(receipt.get(key) != value for key, value in expected.items()):
+            raise PermissionError("External receipt does not bind the exact recovery intent.")
+        observed_at = receipt.get("observed_at")
+        if (isinstance(observed_at, bool) or not isinstance(observed_at, int)
+                or observed_at < 0 or observed_at > now):
+            raise PermissionError("External receipt observation time is invalid or in the future.")
+        if receipt.get("outcome") not in ("EXECUTED", "NOT_EXECUTED"):
+            raise PermissionError("External target outcome is ambiguous; quarantine is required.")
+        result_digest = receipt.get("result_sha256")
+        if (receipt["outcome"] == "EXECUTED"
+                and (not isinstance(result_digest, str) or len(result_digest) != 64)):
+            raise PermissionError("Executed receipt must include a result digest.")
+        if receipt["outcome"] == "NOT_EXECUTED" and result_digest is not None:
+            raise PermissionError("Not-executed receipt must not claim a result digest.")
+        return {
+            "verified": True, "target_id": target_id,
+            "receipt": receipt,
+            "receipt_sha256": hashlib.sha256(_canonical(receipt)).hexdigest(),
+            "automatic_retry": False,
+        }
