@@ -259,6 +259,7 @@ class OrchestrationCoordinator(EventPublisher):
                     max_attempts=task.max_attempts,
                     idempotent=task.idempotent,
                     retry_backoff_seconds=task.retry_backoff_seconds,
+                    required_capabilities=task.required_capabilities,
                 )
                 result.results.append(execution)
                 if not execution.success:
@@ -490,6 +491,7 @@ class OrchestrationCoordinator(EventPublisher):
                         max_attempts=task.max_attempts,
                         idempotent=task.idempotent,
                         retry_backoff_seconds=task.retry_backoff_seconds,
+                        required_capabilities=task.required_capabilities,
                     )
                 result.results.append(execution)
                 outcomes[task_id] = execution.success
@@ -507,6 +509,7 @@ class OrchestrationCoordinator(EventPublisher):
         max_attempts: int = 1,
         idempotent: bool = False,
         retry_backoff_seconds: float = 0.5,
+        required_capabilities: tuple[str, ...] = (),
     ) -> AgentExecutionResult:
         agent = registry.get(agent_name)
         if agent is None:
@@ -516,6 +519,14 @@ class OrchestrationCoordinator(EventPublisher):
                 task_id=task_id,
                 success=False,
                 error="Agent not registered.",
+            )
+        available_capabilities = set(getattr(agent, "capability_names", ()))
+        missing_capabilities = sorted(set(required_capabilities) - available_capabilities)
+        if missing_capabilities:
+            detail = "Agent no longer satisfies required capabilities: " + ", ".join(missing_capabilities)
+            self._publish_task_event(EventType.TASK_FAILED, agent_name=agent_name, task_id=task_id, detail=detail)
+            return AgentExecutionResult(
+                agent_name=agent_name, task_id=task_id, success=False, error=detail,
             )
 
         if requires_approval:
@@ -585,6 +596,11 @@ class OrchestrationCoordinator(EventPublisher):
 
                 task_context.set_cancellation_check(authority_checkpoint)
                 task_context.raise_if_cancelled()
+                # Revalidate the selected Agent's advertised capability contract
+                # immediately before dispatch; routing-time metadata may be stale.
+                current_capabilities = set(getattr(agent, "capability_names", ()))
+                if not set(required_capabilities).issubset(current_capabilities):
+                    raise PermissionError("Agent capability contract changed before execution.")
                 if attempt == 1 and self.task_state_store is not None:
                     if not self.task_state_store.claim_pending(
                         task_id=effective_task_id,
