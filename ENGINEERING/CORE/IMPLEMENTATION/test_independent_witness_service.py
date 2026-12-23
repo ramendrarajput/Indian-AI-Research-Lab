@@ -4317,7 +4317,7 @@ class ExternalRecoveryEvidenceAdapterTests(unittest.TestCase):
         self.intent = {
             "grant_id": "a" * 64, "operation": "PROTECTED_RECOVERY_RESTORE",
             "requester_id": "recovery-daemon", "payload_sha256": "b" * 64,
-            "correlation_id": "corr-1",
+            "correlation_id": "corr-1", "idempotency_key": "idem-123",
         }
         self.receipt = {
             "schema_version": 1, "target_id": "vault-east",
@@ -4385,3 +4385,49 @@ class ExternalRecoveryEvidenceAdapterTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             adapter.observe(intent=self.intent, target_id="vault-east",
                             idempotency_key="idem-123", now=121)
+
+
+    def test_reconcile_passes_verified_receipt_to_authority(self):
+        class FakeAuthority:
+            def __init__(self, intent):
+                self.intent = intent
+                self.received = None
+            def get_outbox_state(self, grant_id):
+                return {"state": "QUARANTINED", "intent": self.intent}
+            def reconcile_quarantined_execution(self, **kwargs):
+                self.received = kwargs
+                self.assertion = kwargs["external_receipt_verifier"](kwargs["external_receipt"])
+                return {"grant_id": kwargs["grant_id"], "state": "RECONCILED_EXECUTED",
+                        "outcome": kwargs["external_receipt"]["outcome"],
+                        "automatic_retry": False}
+        authority = FakeAuthority(self.intent)
+        adapter = ExternalRecoveryEvidenceAdapter(
+            query_status=lambda **kwargs: self.receipt,
+            verify_receipt=lambda receipt, *, target_id: target_id == "vault-east",
+            trusted_target_ids={"vault-east"},
+        )
+        result = adapter.reconcile(
+            authority=authority, grant_id=self.intent["grant_id"],
+            target_id="vault-east", operator_approval={"approval": "opaque"},
+            dual_control_verifier=lambda approval, **kwargs: True, now=121,
+        )
+        self.assertEqual(result["state"], "RECONCILED_EXECUTED")
+        self.assertTrue(authority.assertion)
+        self.assertEqual(authority.received["external_receipt"]["idempotency_key"], "idem-123")
+
+    def test_reconcile_refuses_non_quarantined_outbox(self):
+        class FakeAuthority:
+            def get_outbox_state(self, grant_id):
+                return {"state": "COMPLETED", "intent": self_intent}
+        self_intent = self.intent
+        adapter = ExternalRecoveryEvidenceAdapter(
+            query_status=lambda **kwargs: self.receipt,
+            verify_receipt=lambda *args, **kwargs: True,
+            trusted_target_ids={"vault-east"},
+        )
+        with self.assertRaises(PermissionError):
+            adapter.reconcile(
+                authority=FakeAuthority(), grant_id=self.intent["grant_id"],
+                target_id="vault-east", operator_approval={},
+                dual_control_verifier=lambda *args, **kwargs: True, now=121,
+            )
