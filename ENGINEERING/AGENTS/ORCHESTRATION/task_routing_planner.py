@@ -39,6 +39,7 @@ class RoutedPlan:
                 priority=task_specs[task_id].priority,
                 dependencies=list(task_specs[task_id].dependencies),
                 task_id=task_id,
+                required_capabilities=routed[task_id].required_capabilities,
             )
             for task_id in self.ordered_task_ids
         ]
