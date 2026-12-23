@@ -3824,7 +3824,7 @@ class SignedRecoverySecurityAuditReport:
         verification = self._audit_verifier.verify()
         body = {
             "schema_version": 1,
-            "report_id": uuid.uuid4().hex,
+            "report_id": secrets.token_hex(16),
             "generated_at": now,
             "correlation_id": correlation_id,
             "status": "VERIFIED",
