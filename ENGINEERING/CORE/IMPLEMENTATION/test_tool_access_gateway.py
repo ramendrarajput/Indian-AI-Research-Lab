@@ -69,3 +69,46 @@ def test_gateway_returns_immutable_registered_tool_inventory():
         "notes.read": ToolBinding("notes.read", "memory.read", "resource:notes", lambda _: "ok")
     })
     assert gateway.registered_tool_ids == ("notes.read",)
+
+def test_agent_facade_binds_identity_and_issues_exact_tool_capability():
+    class IssuingCapabilityService(FakeCapabilityService):
+        def issue(self, **scope):
+            self.issued = scope
+            return "issued-token"
+
+    service = IssuingCapabilityService()
+    seen = []
+    gateway = ToolAccessGateway(capability_service=service, bindings={
+        "notes.read": ToolBinding("notes.read", "memory.read", "resource:notes",
+                                  lambda payload: seen.append(dict(payload)) or "ok")
+    })
+    agent_tools = gateway.bind_agent(agent_id="agent-bound")
+    assert agent_tools.invoke(tool_id="notes.read", payload={"key": "x"}) == "ok"
+    assert service.issued == {
+        "agent_id": "agent-bound", "action": "memory.read", "resource": "resource:notes"
+    }
+    assert service.calls == [("issued-token", {
+        "agent_id": "agent-bound", "action": "memory.read", "resource": "resource:notes"
+    })]
+    assert seen == [{"key": "x"}]
+
+
+def test_agent_facade_rejects_unknown_tool_without_issuing_capability():
+    class IssuingCapabilityService(FakeCapabilityService):
+        def issue(self, **scope):
+            raise AssertionError("unknown tool must be rejected before capability issuance")
+
+    gateway = ToolAccessGateway(capability_service=IssuingCapabilityService(), bindings={
+        "notes.read": ToolBinding("notes.read", "memory.read", "resource:notes", lambda _: "ok")
+    })
+    agent_tools = gateway.bind_agent(agent_id="agent-bound")
+    with pytest.raises(PermissionError):
+        agent_tools.invoke(tool_id="admin.delete", payload={})
+
+
+def test_agent_facade_rejects_noncanonical_bound_identity():
+    gateway = ToolAccessGateway(capability_service=FakeCapabilityService(), bindings={
+        "notes.read": ToolBinding("notes.read", "memory.read", "resource:notes", lambda _: "ok")
+    })
+    with pytest.raises(PermissionError):
+        gateway.bind_agent(agent_id=" agent-spoof ")
