@@ -2900,14 +2900,19 @@ class SingleUsePrivilegedExecutionAuthorizationTests(unittest.TestCase):
         )
         self.assertEqual(result["state"], "RECONCILED_EXECUTED")
         self.assertEqual(result["evidence_sha256"], receipt_digest)
-        self.assertEqual(
-            self.authority.get_outbox_state(grant_id)["state"],
-            "RECONCILED_EXECUTED",
-        )
-        self.assertEqual(
-            self.authority.verify_reconciliation_chain()["checked_events"], 1,
-        )
-        self.assertTrue(self.authority.verify_reconciliation_chain()["valid"])
+        outbox = self.authority.get_outbox_state(grant_id)
+        self.assertEqual(outbox["state"], "RECONCILED_EXECUTED")
+        self.assertEqual(outbox["result_sha256"], "9" * 64)
+        with self.assertRaisesRegex(PermissionError, "Only a quarantined"):
+            self.authority.reconcile_quarantined_execution(
+                grant_id=grant_id, external_receipt=receipt,
+                operator_approval=approval,
+                external_receipt_verifier=lambda value: True,
+                dual_control_verifier=lambda value, **kwargs: True, now=171,
+            )
+        chain = self.authority.verify_reconciliation_chain()
+        self.assertEqual(chain["checked_events"], 1)
+        self.assertTrue(chain["valid"])
         self.assertTrue(self.authority.verify_journal_consistency()["valid"])
 
     def test_exact_request_executes_once_and_returns_signed_receipt(self):
