@@ -3052,7 +3052,7 @@ class SingleUsePrivilegedExecutionAuthorization:
                 raise PermissionError("External receipt does not bind to the quarantined execution.")
             previous = db.execute(
                 """SELECT event_hash FROM recovery_execution_reconciliations
-                   ORDER BY reconciled_at DESC,grant_id DESC LIMIT 1"""
+                   ORDER BY rowid DESC LIMIT 1"""
             ).fetchone()
             previous_hash = previous[0] if previous else "0" * 64
             state = "RECONCILED_EXECUTED" if outcome == "EXECUTED" else "REAUTHORIZATION_REQUIRED"
@@ -3090,7 +3090,7 @@ class SingleUsePrivilegedExecutionAuthorization:
                 """SELECT grant_id,outcome,receipt_sha256,approval_sha256,
                           observed_at,reconciled_at,previous_hash,event_hash
                    FROM recovery_execution_reconciliations
-                   ORDER BY reconciled_at,grant_id"""
+                   ORDER BY rowid"""
             ).fetchall()
         previous_hash = "0" * 64
         failures = []
