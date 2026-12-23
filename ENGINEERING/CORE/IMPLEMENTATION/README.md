@@ -2117,3 +2117,12 @@ reconciliation hash chain is tamper-evident but not tamper-proof against full
 database rewrite, and should be externally checkpointed. A reconciled
 external receipt is not the same artifact as the execution authority's own
 signed completion receipt.
+
+
+### Read-only external recovery evidence adapter
+
+`ExternalRecoveryEvidenceAdapter` provides a deployment-injected, read-only boundary for querying an external restore target after a local execution is quarantined. The deployment must supply an authenticated status-query function, a cryptographic receipt verifier, and an explicit trusted target-ID allowlist. The adapter verifies that the signed receipt binds the exact target, idempotency key, grant, operation, requester, and payload digest; it also rejects future observation timestamps and ambiguous outcomes.
+
+The adapter does not execute restore operations, does not retry consumed grants, and does not itself approve reconciliation. Its output is verified evidence for the existing reconciliation flow; the independent dual-control verifier remains mandatory there. The adapter is intentionally transport-agnostic because this repository does not define a concrete production restore-target API or key-distribution contract. A deployment must implement and test those trust anchors before production use.
+
+The adapter contract tests cover successful observation, target allowlisting, exact-intent binding, invalid receipt verification, and future timestamps. These are source-level tests added to the existing test module; execution results must be obtained from the repository's CI or a local test environment.
