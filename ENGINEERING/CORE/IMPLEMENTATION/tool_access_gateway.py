@@ -89,7 +89,8 @@ class ToolAccessGateway:
             capability_token, agent_id=agent_id, action=binding.action, resource=binding.resource
         )
         # Handler is fetched only from immutable trusted registry, never caller input.
-        frozen_payload = _freeze_payload(payload)\n        return binding.handler(frozen_payload)
+        frozen_payload = _freeze_payload(payload)
+        return binding.handler(frozen_payload)
 
     @property
     def registered_tool_ids(self) -> tuple[str, ...]:
