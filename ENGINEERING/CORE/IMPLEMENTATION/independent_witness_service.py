@@ -2810,6 +2810,11 @@ class SingleUsePrivilegedExecutionAuthorization:
                 state TEXT NOT NULL, intent_json TEXT NOT NULL,
                 outcome TEXT, result_sha256 TEXT,
                 created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS recovery_execution_reconciliations (
+                grant_id TEXT PRIMARY KEY, outcome TEXT NOT NULL,
+                receipt_sha256 TEXT NOT NULL, approval_sha256 TEXT NOT NULL,
+                observed_at INTEGER NOT NULL, reconciled_at INTEGER NOT NULL,
+                previous_hash TEXT NOT NULL, event_hash TEXT NOT NULL)""")
 
     def issue(self, *, operation: str, payload: dict, requester_id: str,
               approver_ids: list[str], policy_version: int, trust_snapshot_id: str,
@@ -2989,6 +2994,122 @@ class SingleUsePrivilegedExecutionAuthorization:
                 "quarantined_grant_ids": [row[0] for row in rows],
                 "automatic_retry": False}
 
+    def reconcile_quarantined_execution(
+        self, *, grant_id: str, external_receipt: dict, operator_approval: dict,
+        external_receipt_verifier, dual_control_verifier, now: int,
+    ) -> dict:
+        """Reconcile external outcome with independent evidence and dual control.
+
+        EXECUTED closes the outbox as externally confirmed. NOT_EXECUTED requires
+        fresh authorization; it never reopens or retries the consumed grant.
+        """
+        if not isinstance(grant_id, str) or len(grant_id) != 64:
+            raise ValueError("Execution grant ID is invalid.")
+        if not isinstance(external_receipt, dict) or not isinstance(operator_approval, dict):
+            raise ValueError("External receipt and operator approval must be objects.")
+        if not callable(external_receipt_verifier) or not callable(dual_control_verifier):
+            raise TypeError("Independent receipt and dual-control verifiers are required.")
+        if isinstance(now, bool) or not isinstance(now, int) or now < 0:
+            raise ValueError("Reconciliation timestamp is invalid.")
+        if external_receipt_verifier(external_receipt) is not True:
+            raise PermissionError("Independent external recovery receipt verification failed.")
+        receipt_sha256 = hashlib.sha256(_canonical(external_receipt)).hexdigest()
+        if dual_control_verifier(
+            operator_approval, grant_id=grant_id,
+            receipt_sha256=receipt_sha256, now=now,
+        ) is not True:
+            raise PermissionError("Dual-control reconciliation approval failed.")
+        outcome = external_receipt.get("outcome")
+        observed_at = external_receipt.get("observed_at")
+        if outcome not in ("EXECUTED", "NOT_EXECUTED"):
+            raise ValueError("External receipt outcome is unsupported.")
+        if (isinstance(observed_at, bool) or not isinstance(observed_at, int)
+                or observed_at < 0 or observed_at > now):
+            raise ValueError("External receipt observation time is invalid.")
+        result_sha256 = external_receipt.get("result_sha256")
+        if outcome == "EXECUTED" and (
+            not isinstance(result_sha256, str) or len(result_sha256) != 64
+            or any(ch not in "0123456789abcdef" for ch in result_sha256)
+        ):
+            raise ValueError("Executed external receipt requires a valid result digest.")
+        approval_sha256 = hashlib.sha256(_canonical(operator_approval)).hexdigest()
+        with sqlite3.connect(self._database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                """SELECT o.state,o.intent_json,o.created_at,j.state
+                   FROM recovery_execution_outbox o
+                   JOIN execution_grant_journal j ON j.grant_id=o.grant_id
+                   WHERE o.grant_id=?""", (grant_id,),
+            ).fetchone()
+            if row is None or row[0] != "QUARANTINED" or row[3] != "QUARANTINED":
+                raise PermissionError("Only a quarantined execution can be reconciled.")
+            intent = json.loads(row[1])
+            if (external_receipt.get("grant_id") != grant_id
+                    or external_receipt.get("operation") != intent.get("operation")
+                    or external_receipt.get("requester_id") != intent.get("requester_id")
+                    or external_receipt.get("payload_sha256") != intent.get("payload_sha256")
+                    or observed_at < row[2]):
+                raise PermissionError("External receipt does not bind to the quarantined execution.")
+            previous = db.execute(
+                """SELECT event_hash FROM recovery_execution_reconciliations
+                   ORDER BY reconciled_at DESC,grant_id DESC LIMIT 1"""
+            ).fetchone()
+            previous_hash = previous[0] if previous else "0" * 64
+            state = "RECONCILED_EXECUTED" if outcome == "EXECUTED" else "REAUTHORIZATION_REQUIRED"
+            event = {
+                "grant_id": grant_id, "outcome": outcome, "state": state,
+                "receipt_sha256": receipt_sha256, "approval_sha256": approval_sha256,
+                "observed_at": observed_at, "reconciled_at": now,
+                "previous_hash": previous_hash,
+            }
+            event_hash = hashlib.sha256(_canonical(event)).hexdigest()
+            db.execute(
+                """INSERT INTO recovery_execution_reconciliations
+                   (grant_id,outcome,receipt_sha256,approval_sha256,observed_at,
+                    reconciled_at,previous_hash,event_hash)
+                   VALUES(?,?,?,?,?,?,?,?)""",
+                (grant_id, outcome, receipt_sha256, approval_sha256, observed_at,
+                 now, previous_hash, event_hash),
+            )
+            db.execute(
+                """UPDATE recovery_execution_outbox
+                   SET state=?,outcome=?,result_sha256=?,updated_at=?
+                   WHERE grant_id=? AND state='QUARANTINED'""",
+                (state, outcome, result_sha256 if outcome == "EXECUTED" else None,
+                 now, grant_id),
+            )
+            if db.execute("SELECT changes()").fetchone()[0] != 1:
+                raise PermissionError("Execution outbox changed concurrently.")
+        return {"grant_id": grant_id, "state": state, "outcome": outcome,
+                "receipt_sha256": receipt_sha256, "approval_sha256": approval_sha256,
+                "automatic_retry": False}
+
+    def verify_reconciliation_chain(self) -> dict:
+        with sqlite3.connect(self._database, timeout=10.0) as db:
+            rows = db.execute(
+                """SELECT grant_id,outcome,receipt_sha256,approval_sha256,
+                          observed_at,reconciled_at,previous_hash,event_hash
+                   FROM recovery_execution_reconciliations
+                   ORDER BY reconciled_at,grant_id"""
+            ).fetchall()
+        previous_hash = "0" * 64
+        failures = []
+        for row in rows:
+            grant_id,outcome,receipt_sha256,approval_sha256,observed_at,reconciled_at,stored_previous,stored_hash = row
+            event = {
+                "grant_id": grant_id, "outcome": outcome,
+                "state": "RECONCILED_EXECUTED" if outcome == "EXECUTED" else "REAUTHORIZATION_REQUIRED",
+                "receipt_sha256": receipt_sha256, "approval_sha256": approval_sha256,
+                "observed_at": observed_at, "reconciled_at": reconciled_at,
+                "previous_hash": previous_hash,
+            }
+            calculated = hashlib.sha256(_canonical(event)).hexdigest()
+            if stored_previous != previous_hash or stored_hash != calculated:
+                failures.append({"grant_id": grant_id, "reason": "RECONCILIATION_CHAIN_INTEGRITY_FAILURE"})
+            previous_hash = stored_hash
+        return {"valid": not failures, "checked_events": len(rows),
+                "head_hash": previous_hash, "failures": failures}
+
     def get_outbox_state(self, grant_id: str) -> dict | None:
         """Return durable execution intent state; never implies external side-effect success."""
         if not isinstance(grant_id, str) or len(grant_id) != 64:
@@ -3027,16 +3148,20 @@ class SingleUsePrivilegedExecutionAuthorization:
             rows = db.execute(
                 """SELECT j.grant_id,j.state,j.outcome,c.grant_id,
                           r.receipt_json,r.receipt_signature,
-                          o.state,o.outcome,o.result_sha256
+                          o.state,o.outcome,o.result_sha256,
+                          x.outcome,x.receipt_sha256,x.approval_sha256
                    FROM execution_grant_journal j
                    LEFT JOIN consumed_execution_grants c ON c.grant_id=j.grant_id
                    LEFT JOIN execution_grant_receipts r ON r.grant_id=j.grant_id
                    LEFT JOIN recovery_execution_outbox o ON o.grant_id=j.grant_id
+                   LEFT JOIN recovery_execution_reconciliations x ON x.grant_id=j.grant_id
                    ORDER BY j.grant_id"""
             ).fetchall()
         failures = []
         for (grant_id, state, outcome, consumed_id, receipt_json, receipt_signature,
-             outbox_state, outbox_outcome, outbox_result_sha256) in rows:
+             outbox_state, outbox_outcome, outbox_result_sha256,
+             reconciliation_outcome, reconciliation_receipt_sha256,
+             reconciliation_approval_sha256) in rows:
             if consumed_id is None:
                 failures.append({"grant_id": grant_id, "reason": "JOURNAL_WITHOUT_CONSUMED_GRANT"})
                 continue
@@ -3061,8 +3186,18 @@ class SingleUsePrivilegedExecutionAuthorization:
                 except (TypeError, ValueError):
                     failures.append({"grant_id": grant_id, "reason": "RECEIPT_JSON_INVALID"})
             elif state == "QUARANTINED":
-                if (receipt_json is not None or receipt_signature is not None
-                        or outbox_state != "QUARANTINED"):
+                if receipt_json is not None or receipt_signature is not None:
+                    failures.append({"grant_id": grant_id, "reason": "QUARANTINE_HAS_INTERNAL_RECEIPT"})
+                if outbox_state == "QUARANTINED":
+                    if reconciliation_outcome is not None:
+                        failures.append({"grant_id": grant_id, "reason": "UNEXPECTED_RECONCILIATION_RECORD"})
+                elif outbox_state in ("RECONCILED_EXECUTED", "REAUTHORIZATION_REQUIRED"):
+                    expected_outcome = "EXECUTED" if outbox_state == "RECONCILED_EXECUTED" else "NOT_EXECUTED"
+                    if (reconciliation_outcome != expected_outcome
+                            or not reconciliation_receipt_sha256
+                            or not reconciliation_approval_sha256):
+                        failures.append({"grant_id": grant_id, "reason": "RECONCILIATION_EVIDENCE_MISSING"})
+                else:
                     failures.append({"grant_id": grant_id, "reason": "QUARANTINE_OUTBOX_MISMATCH"})
             elif state == "EXECUTION_STARTED":
                 if outbox_state != "PENDING":
@@ -3070,8 +3205,11 @@ class SingleUsePrivilegedExecutionAuthorization:
                 failures.append({"grant_id": grant_id, "reason": "INCOMPLETE_EXECUTION_NOT_RECONCILED"})
             else:
                 failures.append({"grant_id": grant_id, "reason": "UNKNOWN_JOURNAL_STATE"})
+        chain = self.verify_reconciliation_chain()
+        if not chain["valid"]:
+            failures.extend(chain["failures"])
         return {"valid": not failures, "checked_journal_entries": len(rows),
-                "failures": failures}
+                "reconciliation_chain": chain, "failures": failures}
 
     def verify_receipt(self, receipt: dict) -> bool:
         if not isinstance(receipt, dict) or not isinstance(receipt.get("signature"), str):
