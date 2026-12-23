@@ -20,3 +20,19 @@ Immediately before dispatch, `ToolAccessGateway.invoke()` calls the injected `Ag
 This first increment is a synchronous in-process gateway contract. It does not provide OS process isolation, hard timeouts, deep immutability of nested payload objects, automatic payload size limits, durable per-call audit, or automatic wiring into every existing Agent method. Agent implementations must not receive raw backend handles or call side-effecting libraries directly. Production integration must route all external effects through this gateway and add deployment-specific audit, payload schemas/limits, tracing, and supervised worker isolation.
 
 Focused tests: `test_tool_access_gateway.py`. The tests use a fake capability service to verify dispatch ordering and denial behavior; they do not replace the real capability-service and SAEL integration suite.
+
+## Protected Runtime integration increment
+
+The protected Runtime can now bind the gateway after AgentCapabilityService has been initialized:
+
+- RuntimeContext.bind_tool_access_gateway(bindings=...) requires the live capability service, healthy Kernel SecurityManager, and signed Session Registry.
+- Trusted bootstrap supplies tool bindings; Agent-controlled code cannot register handlers through this API.
+- RuntimeContext.bind_agent_tool_access(agent_id=...) creates an Agent-scoped facade.
+- In protected BootManager.execute_agent(), the facade is attached to orchestration context as context.tool_access only when a gateway was configured at trusted boot.
+- The facade derives tool action/resource from the trusted registry, issues a short-lived capability for that exact scope, and the gateway verifies it again immediately before dispatch.
+
+This keeps generic agent.execute authorization distinct from per-tool authorization. An Agent can call context.tool_access.invoke(tool_id=..., payload=...) when the protected Runtime has configured the gateway. Compatibility Runtime does not bind this facade.
+
+The focused tests verify Agent identity binding, exact action/resource capability issuance, unknown-tool rejection before issuance, and rejection of non-canonical Agent IDs. They use a fake capability service; production cryptographic behavior remains covered by existing capability-service tests.
+
+**Limitations:** this is still an in-process facade. It does not sandbox arbitrary Agent Python code, prevent direct use of libraries or leaked backend handles, enforce deep payload immutability/size limits, or provide a durable per-tool audit record. Production composition must avoid giving Agents raw side-effect handles and must add supervised process isolation for untrusted code.
