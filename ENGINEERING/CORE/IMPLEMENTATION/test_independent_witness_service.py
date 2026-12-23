@@ -2716,6 +2716,81 @@ class SingleUsePrivilegedExecutionAuthorizationTests(unittest.TestCase):
             )
 
 
+
+
+    def test_successful_execution_persists_completed_outbox_and_result_digest(self):
+        result = self.authority.execute(
+            grant=self.grant, operation="RESTORE_BUNDLE", payload=self.payload,
+            authenticated_requester_id="requester-a", now=101,
+            executor=lambda payload: {"restored": True, "target": payload["target"]},
+        )
+        state = self.authority.get_outbox_state(result["receipt"]["grant_id"])
+        self.assertEqual(state["state"], "COMPLETED")
+        self.assertEqual(state["outcome"], "SUCCEEDED")
+        self.assertEqual(
+            state["result_sha256"],
+            hashlib.sha256(_canonical({"restored": True, "target": "recovery-test"})).hexdigest(),
+        )
+        self.assertEqual(state["intent"]["payload_sha256"],
+                         hashlib.sha256(_canonical(self.payload)).hexdigest())
+        self.assertTrue(self.authority.verify_journal_consistency()["valid"])
+
+    def test_failed_execution_persists_failed_outbox(self):
+        result = self.authority.execute(
+            grant=self.grant, operation="RESTORE_BUNDLE", payload=self.payload,
+            authenticated_requester_id="requester-a", now=101,
+            executor=lambda payload: (_ for _ in ()).throw(RuntimeError("simulated")),
+        )
+        state = self.authority.get_outbox_state(result["receipt"]["grant_id"])
+        self.assertEqual(result["status"], "FAILED")
+        self.assertEqual(state["state"], "FAILED")
+        self.assertEqual(state["outcome"], "FAILED")
+        self.assertTrue(self.authority.verify_journal_consistency()["valid"])
+
+    def test_crash_incomplete_execution_quarantines_outbox_without_retry(self):
+        with sqlite3.connect(self.authority._database) as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                "INSERT INTO consumed_execution_grants VALUES(?,?,?,?)",
+                ("c" * 64, 101, "requester-a", "d" * 64),
+            )
+            db.execute(
+                """INSERT INTO execution_grant_journal
+                   (grant_id,state,started_at,updated_at,requester_id,payload_sha256,
+                    outcome,quarantine_reason)
+                   VALUES(?,?,?,?,?,?,NULL,NULL)""",
+                ("c" * 64, "EXECUTION_STARTED", 101, 101, "requester-a", "d" * 64),
+            )
+            intent = {"grant_id": "c" * 64, "operation": "RESTORE_BUNDLE",
+                      "requester_id": "requester-a", "payload_sha256": "d" * 64,
+                      "correlation_id": "c" * 64}
+            db.execute(
+                """INSERT INTO recovery_execution_outbox
+                   (grant_id,correlation_id,state,intent_json,outcome,result_sha256,
+                    created_at,updated_at)
+                   VALUES(?,?, 'PENDING', ?,NULL,NULL,?,?)""",
+                ("c" * 64, "c" * 64, _canonical(intent).decode("utf-8"), 101, 101),
+            )
+        report = self.authority.reconcile_incomplete(now=150)
+        self.assertEqual(report["quarantined_count"], 1)
+        self.assertFalse(report["automatic_retry"])
+        self.assertEqual(self.authority.get_outbox_state("c" * 64)["state"], "QUARANTINED")
+        self.assertTrue(self.authority.verify_journal_consistency()["valid"])
+
+    def test_missing_outbox_row_fails_journal_consistency(self):
+        result = self.authority.execute(
+            grant=self.grant, operation="RESTORE_BUNDLE", payload=self.payload,
+            authenticated_requester_id="requester-a", now=101,
+            executor=lambda payload: {"restored": True},
+        )
+        with sqlite3.connect(self.authority._database) as db:
+            db.execute("DELETE FROM recovery_execution_outbox WHERE grant_id=?",
+                       (result["receipt"]["grant_id"],))
+        report = self.authority.verify_journal_consistency()
+        self.assertFalse(report["valid"])
+        self.assertEqual(report["failures"][0]["reason"], "EXECUTION_OUTBOX_MISSING")
+
+
 class RecoveryExecutionStateMachineTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
