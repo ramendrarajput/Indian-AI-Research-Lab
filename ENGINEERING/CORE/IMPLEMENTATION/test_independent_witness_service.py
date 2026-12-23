@@ -21,7 +21,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives import serialization
 from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
     IndependentWitnessService, SQLiteExternalCheckpointStore, SignedExternalCheckpointStore, UnifiedAuditTrustVerifier, CrossDatabaseTrustSnapshot, SingleUsePrivilegedExecutionAuthorization, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,
-    ProtectedRecoveryIPCHandler, Ed25519DualControlApprovalVerifier, SQLiteOperatorKeyLifecycleRegistry, AuthenticatedEd25519DualControlApprovalVerifier, OIDCOperatorIdentityApprovalVerifier, SQLiteOIDCSubjectBindingRegistry, SQLiteRecoveryAuthorizationPolicyRegistry, ZeroTrustRecoveryApprovalGateway, DualControlPolicyAdministrationGateway, _canonical,
+    ProtectedRecoveryIPCHandler, Ed25519DualControlApprovalVerifier, SQLiteOperatorKeyLifecycleRegistry, AuthenticatedEd25519DualControlApprovalVerifier, OIDCOperatorIdentityApprovalVerifier, SQLiteOIDCSubjectBindingRegistry, SQLiteRecoveryAuthorizationPolicyRegistry, ZeroTrustRecoveryApprovalGateway, DualControlPolicyAdministrationGateway, _canonical, SecurityEventCorrelationLedger,
 )
 
 
@@ -3548,6 +3548,14 @@ class DualControlPolicyAdministrationGatewayTests(unittest.TestCase):
             ).fetchone()[0], 2)
 
 
+class _TestSecurityEventLedger:
+    def __init__(self):
+        self.events = []
+    def append(self, **event):
+        self.events.append(event)
+        return {"event_id": "test-event", "sequence": len(self.events)}
+
+
 class ExecutionAuthorizedRecoveryIPCHandlerTests(unittest.TestCase):
     def setUp(self):
         self.payload = {
@@ -3557,6 +3565,7 @@ class ExecutionAuthorizedRecoveryIPCHandlerTests(unittest.TestCase):
             "now": 500,
             "attestation": {"bundle_sha256": "b" * 64},
             "execution_grant": {"grant_id": "signed-grant"},
+            "correlation_id": "recovery-test-42",
         }
 
     def test_grant_is_verified_before_facade_executor_runs(self):
@@ -3583,7 +3592,7 @@ class ExecutionAuthorizedRecoveryIPCHandlerTests(unittest.TestCase):
                 return {"status": "SUCCEEDED", "result": result,
                         "receipt": {"grant_id": "signed-grant", "signature": "sig"}}
         handler = ExecutionAuthorizedRecoveryIPCHandler(
-            authenticator=Auth(), facade=Facade(), execution_authority=Authority())
+            authenticator=Auth(), facade=Facade(), execution_authority=Authority(), event_ledger=_TestSecurityEventLedger())
         result = handler.handle({"signed": "ipc"}, now=500)
         self.assertEqual(len(calls), 1)
         self.assertEqual(result["status"], "accepted")
@@ -3604,7 +3613,7 @@ class ExecutionAuthorizedRecoveryIPCHandlerTests(unittest.TestCase):
             def execute(inner, **kwargs):
                 self.fail("execution authority must not be called")
         handler = ExecutionAuthorizedRecoveryIPCHandler(
-            authenticator=Auth(), facade=Never(), execution_authority=Never())
+            authenticator=Auth(), facade=Never(), execution_authority=Never(), event_ledger=_TestSecurityEventLedger())
         with self.assertRaisesRegex(PermissionError, "payload schema"):
             handler.handle({}, now=500)
 
@@ -3929,7 +3938,7 @@ class RecoveryStartupSecurityReconciliationTests(unittest.TestCase):
             def verify_journal_consistency(inner):
                 return {"valid": True, "checked_journal_entries": 0, "failures": []}
         handler = ExecutionAuthorizedRecoveryIPCHandler(
-            authenticator=Auth(), facade=Facade(), execution_authority=Authority())
+            authenticator=Auth(), facade=Facade(), execution_authority=Authority(), event_ledger=_TestSecurityEventLedger())
         with self.assertRaisesRegex(RuntimeError, "audit chain"):
             handler.reconcile_on_startup(now=20)
 
