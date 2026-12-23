@@ -4890,6 +4890,42 @@ class ExternalRecoveryEvidenceAdapterTests(unittest.TestCase):
             adapter.observe(intent=self.intent, target_id="vault-east",
                             idempotency_key="idem-123", now=121)
 
+    def test_rejects_receipt_target_grant_operation_requester_and_idempotency_substitution(self):
+        substitutions = (
+            ("target_id", "vault-west"),
+            ("grant_id", "f" * 64),
+            ("operation", "DELETE_BACKUP"),
+            ("requester_id", "attacker"),
+            ("idempotency_key", "attacker-idem"),
+        )
+        for field, replacement in substitutions:
+            with self.subTest(field=field):
+                receipt = dict(self.receipt, **{field: replacement})
+                adapter = ExternalRecoveryEvidenceAdapter(
+                    query_status=lambda **kwargs: receipt,
+                    verify_receipt=lambda value, *, target_id: True,
+                    trusted_target_ids={"vault-east"},
+                )
+                with self.assertRaisesRegex(PermissionError, "exact recovery intent"):
+                    adapter.observe(
+                        intent=self.intent, target_id="vault-east",
+                        idempotency_key="idem-123", now=121,
+                    )
+
+    def test_rejects_call_idempotency_key_different_from_durable_intent(self):
+        queried = []
+        adapter = ExternalRecoveryEvidenceAdapter(
+            query_status=lambda **kwargs: queried.append(kwargs),
+            verify_receipt=lambda *args, **kwargs: True,
+            trusted_target_ids={"vault-east"},
+        )
+        with self.assertRaisesRegex(ValueError, "Idempotency key"):
+            adapter.observe(
+                intent=self.intent, target_id="vault-east",
+                idempotency_key="substituted-idem", now=121,
+            )
+        self.assertEqual(queried, [])
+
     def test_observe_verifies_real_ed25519_receipt_signature(self):
         private_key = Ed25519PrivateKey.generate()
         public_key = private_key.public_key()
