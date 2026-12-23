@@ -2195,3 +2195,8 @@ The dual-control verifier tests now compose a real Ed25519-signed external recei
 ### End-to-end signed recovery reconciliation regression
 
 The privileged execution authorization suite now includes an end-to-end adapter reconciliation scenario using a real Ed25519-signed external receipt and a separately signed dual-control approval. The test seeds a durable quarantined grant and matching outbox intent, exercises the adapter's read-only status query, validates the trusted target and receipt signature, verifies the operator approval against the exact receipt digest and grant authorization ID, then reconciles the outcome. It asserts the expected reauthorization-required state for NOT_EXECUTED, one valid reconciliation event, and valid journal consistency. Keys and status transport are test-local; this does not represent production key custody or a live recovery target.
+
+
+### Signed EXECUTED recovery reconciliation regression
+
+A complementary end-to-end test now covers an externally confirmed EXECUTED outcome. It seeds a quarantined durable execution, obtains a receipt signed by a test Ed25519 key with a result digest, and binds a separate operator's Ed25519 approval to the exact receipt digest and grant ID. The adapter reconciles the outbox to RECONCILED_EXECUTED, persists the result digest, and verifies the audit chain and journal consistency. The test also attempts a second reconciliation and requires rejection, confirming that the reconciled grant cannot be replayed through the recovery authority. Test-local keys and a stubbed read-only status transport are used; no live external system or production key custody is implied.
