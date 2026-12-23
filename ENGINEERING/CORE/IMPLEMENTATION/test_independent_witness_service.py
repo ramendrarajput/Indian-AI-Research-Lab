@@ -2791,6 +2791,103 @@ class SingleUsePrivilegedExecutionAuthorizationTests(unittest.TestCase):
         self.assertEqual(report["failures"][0]["reason"], "EXECUTION_OUTBOX_MISSING")
 
 
+
+
+    def _quarantine_for_reconciliation(self, grant_id="e" * 64):
+        with sqlite3.connect(self.authority._database) as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("INSERT INTO consumed_execution_grants VALUES(?,?,?,?)",
+                       (grant_id, 101, "requester-a", "d" * 64))
+            db.execute(
+                """INSERT INTO execution_grant_journal
+                   (grant_id,state,started_at,updated_at,requester_id,payload_sha256,
+                    outcome,quarantine_reason)
+                   VALUES(?,?,?,?,?,?,NULL,?)""",
+                (grant_id, "QUARANTINED", 101, 150, "requester-a", "d" * 64,
+                 "PROCESS_CRASH_OR_INCOMPLETE_RECEIPT"),
+            )
+            intent = {"grant_id": grant_id, "operation": "RESTORE_BUNDLE",
+                      "requester_id": "requester-a", "payload_sha256": "d" * 64,
+                      "correlation_id": "recovery-correlated-9"}
+            db.execute(
+                """INSERT INTO recovery_execution_outbox
+                   (grant_id,correlation_id,state,intent_json,outcome,result_sha256,
+                    created_at,updated_at)
+                   VALUES(?,?, 'QUARANTINED', ?,NULL,NULL,101,150)""",
+                (grant_id, "recovery-correlated-9", _canonical(intent).decode("utf-8")),
+            )
+        return grant_id
+
+    def test_external_executed_receipt_and_dual_control_reconcile_without_retry(self):
+        grant_id = self._quarantine_for_reconciliation()
+        receipt = {"grant_id": grant_id, "operation": "RESTORE_BUNDLE",
+                   "requester_id": "requester-a", "payload_sha256": "d" * 64,
+                   "outcome": "EXECUTED", "observed_at": 160,
+                   "result_sha256": "f" * 64}
+        approvals = []
+        def verify_approval(approval, *, grant_id, receipt_sha256, now):
+            approvals.append((grant_id, receipt_sha256, now))
+            return approval.get("approved") is True
+        result = self.authority.reconcile_quarantined_execution(
+            grant_id=grant_id, external_receipt=receipt,
+            operator_approval={"approved": True},
+            external_receipt_verifier=lambda value: value == receipt,
+            dual_control_verifier=verify_approval, now=170,
+        )
+        self.assertEqual(result["state"], "RECONCILED_EXECUTED")
+        self.assertFalse(result["automatic_retry"])
+        self.assertEqual(approvals[0][0], grant_id)
+        self.assertTrue(self.authority.verify_reconciliation_chain()["valid"])
+        self.assertTrue(self.authority.verify_journal_consistency()["valid"])
+        self.assertEqual(self.authority.get_outbox_state(grant_id)["result_sha256"], "f" * 64)
+
+    def test_not_executed_requires_new_authorization_and_never_reopens_grant(self):
+        grant_id = self._quarantine_for_reconciliation("a" * 64)
+        receipt = {"grant_id": grant_id, "operation": "RESTORE_BUNDLE",
+                   "requester_id": "requester-a", "payload_sha256": "d" * 64,
+                   "outcome": "NOT_EXECUTED", "observed_at": 160}
+        result = self.authority.reconcile_quarantined_execution(
+            grant_id=grant_id, external_receipt=receipt,
+            operator_approval={"approved": True},
+            external_receipt_verifier=lambda value: True,
+            dual_control_verifier=lambda approval, **kwargs: True, now=170,
+        )
+        self.assertEqual(result["state"], "REAUTHORIZATION_REQUIRED")
+        self.assertFalse(result["automatic_retry"])
+        self.assertEqual(self.authority.get_execution_state(grant_id)["state"], "QUARANTINED")
+        self.assertEqual(self.authority.get_outbox_state(grant_id)["state"],
+                         "REAUTHORIZATION_REQUIRED")
+        self.assertTrue(self.authority.verify_journal_consistency()["valid"])
+
+    def test_external_receipt_must_bind_exact_quarantined_intent(self):
+        grant_id = self._quarantine_for_reconciliation("b" * 64)
+        receipt = {"grant_id": grant_id, "operation": "DELETE_BACKUP",
+                   "requester_id": "requester-a", "payload_sha256": "d" * 64,
+                   "outcome": "EXECUTED", "observed_at": 160,
+                   "result_sha256": "f" * 64}
+        with self.assertRaisesRegex(PermissionError, "does not bind"):
+            self.authority.reconcile_quarantined_execution(
+                grant_id=grant_id, external_receipt=receipt,
+                operator_approval={"approved": True},
+                external_receipt_verifier=lambda value: True,
+                dual_control_verifier=lambda approval, **kwargs: True, now=170,
+            )
+
+    def test_missing_or_invalid_dual_control_never_reconciles(self):
+        grant_id = self._quarantine_for_reconciliation("b" * 64)
+        receipt = {"grant_id": grant_id, "operation": "RESTORE_BUNDLE",
+                   "requester_id": "requester-a", "payload_sha256": "d" * 64,
+                   "outcome": "NOT_EXECUTED", "observed_at": 160}
+        with self.assertRaisesRegex(PermissionError, "Dual-control"):
+            self.authority.reconcile_quarantined_execution(
+                grant_id=grant_id, external_receipt=receipt,
+                operator_approval={"approved": False},
+                external_receipt_verifier=lambda value: True,
+                dual_control_verifier=lambda approval, **kwargs: False, now=170,
+            )
+        self.assertEqual(self.authority.get_outbox_state(grant_id)["state"], "QUARANTINED")
+
+
 class RecoveryExecutionStateMachineTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
