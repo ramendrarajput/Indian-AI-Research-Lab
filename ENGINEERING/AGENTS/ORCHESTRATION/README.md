@@ -755,3 +755,19 @@ The trusted `Orchestrator.from_runtime_context()` factory now resolves only the 
 
 
 Lifecycle correctness: Orchestrator initialization resets task working state but preserves the Runtime-owned Knowledge Gateway reference established by `from_runtime_context()`. Explicit `reset()` still clears the context and gateway; callers must create/rebind through trusted Runtime bootstrap before starting another orchestration. A regression test guards this distinction.
+
+ 
+## Capability-preserving task routing
+
+Task capability requirements now survive every planning boundary:
+
+1. TaskDecomposer validates and records each TaskSpec.required_capabilities.
+2. TaskPlan.to_schedule() copies those requirements into ScheduledTask.
+3. TaskRoutingPlanner selects a registered Agent satisfying the full requirement set and RoutedPlan.to_schedule() preserves that exact contract.
+4. OrchestrationCoordinator rechecks the selected Agent's advertised capability_names before authorization and again at the immediate pre-dispatch checkpoint. If capabilities have drifted since planning/routing, the task fails closed and the Agent is not called.
+
+This is a defense against stale or changed registry metadata, not a substitute for OS-level isolation or cryptographically attested Agent code. Agent capability_names is still trusted Runtime registry metadata; a malicious in-process Agent can lie about its implementation. Real capability enforcement must continue through the per-tool SAEL gateway and, for untrusted workers, process isolation.
+ 
+Focused regression coverage:
+- `test_task_routing_planner.test_routed_capabilities_are_preserved_in_execution_schedule`
+- `test_orchestration_coordinator.test_execution_denies_agent_when_routed_capability_was_lost`
