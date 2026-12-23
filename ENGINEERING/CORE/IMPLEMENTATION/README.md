@@ -2200,3 +2200,8 @@ The privileged execution authorization suite now includes an end-to-end adapter 
 ### Signed EXECUTED recovery reconciliation regression
 
 A complementary end-to-end test now covers an externally confirmed EXECUTED outcome. It seeds a quarantined durable execution, obtains a receipt signed by a test Ed25519 key with a result digest, and binds a separate operator's Ed25519 approval to the exact receipt digest and grant ID. The adapter reconciles the outbox to RECONCILED_EXECUTED, persists the result digest, and verifies the audit chain and journal consistency. The test also attempts a second reconciliation and requires rejection, confirming that the reconciled grant cannot be replayed through the recovery authority. Test-local keys and a stubbed read-only status transport are used; no live external system or production key custody is implied.
+
+
+### Wrong-key adversarial recovery verification regressions
+
+The external receipt adapter now has an adversarial test that signs a valid receipt with one Ed25519 private key but configures a different trusted public key; the adapter must reject the evidence. The dual-control verifier also has a test that supplies a valid approval signed by the expected operator identity but configures a different trusted public key; verification must fail. These tests distinguish cryptographic key mismatch from malformed signatures and confirm fail-closed behavior at both trust boundaries. Keys are generated locally for tests; production trust-store provisioning remains a deployment concern.
