@@ -2166,3 +2166,7 @@ local concurrency/state invariants, not production receipt cryptography or
 external restore-target behavior; CI must execute it before the change is
 considered validated.
 
+
+### Post-reconciliation journal consistency assertion
+
+The cross-process reconciliation regression now also checks the durable journal/outbox relationship after both workers finish. In addition to requiring one successful transition and one rejected competitor, it verifies that the consumed grant remains recorded, the outbox reflects the reconciled outcome, and the journal consistency verifier accepts the resulting durable state. This guards against a concurrency test passing while leaving a mismatched or unverifiable durable record. The assertion is covered by CI run #2135.
