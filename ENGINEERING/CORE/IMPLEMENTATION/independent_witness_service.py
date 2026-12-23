@@ -3055,6 +3055,7 @@ class SingleUsePrivilegedExecutionAuthorization:
                     receipt = {**receipt_body, "signature": receipt_signature}
                     if (receipt_body.get("grant_id") != grant_id
                             or receipt_body.get("outcome") != outcome
+                            or receipt_body.get("result_sha256") != outbox_result_sha256
                             or not self.verify_receipt(receipt)):
                         failures.append({"grant_id": grant_id, "reason": "RECEIPT_SIGNATURE_OR_CONTENT_INVALID"})
                 except (TypeError, ValueError):
