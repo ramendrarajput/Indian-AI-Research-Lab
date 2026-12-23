@@ -2185,3 +2185,8 @@ The external recovery evidence adapter suite now includes a cryptographic integr
 ### Ed25519 receipt test CI correction
 
 The first CI execution of the real Ed25519 receipt test exposed a test-only error: the tamper-verification callback caught InvalidSignature without importing that exception in the test module. The test now imports cryptography.exceptions.InvalidSignature explicitly. The production receipt-verification implementation was not changed. The corrected test must pass a fresh CI run before this regression is considered validated.
+
+
+### Receipt-bound Ed25519 dual-control composition regression
+
+The dual-control verifier tests now compose a real Ed25519-signed external receipt with a separately signed operator approval. The approval is bound to the SHA-256 digest of the complete signed receipt and a specific authorization ID. The regression checks successful verification, rejection when the receipt digest is substituted, and rejection after approval expiry. The receipt signature is verified using its public key and the operator approval is verified using the trusted approver public key. This is a cryptographic composition test; it does not claim a live external target, production key custody, or a complete production reconciliation deployment.
