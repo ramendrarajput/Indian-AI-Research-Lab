@@ -36,3 +36,10 @@ This keeps generic agent.execute authorization distinct from per-tool authorizat
 The focused tests verify Agent identity binding, exact action/resource capability issuance, unknown-tool rejection before issuance, and rejection of non-canonical Agent IDs. They use a fake capability service; production cryptographic behavior remains covered by existing capability-service tests.
 
 **Limitations:** this is still an in-process facade. It does not sandbox arbitrary Agent Python code, prevent direct use of libraries or leaked backend handles, enforce deep payload immutability/size limits, or provide a durable per-tool audit record. Production composition must avoid giving Agents raw side-effect handles and must add supervised process isolation for untrusted code.
+
+ 
+## Payload integrity hardening
+
+Tool invocation payloads are now copied and recursively frozen before a trusted handler receives them. Accepted values are JSON-like scalars, finite numbers, string-keyed mappings, lists, and tuples. Nesting beyond 32 levels, non-string object keys, non-finite numbers, and arbitrary Python objects are rejected before dispatch. This prevents a handler from mutating caller-owned nested structures through the gateway contract.
+
+This is an in-process integrity measure, not a security sandbox. Python object-capability boundaries still depend on not exposing the gateway, capability service, or privileged backend handles to untrusted Agent code. Do not treat name-mangled attributes or frozen wrappers as process isolation.
