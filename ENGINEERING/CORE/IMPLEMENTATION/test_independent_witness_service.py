@@ -4098,6 +4098,72 @@ class ExecutionGrantCrashJournalTests(unittest.TestCase):
             )
 
 
+    def test_concurrent_reconciliation_allows_exactly_one_state_transition(self):
+        digest = hashlib.sha256(_canonical(self.payload)).hexdigest()
+        with sqlite3.connect(self.authority._database) as db:
+            db.execute(
+                "INSERT INTO consumed_execution_grants VALUES(?,?,?,?)",
+                (self.grant["grant_id"], 101, "requester", digest),
+            )
+            db.execute(
+                """INSERT INTO execution_grant_journal
+                   (grant_id,state,started_at,updated_at,requester_id,payload_sha256,
+                    outcome,quarantine_reason)
+                   VALUES(?,?,?,?,?,?,NULL,NULL)""",
+                (self.grant["grant_id"], "EXECUTION_STARTED", 101, 101,
+                 "requester", digest),
+            )
+            intent = {
+                "grant_id": self.grant["grant_id"], "operation": "RESTORE_BUNDLE",
+                "requester_id": "requester", "payload_sha256": digest,
+                "correlation_id": self.grant["grant_id"],
+                "idempotency_key": self.grant["grant_id"],
+            }
+            db.execute(
+                """INSERT INTO recovery_execution_outbox
+                   (grant_id,correlation_id,state,intent_json,outcome,result_sha256,created_at,updated_at)
+                   VALUES(?,?, 'PENDING', ?,NULL,NULL,101,101)""",
+                (self.grant["grant_id"], self.grant["grant_id"],
+                 _canonical(intent).decode("utf-8")),
+            )
+        self.authority.reconcile_incomplete(now=120)
+        receipt = {
+            "grant_id": self.grant["grant_id"], "operation": "RESTORE_BUNDLE",
+            "requester_id": "requester", "payload_sha256": digest,
+            "outcome": "EXECUTED", "observed_at": 150,
+            "result_sha256": "f" * 64,
+        }
+        approval = {"approval_id": "dual-control-approval"}
+        barrier = threading.Barrier(2)
+
+        def attempt():
+            barrier.wait(timeout=5)
+            try:
+                return self.authority.reconcile_quarantined_execution(
+                    grant_id=self.grant["grant_id"], external_receipt=receipt,
+                    operator_approval=approval,
+                    external_receipt_verifier=lambda value: True,
+                    dual_control_verifier=lambda value, **kwargs: True,
+                    now=160,
+                )["state"]
+            except PermissionError:
+                return "REJECTED"
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(lambda _: attempt(), range(2)))
+
+        self.assertEqual(outcomes.count("RECONCILED_EXECUTED"), 1)
+        self.assertEqual(outcomes.count("REJECTED"), 1)
+        self.assertEqual(
+            self.authority.get_outbox_state(self.grant["grant_id"])["state"],
+            "RECONCILED_EXECUTED",
+        )
+        self.assertTrue(self.authority.verify_reconciliation_chain()["valid"])
+        self.assertEqual(
+            self.authority.verify_reconciliation_chain()["checked_events"], 1,
+        )
+
+
 class RecoveryStartupSecurityReconciliationTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
