@@ -2036,3 +2036,29 @@ same correlation ID. A local SQLite hash chain is tamper-evident, not
 tamper-proof against an attacker who can rewrite the entire database; external
 checkpoints, access controls, backups, and independent verification remain
 necessary. Event timestamps rely on the trusted caller's clock.
+
+
+### Mandatory correlated event instrumentation at recovery IPC
+
+`ExecutionAuthorizedRecoveryIPCHandler` now requires an injected
+`SecurityEventCorrelationLedger`. The authenticated IPC payload schema
+includes a caller-provided correlation ID, and the exact request payload
+(including that ID) is passed to the single-use execution authority for grant
+digest verification. The handler appends lifecycle events for IPC
+authentication, grant consumption, restore start, and restore completion or
+failure. All events use the same correlation ID. If an append fails, the
+executor is not invoked or the execution authority records a failed attempt;
+the handler does not silently bypass the ledger.
+
+Startup reconciliation now verifies the entire configured event ledger in
+addition to the IPC key audit chain and execution-grant journal. Any ledger
+integrity failure keeps the service closed. The event ledger is therefore a
+mandatory runtime dependency for this handler, not an optional observer.
+
+Important limitation: the event ledger and restore target are separate
+resources. If the external restore succeeds but the subsequent completion
+event append fails, the grant authority may persist a failed outcome even
+though an external side effect occurred. This uncertainty must be reconciled
+against the restore target; do not automatically retry the consumed grant.
+A transactional outbox or an independently queryable idempotent restore
+receipt is a required follow-up for stronger cross-resource consistency.
