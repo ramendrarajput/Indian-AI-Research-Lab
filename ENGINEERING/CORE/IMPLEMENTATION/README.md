@@ -2175,3 +2175,8 @@ The cross-process reconciliation regression now also checks the durable journal/
 ### Conflicting recovery receipt replay regression
 
 The reconciliation suite now covers a conflicting second receipt after a valid first reconciliation. The test first records a `NOT_EXECUTED` outcome, then attempts to replay the same grant with an `EXECUTED` outcome and a result digest. The second attempt must be rejected because the grant is no longer quarantined; the outbox state must remain `REAUTHORIZATION_REQUIRED`, the reconciliation chain must still contain exactly one valid event, and journal consistency must remain valid. This verifies state-machine replay rejection for conflicting evidence at the authority boundary. Receipt and approval verifier functions in this regression are test doubles, not production cryptographic integrations.
+
+
+### External recovery receipt Ed25519 verification regression
+
+The external recovery evidence adapter suite now includes a cryptographic integration test that generates an Ed25519 key pair, signs the canonical receipt body, and verifies the signature using the public key. The test then alters a signed receipt field without resigning and requires verification to fail before evidence can be accepted. This exercises the adapter against the real Ed25519 primitive rather than a verifier stub. It remains a test-key integration check; production key custody, rotation, trusted-target provisioning, and the external status API contract remain deployment responsibilities.
