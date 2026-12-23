@@ -20,7 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa, padding
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives import serialization
 from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
-    IndependentWitnessService, SQLiteExternalCheckpointStore, SignedExternalCheckpointStore, UnifiedAuditTrustVerifier, CrossDatabaseTrustSnapshot, SingleUsePrivilegedExecutionAuthorization, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,
+    IndependentWitnessService, SQLiteExternalCheckpointStore, SignedExternalCheckpointStore, UnifiedAuditTrustVerifier, CrossDatabaseTrustSnapshot, SingleUsePrivilegedExecutionAuthorization, ExternalRecoveryEvidenceAdapter, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,
     ProtectedRecoveryIPCHandler, Ed25519DualControlApprovalVerifier, SQLiteOperatorKeyLifecycleRegistry, AuthenticatedEd25519DualControlApprovalVerifier, OIDCOperatorIdentityApprovalVerifier, SQLiteOIDCSubjectBindingRegistry, SQLiteRecoveryAuthorizationPolicyRegistry, ZeroTrustRecoveryApprovalGateway, DualControlPolicyAdministrationGateway, _canonical, SecurityEventCorrelationLedger,
 )
 
@@ -4310,3 +4310,78 @@ class SecurityEventCorrelationLedgerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.ledger.append(correlation_id="valid", event_type="EVENT",
                                source="test", occurred_at=True, payload={})
+
+
+class ExternalRecoveryEvidenceAdapterTests(unittest.TestCase):
+    def setUp(self):
+        self.intent = {
+            "grant_id": "a" * 64, "operation": "PROTECTED_RECOVERY_RESTORE",
+            "requester_id": "recovery-daemon", "payload_sha256": "b" * 64,
+            "correlation_id": "corr-1",
+        }
+        self.receipt = {
+            "schema_version": 1, "target_id": "vault-east",
+            "idempotency_key": "idem-123", "grant_id": self.intent["grant_id"],
+            "operation": self.intent["operation"], "requester_id": self.intent["requester_id"],
+            "payload_sha256": self.intent["payload_sha256"], "outcome": "EXECUTED",
+            "observed_at": 120, "result_sha256": "c" * 64,
+            "key_id": "vault-key-1", "key_version": 1, "signature": "test-signature",
+        }
+
+    def test_observe_returns_verified_read_only_evidence(self):
+        calls = []
+        adapter = ExternalRecoveryEvidenceAdapter(
+            query_status=lambda **kwargs: (calls.append(kwargs) or self.receipt),
+            verify_receipt=lambda receipt, *, target_id: target_id == "vault-east",
+            trusted_target_ids={"vault-east"},
+        )
+        result = adapter.observe(intent=self.intent, target_id="vault-east",
+                                 idempotency_key="idem-123", now=121)
+        self.assertTrue(result["verified"])
+        self.assertFalse(result["automatic_retry"])
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["grant_id"], self.intent["grant_id"])
+
+    def test_rejects_untrusted_target_before_query(self):
+        queried = []
+        adapter = ExternalRecoveryEvidenceAdapter(
+            query_status=lambda **kwargs: queried.append(kwargs),
+            verify_receipt=lambda *args, **kwargs: True,
+            trusted_target_ids={"vault-east"},
+        )
+        with self.assertRaises(PermissionError):
+            adapter.observe(intent=self.intent, target_id="unknown",
+                            idempotency_key="idem-123", now=121)
+        self.assertEqual(queried, [])
+
+    def test_rejects_receipt_not_bound_to_exact_intent(self):
+        receipt = dict(self.receipt, payload_sha256="d" * 64)
+        adapter = ExternalRecoveryEvidenceAdapter(
+            query_status=lambda **kwargs: receipt,
+            verify_receipt=lambda *args, **kwargs: True,
+            trusted_target_ids={"vault-east"},
+        )
+        with self.assertRaises(PermissionError):
+            adapter.observe(intent=self.intent, target_id="vault-east",
+                            idempotency_key="idem-123", now=121)
+
+    def test_rejects_invalid_signature(self):
+        adapter = ExternalRecoveryEvidenceAdapter(
+            query_status=lambda **kwargs: self.receipt,
+            verify_receipt=lambda *args, **kwargs: False,
+            trusted_target_ids={"vault-east"},
+        )
+        with self.assertRaises(PermissionError):
+            adapter.observe(intent=self.intent, target_id="vault-east",
+                            idempotency_key="idem-123", now=121)
+
+    def test_rejects_future_or_ambiguous_observation(self):
+        future = dict(self.receipt, observed_at=999)
+        adapter = ExternalRecoveryEvidenceAdapter(
+            query_status=lambda **kwargs: future,
+            verify_receipt=lambda *args, **kwargs: True,
+            trusted_target_ids={"vault-east"},
+        )
+        with self.assertRaises(PermissionError):
+            adapter.observe(intent=self.intent, target_id="vault-east",
+                            idempotency_key="idem-123", now=121)
