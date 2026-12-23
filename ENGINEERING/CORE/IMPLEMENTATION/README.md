@@ -2190,3 +2190,8 @@ The first CI execution of the real Ed25519 receipt test exposed a test-only erro
 ### Receipt-bound Ed25519 dual-control composition regression
 
 The dual-control verifier tests now compose a real Ed25519-signed external receipt with a separately signed operator approval. The approval is bound to the SHA-256 digest of the complete signed receipt and a specific authorization ID. The regression checks successful verification, rejection when the receipt digest is substituted, and rejection after approval expiry. The receipt signature is verified using its public key and the operator approval is verified using the trusted approver public key. This is a cryptographic composition test; it does not claim a live external target, production key custody, or a complete production reconciliation deployment.
+
+
+### End-to-end signed recovery reconciliation regression
+
+The privileged execution authorization suite now includes an end-to-end adapter reconciliation scenario using a real Ed25519-signed external receipt and a separately signed dual-control approval. The test seeds a durable quarantined grant and matching outbox intent, exercises the adapter's read-only status query, validates the trusted target and receipt signature, verifies the operator approval against the exact receipt digest and grant authorization ID, then reconciles the outcome. It asserts the expected reauthorization-required state for NOT_EXECUTED, one valid reconciliation event, and valid journal consistency. Keys and status transport are test-local; this does not represent production key custody or a live recovery target.
