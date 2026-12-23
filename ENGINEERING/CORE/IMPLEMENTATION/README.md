@@ -2180,3 +2180,8 @@ The reconciliation suite now covers a conflicting second receipt after a valid f
 ### External recovery receipt Ed25519 verification regression
 
 The external recovery evidence adapter suite now includes a cryptographic integration test that generates an Ed25519 key pair, signs the canonical receipt body, and verifies the signature using the public key. The test then alters a signed receipt field without resigning and requires verification to fail before evidence can be accepted. This exercises the adapter against the real Ed25519 primitive rather than a verifier stub. It remains a test-key integration check; production key custody, rotation, trusted-target provisioning, and the external status API contract remain deployment responsibilities.
+
+
+### Ed25519 receipt test CI correction
+
+The first CI execution of the real Ed25519 receipt test exposed a test-only error: the tamper-verification callback caught InvalidSignature without importing that exception in the test module. The test now imports cryptography.exceptions.InvalidSignature explicitly. The production receipt-verification implementation was not changed. The corrected test must pass a fresh CI run before this regression is considered validated.
