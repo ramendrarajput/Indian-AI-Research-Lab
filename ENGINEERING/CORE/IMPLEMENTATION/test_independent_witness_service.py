@@ -2585,6 +2585,53 @@ class DualControlApprovalVerifierTests(unittest.TestCase):
         ).decode("ascii")
         return approval
 
+    def test_signed_receipt_and_receipt_bound_operator_approval_compose(self):
+        receipt_private = Ed25519PrivateKey.generate()
+        receipt_public = receipt_private.public_key()
+        receipt_body = {
+            "schema_version": 1, "target_id": "vault-east",
+            "grant_id": "a" * 64, "operation": "RESTORE_BUNDLE",
+            "requester_id": self.requester, "payload_sha256": "b" * 64,
+            "outcome": "NOT_EXECUTED", "observed_at": 140,
+        }
+        receipt = dict(
+            receipt_body,
+            signature=base64.b64encode(
+                receipt_private.sign(_canonical(receipt_body))
+            ).decode("ascii"),
+        )
+
+        signature = base64.b64decode(receipt["signature"], validate=True)
+        receipt_public.verify(signature, _canonical(receipt_body))
+        receipt_digest = hashlib.sha256(_canonical(receipt)).hexdigest()
+
+        approval = {
+            "schema_version": 1, "approval_id": "approval-bound-to-receipt",
+            "authorization_id": self.authorization_id,
+            "receipt_sha256": receipt_digest,
+            "requester_id": self.requester, "approver_id": self.approver,
+            "decision": "APPROVE_RECONCILIATION",
+            "issued_at": 100, "expires_at": 200,
+        }
+        approval["signature"] = base64.b64encode(
+            self.private_key.sign(_canonical(approval))
+        ).decode("ascii")
+
+        self.assertTrue(self.verifier.verify(
+            approval, authorization_id=self.authorization_id,
+            receipt_sha256=receipt_digest, now=150,
+        ))
+        with self.assertRaisesRegex(PermissionError, "evidence binding"):
+            self.verifier.verify(
+                approval, authorization_id=self.authorization_id,
+                receipt_sha256="f" * 64, now=150,
+            )
+        with self.assertRaisesRegex(PermissionError, "expired"):
+            self.verifier.verify(
+                approval, authorization_id=self.authorization_id,
+                receipt_sha256=receipt_digest, now=201,
+            )
+
     def test_valid_signed_approval_requires_distinct_trusted_approver(self):
         self.assertTrue(self.verifier.verify(
             self._approval(), authorization_id=self.authorization_id,
