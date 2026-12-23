@@ -3709,22 +3709,26 @@ class ExecutionAuthorizedRecoveryIPCHandler:
     """
     _PAYLOAD_FIELDS = {
         "authorization_id", "bundle", "idempotency_key", "now",
-        "attestation", "execution_grant",
+        "attestation", "execution_grant", "correlation_id",
     }
     OPERATION = "PROTECTED_RECOVERY_RESTORE"
 
     def __init__(self, *, authenticator: RecoveryIPCAuthenticator,
                  facade: ProtectedRecoveryFacade,
-                 execution_authority: SingleUsePrivilegedExecutionAuthorization):
+                 execution_authority: SingleUsePrivilegedExecutionAuthorization,
+                 event_ledger):
         if not callable(getattr(authenticator, "verify_and_consume", None)):
             raise TypeError("authenticator must support verify_and_consume().")
         if not callable(getattr(facade, "execute", None)):
             raise TypeError("facade must support execute().")
         if not callable(getattr(execution_authority, "execute", None)):
             raise TypeError("execution_authority must support execute().")
+        if not callable(getattr(event_ledger, "append", None)):
+            raise TypeError("event_ledger must support append().")
         self._authenticator = authenticator
         self._facade = facade
         self._execution_authority = execution_authority
+        self._event_ledger = event_ledger
 
     def reconcile_on_startup(self, *, now: int) -> dict:
         """Reconcile all durable security ledgers before the daemon accepts IPC."""
@@ -3759,6 +3763,9 @@ class ExecutionAuthorizedRecoveryIPCHandler:
                            if key != "execution_grant"}
         if request_payload["now"] != now:
             raise PermissionError("Recovery request clock does not match authenticated IPC time.")
+        correlation_id = request_payload["correlation_id"]
+        if not isinstance(correlation_id, str) or not correlation_id.strip() or len(correlation_id) > 128:
+            raise PermissionError("Recovery correlation ID is invalid.")
         request = RecoveryExecutionRequest(
             authorization_id=request_payload["authorization_id"],
             bundle=request_payload["bundle"],
@@ -3766,13 +3773,44 @@ class ExecutionAuthorizedRecoveryIPCHandler:
             now=request_payload["now"],
             attestation=request_payload["attestation"],
         )
+        self._event_ledger.append(
+            correlation_id=correlation_id, event_type="IPC_AUTHENTICATED",
+            source="recovery-ipc-handler", occurred_at=now,
+            payload={"principal": authenticated["principal"], "operation": self.OPERATION},
+        )
+        def execute_recovery(*, payload):
+            self._event_ledger.append(
+                correlation_id=correlation_id, event_type="GRANT_CONSUMED",
+                source="execution-authority", occurred_at=now,
+                payload={"operation": self.OPERATION, "requester": authenticated["principal"]},
+            )
+            self._event_ledger.append(
+                correlation_id=correlation_id, event_type="RESTORE_STARTED",
+                source="recovery-ipc-handler", occurred_at=now,
+                payload={"authorization_id": request.authorization_id},
+            )
+            try:
+                result = self._facade.execute(request)
+            except Exception as error:
+                self._event_ledger.append(
+                    correlation_id=correlation_id, event_type="RESTORE_FAILED",
+                    source="recovery-ipc-handler", occurred_at=now,
+                    payload={"error_type": type(error).__name__},
+                )
+                raise
+            self._event_ledger.append(
+                correlation_id=correlation_id, event_type="RESTORE_COMPLETED",
+                source="recovery-ipc-handler", occurred_at=now,
+                payload={"authorization_id": request.authorization_id},
+            )
+            return result
         outcome = self._execution_authority.execute(
             grant=grant,
             operation=self.OPERATION,
             payload=request_payload,
             authenticated_requester_id=authenticated["principal"],
             now=now,
-            executor=lambda payload: self._facade.execute(request),
+            executor=execute_recovery,
         )
         if not isinstance(outcome, dict) or not isinstance(outcome.get("receipt"), dict):
             raise RuntimeError("Execution authority returned an invalid completion receipt.")
