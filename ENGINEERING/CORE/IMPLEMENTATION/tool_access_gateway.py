@@ -1,0 +1,73 @@
+"""Runtime-owned, capability-checked dispatch gateway for Agent side effects."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Any, Callable, Mapping
+
+
+@dataclass(frozen=True, slots=True)
+class ToolBinding:
+    """Trusted bootstrap binding; never construct from Agent-controlled input."""
+    tool_id: str
+    action: str
+    resource: str
+    handler: Callable[[Mapping[str, Any]], Any]
+
+    def __post_init__(self) -> None:
+        for name in ("tool_id", "action", "resource"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value or value != value.strip():
+                raise ValueError(f"{name} must be a non-empty canonical string")
+        if not callable(self.handler):
+            raise TypeError("tool handler must be callable")
+
+
+class ToolAccessGateway:
+    """Dispatch only pre-registered tools after live scoped capability checks.
+
+    The gateway accepts no handler from the caller. Tool bindings are supplied
+    by trusted Runtime composition, preventing Agents from substituting a
+    privileged callable after authorization.
+    """
+
+    def __init__(self, *, capability_service: Any, bindings: Mapping[str, ToolBinding]) -> None:
+        verifier = getattr(capability_service, "verify_for_use", None)
+        if not callable(verifier):
+            raise TypeError("Runtime AgentCapabilityService is required")
+        if not isinstance(bindings, Mapping) or not bindings:
+            raise ValueError("at least one trusted tool binding is required")
+        normalized: dict[str, ToolBinding] = {}
+        for key, binding in bindings.items():
+            if not isinstance(binding, ToolBinding) or key != binding.tool_id:
+                raise ValueError("tool registry keys must match trusted ToolBinding.tool_id")
+            if key in normalized:
+                raise ValueError("duplicate tool ID")
+            normalized[key] = binding
+        self._capability_service = capability_service
+        self._bindings = MappingProxyType(normalized)
+
+    def invoke(self, *, capability_token: str, agent_id: str, tool_id: str,
+               payload: Mapping[str, Any]) -> Any:
+        """Authorize exact Agent/action/resource scope immediately before dispatch."""
+        if not isinstance(capability_token, str) or not capability_token:
+            raise PermissionError("Tool invocation requires a Runtime capability")
+        if not isinstance(agent_id, str) or not agent_id or agent_id != agent_id.strip():
+            raise PermissionError("Tool invocation requires a canonical Agent ID")
+        if not isinstance(tool_id, str) or not tool_id or tool_id != tool_id.strip():
+            raise PermissionError("Tool invocation requires a canonical tool ID")
+        if not isinstance(payload, Mapping):
+            raise TypeError("tool payload must be a mapping")
+        binding = self._bindings.get(tool_id)
+        if binding is None:
+            raise PermissionError("Tool is not registered by trusted Runtime composition")
+        # Rechecks signature, exact scope, live Runtime session, and current SAEL.
+        self._capability_service.verify_for_use(
+            capability_token, agent_id=agent_id, action=binding.action, resource=binding.resource
+        )
+        # Handler is fetched only from immutable trusted registry, never caller input.
+        return binding.handler(MappingProxyType(dict(payload)))
+
+    @property
+    def registered_tool_ids(self) -> tuple[str, ...]:
+        return tuple(sorted(self._bindings))
