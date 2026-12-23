@@ -3863,3 +3863,154 @@ class SignedRecoverySecurityAuditReport:
             return False
         return True
 
+
+
+class SecurityEventCorrelationLedger:
+    """Append-only, per-operation hash chains for security event correlation.
+
+    Event payloads are represented by canonical SHA-256 digests; sensitive
+    payload contents are deliberately not copied into this audit ledger.
+    """
+    _GENESIS = "0" * 64
+
+    def __init__(self, *, database: str | Path):
+        self._database = str(database)
+        Path(self._database).parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self._database, timeout=10.0) as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS security_correlated_events (
+                    correlation_id TEXT NOT NULL,
+                    sequence INTEGER NOT NULL CHECK(sequence >= 1),
+                    event_id TEXT NOT NULL UNIQUE,
+                    event_type TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    occurred_at INTEGER NOT NULL,
+                    payload_sha256 TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL,
+                    PRIMARY KEY(correlation_id, sequence)
+                )
+            """)
+            db.execute("""
+                CREATE INDEX IF NOT EXISTS idx_security_events_correlation_time
+                ON security_correlated_events(correlation_id, occurred_at)
+            """)
+
+    @staticmethod
+    def _required_text(value, field: str, maximum: int = 128) -> str:
+        if not isinstance(value, str) or not value.strip() or len(value) > maximum:
+            raise ValueError(f"Security event {field} is invalid.")
+        return value
+
+    def append(self, *, correlation_id: str, event_type: str, source: str,
+               occurred_at: int, payload: dict, event_id: str | None = None) -> dict:
+        correlation_id = self._required_text(correlation_id, "correlation ID")
+        event_type = self._required_text(event_type, "event type", 64)
+        source = self._required_text(source, "source", 128)
+        if (isinstance(occurred_at, bool) or not isinstance(occurred_at, int)
+                or occurred_at < 0):
+            raise ValueError("Security event timestamp is invalid.")
+        if not isinstance(payload, dict):
+            raise ValueError("Security event payload must be a dictionary.")
+        event_id = event_id or secrets.token_hex(16)
+        event_id = self._required_text(event_id, "event ID", 128)
+        payload_sha256 = hashlib.sha256(_canonical(payload)).hexdigest()
+        with sqlite3.connect(self._database, timeout=10.0) as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute(
+                """SELECT correlation_id,event_type,source,occurred_at,payload_sha256,
+                          sequence,event_hash
+                   FROM security_correlated_events WHERE event_id=?""", (event_id,),
+            ).fetchone()
+            if existing is not None:
+                if existing[:5] != (correlation_id, event_type, source, occurred_at, payload_sha256):
+                    raise PermissionError("Security event ID was reused with different content.")
+                return {"event_id": event_id, "correlation_id": correlation_id,
+                        "sequence": existing[5], "event_hash": existing[6],
+                        "idempotent_replay": True}
+            previous = db.execute(
+                """SELECT sequence,occurred_at,event_hash
+                   FROM security_correlated_events WHERE correlation_id=?
+                   ORDER BY sequence DESC LIMIT 1""", (correlation_id,),
+            ).fetchone()
+            sequence = previous[0] + 1 if previous else 1
+            previous_hash = previous[2] if previous else self._GENESIS
+            if previous is not None and occurred_at < previous[1]:
+                raise PermissionError("Security event timestamp regressed within correlation.")
+            event = {
+                "correlation_id": correlation_id, "sequence": sequence,
+                "event_id": event_id, "event_type": event_type, "source": source,
+                "occurred_at": occurred_at, "payload_sha256": payload_sha256,
+                "previous_hash": previous_hash,
+            }
+            event_hash = hashlib.sha256(_canonical(event)).hexdigest()
+            db.execute(
+                """INSERT INTO security_correlated_events
+                   (correlation_id,sequence,event_id,event_type,source,occurred_at,
+                    payload_sha256,previous_hash,event_hash)
+                   VALUES(?,?,?,?,?,?,?,?,?)""",
+                (correlation_id, sequence, event_id, event_type, source, occurred_at,
+                 payload_sha256, previous_hash, event_hash),
+            )
+        return {"event_id": event_id, "correlation_id": correlation_id,
+                "sequence": sequence, "event_hash": event_hash,
+                "idempotent_replay": False}
+
+    def verify(self, *, correlation_id: str | None = None) -> dict:
+        if correlation_id is not None:
+            correlation_id = self._required_text(correlation_id, "correlation ID")
+        with sqlite3.connect(self._database, timeout=10.0) as db:
+            if correlation_id is None:
+                rows = db.execute(
+                    """SELECT correlation_id,sequence,event_id,event_type,source,
+                              occurred_at,payload_sha256,previous_hash,event_hash
+                       FROM security_correlated_events
+                       ORDER BY correlation_id,sequence"""
+                ).fetchall()
+            else:
+                rows = db.execute(
+                    """SELECT correlation_id,sequence,event_id,event_type,source,
+                              occurred_at,payload_sha256,previous_hash,event_hash
+                       FROM security_correlated_events WHERE correlation_id=?
+                       ORDER BY sequence""", (correlation_id,),
+                ).fetchall()
+        heads = {}
+        expected_sequences = {}
+        failures = []
+        for row in rows:
+            (cid, sequence, event_id, event_type, source, occurred_at,
+             payload_sha256, stored_previous, stored_hash) = row
+            expected_sequence = expected_sequences.get(cid, 1)
+            previous_hash = heads.get(cid, self._GENESIS)
+            event = {
+                "correlation_id": cid, "sequence": sequence,
+                "event_id": event_id, "event_type": event_type, "source": source,
+                "occurred_at": occurred_at, "payload_sha256": payload_sha256,
+                "previous_hash": previous_hash,
+            }
+            calculated = hashlib.sha256(_canonical(event)).hexdigest()
+            if (sequence != expected_sequence or stored_previous != previous_hash
+                    or stored_hash != calculated):
+                failures.append({"correlation_id": cid, "sequence": sequence,
+                                 "reason": "EVENT_CHAIN_INTEGRITY_FAILURE"})
+                continue
+            heads[cid] = stored_hash
+            expected_sequences[cid] = expected_sequence + 1
+        return {"valid": not failures, "verified_events": sum(expected_sequences.values()) - len(expected_sequences),
+                "correlations": len(heads), "heads": heads, "failures": failures}
+
+    def events(self, *, correlation_id: str) -> list[dict]:
+        correlation_id = self._required_text(correlation_id, "correlation ID")
+        with sqlite3.connect(self._database, timeout=10.0) as db:
+            rows = db.execute(
+                """SELECT sequence,event_id,event_type,source,occurred_at,
+                          payload_sha256,previous_hash,event_hash
+                   FROM security_correlated_events WHERE correlation_id=?
+                   ORDER BY sequence""", (correlation_id,),
+            ).fetchall()
+        return [{
+            "sequence": row[0], "event_id": row[1], "event_type": row[2],
+            "source": row[3], "occurred_at": row[4], "payload_sha256": row[5],
+            "previous_hash": row[6], "event_hash": row[7],
+        } for row in rows]
+
