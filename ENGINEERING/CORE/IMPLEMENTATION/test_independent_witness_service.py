@@ -21,7 +21,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives import serialization
 from ENGINEERING.CORE.IMPLEMENTATION.independent_witness_service import (
     IndependentWitnessService, SQLiteExternalCheckpointStore, SignedExternalCheckpointStore, UnifiedAuditTrustVerifier, CrossDatabaseTrustSnapshot, SingleUsePrivilegedExecutionAuthorization, ExternalRecoveryEvidenceAdapter, RecoveryIPCAuthenticator, UnixRecoveryIPCServer,
-    ProtectedRecoveryIPCHandler, Ed25519DualControlApprovalVerifier, SQLiteOperatorKeyLifecycleRegistry, AuthenticatedEd25519DualControlApprovalVerifier, OIDCOperatorIdentityApprovalVerifier, SQLiteOIDCSubjectBindingRegistry, SQLiteRecoveryAuthorizationPolicyRegistry, ZeroTrustRecoveryApprovalGateway, DualControlPolicyAdministrationGateway, _canonical, SecurityEventCorrelationLedger,
+    ProtectedRecoveryIPCHandler, Ed25519DualControlApprovalVerifier, SQLiteOperatorKeyLifecycleRegistry, AuthenticatedEd25519DualControlApprovalVerifier, OIDCOperatorIdentityApprovalVerifier, SQLiteOIDCSubjectBindingRegistry, SQLiteRecoveryAuthorizationPolicyRegistry, ZeroTrustRecoveryApprovalGateway, DualControlPolicyAdministrationGateway, _canonical, SecurityEventCorrelationLedger, SignedRecoverySecurityAuditReport,
 )
 
 
@@ -4043,6 +4043,17 @@ class ExecutionGrantCrashJournalTests(unittest.TestCase):
                 (self.grant["grant_id"], "EXECUTION_STARTED", 101, 101,
                  "requester", hashlib.sha256(_canonical(self.payload)).hexdigest()),
             )
+            digest = hashlib.sha256(_canonical(self.payload)).hexdigest()
+            db.execute(
+                """INSERT INTO recovery_execution_outbox
+                   (grant_id,correlation_id,state,intent_json,outcome,result_sha256,created_at,updated_at)
+                   VALUES(?,?, 'PENDING', ?,NULL,NULL,101,101)""",
+                (self.grant["grant_id"], self.grant["grant_id"],
+                 _canonical({"grant_id": self.grant["grant_id"], "operation": "RESTORE_BUNDLE",
+                             "requester_id": "requester", "payload_sha256": digest,
+                             "correlation_id": self.grant["grant_id"],
+                             "idempotency_key": self.grant["grant_id"]}).decode("utf-8")),
+            )
         result = self.authority.reconcile_incomplete(now=200)
         state = self.authority.get_execution_state(self.grant["grant_id"])
         self.assertEqual(result["quarantined_count"], 1)
@@ -4082,7 +4093,7 @@ class ExecutionGrantCrashJournalTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "replay"):
             self.authority.execute(
                 grant=self.grant, operation="RESTORE_BUNDLE", payload=self.payload,
-                authenticated_requester_id="requester", now=201,
+                authenticated_requester_id="requester", now=120,
                 executor=lambda payload: self.fail("quarantined grant must never retry"),
             )
 
@@ -4119,6 +4130,16 @@ class RecoveryStartupSecurityReconciliationTests(unittest.TestCase):
                    (grant_id,state,started_at,updated_at,requester_id,payload_sha256,
                     outcome,quarantine_reason) VALUES(?,?,?,?,?,?,NULL,NULL)""",
                 (self.grant["grant_id"], "EXECUTION_STARTED", 11, 11, "requester", digest),
+            )
+            db.execute(
+                """INSERT INTO recovery_execution_outbox
+                   (grant_id,correlation_id,state,intent_json,outcome,result_sha256,created_at,updated_at)
+                   VALUES(?,?, 'PENDING', ?,NULL,NULL,11,11)""",
+                (self.grant["grant_id"], self.grant["grant_id"],
+                 _canonical({"grant_id": self.grant["grant_id"], "operation": "RESTORE",
+                             "requester_id": "requester", "payload_sha256": digest,
+                             "correlation_id": self.grant["grant_id"],
+                             "idempotency_key": self.grant["grant_id"]}).decode("utf-8")),
             )
 
     def test_journal_consistency_detects_unreconciled_started_execution(self):
@@ -4158,12 +4179,18 @@ class RecoveryStartupSecurityReconciliationTests(unittest.TestCase):
             ExecutionAuthorizedRecoveryIPCHandler,
         )
         class Auth:
+            def verify_and_consume(inner, *args, **kwargs):
+                return {"valid": True}
             def verify_key_audit_chain(inner):
                 return {"valid": False, "verified_events": 0}
         class Facade:
+            def execute(inner, *args, **kwargs):
+                return {"status": "ok"}
             def reconcile_on_startup(inner, *, now):
                 return {"quarantined": 0}
         class Authority:
+            def execute(inner, *args, **kwargs):
+                return {"status": "ok"}
             def reconcile_incomplete(inner, *, now):
                 return {"quarantined_count": 0, "automatic_retry": False}
             def verify_journal_consistency(inner):
