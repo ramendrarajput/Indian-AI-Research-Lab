@@ -23,6 +23,16 @@ class ScheduledTask:
     max_attempts: int = 1
     idempotent: bool = False
     retry_backoff_seconds: float = 0.5
+    required_capabilities: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.required_capabilities, tuple):
+            raise TypeError("required_capabilities must be a tuple of canonical names")
+        if any(not isinstance(item, str) or not item or item != item.strip()
+               for item in self.required_capabilities):
+            raise ValueError("required capabilities must be non-empty canonical strings")
+        if len(set(self.required_capabilities)) != len(self.required_capabilities):
+            raise ValueError("required capabilities must be unique")
 
 
 @dataclass(slots=True)
