@@ -77,7 +77,7 @@ jobs:
 
       - name: Run Runtime Tool Access Gateway tests
         run: |
-          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_tool_access_gateway
+          python -m pytest -q ENGINEERING/CORE/IMPLEMENTATION/test_tool_access_gateway.py
 
       - name: Run Runtime to SAEL end-to-end tests
         run: |
