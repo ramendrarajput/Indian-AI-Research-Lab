@@ -2210,3 +2210,8 @@ The external receipt adapter now has an adversarial test that signs a valid rece
 ### Recovery identity and idempotency substitution regressions
 
 The external recovery adapter tests now reject receipt substitution across target ID, grant ID, operation, requester ID, and idempotency key while holding the expected durable intent constant. A separate regression passes a caller-supplied idempotency key that differs from the durable intent and asserts that the adapter rejects it before making the external status query. Together these checks exercise the adapter's exact-intent binding and prevent querying a target under a substituted idempotency identity. The verifier is a test double in these field-binding cases; cryptographic signature verification is separately covered by the Ed25519 tests.
+
+
+### Future-dated signed operator approval regression
+
+The dual-control verifier suite now includes a future-dated approval that is correctly signed by the trusted operator key but has an `issued_at` timestamp later than the verifier's current time. Verification must reject it for invalid timestamps. This isolates temporal validity from signature validity and confirms that a cryptographically authentic approval is not accepted before its declared validity window begins.
