@@ -2205,3 +2205,8 @@ A complementary end-to-end test now covers an externally confirmed EXECUTED outc
 ### Wrong-key adversarial recovery verification regressions
 
 The external receipt adapter now has an adversarial test that signs a valid receipt with one Ed25519 private key but configures a different trusted public key; the adapter must reject the evidence. The dual-control verifier also has a test that supplies a valid approval signed by the expected operator identity but configures a different trusted public key; verification must fail. These tests distinguish cryptographic key mismatch from malformed signatures and confirm fail-closed behavior at both trust boundaries. Keys are generated locally for tests; production trust-store provisioning remains a deployment concern.
+
+
+### Recovery identity and idempotency substitution regressions
+
+The external recovery adapter tests now reject receipt substitution across target ID, grant ID, operation, requester ID, and idempotency key while holding the expected durable intent constant. A separate regression passes a caller-supplied idempotency key that differs from the durable intent and asserts that the adapter rejects it before making the external status query. Together these checks exercise the adapter's exact-intent binding and prevent querying a target under a substituted idempotency identity. The verifier is a test double in these field-binding cases; cryptographic signature verification is separately covered by the Ed25519 tests.
