@@ -63,5 +63,14 @@ class TaskRoutingPlannerTests(unittest.TestCase):
         self.assertEqual(len(routed.tasks), 1)
 
 
+    def test_routed_capabilities_are_preserved_in_execution_schedule(self):
+        plan = self.decomposer.decompose([
+            TaskSpec("research-task", "Research", required_capabilities=("research",))
+        ])
+        routed = self.planner.route(plan, self.registry)
+        schedule = routed.to_schedule(plan)
+        self.assertEqual(schedule.tasks[0].required_capabilities, ("research",))
+
+
 if __name__ == "__main__":
     unittest.main()
