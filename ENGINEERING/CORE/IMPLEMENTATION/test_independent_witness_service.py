@@ -4608,6 +4608,54 @@ class ExternalRecoveryEvidenceAdapterTests(unittest.TestCase):
             adapter.observe(intent=self.intent, target_id="vault-east",
                             idempotency_key="idem-123", now=121)
 
+    def test_observe_verifies_real_ed25519_receipt_signature(self):
+        private_key = Ed25519PrivateKey.generate()
+        public_key = private_key.public_key()
+
+        unsigned_receipt = dict(self.receipt)
+        unsigned_receipt.pop("signature")
+        signed_receipt = dict(
+            unsigned_receipt,
+            signature=base64.b64encode(
+                private_key.sign(_canonical(unsigned_receipt))
+            ).decode("ascii"),
+        )
+
+        def verify_ed25519(receipt, *, target_id):
+            if target_id != "vault-east":
+                return False
+            signature = base64.b64decode(receipt["signature"], validate=True)
+            body = dict(receipt)
+            body.pop("signature")
+            try:
+                public_key.verify(signature, _canonical(body))
+                return True
+            except InvalidSignature:
+                return False
+
+        adapter = ExternalRecoveryEvidenceAdapter(
+            query_status=lambda **kwargs: signed_receipt,
+            verify_receipt=verify_ed25519,
+            trusted_target_ids={"vault-east"},
+        )
+        result = adapter.observe(
+            intent=self.intent, target_id="vault-east",
+            idempotency_key="idem-123", now=121,
+        )
+        self.assertTrue(result["verified"])
+
+        tampered_receipt = dict(signed_receipt, outcome="NOT_EXECUTED")
+        tampered_adapter = ExternalRecoveryEvidenceAdapter(
+            query_status=lambda **kwargs: tampered_receipt,
+            verify_receipt=verify_ed25519,
+            trusted_target_ids={"vault-east"},
+        )
+        with self.assertRaisesRegex(PermissionError, "signature"):
+            tampered_adapter.observe(
+                intent=self.intent, target_id="vault-east",
+                idempotency_key="idem-123", now=121,
+            )
+
     def test_rejects_invalid_signature(self):
         adapter = ExternalRecoveryEvidenceAdapter(
             query_status=lambda **kwargs: self.receipt,
