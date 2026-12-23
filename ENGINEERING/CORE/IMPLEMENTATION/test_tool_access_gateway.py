@@ -143,3 +143,38 @@ def test_runtime_context_does_not_create_agent_tool_facade_without_gateway():
     with pytest.raises(RuntimeError):
         context.bind_agent_tool_access(agent_id="agent-runtime")
 
+def test_gateway_recursively_freezes_nested_payload_before_handler():
+    service = FakeCapabilityService()
+    observed = []
+
+    def handler(payload):
+        observed.append(payload)
+        with pytest.raises(TypeError):
+            payload["nested"]["items"][0]["value"] = "tampered"
+        return payload["nested"]["items"][0]["value"]
+
+    gateway = ToolAccessGateway(capability_service=service, bindings={
+        "data.inspect": ToolBinding("data.inspect", "data.read", "resource:data", handler)
+    })
+    source = {"nested": {"items": [{"value": "original"}]}}
+    result = gateway.invoke(capability_token="opaque", agent_id="agent-a",
+                            tool_id="data.inspect", payload=source)
+    source["nested"]["items"][0]["value"] = "changed-after-call"
+    assert result == "original"
+    assert observed[0]["nested"]["items"][0]["value"] == "original"
+
+
+def test_gateway_rejects_non_json_payload_values_and_non_finite_numbers():
+    service = FakeCapabilityService()
+    called = []
+    gateway = ToolAccessGateway(capability_service=service, bindings={
+        "data.inspect": ToolBinding("data.inspect", "data.read", "resource:data",
+                                    lambda payload: called.append(True))
+    })
+    with pytest.raises(TypeError):
+        gateway.invoke(capability_token="opaque", agent_id="agent-a",
+                       tool_id="data.inspect", payload={"object": object()})
+    with pytest.raises(ValueError):
+        gateway.invoke(capability_token="opaque", agent_id="agent-a",
+                       tool_id="data.inspect", payload={"number": float("nan")})
+    assert called == []
