@@ -3993,6 +3993,30 @@ class VerifiedPrivilegedExecutionGrantGatewayTests(unittest.TestCase):
         self.assertEqual(calls["issued"], [])
 
 
+def _reconcile_quarantined_execution_in_process(database, grant_id, receipt, approval, barrier, result_queue):
+    """Worker used to exercise reconciliation through an independent process/connection."""
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
+    )
+    authority = SingleUsePrivilegedExecutionAuthorization(
+        signing_key=private, trusted_public_key=public, database=database,
+        key_id="process-concurrency-test", key_version=1,
+    )
+    barrier.wait(timeout=10)
+    try:
+        result = authority.reconcile_quarantined_execution(
+            grant_id=grant_id, external_receipt=receipt,
+            operator_approval=approval,
+            external_receipt_verifier=lambda value: True,
+            dual_control_verifier=lambda value, **kwargs: True,
+            now=160,
+        )
+        result_queue.put(result["state"])
+    except PermissionError:
+        result_queue.put("REJECTED")
+
+
 class ExecutionGrantCrashJournalTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -4162,6 +4186,74 @@ class ExecutionGrantCrashJournalTests(unittest.TestCase):
         self.assertEqual(
             self.authority.verify_reconciliation_chain()["checked_events"], 1,
         )
+
+
+
+    def test_process_concurrent_reconciliation_allows_exactly_one_state_transition(self):
+        digest = hashlib.sha256(_canonical(self.payload)).hexdigest()
+        with sqlite3.connect(self.authority._database) as db:
+            db.execute(
+                "INSERT INTO consumed_execution_grants VALUES(?,?,?,?)",
+                (self.grant["grant_id"], 101, "requester", digest),
+            )
+            db.execute(
+                """INSERT INTO execution_grant_journal
+                   (grant_id,state,started_at,updated_at,requester_id,payload_sha256,
+                    outcome,quarantine_reason)
+                   VALUES(?,?,?,?,?,?,NULL,NULL)""",
+                (self.grant["grant_id"], "EXECUTION_STARTED", 101, 101,
+                 "requester", digest),
+            )
+            intent = {
+                "grant_id": self.grant["grant_id"], "operation": "RESTORE_BUNDLE",
+                "requester_id": "requester", "payload_sha256": digest,
+                "correlation_id": self.grant["grant_id"],
+                "idempotency_key": self.grant["grant_id"],
+            }
+            db.execute(
+                """INSERT INTO recovery_execution_outbox
+                   (grant_id,correlation_id,state,intent_json,outcome,result_sha256,created_at,updated_at)
+                   VALUES(?,?, 'PENDING', ?,NULL,NULL,101,101)""",
+                (self.grant["grant_id"], self.grant["grant_id"],
+                 _canonical(intent).decode("utf-8")),
+            )
+        self.authority.reconcile_incomplete(now=120)
+        receipt = {
+            "grant_id": self.grant["grant_id"], "operation": "RESTORE_BUNDLE",
+            "requester_id": "requester", "payload_sha256": digest,
+            "outcome": "EXECUTED", "observed_at": 150,
+            "result_sha256": "f" * 64,
+        }
+        context = multiprocessing.get_context("spawn")
+        barrier = context.Barrier(2)
+        result_queue = context.Queue()
+        processes = [
+            context.Process(
+                target=_reconcile_quarantined_execution_in_process,
+                args=(self.authority._database, self.grant["grant_id"], receipt,
+                      {"approval_id": "dual-control-approval"}, barrier, result_queue),
+            )
+            for _ in range(2)
+        ]
+        for process in processes:
+            process.start()
+        outcomes = [result_queue.get(timeout=30) for _ in processes]
+        for process in processes:
+            process.join(timeout=30)
+            self.assertFalse(process.is_alive(), "reconciliation worker did not exit")
+            self.assertEqual(process.exitcode, 0)
+        result_queue.close()
+        result_queue.join_thread()
+
+        self.assertEqual(outcomes.count("RECONCILED_EXECUTED"), 1)
+        self.assertEqual(outcomes.count("REJECTED"), 1)
+        self.assertEqual(
+            self.authority.get_outbox_state(self.grant["grant_id"])["state"],
+            "RECONCILED_EXECUTED",
+        )
+        verification = self.authority.verify_reconciliation_chain()
+        self.assertTrue(verification["valid"])
+        self.assertEqual(verification["checked_events"], 1)
 
 
 class RecoveryStartupSecurityReconciliationTests(unittest.TestCase):
