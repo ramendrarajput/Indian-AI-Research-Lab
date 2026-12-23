@@ -3782,3 +3782,84 @@ class ExecutionAuthorizedRecoveryIPCHandler:
             "result": outcome.get("result"),
             "receipt": outcome["receipt"],
         }
+
+
+class SignedRecoverySecurityAuditReport:
+    """Create signed, correlation-bound reports from configured audit verifiers.
+
+    The report attests to verification evidence returned by the configured
+    sources at generation time; it is not a substitute for retaining source
+    events or independently observing external restore targets.
+    """
+    def __init__(self, *, audit_verifier: UnifiedAuditTrustVerifier,
+                 signing_key: Ed25519PrivateKey, trusted_public_key: bytes,
+                 key_id: str, key_version: int = 1):
+        if not isinstance(audit_verifier, UnifiedAuditTrustVerifier):
+            raise TypeError("Unified audit verifier is required.")
+        if not isinstance(signing_key, Ed25519PrivateKey):
+            raise TypeError("Audit report signer must be Ed25519.")
+        if not isinstance(trusted_public_key, bytes) or len(trusted_public_key) != 32:
+            raise ValueError("Audit report trusted public key must be 32 bytes.")
+        derived = signing_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
+        )
+        if derived != trusted_public_key:
+            raise ValueError("Audit report signer does not match trusted public key.")
+        if not isinstance(key_id, str) or not key_id.strip() or len(key_id) > 128:
+            raise ValueError("Audit report key ID is invalid.")
+        if isinstance(key_version, bool) or not isinstance(key_version, int) or key_version < 1:
+            raise ValueError("Audit report key version is invalid.")
+        self._audit_verifier = audit_verifier
+        self._signing_key = signing_key
+        self._trusted_public_key = Ed25519PublicKey.from_public_bytes(trusted_public_key)
+        self._key_id = key_id
+        self._key_version = key_version
+
+    def create_report(self, *, now: int, correlation_id: str) -> dict:
+        if isinstance(now, bool) or not isinstance(now, int) or now < 0:
+            raise ValueError("Audit report generation time is invalid.")
+        if (not isinstance(correlation_id, str) or not correlation_id.strip()
+                or len(correlation_id) > 128):
+            raise ValueError("Audit report correlation ID is invalid.")
+        verification = self._audit_verifier.verify()
+        body = {
+            "schema_version": 1,
+            "report_id": uuid.uuid4().hex,
+            "generated_at": now,
+            "correlation_id": correlation_id,
+            "status": "VERIFIED",
+            "verified_sources": verification["verified_sources"],
+            "evidence": verification["evidence"],
+            "key_id": self._key_id,
+            "key_version": self._key_version,
+        }
+        digest = hashlib.sha256(_canonical(body)).hexdigest()
+        signed_payload = {"report": body, "report_sha256": digest}
+        signature = base64.b64encode(
+            self._signing_key.sign(_canonical(signed_payload))
+        ).decode("ascii")
+        return {**signed_payload, "signature": signature}
+
+    @staticmethod
+    def verify_report(report: dict, *, trusted_public_key: bytes) -> bool:
+        if (not isinstance(report, dict) or not isinstance(trusted_public_key, bytes)
+                or len(trusted_public_key) != 32):
+            return False
+        body = report.get("report")
+        digest = report.get("report_sha256")
+        signature = report.get("signature")
+        if (not isinstance(body, dict) or not isinstance(digest, str)
+                or not isinstance(signature, str) or body.get("status") != "VERIFIED"):
+            return False
+        calculated = hashlib.sha256(_canonical(body)).hexdigest()
+        if calculated != digest:
+            return False
+        try:
+            Ed25519PublicKey.from_public_bytes(trusted_public_key).verify(
+                base64.b64decode(signature, validate=True),
+                _canonical({"report": body, "report_sha256": digest}),
+            )
+        except (ValueError, InvalidSignature):
+            return False
+        return True
+
