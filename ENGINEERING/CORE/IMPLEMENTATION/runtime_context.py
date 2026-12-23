@@ -330,6 +330,32 @@ class RuntimeContext:
         self.state.clear()
         self.shared_objects.clear()
 
+    def bind_tool_access_gateway(self, *, bindings: Any) -> Any:
+        """Bind trusted tool handlers after protected capability bootstrap.
+
+        Bindings must be created by trusted Runtime composition, never by an Agent.
+        """
+        from .tool_access_gateway import ToolAccessGateway
+
+        if self.agent_capability_service is None:
+            raise RuntimeError("Runtime AgentCapabilityService must be bound before tools.")
+        if self.security_manager is None or self.security_manager.health() != "healthy":
+            raise RuntimeError("Kernel SecurityManager must be healthy before tool binding.")
+        if self.session_registry is None:
+            raise RuntimeError("Signed Runtime Session Registry is required for tool binding.")
+        gateway = ToolAccessGateway(
+            capability_service=self.agent_capability_service, bindings=bindings,
+        )
+        self.register("tool_access_gateway", gateway)
+        return gateway
+
+    def bind_agent_tool_access(self, *, agent_id: str) -> Any:
+        """Create an Agent-scoped facade from the Runtime-owned gateway."""
+        gateway = self.resolve("tool_access_gateway")
+        if gateway is None:
+            raise RuntimeError("Runtime Tool Access Gateway has not been bound.")
+        return gateway.bind_agent(agent_id=agent_id)
+
     def bind_agent_capabilities(self, *, authority: Any) -> Any:
         """Bind a deployment-owned capability signer to trusted Runtime identity.
 
