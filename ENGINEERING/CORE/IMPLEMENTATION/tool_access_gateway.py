@@ -71,3 +71,35 @@ class ToolAccessGateway:
     @property
     def registered_tool_ids(self) -> tuple[str, ...]:
         return tuple(sorted(self._bindings))
+
+    def bind_agent(self, *, agent_id: str) -> "AgentToolAccess":
+        """Create a restricted facade bound to a trusted Runtime-derived Agent ID."""
+        if not isinstance(agent_id, str) or not agent_id or agent_id != agent_id.strip():
+            raise PermissionError("Agent binding requires a canonical Agent ID")
+        return AgentToolAccess(gateway=self, agent_id=agent_id)
+
+
+class AgentToolAccess:
+    """Agent-facing facade: exposes tool IDs, never tokens, handlers, or identity setters."""
+
+    __slots__ = ("__gateway", "__agent_id")
+
+    def __init__(self, *, gateway: ToolAccessGateway, agent_id: str) -> None:
+        self.__gateway = gateway
+        self.__agent_id = agent_id
+
+    def invoke(self, *, tool_id: str, payload: Mapping[str, Any]) -> Any:
+        binding = self.__gateway._bindings.get(tool_id)
+        if binding is None:
+            raise PermissionError("Tool is not registered by trusted Runtime composition")
+        token = self.__gateway._capability_service.issue(
+            agent_id=self.__agent_id, action=binding.action, resource=binding.resource
+        )
+        return self.__gateway.invoke(
+            capability_token=token, agent_id=self.__agent_id,
+            tool_id=tool_id, payload=payload,
+        )
+
+    @property
+    def registered_tool_ids(self) -> tuple[str, ...]:
+        return self.__gateway.registered_tool_ids
