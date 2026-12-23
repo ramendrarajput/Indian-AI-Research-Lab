@@ -2129,3 +2129,8 @@ The adapter contract tests cover successful observation, target allowlisting, ex
 
 
 The adapter now also exposes reconcile(...), which reads the existing durable outbox state, refuses any item that is not QUARANTINED, obtains target evidence through the read-only status query, and forwards that exact receipt into reconcile_quarantined_execution(). The authority's existing independent receipt and dual-control checks remain in force. The idempotency key must be the value durably bound in the intent (or the grant ID default); the adapter does not invent or rotate it. This is an integration seam, not a production target client: deployments must provide the authenticated query, trusted target allowlist, receipt-signature verifier, and independent dual-control verifier.
+
+
+### Recovery reconciliation hardening: stable idempotency and replay rejection
+
+The privileged execution outbox now persists an explicit idempotency_key equal to the single-use grant ID in the same durable intent record. This gives the external status adapter a stable key to query after a crash; deployments must use this same key when dispatching the restore operation. The adapter requires the queried key to equal the key in the intent. The reconciliation authority already serializes the state transition in a SQLite IMMEDIATE transaction and only accepts QUARANTINED rows; a new regression test confirms a second reconciliation attempt is rejected after the first transition. The new test is source-added but has not yet been executed in a local or CI test run.
