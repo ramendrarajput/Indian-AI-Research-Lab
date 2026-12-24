@@ -317,6 +317,31 @@ class AuthenticatedRevocationTests(unittest.TestCase):
                     connection, now=self.now
                 )
 
+    def test_journal_rejects_skipped_version_even_with_matching_checkpoint(self):
+        import sqlite3
+
+        first = self.snapshot(1, ["key-a"])
+        second = self.snapshot(2, ["key-b"])
+        self.controller.accept(first, self.signed(first))
+        self.controller.accept(second, self.signed(second))
+        with sqlite3.connect(self.path) as connection:
+            connection.execute(
+                "DELETE FROM provenance_revocation_journal WHERE version=1"
+            )
+            # Simulate an attacker rewriting the checkpoint to match the
+            # remaining signed version-2 row. A contiguous history is still
+            # required; a matching tip alone must not hide the missing prefix.
+            connection.execute(
+                "UPDATE provenance_revocation_checkpoint SET "
+                "revoked_key_ids_json=?, version=2 WHERE singleton=1",
+                ('["key-b"]',),
+            )
+            connection.row_factory = sqlite3.Row
+            with self.assertRaisesRegex(PermissionError, "continuity"):
+                self.controller.verify_checkpoint_in_transaction(
+                    connection, now=self.now
+                )
+
     def test_journal_detects_missing_intermediate_version(self):
         import sqlite3
 
