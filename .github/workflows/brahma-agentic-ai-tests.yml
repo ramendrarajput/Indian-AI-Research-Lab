@@ -178,6 +178,10 @@ jobs:
         run: |
           python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_state_store
 
+      - name: Run cryptographic recovery evidence and approval tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_recovery_attestation
+
       - name: Run coordinator durable task state integration tests
         run: |
           python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator
