@@ -337,6 +337,100 @@ class SQLiteTaskStateStore:
             "reference-only reconciliation is disabled; use reconcile_with_runtime_authority"
         )
 
+    def reconcile_with_verified_recovery(
+        self, *, verifier, revocation_controller, verification_arguments: dict[str, Any],
+        task_id: str, outcome: str, agent_name: str, evidence_ref: str,
+        approval_ref: str, expected_attempts: int,
+        expected_idempotency_key: str | None, principal_id: str,
+        session_id: str, expected_authority_epoch: int, now: int,
+    ) -> dict[str, Any] | None:
+        """Verify attestations and atomically reconcile under one SQLite write lock.
+
+        The revocation controller checkpoint and Runtime/Task State tables MUST
+        reside in this store's exact database file. Snapshot acceptance and
+        task reconciliation then serialize on the same BEGIN IMMEDIATE lock.
+        """
+        if not isinstance(verification_arguments, dict):
+            raise TypeError("verification_arguments must be a dictionary.")
+        if str(getattr(revocation_controller, "_database", "")) != self.database:
+            raise ValueError("Revocation checkpoint and Task State Store must share one database file.")
+        if (verification_arguments.get("task_id") != task_id
+                or verification_arguments.get("attempt") != expected_attempts
+                or verification_arguments.get("idempotency_key") != expected_idempotency_key
+                or verification_arguments.get("outcome") != outcome
+                or verification_arguments.get("evidence_ref") != evidence_ref
+                or verification_arguments.get("approval_ref") != approval_ref
+                or verification_arguments.get("now") != now):
+            raise PermissionError("Recovery verification arguments do not match the task transition.")
+        if (not task_id or not agent_name or not principal_id or not session_id
+                or outcome not in {"SUCCEEDED", "FAILED"}):
+            raise ValueError("Invalid verified recovery transition.")
+        connection = self._connect()
+        try:
+            connection.execute("PRAGMA busy_timeout = 10000")
+            connection.execute("BEGIN IMMEDIATE")
+            checkpoint = connection.execute(
+                "SELECT version, snapshot_digest, revoked_key_ids_json "
+                "FROM provenance_revocation_checkpoint WHERE singleton=1"
+            ).fetchone()
+            if checkpoint is None:
+                raise PermissionError("Authenticated revocation checkpoint is unavailable.")
+            revoked = frozenset(json.loads(checkpoint["revoked_key_ids_json"]))
+            authorization = verifier.verify_with_revocation_state(
+                revoked_key_ids=revoked, **verification_arguments
+            )
+            if (authorization.task_id != task_id
+                    or authorization.attempt != expected_attempts
+                    or authorization.idempotency_key != expected_idempotency_key
+                    or authorization.outcome != outcome
+                    or authorization.evidence_ref != evidence_ref
+                    or authorization.approval_ref != approval_ref):
+                raise PermissionError("Verified authorization does not match the requested task transition.")
+            epoch = connection.execute(
+                "SELECT authority_epoch FROM principal_authority_epochs WHERE principal_id=?",
+                (principal_id,),
+            ).fetchone()
+            session = connection.execute(
+                "SELECT principal_id, expires_at, state, authority_epoch "
+                "FROM runtime_sessions WHERE session_id=?", (session_id,),
+            ).fetchone()
+            if (epoch is None or int(epoch["authority_epoch"]) != expected_authority_epoch
+                    or session is None or session["principal_id"] != principal_id
+                    or session["state"] != "ACTIVE" or int(session["expires_at"]) <= now
+                    or int(session["authority_epoch"]) != expected_authority_epoch):
+                connection.rollback()
+                return None
+            cursor = connection.execute(
+                """
+                UPDATE task_state SET state=?, error=?, updated_at=CURRENT_TIMESTAMP
+                WHERE task_id=? AND state='RECONCILIATION_REQUIRED'
+                  AND attempts=? AND idempotency_key IS ?
+                  AND principal_id=? AND orchestration_session_id=?
+                """,
+                (outcome, f"Verified recovery; evidence_ref={evidence_ref}; approval_ref={approval_ref}",
+                 task_id, expected_attempts, expected_idempotency_key, principal_id, session_id),
+            )
+            if cursor.rowcount != 1:
+                connection.rollback()
+                return None
+            connection.execute(
+                """
+                INSERT INTO task_events(task_id, agent_name, event_type, detail)
+                VALUES (?, ?, 'TASK_RECONCILED_VERIFIED', ?)
+                """,
+                (task_id, agent_name,
+                 f"outcome={outcome}; evidence_digest={authorization.evidence_digest}; "
+                 f"approval_principals={authorization.approval_principal_id}; "
+                 f"revocation_version={checkpoint['version']}; "
+                 f"revocation_digest={checkpoint['snapshot_digest']}; "
+                 f"principal_id={principal_id}; authority_epoch={expected_authority_epoch}"),
+            )
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        return self.get(task_id)
+
     def reconcile_with_runtime_authority(
         self, *, task_id: str, outcome: str, agent_name: str,
         evidence_ref: str, approval_ref: str,
