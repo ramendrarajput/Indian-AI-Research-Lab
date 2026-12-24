@@ -954,3 +954,31 @@ not guarantee exactly-once external side effects; task execution must be
 idempotent and independently recoverable.
 
 Focused tests: `python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_agent_message_transport`
+
+## Protected Runtime entrypoint and Agent execution boundary
+
+Authenticated transport is an ingress boundary, not an execution grant. A
+message accepted by `AgentMessageTransport` must be handed to a trusted
+Runtime/Coordinator integration; its sender identity, signature, recipient,
+and receipt do not themselves authorize `agent.execute` or any tool side
+effect. The receiving Runtime must resolve the exact registered Agent instance,
+validate the task payload against the application contract, and dispatch via
+`Runtime.execute()` / `BootManager.execute_agent()` so the Runtime issues a
+short-lived Agent-scoped capability and the Orchestrator rechecks the live
+Session Registry and SAEL policy.
+
+`UniversalAgent.run()` is a convenience cognitive entrypoint for compatible
+legacy/unprotected compositions. It does not mint a protected Runtime
+capability. When its Orchestrator is bound to a protected Runtime capability
+service, a direct `run()` call without a Runtime-issued capability is denied
+before `agent.execute()`; protected deployments must use the Runtime dispatch
+API. Runtime registration also requires the exact registered Agent instance,
+so a different object claiming the same `AgentIdentity.uid` cannot substitute
+for the registered implementation.
+
+Regression coverage in `test_runtime_sael_e2e.py` exercises the direct
+UniversalAgent entrypoint and asserts that it cannot bypass the capability
+gate or reach the execution method. This is a fail-closed bypass test; it does
+not yet implement transport-to-Coordinator task dispatch. That integration
+remains a separate milestone requiring a trusted recipient resolver and an
+explicit message-to-task schema.
