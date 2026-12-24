@@ -370,15 +370,9 @@ class SQLiteTaskStateStore:
         try:
             connection.execute("PRAGMA busy_timeout = 10000")
             connection.execute("BEGIN IMMEDIATE")
-            checkpoint = connection.execute(
-                "SELECT version, snapshot_digest, revoked_key_ids_json, issued_at, expires_at "
-                "FROM provenance_revocation_checkpoint WHERE singleton=1"
-            ).fetchone()
-            if checkpoint is None:
-                raise PermissionError("Authenticated revocation checkpoint is unavailable.")
-            if int(checkpoint["issued_at"]) > now or int(checkpoint["expires_at"]) <= now:
-                raise PermissionError("Authenticated revocation checkpoint is stale or not currently valid.")
-            revoked = frozenset(json.loads(checkpoint["revoked_key_ids_json"]))
+            revoked = revocation_controller.verify_checkpoint_in_transaction(
+                connection, now=now
+            )
             authorization = verifier.verify_with_revocation_state(
                 revoked_key_ids=revoked, **verification_arguments
             )
