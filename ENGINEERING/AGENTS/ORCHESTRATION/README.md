@@ -1491,3 +1491,28 @@ checkpoint with zero validity metadata and a database with no accepted snapshot
 must both raise `PermissionError`. Tests now assert this explicit fail-closed
 contract rather than treating unauthenticated state as a valid empty or legacy
 revocation set. No production validation was weakened.
+
+
+### Agent signing-key lifecycle serialization — 2026-12-24
+
+A source audit found a race in registered Agent-message authentication: the
+receiver resolved an active public key, closed the registry read, and only then
+verified the signature. A concurrent rotation or revocation could therefore
+commit between key resolution and cryptographic verification.
+
+The registry now exposes `key_use_transaction()`, which holds a SQLite
+`BEGIN IMMEDIATE` reservation while the caller uses the resolved Ed25519 key.
+Registered-message verification performs signature and sender/recipient checks
+inside that transaction. Existing `rotate()` and `revoke()` operations use the
+same SQLite write-reservation mechanism, so the operations have a defined order:
+verification completes before a competing lifecycle change, or a later
+verification observes the revoked status and fails closed.
+
+A concurrency regression test pauses signature verification, starts rotation
+on another thread, confirms rotation is blocked, then releases verification
+and verifies that the old key is rejected after rotation. This guarantee
+requires Runtime instances to share the same protected file-backed registry
+database. It does not make registry state portable across independent database
+copies, nor does it replace deployment-level key distribution, backup, or
+control-plane audit requirements.
+
