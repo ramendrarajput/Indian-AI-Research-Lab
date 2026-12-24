@@ -109,6 +109,14 @@ class ProtectedAgentMessageDispatcher:
         current = self.task_state_store.get(task_id)
         if current is None:
             raise RuntimeError("durable task registration could not be read back")
+        # A message UUID is globally idempotent, but its durable task record is
+        # also bound to the Runtime Principal/session that first registered it.
+        # Check that binding before returning any prior-state result; otherwise
+        # a different authenticated session could probe a prior task outcome.
+        if (current["orchestration_session_id"] != session_id
+                or current["principal_id"] != principal_id
+                or current["idempotency_key"] != task_id):
+            raise PermissionError("message task is bound to a different Runtime identity")
         if current["state"] == "SUCCEEDED":
             return {"status": "already_succeeded", "task_id": task_id}
         if current["state"] == "RUNNING":
