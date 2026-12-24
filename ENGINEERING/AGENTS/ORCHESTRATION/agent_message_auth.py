@@ -18,6 +18,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 
 from .agent_message_envelope import AgentMessageEnvelope
+from .agent_key_registry import SQLiteAgentKeyRegistry
 
 
 def _canonical_json(value: dict[str, Any]) -> bytes:
@@ -86,4 +87,29 @@ def verify_agent_message(
     envelope = AgentMessageEnvelope.from_dict(body)
     if expected_recipient is not None and envelope.recipient_agent != expected_recipient:
         raise PermissionError("message recipient does not match receiving Agent")
+    return envelope
+
+def verify_registered_agent_message(
+    signed_message: dict[str, Any], *,
+    key_registry: SQLiteAgentKeyRegistry,
+    expected_sender: str,
+    expected_recipient: str,
+) -> AgentMessageEnvelope:
+    """Verify a message against the durable key registry and both Agent identities."""
+    if not isinstance(key_registry, SQLiteAgentKeyRegistry):
+        raise TypeError("key_registry must be a SQLiteAgentKeyRegistry")
+    if type(expected_sender) is not str or not expected_sender:
+        raise ValueError("expected_sender is required")
+    if type(expected_recipient) is not str or not expected_recipient:
+        raise ValueError("expected_recipient is required")
+    if type(signed_message) is not dict:
+        raise ValueError("signed message must be an object")
+    key_id = signed_message.get("key_id")
+    public_key = key_registry.resolve(agent_id=expected_sender, key_id=key_id)
+    envelope = verify_agent_message(
+        signed_message, trusted_keys={key_id: public_key},
+        expected_recipient=expected_recipient,
+    )
+    if envelope.sender_agent != expected_sender:
+        raise PermissionError("message sender does not match registered key owner")
     return envelope
