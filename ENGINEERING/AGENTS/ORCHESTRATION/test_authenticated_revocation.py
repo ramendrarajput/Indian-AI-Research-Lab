@@ -308,7 +308,8 @@ class AuthenticatedRevocationTests(unittest.TestCase):
         with sqlite3.connect(self.path) as connection:
             connection.execute(
                 "UPDATE provenance_revocation_checkpoint "
-                "SET revoked_key_ids_json='[\\"key-b\\"]' WHERE singleton=1"
+                "SET revoked_key_ids_json=? WHERE singleton=1",
+                ('["key-b"]',),
             )
             connection.row_factory = sqlite3.Row
             with self.assertRaisesRegex(PermissionError, "does not authenticate"):
