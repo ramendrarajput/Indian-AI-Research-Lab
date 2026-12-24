@@ -3,6 +3,7 @@ import hashlib
 import json
 import sqlite3
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -163,6 +164,51 @@ class VerifiedRecoveryTransactionTests(unittest.TestCase):
                 principal_id="operator-1", session_id="session-1",
                 expected_authority_epoch=0, now=self.now,
             )
+
+    def test_two_concurrent_recoveries_commit_exactly_once(self):
+        self.accept_snapshot(())
+        barrier = threading.Barrier(3)
+        results = []
+        errors = []
+
+        def worker():
+            try:
+                barrier.wait(timeout=5)
+                results.append(self.reconcile())
+            except Exception as exc:
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        barrier.wait(timeout=5)
+        for thread in threads:
+            thread.join(timeout=10)
+        self.assertFalse(any(thread.is_alive() for thread in threads))
+        self.assertEqual(errors, [])
+        self.assertEqual(sum(result is not None for result in results), 1)
+        self.assertEqual(self.store.get("task-1")["state"], "SUCCEEDED")
+        events = self.store.list_events("task-1")
+        self.assertEqual(
+            sum(event["event_type"] == "TASK_RECONCILED_VERIFIED" for event in events), 1
+        )
+
+    def test_audit_insert_failure_rolls_back_terminal_task_state(self):
+        self.accept_snapshot(())
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("""
+                CREATE TRIGGER reject_verified_recovery_audit
+                BEFORE INSERT ON task_events
+                WHEN NEW.event_type='TASK_RECONCILED_VERIFIED'
+                BEGIN SELECT RAISE(ABORT, 'injected audit write failure'); END;
+            """)
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "injected audit write failure"):
+            self.reconcile()
+        self.assertEqual(self.store.get("task-1")["state"], "RECONCILIATION_REQUIRED")
+        self.assertFalse(any(
+            event["event_type"] == "TASK_RECONCILED_VERIFIED"
+            for event in self.store.list_events("task-1")
+        ))
 
     def test_task_attempt_substitution_rejected_before_commit(self):
         self.accept_snapshot(())
