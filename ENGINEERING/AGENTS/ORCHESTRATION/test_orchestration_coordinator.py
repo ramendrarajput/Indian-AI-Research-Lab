@@ -55,6 +55,51 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.coordinator = OrchestrationCoordinator(execution_authorizer=lambda **_kwargs: True)
         self.context = OrchestrationContext()
 
+    def test_dependency_message_envelope_tracks_sender_recipient_and_provenance(self):
+        from ENGINEERING.AGENTS.ORCHESTRATION.agent_message_envelope import AgentMessageEnvelope
+        envelope = AgentMessageEnvelope.create(
+            orchestration_id="orch-1",
+            task_id="synthesis",
+            sender_agent="researcher",
+            recipient_agent="analyst",
+            payload={"facts": ["source-a"]},
+            provenance_task_ids=("research",),
+        )
+        message = envelope.to_dict()
+        self.assertEqual(message["sender_agent"], "researcher")
+        self.assertEqual(message["recipient_agent"], "analyst")
+        self.assertEqual(message["provenance_task_ids"], ["research"])
+        self.assertEqual(message["payload"], {"facts": ["source-a"]})
+        message["payload"]["facts"].append("tampered")
+        self.assertEqual(envelope.to_dict()["payload"], {"facts": ["source-a"]})
+
+    def test_coordinator_delivers_dependency_message_envelope_to_recipient(self):
+        observed = {}
+        class Producer:
+            def run(self, context):
+                return {"finding": "verified-source"}
+        class Consumer:
+            def run(self, context):
+                observed.update(context.metadata["dependency_messages"][0])
+                return "received"
+        registry = OrchestrationRegistry()
+        registry.register("researcher", Producer())
+        registry.register("analyst", Consumer())
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [
+                ScheduledTask("researcher", task_id="research"),
+                ScheduledTask("analyst", task_id="analysis", dependencies=["research"]),
+            ],
+        )
+        result = self.coordinator.execute(schedule=schedule, registry=registry, context=self.context)
+        self.assertTrue(result.success)
+        self.assertEqual(observed["sender_agent"], "researcher")
+        self.assertEqual(observed["recipient_agent"], "analyst")
+        self.assertEqual(observed["task_id"], "analysis")
+        self.assertEqual(observed["provenance_task_ids"], ["research"])
+        self.assertEqual(observed["payload"], {"finding": "verified-source"})
+
     def test_dependency_outputs_are_available_to_downstream_agent(self):
         observed = {}
         class Producer:
