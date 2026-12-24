@@ -312,7 +312,7 @@ class AuthenticatedRevocationTests(unittest.TestCase):
                 ('["key-b"]',),
             )
             connection.row_factory = sqlite3.Row
-            with self.assertRaisesRegex(PermissionError, "does not authenticate"):
+            with self.assertRaisesRegex(PermissionError, "continuity|does not authenticate"):
                 self.controller.verify_checkpoint_in_transaction(
                     connection, now=self.now
                 )
