@@ -1135,6 +1135,15 @@ Runtime/Task State database and the authority-fenced reconciliation method.
 The recovery-attestation test module also imports its filesystem test
 dependencies explicitly so controller-backed revocation cases can execute.
 
+## CI follow-up — journal continuity assertion
+
+Run #2303 reached the revocation tests and exposed an assertion-message
+mismatch: the implementation correctly rejected a missing intermediate
+journal version using the newer continuity-specific error, while the older
+test expected only the checkpoint mismatch message. The test now accepts the
+continuity or checkpoint-authentication denial while still requiring
+`PermissionError`. No production security behavior was weakened.
+
 ## Revocation journal continuity and anti-truncation checks
 
 Journal replay now requires strictly contiguous versions beginning at version 1;
