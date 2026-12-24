@@ -100,6 +100,80 @@ class AgentMessageAuthenticationTests(unittest.TestCase):
                     expected_sender="researcher", expected_recipient="other",
                 )
 
+    def test_rotation_waits_for_in_flight_registered_message_verification(self):
+        import tempfile
+        import threading
+        import time
+        from pathlib import Path
+        from unittest.mock import patch
+        from ENGINEERING.AGENTS.ORCHESTRATION.agent_key_registry import SQLiteAgentKeyRegistry
+        from ENGINEERING.AGENTS.ORCHESTRATION import agent_message_auth
+
+        with tempfile.TemporaryDirectory() as directory:
+            registry = SQLiteAgentKeyRegistry(database=Path(directory) / "keys.sqlite")
+            registry.enroll(
+                agent_id="researcher", key_id="researcher-key-v1",
+                public_key=self.public_key,
+            )
+            signed = self._signed()
+            verification_entered = threading.Event()
+            allow_verification = threading.Event()
+            verified = []
+            rotation = []
+            errors = []
+            original_verify = agent_message_auth.verify_agent_message
+
+            def paused_verify(*args, **kwargs):
+                verification_entered.set()
+                if not allow_verification.wait(timeout=5):
+                    raise TimeoutError("test did not release verification")
+                return original_verify(*args, **kwargs)
+
+            def verify():
+                try:
+                    verified.append(agent_message_auth.verify_registered_agent_message(
+                        signed, key_registry=registry,
+                        expected_sender="researcher", expected_recipient="analyst",
+                    ))
+                except Exception as exc:
+                    errors.append(exc)
+
+            def rotate():
+                try:
+                    rotation.append(registry.rotate(
+                        agent_id="researcher", old_key_id="researcher-key-v1",
+                        new_key_id="researcher-key-v2",
+                        new_public_key=Ed25519PrivateKey.generate().public_key(),
+                    ))
+                except Exception as exc:
+                    errors.append(exc)
+
+            with patch.object(agent_message_auth, "verify_agent_message", side_effect=paused_verify):
+                verifier_thread = threading.Thread(target=verify)
+                verifier_thread.start()
+                self.assertTrue(verification_entered.wait(timeout=3))
+                rotation_thread = threading.Thread(target=rotate)
+                rotation_thread.start()
+                time.sleep(0.15)
+                self.assertTrue(
+                    rotation_thread.is_alive(),
+                    "rotation must wait for in-flight protected key verification",
+                )
+                allow_verification.set()
+                verifier_thread.join(timeout=5)
+                rotation_thread.join(timeout=5)
+
+            self.assertFalse(verifier_thread.is_alive())
+            self.assertFalse(rotation_thread.is_alive())
+            self.assertEqual(errors, [])
+            self.assertEqual(len(verified), 1)
+            self.assertEqual(rotation, [2])
+            with self.assertRaisesRegex(PermissionError, "revoked"):
+                agent_message_auth.verify_registered_agent_message(
+                    signed, key_registry=registry,
+                    expected_sender="researcher", expected_recipient="analyst",
+                )
+
     def test_revoked_registered_key_is_rejected(self):
         import tempfile
         from pathlib import Path
