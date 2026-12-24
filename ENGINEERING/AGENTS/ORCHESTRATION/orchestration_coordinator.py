@@ -17,6 +17,7 @@ from ENGINEERING.CORE.EVENTBUS.event_type import EventType
 
 from .orchestration_context import OrchestrationContext
 from .dependency_payload import snapshot_dependency_value
+from .agent_message_envelope import AgentMessageEnvelope
 from .orchestration_scheduler import ExecutionSchedule, ExecutionMode, ScheduledTask
 from .task_state_store import SQLiteTaskStateStore
 
@@ -452,6 +453,7 @@ class OrchestrationCoordinator(EventPublisher):
         }
         outcomes: dict[str, bool] = {}
         outputs: dict[str, Any] = {}
+        output_senders: dict[str, str] = {}
         while pending:
             ready_ids = [
                 task_id for task_id, task in pending.items()
@@ -500,10 +502,24 @@ class OrchestrationCoordinator(EventPublisher):
                             for dependency in task.dependencies
                             if dependency in outputs
                         },
+                        dependency_messages=[
+                            AgentMessageEnvelope.create(
+                                orchestration_id=context.orchestration_id,
+                                task_id=task_id,
+                                sender_agent=output_senders[dependency],
+                                recipient_agent=task.agent_name,
+                                message_type="dependency.result",
+                                provenance_task_ids=(dependency,),
+                                payload=outputs[dependency],
+                            ).to_dict()
+                            for dependency in task.dependencies
+                            if dependency in outputs and dependency in output_senders
+                        ],
                     )
                 result.results.append(execution)
                 outcomes[task_id] = execution.success
                 if execution.success:
+                    output_senders[task_id] = task.agent_name
                     try:
                         outputs[task_id] = snapshot_dependency_value(execution.output)
                     except Exception as exc:
@@ -529,6 +545,7 @@ class OrchestrationCoordinator(EventPublisher):
         retry_backoff_seconds: float = 0.5,
         required_capabilities: tuple[str, ...] = (),
         dependency_outputs: dict[str, Any] | None = None,
+        dependency_messages: list[dict[str, Any]] | None = None,
     ) -> AgentExecutionResult:
         agent = registry.get(agent_name)
         if agent is None:
@@ -603,6 +620,8 @@ class OrchestrationCoordinator(EventPublisher):
                 task_context.metadata['attempt'] = attempt
                 if dependency_outputs is not None:
                     task_context.metadata['dependency_outputs'] = deepcopy(dependency_outputs)
+                if dependency_messages is not None:
+                    task_context.metadata['dependency_messages'] = dependency_messages
                 task_context.activate_agent(agent_name)
 
                 def authority_checkpoint():
