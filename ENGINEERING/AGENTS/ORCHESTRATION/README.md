@@ -1413,3 +1413,21 @@ The Coordinator now enforces an explicit Runtime-bound recovery stop:
 The first CI run after this gate reached `test_task_state_store` and exposed a stale assertion reading the first event's detail for `authority_epoch=0`. The first event is `STATE_RUNNING` ("Execution claimed"); the authority epoch is recorded on the terminal `TASK_RECONCILED` event. The test now checks the final event. No production task-state behavior was changed by this test correction.
 
 Do not treat the recovery work as complete until a fresh full CI run passes and the Coordinator is integrated with the Runtime-owned Recovery Authority.
+
+
+### Authenticated revocation CI follow-up — multiprocessing clock isolation
+
+The 2026-12-24 authenticated revocation CI logs showed that two spawned-process
+regressions constructed child controllers with the production wall clock,
+while the parent test controller used a deterministic fixed timestamp. The
+persisted test checkpoint was therefore treated as expired by the child
+processes, preventing the intended SQLite serialization and shared-revocation
+assertions from being reached.
+
+The multiprocessing helpers now receive the fixture timestamp explicitly and
+use it as their controller clock, so parent and child evaluate the same signed
+validity window. The serialization test also advances from its seeded version-1
+baseline to version 2 when accepting the competing revocation snapshot. These
+are test-fixture corrections; production expiry enforcement is unchanged.
+The CI workflow must be rerun and pass before this regression suite is
+considered validated.
