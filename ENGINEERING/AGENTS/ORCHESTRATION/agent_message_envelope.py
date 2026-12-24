@@ -71,6 +71,66 @@ class AgentMessageEnvelope:
             payload=safe_payload,
         )
 
+    @classmethod
+    def from_dict(cls, message: dict[str, Any]) -> "AgentMessageEnvelope":
+        """Parse an untrusted serialized envelope using a strict versioned schema."""
+        if type(message) is not dict:
+            raise TypeError("agent message must be a dictionary")
+        expected = {
+            "schema_version", "message_id", "orchestration_id", "task_id",
+            "sender_agent", "recipient_agent", "message_type", "created_at",
+            "provenance_task_ids", "payload",
+        }
+        if set(message) != expected:
+            raise ValueError("agent message fields do not match schema version 1")
+        version = message["schema_version"]
+        if type(version) is not int or version != 1:
+            raise ValueError("unsupported agent message schema version")
+        try:
+            parsed_id = uuid4() if False else None
+            from uuid import UUID
+            UUID(message["message_id"])
+        except (TypeError, ValueError, AttributeError):
+            raise ValueError("message_id must be a valid UUID") from None
+        timestamp = message["created_at"]
+        if type(timestamp) is not str:
+            raise ValueError("created_at must be an ISO-8601 timestamp")
+        try:
+            parsed_timestamp = datetime.fromisoformat(timestamp)
+        except ValueError:
+            raise ValueError("created_at must be an ISO-8601 timestamp") from None
+        if parsed_timestamp.tzinfo is None or parsed_timestamp.utcoffset() is None:
+            raise ValueError("created_at must include a timezone offset")
+        string_fields = (
+            "orchestration_id", "task_id", "sender_agent",
+            "recipient_agent", "message_type",
+        )
+        for name in string_fields:
+            value = message[name]
+            if type(value) is not str or not value or value != value.strip() or len(value) > 256:
+                raise ValueError(f"{name} must be a non-empty canonical string")
+        provenance = message["provenance_task_ids"]
+        if type(provenance) is not list:
+            raise TypeError("provenance_task_ids must be a list")
+        if any(type(item) is not str or not item or item != item.strip() or len(item) > 256
+               for item in provenance):
+            raise ValueError("provenance task IDs must be canonical strings")
+        if len(set(provenance)) != len(provenance):
+            raise ValueError("provenance task IDs must be unique")
+        safe_payload = snapshot_dependency_value(message["payload"])
+        return cls(
+            schema_version=1,
+            message_id=message["message_id"],
+            orchestration_id=message["orchestration_id"],
+            task_id=message["task_id"],
+            sender_agent=message["sender_agent"],
+            recipient_agent=message["recipient_agent"],
+            message_type=message["message_type"],
+            created_at=timestamp,
+            provenance_task_ids=tuple(provenance),
+            payload=safe_payload,
+        )
+
     def to_dict(self) -> dict[str, Any]:
         """Return a fresh bounded payload copy for one recipient."""
         return {
