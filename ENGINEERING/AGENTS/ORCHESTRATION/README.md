@@ -1463,3 +1463,20 @@ A regression test tampers with the cumulative checkpoint JSON while leaving
 the signed journal intact and requires `revoked_key_ids()` to fail closed.
 The implementation and regression test are committed; CI validation is
 pending.
+
+
+### Runtime bootstrap and authenticated revocation read separation
+
+CI exposed that eagerly calling the authenticated `revoked_key_ids()` API
+inside the provenance keyring constructor prevented a Runtime from bootstrapping
+before its first control-plane checkpoint was published. It also made legacy
+checkpoint migration reads fail immediately, even though such legacy state must
+remain unusable for protected operations.
+
+The keyring constructor now validates the controller interface but does not
+read revocation state. The first refresh and every sign/verify operation still
+perform authenticated checkpoint/journal verification, and protected key use
+remains inside `key_use_transaction()`. Missing, expired, legacy-invalid, or
+tampered checkpoint state therefore continues to deny protected key use.
+A tampering regression test covers direct `revoked_key_ids()` reads. CI is
+required to validate this bootstrap/read-boundary correction.
