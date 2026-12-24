@@ -413,11 +413,13 @@ class SQLiteTaskStateStore:
                 SET state=?, error=?, updated_at=CURRENT_TIMESTAMP
                 WHERE task_id=? AND state='RECONCILIATION_REQUIRED'
                   AND attempts=? AND idempotency_key IS ?
+                  AND principal_id=? AND orchestration_session_id=?
                 """,
                 (
                     outcome,
                     f"Reconciled from verified evidence; evidence_ref={evidence_ref}; approval_ref={approval_ref}",
                     task_id, expected_attempts, expected_idempotency_key,
+                    principal_id, session_id,
                 ),
             )
             if cursor.rowcount != 1:
