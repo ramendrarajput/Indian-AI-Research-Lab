@@ -1,0 +1,76 @@
+"""Tests for Ed25519-authenticated Agent message transport records."""
+import unittest
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from ENGINEERING.AGENTS.ORCHESTRATION.agent_message_envelope import AgentMessageEnvelope
+from ENGINEERING.AGENTS.ORCHESTRATION.agent_message_auth import (
+    sign_agent_message, verify_agent_message,
+)
+
+
+class AgentMessageAuthenticationTests(unittest.TestCase):
+    def setUp(self):
+        self.private_key = Ed25519PrivateKey.generate()
+        self.public_key = self.private_key.public_key()
+        self.envelope = AgentMessageEnvelope.create(
+            orchestration_id="orch-auth", task_id="analysis",
+            sender_agent="researcher", recipient_agent="analyst",
+            payload={"finding": "bounded-data"},
+            provenance_task_ids=("research",),
+        )
+        self.trusted = {"researcher-key-v1": self.public_key}
+
+    def _signed(self):
+        return sign_agent_message(
+            self.envelope, key_id="researcher-key-v1",
+            signing_key=self.private_key,
+        )
+
+    def test_trusted_signature_round_trip(self):
+        signed = self._signed()
+        parsed = verify_agent_message(
+            signed, trusted_keys=self.trusted, expected_recipient="analyst"
+        )
+        self.assertEqual(parsed.to_dict(), self.envelope.to_dict())
+
+    def test_payload_tampering_is_rejected(self):
+        signed = self._signed()
+        signed["envelope"]["payload"]["finding"] = "tampered"
+        with self.assertRaisesRegex(PermissionError, "signature"):
+            verify_agent_message(signed, trusted_keys=self.trusted)
+
+    def test_unknown_key_is_rejected(self):
+        with self.assertRaisesRegex(PermissionError, "untrusted signing key"):
+            verify_agent_message(
+                self._signed(), trusted_keys={"other-key": self.public_key}
+            )
+
+    def test_wrong_recipient_is_rejected_after_signature_verification(self):
+        with self.assertRaisesRegex(PermissionError, "recipient"):
+            verify_agent_message(
+                self._signed(), trusted_keys=self.trusted,
+                expected_recipient="different-agent",
+            )
+
+    def test_signature_and_transport_schema_are_strict(self):
+        signed = self._signed()
+        signed["extra"] = "not-allowed"
+        with self.assertRaises(ValueError):
+            verify_agent_message(signed, trusted_keys=self.trusted)
+        signed = self._signed()
+        signed["signature"] = "not base64!"
+        with self.assertRaisesRegex(PermissionError, "encoding"):
+            verify_agent_message(signed, trusted_keys=self.trusted)
+
+    def test_wrong_private_key_cannot_impersonate_registered_sender(self):
+        other = Ed25519PrivateKey.generate()
+        signed = sign_agent_message(
+            self.envelope, key_id="researcher-key-v1", signing_key=other
+        )
+        with self.assertRaisesRegex(PermissionError, "signature"):
+            verify_agent_message(signed, trusted_keys=self.trusted)
+
+
+if __name__ == "__main__":
+    unittest.main()
