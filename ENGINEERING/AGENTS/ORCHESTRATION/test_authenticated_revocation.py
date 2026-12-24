@@ -8,11 +8,12 @@ from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import (
 )
 
 
-def _hold_cross_process_key_use(database, entered, release):
+def _hold_cross_process_key_use(database, now, entered, release):
     controller = AuthenticatedRevocationController(
         issuer="brahma-security-control-plane",
         verification_key=b"R" * 32,
         checkpoint_database=database,
+        clock=lambda: now,
     )
     with controller.key_use_transaction():
         entered.set()
@@ -21,12 +22,13 @@ def _hold_cross_process_key_use(database, entered, release):
 
 
 
-def _attempt_keyring_sign_after_release(database, ready, release, results):
+def _attempt_keyring_sign_after_release(database, now, ready, release, results):
     from ENGINEERING.AGENTS.ORCHESTRATION.verified_memory_gateway import HMACProvenanceKeyring
     controller = AuthenticatedRevocationController(
         issuer="brahma-security-control-plane",
         verification_key=b"R" * 32,
         checkpoint_database=database,
+        clock=lambda: now,
     )
     keyring = HMACProvenanceKeyring(
         keys={"shared-runtime-key-v1": b"K" * 32},
@@ -239,12 +241,12 @@ class AuthenticatedRevocationTests(unittest.TestCase):
         release = context.Event()
         process = context.Process(
             target=_hold_cross_process_key_use,
-            args=(str(self.path), entered, release),
+            args=(str(self.path), self.now, entered, release),
         )
         process.start()
         self.assertTrue(entered.wait(timeout=8), "child did not acquire SQLite key-use transaction")
 
-        snapshot = self.snapshot(1, ["cross-process-compromised"])
+        snapshot = self.snapshot(2, ["cross-process-compromised"])
         signature = self.signed(snapshot)
         accepted = []
         errors = []
@@ -282,7 +284,7 @@ class AuthenticatedRevocationTests(unittest.TestCase):
         results = context.Queue()
         process = context.Process(
             target=_attempt_keyring_sign_after_release,
-            args=(str(self.path), ready, release, results),
+            args=(str(self.path), self.now, ready, release, results),
         )
         process.start()
         self.assertTrue(ready.wait(timeout=8), "second Runtime did not initialize its Keyring")
