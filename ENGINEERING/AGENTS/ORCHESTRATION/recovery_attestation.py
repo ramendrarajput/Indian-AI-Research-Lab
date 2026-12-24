@@ -60,6 +60,19 @@ class RecoveryAttestationVerifier:
         self._revoked_evidence_key_ids = frozenset(revoked_evidence_key_ids)
         self._revoked_operator_key_ids = frozenset(revoked_operator_key_ids)
 
+    def verify_with_revocation_state(self, *, revoked_key_ids: frozenset[str],
+                                     **verification_arguments) -> VerifiedRecoveryAuthorization:
+        """Verify against a revocation set read inside the caller's DB transaction."""
+        if not isinstance(revoked_key_ids, (set, frozenset)):
+            raise TypeError("revoked_key_ids must be a set or frozenset.")
+        verifier = RecoveryAttestationVerifier(
+            evidence_issuer_keys=self._evidence_keys,
+            operator_keys=self._operator_keys,
+            revoked_evidence_key_ids=self._revoked_evidence_key_ids | frozenset(revoked_key_ids),
+            revoked_operator_key_ids=self._revoked_operator_key_ids | frozenset(revoked_key_ids),
+        )
+        return verifier.verify(**verification_arguments)
+
     def verify_with_revocation_controller(self, *, revocation_controller,
                                           **verification_arguments) -> VerifiedRecoveryAuthorization:
         """Verify attestations while holding the shared durable revocation lock.
