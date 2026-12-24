@@ -1230,3 +1230,22 @@ the assertions to retain the full append-only lifecycle timeline:
 `STATE_RUNNING` followed by `TASK_RECONCILED`, or only `STATE_RUNNING` when
 Runtime authority rejects reconciliation. No production event behavior was
 changed; this is a test expectation correction.
+
+
+## Recovery integration boundary — Runtime Coordinator
+
+The repository currently contains two distinct recovery commit APIs:
+
+- `SQLiteTaskStateStore.reconcile_with_verified_recovery()` verifies signed Evidence and Operator Approval using a verifier and revocation controller while holding the Task State Store's SQLite write transaction. It also checks the Runtime session and authority epoch in that transaction.
+- `SQLiteTaskStateStore.reconcile_with_runtime_authority()` checks Runtime session and authority epoch in the same transaction, but it does **not** verify signed Evidence or Operator Approval. Its evidence and approval references are audit labels only at this layer.
+
+The current `OrchestrationCoordinator.reconcile_interrupted_task()` verifies Evidence, Approval, and fresh SAEL authorization through separately injected callbacks, then commits through `reconcile_with_runtime_authority()` when Runtime-bound. It does not call `reconcile_with_verified_recovery()`. Consequently, the coordinator path does not yet provide the same single-transaction revocation fencing as the verified recovery store API; the pre-commit callback checks and the Runtime-authority transaction are separate phases.
+
+This is an explicit integration gap, not a completed Runtime-owned Recovery Authority implementation. Do not describe the Coordinator recovery path as atomically verifying signed attestations with revocation state until the following are implemented and tested:
+
+1. Trusted Runtime bootstrap owns construction and lifecycle of the recovery verifier, trusted evidence/approval record providers, and authenticated revocation controller.
+2. The Coordinator receives a narrow Runtime-owned recovery service rather than arbitrary verifier/authorizer callbacks supplied by an untrusted caller.
+3. The service supplies the signed evidence/approval records and exact verification arguments to `reconcile_with_verified_recovery()`, while independently enforcing fresh SAEL authorization and the active Runtime session.
+4. Integration tests prove that missing or caller-substituted authority fails closed, revoked keys block recovery, and Coordinator recovery reaches the verified transaction rather than the reference-only Runtime-authority method.
+
+Until this integration is complete, retain the existing fail-closed checks and treat the standalone verified-recovery transaction tests as store-level coverage only. They are not proof of end-to-end Coordinator integration.
