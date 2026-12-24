@@ -306,13 +306,10 @@ class AuthenticatedRevocationController:
         try:
             connection.execute("PRAGMA busy_timeout = 10000")
             connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute(
-                "SELECT revoked_key_ids_json FROM provenance_revocation_checkpoint "
-                "WHERE singleton = 1"
-            ).fetchone()
-            if row is None:
-                raise RuntimeError("Revocation checkpoint is unavailable.")
-            revoked = frozenset(json.loads(row[0]))
+            connection.row_factory = sqlite3.Row
+            revoked = self.verify_checkpoint_in_transaction(
+                connection, now=int(self._clock())
+            )
             yield revoked
             connection.commit()
         except Exception:
