@@ -1135,6 +1135,16 @@ Runtime/Task State database and the authority-fenced reconciliation method.
 The recovery-attestation test module also imports its filesystem test
 dependencies explicitly so controller-backed revocation cases can execute.
 
+## CI follow-up — missing-prefix assertion
+
+The journal test suite exposed one stale assertion in
+`test_journal_detects_missing_intermediate_version`: the verifier correctly
+raises a continuity-specific `PermissionError` before reaching the later
+checkpoint comparison, but the test expected only the latter message. The
+assertion now accepts either denial reason while still requiring
+`PermissionError`. The independent skipped-version/checkpoint-rewrite test
+continues to require the continuity denial specifically.
+
 ## CI follow-up — journal continuity assertion
 
 Run #2303 reached the revocation tests and exposed an assertion-message
