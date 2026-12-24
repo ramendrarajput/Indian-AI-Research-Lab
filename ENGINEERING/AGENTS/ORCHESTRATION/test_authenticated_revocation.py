@@ -284,6 +284,54 @@ class AuthenticatedRevocationTests(unittest.TestCase):
         self.assertEqual(outcome[0], "denied", outcome)
         self.assertIn("revoked", outcome[1])
 
+    def test_append_only_journal_authenticates_cumulative_revocations(self):
+        import sqlite3
+
+        first = self.snapshot(1, ["key-a"])
+        second = self.snapshot(2, ["key-b"])
+        self.controller.accept(first, self.signed(first))
+        self.controller.accept(second, self.signed(second))
+        with sqlite3.connect(self.path) as connection:
+            connection.row_factory = sqlite3.Row
+            revoked = self.controller.verify_checkpoint_in_transaction(
+                connection, now=self.now
+            )
+        self.assertEqual(revoked, frozenset({"key-a", "key-b"}))
+
+    def test_journal_detects_tampered_cumulative_checkpoint(self):
+        import sqlite3
+
+        first = self.snapshot(1, ["key-a"])
+        second = self.snapshot(2, ["key-b"])
+        self.controller.accept(first, self.signed(first))
+        self.controller.accept(second, self.signed(second))
+        with sqlite3.connect(self.path) as connection:
+            connection.execute(
+                "UPDATE provenance_revocation_checkpoint "
+                "SET revoked_key_ids_json='[\\"key-b\\"]' WHERE singleton=1"
+            )
+            connection.row_factory = sqlite3.Row
+            with self.assertRaisesRegex(PermissionError, "does not authenticate"):
+                self.controller.verify_checkpoint_in_transaction(
+                    connection, now=self.now
+                )
+
+    def test_journal_detects_tampered_snapshot_payload_or_signature(self):
+        import sqlite3
+
+        item = self.snapshot(1, ["key-a"])
+        self.controller.accept(item, self.signed(item))
+        with sqlite3.connect(self.path) as connection:
+            connection.execute(
+                "UPDATE provenance_revocation_journal SET signature=? WHERE version=1",
+                (b"forged-signature",),
+            )
+            connection.row_factory = sqlite3.Row
+            with self.assertRaises(PermissionError):
+                self.controller.verify_checkpoint_in_transaction(
+                    connection, now=self.now
+                )
+
     def test_control_plane_key_is_independent_and_required(self):
         with self.assertRaises(ValueError):
             AuthenticatedRevocationController(
