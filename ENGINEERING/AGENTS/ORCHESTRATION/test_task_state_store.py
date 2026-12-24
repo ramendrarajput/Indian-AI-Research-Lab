@@ -423,6 +423,8 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
                         lease_digest, state, authority_epoch
                     ) VALUES ('session-good', 'operator', 'trusted', 90, 500, 'digest', 'ACTIVE', 0);
                 """)
+            store.create_pending(task_id="fenced-success", idempotency_key="key", orchestration_session_id="session-good", principal_id="operator")
+            store.claim_pending(task_id="fenced-success", idempotency_key="key", orchestration_session_id="session-good", principal_id="operator")
             store.record(task_id="fenced-success", state="RECONCILIATION_REQUIRED", attempts=1, idempotency_key="key")
             result = store.reconcile_with_runtime_authority(
                 task_id="fenced-success", outcome="SUCCEEDED", agent_name="worker",
@@ -461,10 +463,9 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
             )
             registry.register(lease, b"test-signature")
             store = SQLiteTaskStateStore(database)
-            store.record(
-                task_id="race-task", state="RECONCILIATION_REQUIRED",
-                attempts=1, idempotency_key="race-key",
-            )
+            store.create_pending(task_id="race-task", idempotency_key="race-key", orchestration_session_id="race-session", principal_id="race-principal")
+            store.claim_pending(task_id="race-task", idempotency_key="race-key", orchestration_session_id="race-session", principal_id="race-principal")
+            store.record(task_id="race-task", state="RECONCILIATION_REQUIRED", attempts=1, idempotency_key="race-key")
             start = threading.Barrier(3)
             outcomes = {}
 
