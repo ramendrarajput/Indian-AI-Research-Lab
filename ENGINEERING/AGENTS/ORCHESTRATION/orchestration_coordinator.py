@@ -506,12 +506,12 @@ class OrchestrationCoordinator(EventPublisher):
                     try:
                         outputs[task_id] = deepcopy(execution.output)
                     except Exception as exc:
-                        # A successful Agent may have returned a non-copyable
-                        # object. Do not pass shared mutable state downstream.
-                        execution.success = False
-                        execution.error = f"Dependency output isolation failed: {exc}"
-                        outcomes[task_id] = False
-                        result.success = False
+                        # Preserve the completed task outcome, but never expose a
+                        # non-copyable live object to downstream Agents.
+                        outputs[task_id] = {
+                            "available": False,
+                            "reason": f"Dependency output could not be isolated: {exc}",
+                        }
                 if not execution.success:
                     result.success = False
 
