@@ -982,3 +982,43 @@ gate or reach the execution method. This is a fail-closed bypass test; it does
 not yet implement transport-to-Coordinator task dispatch. That integration
 remains a separate milestone requiring a trusted recipient resolver and an
 explicit message-to-task schema.
+
+## Protected authenticated-message task dispatch
+
+`ProtectedAgentMessageDispatcher` is the trusted bridge from authenticated
+transport ingress to the protected Runtime execution API. It accepts only
+`agent.task.execute` envelopes with the exact `observation` and `objective`
+payload fields. It never accepts a Python Agent object or an execution method
+from message data. A deployment-owned resolver maps the recipient identity to
+the registered Agent instance, and the dispatcher checks that the resolved
+object's `identity.uid` exactly matches the signed recipient.
+
+The dispatcher requires a BootManager that completed protected bootstrap and
+an authenticated Runtime Principal/session. It records a durable task under
+the immutable message UUID, binds that task to the Runtime session and
+Principal, atomically claims PENDING work, and calls only
+`BootManager.execute_agent()`. That method remains responsible for issuing the
+short-lived Agent capability and entering the existing SAEL-protected
+Orchestrator. Successful execution is recorded as SUCCEEDED. An exception or
+ambiguous execution outcome is recorded as RECONCILIATION_REQUIRED; RUNNING
+work is not automatically replayed because external side effects may already
+have occurred.
+
+The dispatcher is invoked through the transport's `on_authenticated` callback:
+cryptographic verification and durable receipt acceptance happen first, task
+dispatch happens next, and delivery acknowledgement happens last. This avoids
+acknowledging a message before durable task registration/execution outcome is
+recorded. The internal envelope dispatch method is not a public ingress API;
+callers must use `dispatch_next()` so the transport authentication boundary
+cannot be skipped.
+
+This is a single-process/single-deployment integration, not a distributed
+exactly-once guarantee. Delivery and receipt remain separate SQLite stores;
+there is no cross-database atomic commit. Task state is bound to a Runtime
+session/Principal and uses the message UUID as idempotency key. On crash after
+external side effects but before SUCCEEDED is committed, the task remains
+RUNNING or RECONCILIATION_REQUIRED and requires explicit reconciliation; do
+not blindly retry it. The resolver, BootManager, and task store must be
+constructed and protected by trusted deployment bootstrap.
+
+Focused tests: `python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_protected_agent_message_dispatcher`
