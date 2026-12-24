@@ -364,6 +364,44 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
             self.assertEqual(store.get("fenced-task")["state"], "RECONCILIATION_REQUIRED")
             self.assertEqual(store.list_events("fenced-task"), [])
 
+    def test_runtime_reconciliation_rejects_different_task_owner(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "owner-binding.sqlite3"
+            store = SQLiteTaskStateStore(database)
+            with sqlite3.connect(database) as connection:
+                connection.executescript("""
+                    CREATE TABLE principal_authority_epochs (
+                        principal_id TEXT PRIMARY KEY,
+                        authority_epoch INTEGER NOT NULL CHECK (authority_epoch >= 0),
+                        updated_at INTEGER NOT NULL
+                    );
+                    CREATE TABLE runtime_sessions (
+                        session_id TEXT PRIMARY KEY, principal_id TEXT NOT NULL,
+                        issuer TEXT NOT NULL, issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+                        lease_digest TEXT NOT NULL, state TEXT NOT NULL,
+                        revocation_reason TEXT, authority_epoch INTEGER NOT NULL DEFAULT 0
+                    );
+                    INSERT INTO principal_authority_epochs VALUES ('operator-a', 0, 100);
+                    INSERT INTO runtime_sessions VALUES ('session-a', 'operator-a', 'trusted', 90, 500, 'digest', 'ACTIVE', NULL, 0);
+                """)
+            store.create_pending(task_id="owned-task", idempotency_key="key",
+                                 orchestration_session_id="session-b", principal_id="operator-b")
+            store.claim_pending(task_id="owned-task", idempotency_key="key",
+                                orchestration_session_id="session-b", principal_id="operator-b")
+            store.record(task_id="owned-task", state="RECONCILIATION_REQUIRED",
+                         attempts=1, idempotency_key="key")
+            result = store.reconcile_with_runtime_authority(
+                task_id="owned-task", outcome="SUCCEEDED", agent_name="worker",
+                evidence_ref="ledger:verified", approval_ref="approval:operator-a",
+                expected_attempts=1, expected_idempotency_key="key",
+                principal_id="operator-a", session_id="session-a",
+                expected_authority_epoch=0, now=200,
+            )
+            self.assertIsNone(result)
+            self.assertEqual(store.get("owned-task")["state"], "RECONCILIATION_REQUIRED")
+            self.assertEqual(store.list_events("owned-task"), [])
+
     def test_atomic_recovery_commit_checks_session_revocation_in_same_database(self):
         import sqlite3
         with tempfile.TemporaryDirectory() as directory:
