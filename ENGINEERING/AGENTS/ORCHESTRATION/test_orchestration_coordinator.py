@@ -55,6 +55,92 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.coordinator = OrchestrationCoordinator(execution_authorizer=lambda **_kwargs: True)
         self.context = OrchestrationContext()
 
+    def test_dependency_outputs_are_available_to_downstream_agent(self):
+        observed = {}
+        class Producer:
+            def run(self, context):
+                return {"facts": ["alpha", "beta"]}
+        class Consumer:
+            def run(self, context):
+                observed.update(context.metadata["dependency_outputs"])
+                return "consumed"
+        registry = OrchestrationRegistry()
+        registry.register("producer", Producer())
+        registry.register("consumer", Consumer())
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [
+                ScheduledTask("producer", task_id="research"),
+                ScheduledTask("consumer", task_id="synthesis", dependencies=["research"]),
+            ],
+        )
+        result = self.coordinator.execute(
+            schedule=schedule, registry=registry, context=self.context
+        )
+        self.assertTrue(result.success)
+        self.assertEqual(observed["research"], {"facts": ["alpha", "beta"]})
+
+    def test_downstream_mutation_cannot_change_producer_output_or_sibling_handoff(self):
+        producer_output = {"items": ["original"]}
+        observed = []
+        class Producer:
+            def run(self, context):
+                return producer_output
+        class MutatingConsumer:
+            def run(self, context):
+                dependency = context.metadata["dependency_outputs"]["research"]
+                dependency["items"].append("consumer-change")
+                observed.append(list(dependency["items"]))
+                return "mutated-copy"
+        class ObservingConsumer:
+            def run(self, context):
+                observed.append(list(context.metadata["dependency_outputs"]["research"]["items"]))
+                return "observed"
+        registry = OrchestrationRegistry()
+        registry.register("producer", Producer())
+        registry.register("mutator", MutatingConsumer())
+        registry.register("observer", ObservingConsumer())
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [
+                ScheduledTask("producer", task_id="research"),
+                ScheduledTask("mutator", task_id="mutator", dependencies=["research"]),
+                ScheduledTask("observer", task_id="observer", dependencies=["research"]),
+            ],
+        )
+        result = self.coordinator.execute(
+            schedule=schedule, registry=registry, context=self.context
+        )
+        self.assertTrue(result.success)
+        self.assertEqual(producer_output, {"items": ["original"]})
+        self.assertIn(["original"], observed)
+
+    def test_failed_dependency_output_is_not_passed_to_downstream_agent(self):
+        observed = {}
+        class Producer:
+            def run(self, context):
+                raise RuntimeError("producer failed")
+        class Consumer:
+            def run(self, context):
+                observed.update(context.metadata.get("dependency_outputs", {}))
+                return "should-not-run"
+        registry = OrchestrationRegistry()
+        registry.register("producer", Producer())
+        registry.register("consumer", Consumer())
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [
+                ScheduledTask("producer", task_id="research"),
+                ScheduledTask("consumer", task_id="synthesis", dependencies=["research"]),
+            ],
+        )
+        result = self.coordinator.execute(
+            schedule=schedule, registry=registry, context=self.context
+        )
+        self.assertFalse(result.success)
+        self.assertEqual(observed, {})
+        self.assertTrue(result.results[1].skipped)
+
     def test_completed_task_id_cannot_be_reused_for_second_execution(self):
         store = SQLiteTaskStateStore(":memory:")
         calls = []
