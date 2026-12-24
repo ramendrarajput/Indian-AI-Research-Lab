@@ -101,6 +101,49 @@ class RecoveryAttestationTests(unittest.TestCase):
         result = self.verify(approval_record=dual, minimum_approvals=2)
         self.assertEqual(result.approval_principal_id, "operator-a,operator-b")
 
+    def test_revoked_evidence_issuer_key_is_rejected(self):
+        verifier = RecoveryAttestationVerifier(
+            evidence_issuer_keys={"ledger-issuer-v1": public_bytes(self.evidence_key)},
+            operator_keys={"operator-a-v1": public_bytes(self.operator_a)},
+            revoked_evidence_key_ids=frozenset({"ledger-issuer-v1"}),
+        )
+        with self.assertRaisesRegex(PermissionError, "has been revoked"):
+            self.verify_with(verifier)
+
+    def test_revoked_operator_key_does_not_satisfy_approval(self):
+        verifier = RecoveryAttestationVerifier(
+            evidence_issuer_keys={"ledger-issuer-v1": public_bytes(self.evidence_key)},
+            operator_keys={"operator-a-v1": public_bytes(self.operator_a)},
+            revoked_operator_key_ids=frozenset({"operator-a-v1"}),
+        )
+        with self.assertRaisesRegex(PermissionError, "Insufficient"):
+            self.verify_with(verifier)
+
+    def test_same_public_key_under_two_key_ids_cannot_satisfy_dual_control(self):
+        verifier = RecoveryAttestationVerifier(
+            evidence_issuer_keys={"ledger-issuer-v1": public_bytes(self.evidence_key)},
+            operator_keys={"operator-a-v1": public_bytes(self.operator_a),
+                           "operator-a-alias": public_bytes(self.operator_a)},
+        )
+        duplicate_key = dict(self.approval_body, signatures=[
+            {"principal_id": "operator-a", "key_id": "operator-a-v1",
+             "signature": self.operator_a.sign(canonical(self.approval_body))},
+            {"principal_id": "operator-b", "key_id": "operator-a-alias",
+             "signature": self.operator_a.sign(canonical(self.approval_body))},
+        ])
+        with self.assertRaisesRegex(PermissionError, "Insufficient"):
+            self.verify_with(verifier, approval_record=duplicate_key, minimum_approvals=2)
+
+    def verify_with(self, verifier, **overrides):
+        args = dict(
+            task_id="task-7", attempt=3, idempotency_key="msg-7", outcome="SUCCEEDED",
+            evidence_ref="evidence:tx-991", evidence_record=self.evidence,
+            evidence_bytes=self.body, approval_ref="approval:task-7:3",
+            approval_record=self.approval, now=200,
+        )
+        args.update(overrides)
+        return verifier.verify(**args)
+
     def test_duplicate_principal_does_not_satisfy_dual_control(self):
         duplicate = dict(self.approval_body, signatures=[
             {"principal_id": "operator-a", "key_id": "operator-a-v1",
