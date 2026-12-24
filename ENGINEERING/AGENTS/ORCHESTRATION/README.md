@@ -1134,3 +1134,47 @@ Runtime/Task State database and the authority-fenced reconciliation method.
 
 The recovery-attestation test module also imports its filesystem test
 dependencies explicitly so controller-backed revocation cases can execute.
+
+## Recovery Security Implementation Status (2026-12-24)
+
+This status table distinguishes code present in this branch from controls that
+are integrated and production-validated. A unit-test file or a verifier class
+alone is not evidence of an end-to-end production security guarantee.
+
+| Control | Repository status | Boundary / remaining validation |
+|---|---|---|
+| Legacy reference-only reconciliation | Implemented; fail-closed | Production API rejects reference-only finalization. |
+| Runtime Principal/session/epoch and task-owner fencing | Implemented in Task State Store | Requires Runtime Session Registry and Task State Store to share the same file-backed SQLite database; concurrency tests must remain green. |
+| Signed Evidence and Operator Approval verification | Implemented as verifier primitives | Registry retrieval and production key lifecycle are caller/deployment responsibilities. |
+| Evidence content digest and task/attempt binding | Implemented in verifier | Evidence bytes and signed record must come from a trusted registry. |
+| Dual-control signer independence | Implemented in verifier | Requires distinct trusted principal identities and distinct public-key fingerprints. |
+| Revocation snapshot authentication and monotonic checkpoint | Implemented in revocation controller | Production must configure the Ed25519 signature-verifier path; HMAC helper is for tests/compatibility only. |
+| Revocation-aware signature verification | Implemented as a controller-backed verifier method | The controller and Task State Store are not yet bound by a single recovery transaction API. |
+| Coordinator recovery sequence and SAEL check | Implemented | Evidence/approval callbacks remain injected interfaces; a concrete trusted-registry adapter is not yet wired by default. |
+| Atomic revocation + task reconciliation | Planned / not yet implemented | A revocation accepted after signature verification but before task-state commit must invalidate the recovery attempt. |
+| Durable audit integrity / tamper evidence | Partial | Task events are durable SQLite rows; cryptographic chaining, external anchoring, and independent audit verification are not established here. |
+| End-to-end CI validation of latest recovery changes | Not yet verified | The last observed recovery workflow (#2265) failed in dependency-aware coordinator tests. Test-isolation/import fixes were committed afterwards, but a successful run for those fixes has not been observed. |
+
+### Required deployment invariants
+
+1. Runtime-bound recovery must use one protected file-backed SQLite database
+   for Runtime session/authority state and Task State Store.
+2. Production revocation snapshots must be authenticated with the configured
+   Ed25519 verifier and a protected checkpoint database; do not use the
+   test/compatibility HMAC signing helper as a production control plane.
+3. Evidence and approval records must be loaded from authenticated registries;
+   caller-provided reference strings are identifiers only.
+4. Do not report recovery as production-ready until revocation freshness is
+   fenced through the task-state commit and the full CI workflow passes.
+
+### Next implementation milestone
+
+Implement a revocation high-water-mark fence in the Task State Store transaction:
+capture the authenticated revocation checkpoint version and digest used during
+verification, then compare both inside the same `BEGIN IMMEDIATE` transaction
+that validates Runtime authority, task ownership, attempt/idempotency and writes
+the terminal state plus audit event. The revocation controller must use the
+same SQLite database file so accepting a newer revocation checkpoint serializes
+with that commit. Add race tests for revocation-before-commit, task-state
+substitution, and successful unchanged-checkpoint reconciliation. This is a
+fencing protocol, not a claim that two separate Python API calls are atomic.
