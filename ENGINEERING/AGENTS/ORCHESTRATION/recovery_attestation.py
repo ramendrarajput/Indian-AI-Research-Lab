@@ -52,9 +52,13 @@ class RecoveryAttestationVerifier:
     """Verify signed evidence and task/attempt-bound operator approval."""
 
     def __init__(self, *, evidence_issuer_keys: Mapping[str, bytes],
-                 operator_keys: Mapping[str, bytes]) -> None:
+                 operator_keys: Mapping[str, bytes],
+                 revoked_evidence_key_ids: frozenset[str] = frozenset(),
+                 revoked_operator_key_ids: frozenset[str] = frozenset()) -> None:
         self._evidence_keys = dict(evidence_issuer_keys)
         self._operator_keys = dict(operator_keys)
+        self._revoked_evidence_key_ids = frozenset(revoked_evidence_key_ids)
+        self._revoked_operator_key_ids = frozenset(revoked_operator_key_ids)
 
     def verify(self, *, task_id: str, attempt: int, idempotency_key: str,
                outcome: str, evidence_ref: str, evidence_record: Mapping[str, object],
@@ -84,6 +88,8 @@ class RecoveryAttestationVerifier:
         digest = hashlib.sha256(evidence_bytes).hexdigest()
         if evidence.get("content_sha256") != digest:
             raise PermissionError("Evidence content digest mismatch.")
+        if evidence_key_id in self._revoked_evidence_key_ids:
+            raise PermissionError("Evidence issuer key has been revoked.")
         evidence_key = self._evidence_keys.get(evidence_key_id)
         if evidence_key is None:
             raise PermissionError("Evidence issuer key is not trusted.")
@@ -111,6 +117,7 @@ class RecoveryAttestationVerifier:
             raise PermissionError("Approval signatures are missing.")
         signed_payload = _canonical(approval)
         accepted_principals: set[str] = set()
+        accepted_key_fingerprints: set[str] = set()
         for item in signatures:
             if not isinstance(item, Mapping):
                 continue
@@ -119,14 +126,20 @@ class RecoveryAttestationVerifier:
             signature = item.get("signature")
             if not isinstance(principal_id, str) or not principal_id or principal_id in accepted_principals:
                 continue
+            if key_id in self._revoked_operator_key_ids:
+                continue
             public_key = self._operator_keys.get(key_id)
             if public_key is None:
+                continue
+            key_fingerprint = hashlib.sha256(public_key).hexdigest()
+            if key_fingerprint in accepted_key_fingerprints:
                 continue
             try:
                 _verify_ed25519(public_key, signature, signed_payload)
             except (PermissionError, ValueError):
                 continue
             accepted_principals.add(principal_id)
+            accepted_key_fingerprints.add(key_fingerprint)
         if len(accepted_principals) < minimum_approvals:
             raise PermissionError("Insufficient distinct trusted operator approvals.")
         return VerifiedRecoveryAuthorization(
