@@ -103,6 +103,10 @@ jobs:
         run: |
           python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator.CoordinatorDependencyTests.test_execution_denies_agent_when_routed_capability_was_lost
 
+      - name: Run durable Agent delivery state machine tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_agent_delivery_store
+
       - name: Run durable Agent message replay protection tests
         run: |
           python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_agent_message_receipt_ledger
