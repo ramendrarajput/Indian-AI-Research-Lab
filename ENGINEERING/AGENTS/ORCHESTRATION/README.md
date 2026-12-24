@@ -1135,6 +1135,28 @@ Runtime/Task State database and the authority-fenced reconciliation method.
 The recovery-attestation test module also imports its filesystem test
 dependencies explicitly so controller-backed revocation cases can execute.
 
+## Authenticated append-only revocation journal
+
+An append-only `provenance_revocation_journal` now records each accepted
+snapshot's canonical payload, signature bytes, signature kind and SHA-256
+digest in the same SQLite transaction that advances the checkpoint.
+
+During verified recovery, `TaskStateStore` asks the controller to re-verify
+the complete journal while holding the task store's existing
+`BEGIN IMMEDIATE` transaction. The controller reconstructs the cumulative
+revoked-key set from verified snapshots and checks that journal version,
+latest digest, cumulative set and validity metadata exactly match the durable
+checkpoint. This closes the previously documented gap where the latest
+snapshot signature did not authenticate the cumulative revoked-key union.
+
+Regression tests cover valid multi-snapshot replay, cumulative checkpoint
+tampering and forged journal signatures. Legacy databases without a journal
+remain fail-closed for verified recovery until fresh authenticated snapshots
+populate the journal and checkpoint consistently. Historical signature
+verification uses the configured control-plane verification key; key rotation
+for journal history requires an explicit trusted key-history design before
+production use.
+
 ## Revocation checkpoint integrity audit — cumulative state binding
 
 A follow-up integrity review identified a remaining design limitation in the
