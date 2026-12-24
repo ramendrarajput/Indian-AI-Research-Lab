@@ -875,3 +875,31 @@ plane and explicit backup/restore governance.
 Focused tests cover enrollment, idempotency, rotation, revocation, wrong-Agent
 resolution, persistence after restart, sender/recipient binding, and revoked
 key rejection. Durable message replay protection remains a separate milestone.
+
+## Durable authenticated-message replay protection
+
+`SQLiteMessageReceiptLedger` provides a persistent, transactional acceptance
+record keyed by the envelope `message_id`. The first acceptance stores sender,
+recipient, orchestration identity, a SHA-256 digest of the canonical envelope,
+and UTC acceptance time. A subsequent delivery with the same ID is rejected;
+if the same ID is presented with different canonical content, the ledger raises
+a message identity conflict. SQLite `BEGIN IMMEDIATE` and a primary-key
+constraint make concurrent duplicate acceptance atomic within this database.
+
+`verify_and_accept_registered_agent_message()` composes the security order:
+resolve the active registered sender key, verify the Ed25519 signature, enforce
+sender and recipient binding, and only then record acceptance in the durable
+ledger. Invalid signatures do not create receipts. The operation returns only
+a first-accepted message; duplicate delivery raises a replay error.
+
+This reference ledger protects a single SQLite database and its durable state.
+It does not provide distributed consensus across multiple independent hosts,
+retention/compaction policy, transport delivery guarantees, or SAEL execution
+authorization. Production multi-node deployments need a shared transactional
+store or consensus-backed receipt service, protected backups, and explicit
+retention governance. A message receipt proves acceptance history, not that
+its payload is true or that an Agent may execute a privileged action.
+
+Focused tests cover first acceptance, duplicate replay, ID/content conflict,
+restart persistence, concurrent duplicate delivery, invalid lookup, and the
+end-to-end signature/key/recipient/receipt acceptance order.
