@@ -1135,6 +1135,36 @@ Runtime/Task State database and the authority-fenced reconciliation method.
 The recovery-attestation test module also imports its filesystem test
 dependencies explicitly so controller-backed revocation cases can execute.
 
+## Revocation checkpoint integrity audit — cumulative state binding
+
+A follow-up integrity review identified a remaining design limitation in the
+current checkpoint representation. `snapshot_digest` is calculated from the
+latest signed `RevocationSnapshot`, while `revoked_key_ids_json` stores the
+monotonic union of all previously accepted revocations and the latest snapshot.
+The latest snapshot signature therefore does not, by itself, authenticate the
+entire cumulative set persisted in the row.
+
+Expiry and issuance timestamps are now persisted and checked inside the atomic
+recovery transaction, but this does not solve cumulative-state tampering or
+prove that the stored union is exactly the state authorized by the signed
+control-plane history.
+
+Do not treat the current SQLite row as independently tamper-evident against an
+attacker with write access to the database. Before claiming that property, the
+revocation journal must bind the full effective state to authenticated history.
+Preferred designs to evaluate:
+- store an append-only sequence of individually signed snapshots and derive
+  the effective revoked-key set by replaying the verified sequence; or
+- require each signed snapshot to contain the complete cumulative revoked-key
+  set and verify that exact canonical payload on every checkpoint read.
+
+The chosen design must preserve monotonic versioning, rollback/equivocation
+rejection, expiry enforcement, and serialization with recovery under the same
+SQLite transaction. Add tamper tests that alter the persisted revoked-key set,
+digest, validity metadata, and version independently. Until those tests pass,
+the guarantee is limited to atomicity and validation of the stored checkpoint
+fields, not cryptographic integrity of the cumulative database state.
+
 ## Recovery checkpoint validity and legacy database migration
 
 The authenticated revocation checkpoint persists the signed snapshot validity
