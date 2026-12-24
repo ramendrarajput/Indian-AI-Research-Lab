@@ -1446,3 +1446,20 @@ empty version-1 checkpoint before signing, then apply the test revocation as
 version 2. This preserves the production fail-closed requirement and makes the
 test sequence model the actual control-plane lifecycle. CI validation remains
 pending for the updated gateway suite.
+
+
+### Authenticated revocation read API hardening
+
+The convenience `revoked_key_ids()` read previously returned the cumulative
+JSON field directly from the durable checkpoint. That meant callers using this
+read API could observe attacker-modified revocation state without authenticating
+the append-only signed journal. It now acquires a SQLite write reservation and
+calls the same complete checkpoint/journal verifier used by protected key use,
+including current validity-window checks. Security-sensitive cryptographic
+operations must still use `key_use_transaction()` so verification and key use
+remain in one serialized transaction.
+
+A regression test tampers with the cumulative checkpoint JSON while leaving
+the signed journal intact and requires `revoked_key_ids()` to fail closed.
+The implementation and regression test are committed; CI validation is
+pending.
