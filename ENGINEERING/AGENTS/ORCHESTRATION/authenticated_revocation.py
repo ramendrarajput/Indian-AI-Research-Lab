@@ -134,6 +134,15 @@ class AuthenticatedRevocationController:
                     "ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0"
                 )
             connection.execute("""
+                CREATE TABLE IF NOT EXISTS provenance_revocation_journal (
+                    version INTEGER PRIMARY KEY,
+                    payload BLOB NOT NULL,
+                    signature BLOB NOT NULL,
+                    signature_kind TEXT NOT NULL CHECK (signature_kind IN ('hmac-sha256', 'ed25519')),
+                    snapshot_digest TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
                 INSERT OR IGNORE INTO provenance_revocation_checkpoint
                 (singleton, version, snapshot_digest, revoked_key_ids_json, issued_at, expires_at)
                 VALUES (1, 0, '', '[]', 0, 0)
@@ -184,6 +193,14 @@ class AuthenticatedRevocationController:
                 connection.commit()
                 return frozenset(current_ids)
             merged = current_ids.union(snapshot.revoked_key_ids)
+            signature_bytes = signature.encode("ascii") if isinstance(signature, str) else signature
+            signature_kind = "hmac-sha256" if isinstance(signature, str) else "ed25519"
+            connection.execute(
+                "INSERT INTO provenance_revocation_journal "
+                "(version, payload, signature, signature_kind, snapshot_digest) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (snapshot.version, payload, signature_bytes, signature_kind, digest),
+            )
             connection.execute(
                 "UPDATE provenance_revocation_checkpoint SET version=?, snapshot_digest=?, "
                 "revoked_key_ids_json=?, issued_at=?, expires_at=? WHERE singleton=1",
@@ -195,6 +212,82 @@ class AuthenticatedRevocationController:
             )
             connection.commit()
             return frozenset(merged)
+
+    def verify_checkpoint_in_transaction(self, connection, *, now: int) -> frozenset[str]:
+        """Authenticate the complete append-only snapshot history in caller transaction.
+
+        The caller must hold BEGIN IMMEDIATE on this controller's database.
+        Historical signatures are re-verified; only the current checkpoint's
+        validity window is time-sensitive.
+        """
+        if not isinstance(now, int) or isinstance(now, bool):
+            raise TypeError("now must be an integer Unix timestamp.")
+        checkpoint = connection.execute(
+            "SELECT version, snapshot_digest, revoked_key_ids_json, issued_at, expires_at "
+            "FROM provenance_revocation_checkpoint WHERE singleton=1"
+        ).fetchone()
+        if checkpoint is None:
+            raise PermissionError("Authenticated revocation checkpoint is unavailable.")
+        if int(checkpoint["issued_at"]) > now or int(checkpoint["expires_at"]) <= now:
+            raise PermissionError("Authenticated revocation checkpoint is stale or not currently valid.")
+
+        revoked: set[str] = set()
+        last_version = 0
+        last_digest = ""
+        last_issued_at = 0
+        last_expires_at = 0
+        rows = connection.execute(
+            "SELECT version, payload, signature, signature_kind, snapshot_digest "
+            "FROM provenance_revocation_journal ORDER BY version"
+        ).fetchall()
+        for row in rows:
+            version = int(row["version"])
+            payload = bytes(row["payload"])
+            signature = bytes(row["signature"])
+            kind = str(row["signature_kind"])
+            digest = hashlib.sha256(payload).hexdigest()
+            if version <= last_version or digest != str(row["snapshot_digest"]):
+                raise PermissionError("Revocation journal ordering or digest integrity failed.")
+            try:
+                data = json.loads(payload.decode("utf-8"))
+                snapshot = RevocationSnapshot(
+                    issuer=data["issuer"], version=data["version"],
+                    revoked_key_ids=tuple(data["revoked_key_ids"]),
+                    issued_at=data["issued_at"], expires_at=data["expires_at"],
+                )
+                if snapshot.canonical_bytes() != payload or snapshot.issuer != self._issuer:
+                    raise ValueError("non-canonical or untrusted snapshot")
+                if snapshot.version != version:
+                    raise ValueError("journal version mismatch")
+                if kind == "ed25519":
+                    if self._signature_verifier is None:
+                        raise PermissionError("Ed25519 journal requires a configured public-key verifier.")
+                    self._signature_verifier.verify(payload, signature)
+                elif kind == "hmac-sha256":
+                    if self._verification_key is None:
+                        raise PermissionError("HMAC journal cannot be verified in public-key mode.")
+                    expected = hmac.new(
+                        self._verification_key, payload, hashlib.sha256
+                    ).hexdigest().encode("ascii")
+                    if not hmac.compare_digest(expected, signature):
+                        raise PermissionError("Revocation journal signature verification failed.")
+                else:
+                    raise PermissionError("Unknown revocation journal signature kind.")
+            except (KeyError, TypeError, ValueError, UnicodeDecodeError) as exc:
+                raise PermissionError("Revocation journal payload is invalid.") from exc
+            revoked.update(snapshot.revoked_key_ids)
+            last_version = version
+            last_digest = digest
+            last_issued_at = snapshot.issued_at
+            last_expires_at = snapshot.expires_at
+
+        if (last_version != int(checkpoint["version"])
+                or last_digest != str(checkpoint["snapshot_digest"])
+                or sorted(revoked) != sorted(json.loads(checkpoint["revoked_key_ids_json"]))
+                or last_issued_at != int(checkpoint["issued_at"])
+                or last_expires_at != int(checkpoint["expires_at"])):
+            raise PermissionError("Revocation journal does not authenticate the durable checkpoint.")
+        return frozenset(revoked)
 
     @contextmanager
     def key_use_transaction(self):
