@@ -6,7 +6,7 @@ separately after this boundary succeeds.
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 from .agent_delivery_store import SQLiteAgentDeliveryStore
 from .agent_key_registry import SQLiteAgentKeyRegistry
@@ -63,6 +63,7 @@ class AgentMessageTransport:
 
     def receive_next(
         self, *, recipient_agent: str, lease_seconds: int = 30,
+        on_authenticated: Callable[[AgentMessageEnvelope], Any] | None = None,
     ) -> AgentMessageEnvelope | None:
         """Claim, authenticate, deduplicate, then acknowledge one delivery.
 
@@ -111,6 +112,15 @@ class AgentMessageTransport:
                 # recovery path will make the message claimable after expiry.
                 pass
             raise
+
+        # Invoke the trusted consumer only after cryptographic authentication
+        # and durable replay acceptance, but before delivery acknowledgement.
+        # If execution fails or the process crashes, the lease expires and the
+        # same authenticated receipt can be safely retried by the consumer.
+        if on_authenticated is not None:
+            if not callable(on_authenticated):
+                raise TypeError("on_authenticated must be callable")
+            on_authenticated(envelope)
 
         # Keep acknowledgement outside the rejection handler. If the durable
         # receipt committed but queue acknowledgement failed, leave the lease
