@@ -1178,3 +1178,32 @@ same SQLite database file so accepting a newer revocation checkpoint serializes
 with that commit. Add race tests for revocation-before-commit, task-state
 substitution, and successful unchanged-checkpoint reconciliation. This is a
 fencing protocol, not a claim that two separate Python API calls are atomic.
+
+## Atomic verified recovery transaction
+
+`SQLiteTaskStateStore.reconcile_with_verified_recovery()` is the integrated
+recovery entry point. It rejects a revocation controller configured against a
+different database path, starts `BEGIN IMMEDIATE` on the Task State Store
+database, reads the durable authenticated revocation checkpoint, verifies the
+signed Evidence and Operator Approval against that in-transaction revocation
+set, checks that the authorization exactly matches the requested task,
+attempt, idempotency key, outcome and references, validates the live Runtime
+Principal authority epoch and ACTIVE session, then updates terminal task state
+and inserts the audit event before committing the same transaction.
+
+Revocation snapshot acceptance by a controller using the same SQLite database
+serializes on SQLite's write reservation. A revocation accepted before recovery
+begins is observed and blocks the transition; a revocation racing after
+recovery begins is serialized after the recovery commit. This defines a clear
+linearization order; it does not retroactively invalidate a transition that
+committed before the revocation was accepted.
+
+The caller must pass verification arguments loaded from trusted registries and
+must use production Ed25519 snapshot verification. The controller's HMAC helper
+is for tests/compatibility only. Runtime session and authority tables must
+already be provisioned in this same database by the trusted Runtime registry.
+
+Focused E2E tests:
+`python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_verified_recovery_transaction`.
+The test suite covers valid atomic commit, revoked evidence key, revoked
+operator key, separate-database rejection, and task-attempt substitution.
