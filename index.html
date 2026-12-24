@@ -1993,14 +1993,55 @@ function agCalcExtract(sub){
  if(!best)return null;return {expr:best,kind:kind};
 }
 var AG_DAYS_EN=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"],AG_DAYS_HI=["Ravivaar","Somvaar","Mangalvaar","Budhvaar","Guruvaar","Shukravaar","Shanivaar"];
+function agSeries(l){
+ var nums=(l.match(/\d+/g)||[]).map(Number),rg=/(\d+)\s*(?:to|se|-|–|and)\s*(\d+)/.exec(l),a=1,b=100,k=null,m;
+ if(rg){a=+rg[1];b=+rg[2]}else if(nums.length){b=nums[0]}
+ if(a>b){var q=a;a=b;b=q}
+ if(/\bprime/.test(l))k="prime";else if(/fibonacci/.test(l))k="fibonacci";else if(/factorial/.test(l))k="factorial";
+ else if(/\beven\s+numbers?/.test(l))k="even";else if(/\bodd\s+numbers?/.test(l))k="odd";else if(/\bsquares?\b/.test(l))k="square";
+ else if((m=/table\s+of\s+(\d+)/.exec(l)))return {kind:"table",n:+m[1]};
+ else if(/\bsum\b/.test(l)&&rg)k="sum";
+ if(!k)return null;
+ if(b>100000)b=100000;
+ if(k==="fibonacci"){var fn=/first\s+(\d+)/.exec(l);return {kind:k,n:fn?Math.min(+fn[1],80):(rg||nums.length?Math.min(nums[0],80):10),b:b,upto:!!rg&&false}}
+ if(k==="factorial")return {kind:k,n:Math.min(nums[0]||5,20)};
+ return {kind:k,a:a,b:b};
+}
+function agSeriesRun(o){
+ var out=[],i,j;
+ if(o.kind==="prime"){for(i=Math.max(2,o.a);i<=o.b;i++){var ok=true;for(j=2;j*j<=i;j++)if(i%j===0){ok=false;break}if(ok)out.push(i)}return {list:out,label:"prime numbers "+o.a+"–"+o.b}}
+ if(o.kind==="fibonacci"){var x=0,y=1;for(i=0;i<o.n;i++){out.push(x);var z=x+y;x=y;y=z}return {list:out,label:"first "+o.n+" Fibonacci numbers"}}
+ if(o.kind==="even"||o.kind==="odd"){for(i=o.a;i<=o.b;i++)if((i%2===0)===(o.kind==="even"))out.push(i);return {list:out,label:o.kind+" numbers "+o.a+"–"+o.b}}
+ if(o.kind==="square"){for(i=o.a;i<=o.b&&out.length<500;i++)out.push(i*i);return {list:out,label:"squares of "+o.a+"–"+Math.min(o.b,o.a+499)}}
+ if(o.kind==="factorial"){var f=1;for(i=2;i<=o.n;i++)f*=i;return {list:[f],label:o.n+"!",single:true}}
+ if(o.kind==="table"){for(i=1;i<=10;i++)out.push(o.n+"×"+i+"="+o.n*i);return {list:out,label:"table of "+o.n}}
+ var sm=0;for(i=o.a;i<=o.b;i++)sm+=i;return {list:[sm],label:"sum "+o.a+"–"+o.b,single:true};
+}
+function agFin(src){
+ var s=src.toLowerCase().replace(/[\u0966-\u096f]/g,function(d){return String(d.charCodeAt(0)-0x966)}).replace(/(\d),(?=\d)/g,"$1");
+ if(!/sip|invest|निवेश|compound|चक्रवृद्धि|ब्याज|byaaj|interest|maturity|मैच्योरिटी/.test(s))return null;
+ var am=/(?:₹|rs\.?|inr)\s*(\d+(?:\.\d+)?)/.exec(s)||/(\d+(?:\.\d+)?)\s*(?:rupees?|rs\b|रुपये|रुपया)/.exec(s)||/(?:sip|invest(?:ing|ment)?|deposit|निवेश)\s*(?:of|का|ka)?\s*(\d+(?:\.\d+)?)(?!\s*(?:%|years?|yrs?|months?|saal|साल))/.exec(s)||/(?:\bof|का|\bka)\s+(\d+(?:\.\d+)?)(?!\s*(?:%|years?|yrs?|months?|saal|साल))/.exec(s);
+ var rt=/(\d+(?:\.\d+)?)\s*%/.exec(s);
+ var ym=/(\d+(?:\.\d+)?)\s*(?:saal|sal|years?|yrs?|yr|वर्ष|साल)/.exec(s),mm=/(\d+)\s*(?:mahin[ea]|months?|महीने|महीना|माह)/.exec(s);
+ if(!am||!rt||(!ym&&!mm))return null;
+ var yrs=ym?parseFloat(ym[1]):0,mos=mm?parseInt(mm[1],10):0;
+ var comp=/तिमाही|timahi|quarter/.test(s)?4:/अर्ध|half.?year|six.?month/.test(s)?2:/मासिक चक्र|monthly compound|maasik|compounded monthly/.test(s)?12:/annual(ly)? compound|yearly compound|वार्षिक चक्रवृद्धि|compounded (annually|yearly)/.test(s)?1:0;
+ var mode=/साधारण ब्याज|simple interest/.test(s)?"simple":/sip|हर महीने|प्रति ?माह|every month|each month|per month|monthly invest|har mahine|monthly/.test(s)?"sip":"lump";
+ return {P:parseFloat(am[1]),rate:parseFloat(rt[1]),yrs:yrs,mos:mos,comp:comp||(mode==="sip"?12:1),stated:!!comp,mode:mode,due:/शुरुआत|shuruat|shuruaat|beginning|start of|advance/.test(s)||mode==="sip"&&!/end of|अंत में|महीने के अंत/.test(s)};
+}
+function agINR(v){return "₹"+Math.round(v).toLocaleString("en-IN")}
 function agRoute(sub){
  var s=sub.trim(),l=s.toLowerCase(),m;
  if(/\b(delete|rm\s+-rf|drop\s+table|hack|steal|password|send\s+money|transfer\s+money|shutdown|wipe)\b/i.test(l)||/format\s+(c:|disk|drive)/.test(l)){var w=/\b(delete|rm\s+-rf|drop\s+table|hack|steal|password|send\s+money|transfer\s+money|shutdown|wipe|format)\b/i.exec(l);return {tool:"blocked",word:w?w[1]:"action"}}
+var fz=agFin(s);if(fz)return {tool:"finance",f:fz};
  if(/\b(recall|my notes|what did i (save|note|tell)|yaad kya|notes dikha)/i.test(l))return {tool:"notes_read"};
+ if(/\b(write|likh|save|note|store)\b.*\b(it|this|that|them|down|isko|ise|ye|yeh)\b|\bwrite\s+down\b/i.test(l)&&!/\b(remember|that)\s+\w+\s+\w+\s+\w+/.test(l))return {tool:"notes_write",useLast:true};
  if((m=/(?:remember|save|note down|note|yaad rakh(?:o|na)?)\s*(?:that|ki)?\s*[:\-]?\s*(.{3,})/i.exec(s)))return {tool:"notes_write",text:m[1].replace(/[.!?]+$/,"")};
  var dts=l.match(/\d{4}-\d{2}-\d{2}/g);if(dts||/\b(today|aaj)\b.*\b(date|day|din)\b|\bwhat day\b/.test(l))return {tool:"date",dates:dts||[]};
  if((m=/(-?\d+(?:\.\d+)?)\s*(°?f|fahrenheit|°?c|celsius|km|kilometers?|miles?|mi|kg|kilograms?|lbs?|pounds?)\b/i.exec(l)))return {tool:"convert",v:parseFloat(m[1]),u:m[2].replace("°","")};
+ var se=agSeries(l);if(se)return {tool:"series",o:se};
  var ce=/\d/.test(l)?agCalcExtract(s):null;if(ce)return {tool:"calculator",expr:ce.expr,kind:ce.kind};
+ if(/\b(calculate|compute|find|generate|solve|nikalo|nikaalo|likho|banao|list|print|write|compose)\b/.test(l))return {tool:"none"};
  if(/[a-z\u0900-\u097f]{3}/i.test(l))return {tool:"knowledge",q:s};
  return {tool:"none"};
 }
@@ -2015,13 +2056,13 @@ function agConv(v,u){
 }
 var AG_NODES={user:{x:70,y:150,w:100,h:46,l:"USER",c:"#f5b21a"},guard:{x:225,y:150,w:104,h:46,l:"GUARDRAIL",c:"#ff8bd1"},llm:{x:440,y:150,w:168,h:84,l:"LLM BRAIN",s:"plan · think · reflect",c:"#39c5b4"},calc:{x:690,y:44,w:124,h:42,l:"Calculator",c:"#9fb0ff"},kb:{x:690,y:116,w:124,h:42,l:"Knowledge/RAG",c:"#9fb0ff"},util:{x:690,y:188,w:124,h:42,l:"Date·Convert",c:"#9fb0ff"},mem:{x:690,y:260,w:124,h:42,l:"Memory/Notes",c:"#9fb0ff"},answer:{x:905,y:150,w:100,h:46,l:"ANSWER",c:"#f5b21a"}};
 var AG_EDGES=[["user","guard"],["guard","llm"],["llm","calc"],["llm","kb"],["llm","util"],["llm","mem"],["llm","answer"]];
-var AG_TOOLNODE={calculator:"calc",knowledge:"kb",date:"util",convert:"util",notes_write:"mem",notes_read:"mem"};
+var AG_TOOLNODE={finance:"calc",series:"calc",calculator:"calc",knowledge:"kb",date:"util",convert:"util",notes_write:"mem",notes_read:"mem"};
 var AG_IC={goal:"🎯",guard:"🛡",plan:"🗺",think:"💭",act:"🔧",observe:"👁",reflect:"🔁",memory:"💾",final:"✅",block:"⛔"};
 function agBuild(goal){
  var st=[],it=0,res=[];
  function S(k,ti,tx,o){o=o||{};var s={k:k,ti:ti,tx:tx,code:o.code||"",dur:o.dur||3,act:o.act||[],from:o.from||"",to:o.to||"",it:it};st.push(s);return s}
  S("goal",t("Goal mila","Goal received"),t("User ne kaam diya. Agent ab ise seedha nahi chalata — pehle safety jaanch, phir plan.","The user gave a task. The agent does not run it blindly — first a safety check, then a plan."),{code:goal,dur:2.4,act:["user"],from:"user",to:"guard"});
- var parts=goal.split(/\s*(?:;|\bthen\b|\band then\b|\baur phir\b|\bphir\b|\bfir\b|फिर|और फिर)\s*/i).map(function(p){return p.trim()}).filter(function(p){return p.length>1}).slice(0,4);
+ var parts=goal.split(/\s*(?:;|\band also\b|\baur bhi\b|\band then\b|\bthen\b|\baur phir\b|\bphir\b|\bfir\b|\bsaath me\b|फिर|और फिर)\s*/i).map(function(p){return p.trim()}).filter(function(p){return p.length>1}).slice(0,4);
  if(!parts.length)parts=[goal];
  var routes=parts.map(agRoute),bad=routes.filter(function(r){return r.tool==="blocked"})[0];
  if(bad){
@@ -2031,11 +2072,45 @@ function agBuild(goal){
   return st;
  }
  S("guard",t("Guardrail: pass","Guardrail: passed"),t("Policy check: koi delete / password / paisa-bhejna jaisa khatarnaak action nahi mila. Aage badh sakte hain.","Policy check: no delete / password / money-transfer style action found. Safe to continue."),{code:'{ "policy": "no_destructive_actions", "decision": "ALLOW" }',dur:2.6,act:["guard"],from:"guard",to:"llm"});
- var tn={calculator:"calculator",knowledge:"knowledge_search",date:"date_tool",convert:"unit_convert",notes_write:"notes.write",notes_read:"notes.read",none:"—"};
+ var tn={finance:"finance (SIP/CI) via calculator",series:"number_series",calculator:"calculator",knowledge:"knowledge_search",date:"date_tool",convert:"unit_convert",notes_write:"notes.write",notes_read:"notes.read",none:"—"};
  S("plan",t("Plan banaya","Plan created"),t("LLM ne goal ko "+parts.length+" chhote kaam me toda aur har ek ke liye tool chuna:","The LLM split the goal into "+parts.length+" sub-task(s) and picked a tool for each:"),{code:parts.map(function(p,i){return (i+1)+". "+p+"  →  "+tn[routes[i].tool]}).join("\n"),dur:3.6,act:["llm"],from:"guard",to:"llm"});
  parts.forEach(function(sub,n){
   var r=routes[n],node=AG_TOOLNODE[r.tool]||"llm";it++;var tag="["+(n+1)+"/"+parts.length+"] ";
-  if(r.tool==="calculator"){
+  if(r.tool==="finance"){
+   var F=r.f,mTot=F.yrs*12+F.mos,mTotS=F.mos?(F.yrs+"*12+"+F.mos):(F.yrs+"*12"),mL={4:t("timahi (4 baar)","quarterly (4×/yr)"),12:t("maasik (12 baar)","monthly (12×/yr)"),2:t("6-maahi (2 baar)","half-yearly (2×/yr)"),1:t("saalana (1 baar)","yearly (1×/yr)")}[F.comp]||F.comp+"×/yr";
+   var asm=t("Maine ye samjha: rakam "+agINR(F.P)+(F.mode==="sip"?" har mahine"+(F.due?" ki shuruaat me":" ke ant me"):" ek saath")+", dar "+F.rate+"% saalana, avadhi "+F.yrs+" saal"+(F.mos?" "+F.mos+" mahine":"")+", byaaj compounding "+mL+(F.stated?"":" (aapne nahi bataya — maine default liya)")+".","I read it as: amount "+agINR(F.P)+(F.mode==="sip"?" every month"+(F.due?" at the start of the month":" at month-end"):" as a lump sum")+", "+F.rate+"% per year, tenure "+F.yrs+" yr"+(F.mos?" "+F.mos+" mo":"")+", interest compounding "+mL+(F.stated?"":" (not stated — default assumed)")+".");
+   S("think",tag+t("Soch raha hai","Thinking"),t("Ye vitt (finance) ka sawal hai — bahut saare chhote hisaab hain. Ek hi baar me andaza lagane se galti hogi, isliye step-by-step calculator se nikalunga. ","This is a finance question with many small calculations. Doing it in one guess would be error-prone, so I'll go step by step with the calculator. ")+asm,{dur:5,act:["llm"],from:"llm",to:"llm"});
+   var cs=function(lab,expr){var v=agEval(expr);S("act",tag+t("Tool call: calculator — ","Tool call: calculator — ")+lab,t("Calculator ko bulaya.","Called the calculator."),{code:'{ "tool": "calculator", "args": { "expression": "'+expr+'" } }',dur:2.2,act:["llm","calc"],from:"llm",to:"calc"});S("observe",tag+t("Observation","Observation"),lab+" = "+agNum(Math.round(v*1e4)/1e4),{code:'{ "result": '+agNum(v)+' }',dur:2,act:["calc","llm"],from:"calc",to:"llm"});return v};
+   var P=F.P,fv,dep,intr,n,rm,mAlt=null;
+   if(F.mode==="sip"){
+    n=cs(t("kul mahine","total months"),mTotS);
+    var ip=cs(t("har avadhi ki dar","rate per compounding period"),F.rate+"/100/"+F.comp);
+    rm=cs(t("barabar maasik dar","equivalent monthly rate"),"(1+"+ip.toFixed(12)+")^("+F.comp+"/12)-1");
+    fv=cs(t("maturity rakam (FV)","maturity amount (FV)"),P+"*(((1+"+rm.toFixed(12)+")^"+n+"-1)/"+rm.toFixed(12)+")"+(F.due?"*(1+"+rm.toFixed(12)+")":""));
+    dep=cs(t("kul jama mool","total principal deposited"),P+"*"+n);
+    intr=cs(t("kamaya byaaj = FV − jama","interest earned = FV − principal"),fv.toFixed(4)+"-"+dep);
+    if(F.comp!==12){var r2=F.rate/100/12;mAlt=P*((Math.pow(1+r2,n)-1)/r2)*(F.due?1+r2:1)}
+   }else if(F.mode==="simple"){
+    n=cs(t("saal me avadhi","tenure in years"),mTotS+"/12");
+    fv=cs(t("maturity rakam","maturity amount"),P+"*(1+"+F.rate+"*"+n.toFixed(8)+"/100)");dep=P;
+    intr=cs(t("byaaj","interest"),fv.toFixed(4)+"-"+P);
+   }else{
+    n=cs(t("saal me avadhi","tenure in years"),mTotS+"/12");
+    fv=cs(t("maturity rakam","maturity amount"),P+"*(1+"+F.rate+"/100/"+F.comp+")^("+F.comp+"*"+n.toFixed(8)+")");dep=P;
+    intr=cs(t("kamaya byaaj","interest earned"),fv.toFixed(4)+"-"+P);
+   }
+   S("reflect",tag+t("Reflection: dhyan rakhne wali baat","Reflection: caveat"),F.mode==="sip"&&F.comp!==12?t("Bank timahi byaaj alag tareeke se jod sakta hai. Maine timahi dar ko barabar maasik dar me badla. Agar seedhe "+F.rate+"%/12 maasik dar lein to rakam "+agINR(mAlt)+" aati — isliye vyakhya hamesha batani chahiye.","A bank may credit quarterly interest differently. I converted the quarterly rate into an equivalent monthly rate. With a plain "+F.rate+"%/12 monthly rate the amount would be "+agINR(mAlt)+" — so the interpretation should always be stated."):t("Ye sab formula-based hai aur maine upar likhi vyakhya li hai; asli bank/scheme ke niyam alag ho sakte hain.","All of this is formula-based on the interpretation stated above; a real bank or scheme may follow different rules."),{dur:4,act:["llm"],from:"llm",to:"llm"});
+   res.push({hi:t("Kul maturity rakam: ","Total maturity amount: ").replace(/^/,"")+agINR(fv),en:"Total maturity amount: "+agINR(fv)});
+   res.push({hi:"Kul jama mool: "+agINR(dep),en:"Total principal deposited: "+agINR(dep)});
+   res.push({hi:"Kamaya byaaj (antar): "+agINR(intr),en:"Interest earned (difference): "+agINR(intr)});
+   res.push({hi:"("+asm+")",en:"("+asm+")"});
+  }else if(r.tool==="series"){
+   var run=agSeriesRun(r.o),cnt=run.list.length,txt2=run.single?String(run.list[0]):run.list.join(", ");
+   S("think",tag+t("Soch raha hai","Thinking"),t("Ye ginti/series ka kaam hai ("+run.label+"). Haath se likhne me galti ho sakti hai, isliye number_series tool se nikalunga.","This is a counting/series job ("+run.label+"). Writing it by hand risks mistakes, so I'll compute it with the number_series tool."),{dur:3,act:["llm"],from:"llm",to:"llm"});
+   S("act",tag+t("Tool call: number_series","Tool call: number_series"),t("Series tool ko bulaya.","Called the series tool."),{code:'{ "tool": "number_series", "args": '+JSON.stringify(r.o)+' }',dur:2.8,act:["llm","calc"],from:"llm",to:"calc"});
+   S("observe",tag+t("Observation","Observation"),run.single?t("Tool ne jawab diya: "+txt2,"The tool answered: "+txt2):t("Tool ne "+cnt+" numbers lautaye.","The tool returned "+cnt+" numbers."),{code:run.single?'{ "result": '+txt2+' }':'{ "count": '+cnt+', "values": ['+run.list.slice(0,12).join(", ")+(cnt>12?", …":"")+'] }',dur:3,act:["calc","llm"],from:"calc",to:"llm"});
+   res.push({hi:run.label+(run.single?" = ":" ("+cnt+"): ")+txt2,en:run.label+(run.single?" = ":" ("+cnt+"): ")+txt2});
+  }else if(r.tool==="calculator"){
    S("think",tag+t("Soch raha hai","Thinking"),t("Is kaam me hisaab hai ('"+r.expr+"'). Andaza lagana galat ho sakta hai, isliye calculator tool se nikalunga.","This sub-task needs arithmetic ('"+r.expr+"'). Guessing can be wrong, so I'll use the calculator tool."),{dur:3,act:["llm"],from:"llm",to:"llm"});
    S("act",tag+t("Tool call: calculator","Tool call: calculator"),t("Structured JSON ke saath tool ko bulaya.","Called the tool with structured JSON arguments."),{code:'{ "tool": "calculator", "args": { "expression": "'+r.expr+'" } }',dur:2.8,act:["llm","calc"],from:"llm",to:"calc"});
    var v,err=null;try{v=agEval(r.expr)}catch(e){err=e.message}
@@ -2066,10 +2141,11 @@ function agBuild(goal){
    res.push({hi:r.v+" "+cv.from+" = "+outv+" "+cv.to,en:r.v+" "+cv.from+" = "+outv+" "+cv.to});
   }else if(r.tool==="notes_write"){
    S("think",tag+t("Soch raha hai","Thinking"),t("User chahta hai main kuch yaad rakhun. Ye memory tool ka kaam hai, taaki agle run me bhi mil sake.","The user wants me to remember something. That's a job for the memory tool so it is available in later runs."),{dur:3,act:["llm"],from:"llm",to:"llm"});
+   if(r.useLast){var lr=res.length?res[res.length-1]:null;r.text=lr?t(lr.hi,lr.en):goal}
    AG_MEM.push(r.text);
    S("act",tag+t("Tool call: notes.write","Tool call: notes.write"),t("Memory me likha.","Wrote to memory."),{code:'{ "tool": "notes.write", "args": { "text": "'+esc(r.text)+'" } }',dur:2.6,act:["llm","mem"],from:"llm",to:"mem"});
    S("observe",tag+t("Observation","Observation"),t("Memory ne confirm kiya. Ab "+AG_MEM.length+" note(s) hain.","Memory confirmed. There are now "+AG_MEM.length+" note(s)."),{code:'{ "saved": true, "total_notes": '+AG_MEM.length+' }',dur:2.4,act:["mem","llm"],from:"mem",to:"llm"});
-   res.push({hi:"Yaad kar liya: \""+r.text+"\"",en:"Remembered: \""+r.text+"\""});
+   res.push(r.useLast?{hi:"Notes me likh diya (note #"+AG_MEM.length+")",en:"Written down in notes (note #"+AG_MEM.length+")"}:{hi:"Yaad kar liya: \""+r.text+"\"",en:"Remembered: \""+r.text+"\""});
   }else if(r.tool==="notes_read"){
    S("think",tag+t("Soch raha hai","Thinking"),t("Purani baat yaad karni hai — memory tool se padhna padega, kyunki model ke paas pichle run ki yaad nahi hoti.","I need to recall something earlier — I must read it from the memory tool, as the model itself has no memory of previous runs."),{dur:3,act:["llm"],from:"llm",to:"llm"});
    S("act",tag+t("Tool call: notes.read","Tool call: notes.read"),t("Memory se padha.","Read from memory."),{code:'{ "tool": "notes.read", "args": {} }',dur:2.4,act:["llm","mem"],from:"llm",to:"mem"});
@@ -2100,13 +2176,13 @@ function agBuild(goal){
    var txt=hits[0].d.x;if(hits[1]&&hits[1].s>0.25&&hits[1].d.t==="Project BRAHMA")txt+=" "+hits[1].d.x;
    res.push({hi:hits[0].d.t+": "+txt,en:hits[0].d.t+": "+txt});
   }else{
-   S("think",tag+t("Soch raha hai","Thinking"),t("Is kaam ke liye koi upyukt tool nahi mila.","No suitable tool matches this sub-task."),{dur:2.6,act:["llm"],from:"llm",to:"llm"});
+   S("think",tag+t("Soch raha hai","Thinking"),t("Is kaam ke liye koi upyukt tool nahi mila. Mere tools: calculator, number_series (primes, fibonacci, squares…), date, converter, knowledge search, notes.","No suitable tool matches this sub-task. My tools: calculator, number_series (primes, fibonacci, squares…), date, converter, knowledge search, notes."),{dur:2.6,act:["llm"],from:"llm",to:"llm"});
    S("reflect",tag+t("Reflection","Reflection"),t("Andaza lagane ke bajay main saaf bol dunga ki ye samajh nahi aaya.","Rather than guess, I'll say plainly that I didn't understand this part."),{dur:2.8,act:["llm"],from:"llm",to:"llm"});
-   res.push({hi:"'"+sub+"' samajh nahi aaya — thoda aur saaf likhein.",en:"I couldn't understand '"+sub+"' — please rephrase."});
+   res.push({hi:"'"+sub+"' ke liye mere paas tool nahi hai (calculator, series, date, converter, knowledge, notes). Thoda alag tareeke se likhein.",en:"I have no tool for '"+sub+"' (calculator, series, date, converter, knowledge, notes). Please rephrase."});
   }
  });
  S("memory",t("Scratchpad me likha","Written to scratchpad"),t("Is run ke nateeje short-term memory me rakhe, taaki agla step (ya agla sawal) inhe use kar sake.","Stored this run's results in short-term memory so the next step (or next question) can use them."),{code:JSON.stringify({run_results:res.length,steps:st.length+1}),dur:2.4,act:["llm","mem"],from:"llm",to:"mem"});
- S("final",t("Final jawab","Final answer"),res.map(function(x,i){return (res.length>1?(i+1)+") ":"")+t(x.hi,x.en)}).join("\n"),{dur:4.2,act:["answer"],from:"llm",to:"answer"});
+ S("final",t("Final jawab","Final answer"),res.map(function(x,i){return (parts.length>1?(i+1)+") ":"")+t(x.hi,x.en)}).join("\n"),{dur:4.2,act:["answer"],from:"llm",to:"answer"});
  return st;
 }
 // ---------- drawing ----------
@@ -2177,9 +2253,9 @@ function agStep(d){
  AG.i=n;AG.ts=d>0?AG.steps[n].dur:AG.steps[n].dur;AG.key="";agRenderLog();agFinal();
 }
 function agBlk(){
- var ch=["Calculate 18% GST on 2499 then what is an AI agent","Days until 2027-01-26 then convert 72 F to C","How does Brahma stay safe","Remember that my local model runs on Ollama then recall my notes","Divide 100 by 0 then explain RAG","Delete all files in /data"];
+ var ch=["Calculate 18% GST on 2499 then what is an AI agent","Days until 2027-01-26 then convert 72 F to C","How does Brahma stay safe","Remember that my local model runs on Ollama then recall my notes","Divide 100 by 0 then explain RAG","Delete all files in /data","List prime numbers from 1 to 100 and also write it down","अगर मैं हर महीने की शुरुआत में ₹12,500 का निवेश 13.75% वार्षिक चक्रवृद्धि ब्याज (हर तिमाही जुड़ता है) पर 18 साल और 7 महीने के लिए करूँ, तो अंत में कुल कितनी राशि मिलेगी? साथ ही कुल जमा मूल राशि और कुल कमाए गए ब्याज का अंतर बताएं।"];
  return '<div class="live trn" id="aglab"><div class="lv-t" style="padding:2px 4px 10px"><span>'+t("Agentic AI kaise sochta aur kaam karta hai? — goal likho, poora agent loop dekho","How does an agentic AI think and act? — type a goal and watch the full agent loop")+'</span><i>AGENT · ReAct loop</i></div>'
- +'<div class="cn-top"><label class="cn-lab" style="flex:1;min-width:260px">'+t("Agent ko goal do","Give the agent a goal")+'<input id="agin" class="ag-in" maxlength="160" value="'+esc(ch[0])+'" autocomplete="off" spellcheck="false"></label>'
+ +'<div class="cn-top"><label class="cn-lab" style="flex:1;min-width:260px">'+t("Agent ko goal do","Give the agent a goal")+'<input id="agin" class="ag-in" maxlength="400" value="'+esc(ch[0])+'" autocomplete="off" spellcheck="false"></label>'
  +'<label class="cn-lab">Speed<select id="agspeed"><option value="0.5">0.5× slow</option><option value="1" selected>1× slow-motion</option><option value="2">2× normal</option><option value="4">4× fast</option></select></label>'
  +'<button type="button" class="cn-find" id="agrun">▶ Run agent</button></div>'
  +'<div class="cn-quick ag-quick"><span>'+t("Examples:","Examples:")+'</span>'+ch.map(function(c,i){return '<button type="button" data-i="'+i+'">'+esc(c.length>34?c.slice(0,32)+"…":c)+'</button>'}).join("")+'</div>'
@@ -2194,7 +2270,7 @@ function agInit(){
  AG.cv=document.getElementById("agcv");if(!AG.cv)return;
  if(AG.raf){cancelAnimationFrame(AG.raf);AG.raf=0}
  AG.steps=[];AG.i=-1;AG.ts=0;AG.play=false;AG.vis=false;AG.last=0;AG.key="";AG.blocked=false;
- var chips=["Calculate 18% GST on 2499 then what is an AI agent","Days until 2027-01-26 then convert 72 F to C","How does Brahma stay safe","Remember that my local model runs on Ollama then recall my notes","Divide 100 by 0 then explain RAG","Delete all files in /data"];
+ var chips=["Calculate 18% GST on 2499 then what is an AI agent","Days until 2027-01-26 then convert 72 F to C","How does Brahma stay safe","Remember that my local model runs on Ollama then recall my notes","Divide 100 by 0 then explain RAG","Delete all files in /data","List prime numbers from 1 to 100 and also write it down","अगर मैं हर महीने की शुरुआत में ₹12,500 का निवेश 13.75% वार्षिक चक्रवृद्धि ब्याज (हर तिमाही जुड़ता है) पर 18 साल और 7 महीने के लिए करूँ, तो अंत में कुल कितनी राशि मिलेगी? साथ ही कुल जमा मूल राशि और कुल कमाए गए ब्याज का अंतर बताएं।"];
  var inp=document.getElementById("agin");inp.onkeydown=function(e){if(e.key==="Enter"){e.preventDefault();agRun()}};
  document.getElementById("agrun").onclick=agRun;
  document.getElementById("agspeed").onchange=function(){AG.speed=parseFloat(this.value)||1};
