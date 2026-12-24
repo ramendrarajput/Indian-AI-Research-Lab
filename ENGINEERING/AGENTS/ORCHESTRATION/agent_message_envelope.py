@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
-from .orchestration_coordinator import _snapshot_dependency_value
+from .dependency_payload import snapshot_dependency_value
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,7 +57,7 @@ class AgentMessageEnvelope:
             raise ValueError("provenance task IDs must be canonical strings")
         if len(set(provenance_task_ids)) != len(provenance_task_ids):
             raise ValueError("provenance task IDs must be unique")
-        safe_payload = _snapshot_dependency_value(payload)
+        safe_payload = snapshot_dependency_value(payload)
         return cls(
             schema_version=1,
             message_id=str(uuid4()),
