@@ -1122,3 +1122,15 @@ that authorization cannot go stale between verification and commit.
 Regression coverage:
 `test_controller_backed_verification_observes_revoked_evidence_key` and
 `test_controller_backed_verification_observes_revoked_operator_key`.
+
+### Recovery test compatibility boundary
+
+The coordinator's legacy reference-only reconciliation path is intentionally
+disabled in production. Unit tests that exercise orchestration sequencing
+without a Runtime Session Registry now use an explicitly named test-only task
+store double; they do not re-enable the production compatibility API. Runtime-
+bound coordinator construction continues to require the shared durable
+Runtime/Task State database and the authority-fenced reconciliation method.
+
+The recovery-attestation test module also imports its filesystem test
+dependencies explicitly so controller-backed revocation cases can execute.
