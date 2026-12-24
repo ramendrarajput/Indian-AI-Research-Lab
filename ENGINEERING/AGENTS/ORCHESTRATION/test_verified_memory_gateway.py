@@ -885,8 +885,17 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
             controller.revoked_key_ids = blocked_read
             signing_result = []
             revocation_result = []
-            snapshot = RevocationSnapshot(
+            # Protected key use now requires an authenticated checkpoint even
+            # before the first revocation. Seed version 1, then revoke at v2.
+            baseline = RevocationSnapshot(
                 issuer="brahma-security-control-plane", version=1,
+                revoked_key_ids=(), issued_at=now - 1, expires_at=now + 600,
+            )
+            controller.accept(
+                baseline, controller.sign_for_testing_or_control_plane(baseline)
+            )
+            snapshot = RevocationSnapshot(
+                issuer="brahma-security-control-plane", version=2,
                 revoked_key_ids=("test-v1",), issued_at=now - 1, expires_at=now + 60,
             )
             signature = controller.sign_for_testing_or_control_plane(snapshot)
@@ -1046,11 +1055,19 @@ class VerifiedMemoryGatewayTests(unittest.TestCase):
                 keys={"test-v1": b"T" * 32}, active_key_id="test-v1",
                 authenticated_revocation_controller=controller,
             )
+            # Seed an authenticated empty checkpoint before exercising key use.
+            baseline = RevocationSnapshot(
+                issuer="brahma-security-control-plane", version=1,
+                revoked_key_ids=(), issued_at=now - 1, expires_at=now + 600,
+            )
+            controller.accept(
+                baseline, controller.sign_for_testing_or_control_plane(baseline)
+            )
             payload = b"previously-signed-memory-provenance"
             key_id, signature = keyring.sign(payload)
             self.assertTrue(keyring.verify(key_id, payload, signature))
             snapshot = RevocationSnapshot(
-                issuer="brahma-security-control-plane", version=1,
+                issuer="brahma-security-control-plane", version=2,
                 revoked_key_ids=("test-v1",), issued_at=now - 1, expires_at=now + 60,
             )
             control_signature = controller.sign_for_testing_or_control_plane(snapshot)
