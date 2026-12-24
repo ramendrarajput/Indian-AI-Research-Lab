@@ -160,7 +160,11 @@ class HMACProvenanceKeyring:
             required = ("accept", "revoked_key_ids", "high_water_mark")
             if any(not callable(getattr(authenticated_revocation_controller, name, None)) for name in required):
                 raise TypeError("Authenticated revocation controller does not implement the required contract.")
-            self._revoked_key_ids.update(authenticated_revocation_controller.revoked_key_ids())
+            # Do not read durable revocation state during construction:
+            # a Runtime may bootstrap before the control plane publishes its
+            # first checkpoint. refresh_revocations() and key_use_transaction()
+            # authenticate the checkpoint before any protected key operation.
+
 
     def apply_authenticated_revocation_snapshot(self, snapshot: Any, signature: str | bytes) -> frozenset[str]:
         """Verify and persist a signed snapshot before applying its revocations."""
