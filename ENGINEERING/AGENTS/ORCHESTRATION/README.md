@@ -1061,3 +1061,24 @@ recovery boundary. Tests:
 `test_reference_only_reconciliation_cannot_finalize_even_matching_snapshot`,
 and `test_reference_only_reconciliation_rejects_invalid_outcome`.
 
+
+## Cryptographic recovery evidence and approval attestations
+
+`recovery_attestation.py` verifies deployment-supplied evidence and approval
+records using trusted Ed25519 public keys. Evidence is bound to the exact
+evidence reference, task ID, attempt number, outcome, and SHA-256 digest of the
+evidence bytes. Operator approvals are bound to task ID, attempt, idempotency
+key, outcome, evidence reference and digest, and a bounded validity interval.
+Distinct trusted operator signatures can be required with
+`minimum_approvals=2` for dual control.
+
+The verifier returns a `VerifiedRecoveryAuthorization` only after both signed
+records pass verification. It does not fetch records, manage key enrollment or
+revocation, or itself commit a task state transition. Deployments must obtain
+records from trusted registries, enforce current key revocation state, invoke
+the verifier, and then call the Runtime-authority-fenced task-state API. This
+keeps cryptographic attestation separate from live Runtime authority and task
+owner binding.
+
+Focused tests:
+`python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_recovery_attestation`.
