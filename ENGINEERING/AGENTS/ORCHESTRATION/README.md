@@ -1431,3 +1431,18 @@ baseline to version 2 when accepting the competing revocation snapshot. These
 are test-fixture corrections; production expiry enforcement is unchanged.
 The CI workflow must be rerun and pass before this regression suite is
 considered validated.
+
+
+### Verified memory gateway tests — authenticated checkpoint prerequisites
+
+The follow-up CI run confirmed that the authenticated revocation controller's
+multiprocessing tests now pass (21/21). The next test group exposed two older
+verified-memory gateway tests that attempted protected key use before creating
+any authenticated checkpoint. Since key use now verifies the complete durable
+revocation journal and its validity window, those fixtures were incomplete.
+
+The affected concurrency and historical-provenance tests now seed a signed,
+empty version-1 checkpoint before signing, then apply the test revocation as
+version 2. This preserves the production fail-closed requirement and makes the
+test sequence model the actual control-plane lifecycle. CI validation remains
+pending for the updated gateway suite.
