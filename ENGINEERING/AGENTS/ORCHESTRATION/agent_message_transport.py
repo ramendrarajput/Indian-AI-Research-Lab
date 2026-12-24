@@ -100,10 +100,6 @@ class AgentMessageTransport:
                     ) from None
                 # A matching receipt means a prior attempt committed before a
                 # crash; completing the queue acknowledgement is safe.
-            self.delivery_store.acknowledge(
-                message_id=message_id, lease_token=token,
-            )
-            return envelope
         except Exception as error:
             try:
                 self.delivery_store.reject(
@@ -115,3 +111,13 @@ class AgentMessageTransport:
                 # recovery path will make the message claimable after expiry.
                 pass
             raise
+
+        # Keep acknowledgement outside the rejection handler. If the durable
+        # receipt committed but queue acknowledgement failed, leave the lease
+        # to expire; the next claimant will verify the same receipt and finish
+        # acknowledgement without treating a transient storage fault as a
+        # permanently invalid message.
+        self.delivery_store.acknowledge(
+            message_id=message_id, lease_token=token,
+        )
+        return envelope
