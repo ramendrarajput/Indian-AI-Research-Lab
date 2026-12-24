@@ -111,75 +111,42 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
             ["STATE_RUNNING"],
         )
 
-    def test_reconcile_requires_uncertain_state_and_only_terminal_outcomes(self):
+    def test_reference_only_reconciliation_is_disabled(self):
         store = SQLiteTaskStateStore(":memory:")
-        store.record(task_id="done-task", state="SUCCEEDED", attempts=1)
-        self.assertIsNone(store.reconcile(
-            task_id="done-task", outcome="FAILED", agent_name="worker",
-            evidence_ref="evidence:1", approval_ref="approval:1",
-            expected_attempts=1, expected_idempotency_key=None,
-        ))
-        store.record(task_id="uncertain-task", state="RECONCILIATION_REQUIRED", attempts=2, idempotency_key="stable")
+        store.record(task_id="uncertain-task", state="RECONCILIATION_REQUIRED",
+                     attempts=2, idempotency_key="stable")
+        with self.assertRaisesRegex(PermissionError, "reference-only reconciliation is disabled"):
+            store.reconcile(
+                task_id="uncertain-task", outcome="SUCCEEDED", agent_name="worker",
+                evidence_ref="ledger:verified", approval_ref="operator:approved",
+                expected_attempts=2, expected_idempotency_key="stable",
+            )
+        self.assertEqual(store.get("uncertain-task")["state"], "RECONCILIATION_REQUIRED")
+        self.assertEqual(store.list_events("uncertain-task"), [])
+
+    def test_reference_only_reconciliation_cannot_finalize_even_matching_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteTaskStateStore(Path(directory) / "recovery.sqlite3")
+            store.record(task_id="uncertain-task", state="RECONCILIATION_REQUIRED",
+                         attempts=2, idempotency_key="stable-key")
+            with self.assertRaises(PermissionError):
+                store.reconcile(
+                    task_id="uncertain-task", outcome="SUCCEEDED", agent_name="worker",
+                    evidence_ref="ledger:tx-991", approval_ref="operator:approval-22",
+                    expected_attempts=2, expected_idempotency_key="stable-key",
+                )
+            reopened = SQLiteTaskStateStore(Path(directory) / "recovery.sqlite3")
+            self.assertEqual(reopened.get("uncertain-task")["state"], "RECONCILIATION_REQUIRED")
+            self.assertEqual(reopened.list_events("uncertain-task"), [])
+
+    def test_reference_only_reconciliation_rejects_invalid_outcome(self):
+        store = SQLiteTaskStateStore(":memory:")
         with self.assertRaises(ValueError):
             store.reconcile(
                 task_id="uncertain-task", outcome="RUNNING", agent_name="worker",
                 evidence_ref="evidence:1", approval_ref="approval:1",
-                expected_attempts=2, expected_idempotency_key="stable",
+                expected_attempts=1, expected_idempotency_key=None,
             )
-
-    def test_reconcile_rejects_stale_attempt_snapshot(self):
-        store = SQLiteTaskStateStore(":memory:")
-        store.record(
-            task_id="stale-snapshot", state="RECONCILIATION_REQUIRED",
-            attempts=3, idempotency_key="current-key",
-        )
-        self.assertIsNone(store.reconcile(
-            task_id="stale-snapshot", outcome="SUCCEEDED", agent_name="worker",
-            evidence_ref="ledger:verified", approval_ref="operator:approved",
-            expected_attempts=2, expected_idempotency_key="current-key",
-        ))
-        self.assertEqual(store.get("stale-snapshot")["state"], "RECONCILIATION_REQUIRED")
-        self.assertEqual(store.list_events("stale-snapshot"), [])
-
-    def test_reconcile_rejects_stale_idempotency_snapshot(self):
-        store = SQLiteTaskStateStore(":memory:")
-        store.record(
-            task_id="stale-key", state="RECONCILIATION_REQUIRED",
-            attempts=1, idempotency_key="current-key",
-        )
-        self.assertIsNone(store.reconcile(
-            task_id="stale-key", outcome="FAILED", agent_name="worker",
-            evidence_ref="ledger:verified", approval_ref="operator:approved",
-            expected_attempts=1, expected_idempotency_key="old-key",
-        ))
-        self.assertEqual(store.get("stale-key")["state"], "RECONCILIATION_REQUIRED")
-        self.assertEqual(store.list_events("stale-key"), [])
-
-    def test_reconcile_atomically_finalizes_uncertain_task_and_never_requeues(self):
-        with tempfile.TemporaryDirectory() as directory:
-            database = Path(directory) / "recovery.sqlite3"
-            store = SQLiteTaskStateStore(database)
-            store.record(
-                task_id="uncertain-task", state="RECONCILIATION_REQUIRED",
-                attempts=2, idempotency_key="stable-key",
-            )
-            reconciled = store.reconcile(
-                task_id="uncertain-task", outcome="SUCCEEDED", agent_name="worker",
-                evidence_ref="ledger:tx-991", approval_ref="operator:approval-22",
-                expected_attempts=2, expected_idempotency_key="stable-key",
-            )
-            self.assertEqual(reconciled["state"], "SUCCEEDED")
-            reopened = SQLiteTaskStateStore(database)
-            self.assertEqual(reopened.get("uncertain-task")["state"], "SUCCEEDED")
-            self.assertIsNone(reopened.reconcile(
-                task_id="uncertain-task", outcome="FAILED", agent_name="worker",
-                evidence_ref="ledger:tx-991", approval_ref="operator:approval-22",
-                expected_attempts=2, expected_idempotency_key="stable-key",
-            ))
-            events = reopened.list_events("uncertain-task")
-            self.assertEqual([e["event_type"] for e in events], ["TASK_RECONCILED"])
-            self.assertIn("ledger:tx-991", events[0]["detail"])
-            self.assertIn("operator:approval-22", events[0]["detail"])
 
     def test_restart_quarantines_task_bound_to_revoked_session_without_replay(self):
         with tempfile.TemporaryDirectory() as directory:
