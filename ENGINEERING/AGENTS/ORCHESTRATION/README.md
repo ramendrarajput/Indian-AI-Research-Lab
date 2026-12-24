@@ -771,3 +771,15 @@ This is a defense against stale or changed registry metadata, not a substitute f
 Focused regression coverage:
 - `test_task_routing_planner.test_routed_capabilities_are_preserved_in_execution_schedule`
 - `test_orchestration_coordinator.test_execution_denies_agent_when_routed_capability_was_lost`
+
+## Dependency output handoff contract
+
+In dependency-mode execution, a successful task's output is copied into a coordinator-owned output map keyed by its stable task ID. Each downstream Agent receives only the outputs of its declared direct dependencies through `task_context.metadata['dependency_outputs']`.
+
+- The coordinator snapshots the producer output before storing it.
+- Each downstream task receives a separate deep copy, so mutation by one consumer cannot affect the producer's returned object or another consumer's view.
+- Failed or skipped dependencies block the dependent task and their outputs are not exposed.
+- If an output cannot be deep-copied, the producer remains recorded as successful, but downstream receives an explicit unavailable marker instead of a live object.
+- This handoff is limited to direct dependencies; it is not a global shared-memory channel.
+
+Regression coverage verifies successful handoff, consumer isolation, and failed-dependency blocking. This is an in-process data-isolation contract, not a process boundary. Treat all Agent outputs as untrusted data, validate schemas before using them for privileged actions, and do not interpret a dependency result as authorization.
