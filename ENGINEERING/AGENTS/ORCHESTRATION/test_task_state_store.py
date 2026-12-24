@@ -441,7 +441,9 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
             self.assertEqual(result["state"], "SUCCEEDED")
             events = store.list_events("fenced-success")
             self.assertEqual([event["event_type"] for event in events], ["STATE_RUNNING", "TASK_RECONCILED"])
-            self.assertIn("authority_epoch=0", events[0]["detail"])
+            # The first event records the execution claim; the authority epoch
+            # is part of the terminal reconciliation audit event.
+            self.assertIn("authority_epoch=0", events[-1]["detail"])
 
 
     def test_concurrent_principal_revocation_and_recovery_are_serialized(self):
