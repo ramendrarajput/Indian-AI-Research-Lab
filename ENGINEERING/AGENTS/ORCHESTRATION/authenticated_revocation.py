@@ -246,8 +246,8 @@ class AuthenticatedRevocationController:
             signature = bytes(row["signature"])
             kind = str(row["signature_kind"])
             digest = hashlib.sha256(payload).hexdigest()
-            if version <= last_version or digest != str(row["snapshot_digest"]):
-                raise PermissionError("Revocation journal ordering or digest integrity failed.")
+            if version != last_version + 1 or digest != str(row["snapshot_digest"]):
+                raise PermissionError("Revocation journal ordering, continuity or digest integrity failed.")
             try:
                 data = json.loads(payload.decode("utf-8"))
                 snapshot = RevocationSnapshot(
