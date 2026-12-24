@@ -119,6 +119,54 @@ class AgentMessageAuthenticationTests(unittest.TestCase):
                 )
 
 
+    def test_verified_registered_message_is_accepted_once_and_replay_rejected(self):
+        import tempfile
+        from pathlib import Path
+        from ENGINEERING.AGENTS.ORCHESTRATION.agent_key_registry import SQLiteAgentKeyRegistry
+        from ENGINEERING.AGENTS.ORCHESTRATION.agent_message_receipt_ledger import MessageReplayError, SQLiteMessageReceiptLedger
+        from ENGINEERING.AGENTS.ORCHESTRATION.agent_message_auth import verify_and_accept_registered_agent_message
+        with tempfile.TemporaryDirectory() as directory:
+            registry = SQLiteAgentKeyRegistry(database=Path(directory) / "keys.sqlite")
+            ledger = SQLiteMessageReceiptLedger(database=Path(directory) / "receipts.sqlite")
+            registry.enroll(
+                agent_id="researcher", key_id="researcher-key-v1",
+                public_key=self.public_key,
+            )
+            signed = self._signed()
+            accepted = verify_and_accept_registered_agent_message(
+                signed, key_registry=registry, receipt_ledger=ledger,
+                expected_sender="researcher", expected_recipient="analyst",
+            )
+            self.assertEqual(accepted.message_id, self.envelope.message_id)
+            with self.assertRaises(MessageReplayError):
+                verify_and_accept_registered_agent_message(
+                    signed, key_registry=registry, receipt_ledger=ledger,
+                    expected_sender="researcher", expected_recipient="analyst",
+                )
+
+    def test_invalid_signature_is_not_recorded_in_receipt_ledger(self):
+        import tempfile
+        from pathlib import Path
+        from ENGINEERING.AGENTS.ORCHESTRATION.agent_key_registry import SQLiteAgentKeyRegistry
+        from ENGINEERING.AGENTS.ORCHESTRATION.agent_message_receipt_ledger import SQLiteMessageReceiptLedger
+        from ENGINEERING.AGENTS.ORCHESTRATION.agent_message_auth import verify_and_accept_registered_agent_message
+        with tempfile.TemporaryDirectory() as directory:
+            registry = SQLiteAgentKeyRegistry(database=Path(directory) / "keys.sqlite")
+            ledger = SQLiteMessageReceiptLedger(database=Path(directory) / "receipts.sqlite")
+            registry.enroll(
+                agent_id="researcher", key_id="researcher-key-v1",
+                public_key=self.public_key,
+            )
+            signed = self._signed()
+            signed["envelope"]["payload"]["finding"] = "tampered"
+            with self.assertRaises(PermissionError):
+                verify_and_accept_registered_agent_message(
+                    signed, key_registry=registry, receipt_ledger=ledger,
+                    expected_sender="researcher", expected_recipient="analyst",
+                )
+            self.assertFalse(ledger.was_accepted(self.envelope.message_id))
+
+
 
 if __name__ == "__main__":
     unittest.main()
