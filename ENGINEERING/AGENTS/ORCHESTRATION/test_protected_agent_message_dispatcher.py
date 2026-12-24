@@ -65,6 +65,19 @@ class ProtectedAgentMessageDispatcherTests(unittest.TestCase):
         self.assertEqual(result["status"], "already_succeeded")
         self.assertEqual(len(self.calls), 1)
 
+    def test_existing_task_from_different_runtime_identity_is_rejected(self):
+        task_id = self.envelope.message_id
+        self.store.create_pending(
+            task_id=task_id, idempotency_key=task_id,
+            orchestration_session_id="different-session",
+            principal_id="different-principal",
+        )
+        with self.assertRaisesRegex(PermissionError, "different Runtime identity"):
+            self.dispatcher._dispatch_authenticated_envelope(
+                self.envelope, expected_recipient="agent:analyst"
+            )
+        self.assertEqual(self.calls, [])
+
     def test_running_task_is_not_automatically_replayed(self):
         task_id = self.envelope.message_id
         self.store.create_pending(
