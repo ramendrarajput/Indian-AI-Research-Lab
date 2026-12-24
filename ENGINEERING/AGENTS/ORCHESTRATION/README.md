@@ -1249,3 +1249,29 @@ This is an explicit integration gap, not a completed Runtime-owned Recovery Auth
 4. Integration tests prove that missing or caller-substituted authority fails closed, revoked keys block recovery, and Coordinator recovery reaches the verified transaction rather than the reference-only Runtime-authority method.
 
 Until this integration is complete, retain the existing fail-closed checks and treat the standalone verified-recovery transaction tests as store-level coverage only. They are not proof of end-to-end Coordinator integration.
+
+
+## Runtime bootstrap integration contract — implementation gate
+
+A follow-up source audit confirms that the current Runtime composition does not yet construct or bind a Recovery Authority:
+
+- `RuntimeBuilder.build()` binds the signed Session Registry and `SQLiteTaskStateStore`, but has no recovery verifier, evidence/approval record provider, or authenticated revocation-controller dependency.
+- `RuntimeContext` exposes `session_registry` and `task_state_store`, but has no typed/dedicated recovery-authority binding.
+- `OrchestrationCoordinator.from_runtime_context()` accepts `recovery_evidence_verifier`, `recovery_approval_verifier`, and `recovery_authorizer` as caller arguments and stores them on the Coordinator.
+- `reconcile_interrupted_task()` currently invokes those callbacks and commits through `reconcile_with_runtime_authority()`; it does not route through `reconcile_with_verified_recovery()`.
+
+The existing RuntimeBuilder bootstrap tests cover authenticated Principal/session binding, and the Coordinator tests exercise callback-based recovery. They do not establish the required Runtime-owned verified-recovery composition.
+
+### Required contract before changing the public bootstrap API
+
+1. A deployment-owned bootstrap component must supply trusted Evidence and Approval record providers, an Ed25519 `RecoveryAttestationVerifier` configured from pinned issuer/operator keys, and an `AuthenticatedRevocationController` using the exact same file-backed SQLite database as the Session Registry and Task State Store.
+2. RuntimeBuilder must validate the concrete service dependencies and bind one Recovery Authority instance to RuntimeContext only after database identity, key-registry integrity, and session identity checks succeed. Agents and ordinary Coordinator callers must not be able to replace this binding.
+3. The Recovery Authority must derive the durable task attempt and idempotency key from Task State Store, derive Principal/session/authority epoch/time from the authenticated Runtime, load evidence/approval records by reference from trusted providers, and build the exact verification arguments required by `RecoveryAttestationVerifier.verify()`.
+4. Coordinator recovery must perform fresh SAEL authorization and then call only the Runtime-bound Recovery Authority. The Authority must invoke `reconcile_with_verified_recovery()`; the old callback-based path must not remain a fallback for Runtime-bound Coordinators.
+5. Add integration tests for successful signed recovery, missing provider, caller-supplied callback substitution, invalid evidence digest/signature, wrong task attempt/idempotency key, expired approval, revoked issuer/operator key, inactive session, changed authority epoch, replay/concurrent reconciliation, and audit rollback.
+
+### Important transaction boundary
+
+The verified store API checks task state, signed attestation verification, revocation checkpoint and Runtime authority fencing under the Task State Store transaction. Its revocation controller must share the same SQLite database file. The Runtime Authority should therefore treat cross-database controllers or externally fetched, unauthenticated revocation state as a hard configuration error. The service must not claim process isolation against arbitrary malicious Python code running inside the trusted Runtime; its boundary is trusted bootstrap composition and restricted dependency exposure.
+
+This section is an implementation contract, not evidence that the integration or its tests already exist.
