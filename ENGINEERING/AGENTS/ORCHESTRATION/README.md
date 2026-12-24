@@ -1239,7 +1239,7 @@ The repository currently contains two distinct recovery commit APIs:
 - `SQLiteTaskStateStore.reconcile_with_verified_recovery()` verifies signed Evidence and Operator Approval using the supplied verifier and the revocation checkpoint row read directly under the Task State Store's SQLite write transaction. The controller object is used for same-database identity validation; its `key_use_transaction()` method is not invoked by this API. Runtime session and authority epoch are checked in the same transaction.
 - `SQLiteTaskStateStore.reconcile_with_runtime_authority()` checks Runtime session and authority epoch in the same transaction, but it does **not** verify signed Evidence or Operator Approval. Its evidence and approval references are audit labels only at this layer.
 
-The current `OrchestrationCoordinator.reconcile_interrupted_task()` verifies Evidence, Approval, and fresh SAEL authorization through separately injected callbacks, then commits through `reconcile_with_runtime_authority()` when Runtime-bound. It does not call `reconcile_with_verified_recovery()`. Consequently, the coordinator path does not yet provide the same single-transaction revocation fencing as the verified recovery store API; the pre-commit callback checks and the Runtime-authority transaction are separate phases.
+Before the fail-closed guard was added, `OrchestrationCoordinator.reconcile_interrupted_task()` used separately injected Evidence, Approval, and SAEL callbacks, then committed through `reconcile_with_runtime_authority()`; it did not call `reconcile_with_verified_recovery()`. The Runtime-bound path now rejects recovery before invoking those callbacks and records `TASK_RECONCILIATION_DENIED`. This deliberately prevents the known non-atomic path from finalizing a task while Runtime-owned Recovery Authority integration is incomplete. The legacy callback sequence remains only for unbound compatibility/test construction and is not a trusted Runtime recovery path.
 
 This is an explicit integration gap, not a completed Runtime-owned Recovery Authority implementation. Do not describe the Coordinator recovery path as atomically verifying signed attestations with revocation state until the following are implemented and tested:
 
@@ -1275,3 +1275,17 @@ The existing RuntimeBuilder bootstrap tests cover authenticated Principal/sessio
 The verified store API checks task state, signed attestation verification, revocation checkpoint and Runtime authority fencing under the Task State Store transaction. Its revocation controller must share the same SQLite database file. The Runtime Authority should therefore treat cross-database controllers or externally fetched, unauthenticated revocation state as a hard configuration error. The service must not claim process isolation against arbitrary malicious Python code running inside the trusted Runtime; its boundary is trusted bootstrap composition and restricted dependency exposure.
 
 This section is an implementation contract, not evidence that the integration or its tests already exist.
+
+
+### Runtime recovery fail-closed gate — 2026-12-24
+
+The Coordinator now enforces an explicit Runtime-bound recovery stop:
+
+- `reconcile_interrupted_task()` checks the authenticated Runtime-bound flag and refuses the legacy callback sequence before any Evidence, Approval, or SAEL callback can execute.
+- The denial is appended as `TASK_RECONCILIATION_DENIED`; the task remains in `RECONCILIATION_REQUIRED`.
+- A regression test supplies callbacks that record invocation and verifies that none are called, the task state is unchanged, and the denial event is durable.
+- This is an intentional availability trade-off: interrupted tasks cannot be reconciled through the Runtime Coordinator until the Runtime-owned Recovery Authority and atomic verified-recovery route are implemented.
+
+The first CI run after this gate reached `test_task_state_store` and exposed a stale assertion reading the first event's detail for `authority_epoch=0`. The first event is `STATE_RUNNING` ("Execution claimed"); the authority epoch is recorded on the terminal `TASK_RECONCILED` event. The test now checks the final event. No production task-state behavior was changed by this test correction.
+
+Do not treat the recovery work as complete until a fresh full CI run passes and the Coordinator is integrated with the Runtime-owned Recovery Authority.
