@@ -1480,3 +1480,14 @@ remains inside `key_use_transaction()`. Missing, expired, legacy-invalid, or
 tampered checkpoint state therefore continues to deny protected key use.
 A tampering regression test covers direct `revoked_key_ids()` reads. CI is
 required to validate this bootstrap/read-boundary correction.
+
+
+### Fail-closed semantics for unauthenticated revocation reads
+
+The authenticated revocation suite identified two assertions that still expected
+legacy or absent checkpoints to return a revocation set. The read API now
+verifies checkpoint validity and the signed journal, so a migrated legacy
+checkpoint with zero validity metadata and a database with no accepted snapshot
+must both raise `PermissionError`. Tests now assert this explicit fail-closed
+contract rather than treating unauthenticated state as a valid empty or legacy
+revocation set. No production validation was weakened.
