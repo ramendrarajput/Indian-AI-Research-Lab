@@ -1033,3 +1033,15 @@ execution. Regression coverage:
 `test_existing_task_from_different_runtime_identity_is_rejected` in
 `test_protected_agent_message_dispatcher.py`.
 
+
+### Runtime reconciliation is bound to the task owner
+
+The authority-fenced reconciliation transaction now requires the task row's
+stored `principal_id` and `orchestration_session_id` to equal the currently
+authenticated Principal and active Runtime session, in addition to checking
+the Principal authority epoch, session state/expiry, expected task attempt
+count, and idempotency key. A valid operator session cannot reconcile another
+Principal's task by supplying its task ID and evidence references. The task
+owner binding is part of the same SQLite compare-and-set transaction as the
+terminal state update and audit event. Regression coverage:
+`test_runtime_reconciliation_rejects_different_task_owner`.
