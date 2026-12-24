@@ -319,13 +319,27 @@ class AuthenticatedRevocationController:
             connection.close()
 
     def revoked_key_ids(self) -> frozenset[str]:
-        with sqlite3.connect(self._database, timeout=10.0) as connection:
-            row = connection.execute(
-                "SELECT revoked_key_ids_json FROM provenance_revocation_checkpoint WHERE singleton=1"
-            ).fetchone()
-        if row is None:
-            raise RuntimeError("Revocation checkpoint is unavailable.")
-        return frozenset(json.loads(row[0]))
+        """Return revocations only after authenticating the durable journal.
+
+        This convenience read is not a substitute for key_use_transaction()
+        when a caller is about to use a protected key: security-sensitive
+        operations must keep verification and key use in the same transaction.
+        """
+        with sqlite3.connect(
+            self._database, timeout=10.0, isolation_level=None,
+        ) as connection:
+            connection.execute("PRAGMA busy_timeout = 10000")
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                connection.row_factory = sqlite3.Row
+                revoked = self.verify_checkpoint_in_transaction(
+                    connection, now=int(self._clock())
+                )
+                connection.commit()
+                return revoked
+            except Exception:
+                connection.rollback()
+                raise
 
     def high_water_mark(self) -> tuple[int, str]:
         with sqlite3.connect(self._database, timeout=10.0) as connection:
