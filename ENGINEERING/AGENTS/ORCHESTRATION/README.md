@@ -1219,3 +1219,14 @@ back, leaving the task in `RECONCILIATION_REQUIRED`.
 These are deterministic SQLite transaction tests; they do not yet simulate
 process termination or power loss at every SQLite durability boundary. Those
 remain separate crash-recovery and filesystem durability tests.
+
+### CI regression: lifecycle events are part of the append-only task timeline
+
+The first full CI run for atomic recovery reached the durable Task State Store
+suite and exposed three stale assertions. The implementation correctly records
+`STATE_RUNNING` when a task is claimed, before later reconciliation. Tests
+incorrectly expected an empty event list or only the terminal event. Updated
+the assertions to retain the full append-only lifecycle timeline:
+`STATE_RUNNING` followed by `TASK_RECONCILED`, or only `STATE_RUNNING` when
+Runtime authority rejects reconciliation. No production event behavior was
+changed; this is a test expectation correction.
