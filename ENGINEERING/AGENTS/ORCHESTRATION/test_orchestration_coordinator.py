@@ -1163,6 +1163,51 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
         self.assertIn("no longer satisfies required capabilities", result.results[0].error)
 
+    def test_dependency_snapshot_rejects_custom_objects_without_copy_hooks(self):
+        copy_calls = []
+        class HostileValue:
+            def __deepcopy__(self, memo):
+                copy_calls.append("called")
+                raise AssertionError("custom copy hook must never run")
+        class Producer:
+            def run(self, context):
+                return {"unsafe": HostileValue()}
+        observed = {}
+        class Consumer:
+            def run(self, context):
+                observed.update(context.metadata["dependency_outputs"])
+                return "done"
+        registry = OrchestrationRegistry()
+        registry.register("producer", Producer())
+        registry.register("consumer", Consumer())
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [
+                ScheduledTask("producer", task_id="unsafe-output"),
+                ScheduledTask("consumer", task_id="consumer", dependencies=["unsafe-output"]),
+            ],
+        )
+        result = self.coordinator.execute(schedule=schedule, registry=registry, context=self.context)
+        self.assertTrue(result.success)
+        self.assertEqual(copy_calls, [])
+        self.assertFalse(observed["unsafe-output"]["available"])
+        self.assertIn("JSON-compatible", observed["unsafe-output"]["reason"])
+
+    def test_dependency_snapshot_rejects_non_finite_and_unbounded_values(self):
+        from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_coordinator import _snapshot_dependency_value
+        with self.assertRaises(ValueError):
+            _snapshot_dependency_value({"number": float("nan")})
+        with self.assertRaises(ValueError):
+            _snapshot_dependency_value({"text": "x" * 1_000_001})
+        nested = []
+        cursor = nested
+        for _ in range(34):
+            child = []
+            cursor.append(child)
+            cursor = child
+        with self.assertRaises(ValueError):
+            _snapshot_dependency_value(nested)
+
 
 if __name__ == "__main__":
     unittest.main()
