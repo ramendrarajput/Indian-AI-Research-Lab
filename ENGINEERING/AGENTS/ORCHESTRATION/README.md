@@ -790,3 +790,12 @@ Regression coverage verifies successful handoff, consumer isolation, and failed-
 Dependency handoff accepts only exact built-in JSON-like values: null, booleans, strings, integers, finite floats, string-keyed dictionaries, lists, and tuples. Tuples are normalized to lists. Custom Python objects and subclasses are rejected without invoking user-defined copy hooks. Snapshots are bounded to 10,000 visited values, nesting depth 32, strings/keys up to 1,000,000 characters, and integers up to 4,096 bits. Rejected outputs remain unavailable to downstream tasks through an explicit marker; the producer's completed execution status is preserved.
 
 This is data-contract validation within the coordinator process, not a sandbox. It does not make downstream content trustworthy or authorize privileged actions. Schema validation and SAEL authorization remain required at each consuming boundary.
+
+ 
+## Coordinator-mediated Agent message envelopes
+
+Dependency outputs are now also delivered as versioned `AgentMessageEnvelope` records in `task_context.metadata['dependency_messages']`. Each envelope carries a generated message ID, orchestration ID, recipient task ID, coordinator-observed sender and recipient Agent names, message type, UTC creation time, direct dependency task provenance, and a bounded JSON-like payload snapshot.
+
+The envelope is immutable as a dataclass and `to_dict()` returns a fresh bounded payload copy. The coordinator constructs the envelope from its registered task schedule and completed dependency outputs; Agents cannot supply or override the sender/provenance fields through this path.
+
+Trust limitations: this metadata is coordinator-observed provenance, not a digital signature or cryptographic attestation. It is not proof that a claimed fact is true, and it never grants execution authority. Validate payload schemas and use SAEL for every privileged action. Authenticated cross-process transport and durable message audit are future work.
