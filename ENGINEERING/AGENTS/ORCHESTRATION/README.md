@@ -1022,3 +1022,14 @@ not blindly retry it. The resolver, BootManager, and task store must be
 constructed and protected by trusted deployment bootstrap.
 
 Focused tests: `python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_protected_agent_message_dispatcher`
+
+### Cross-session replay identity binding
+
+The protected dispatcher checks the durable task's original Runtime session,
+authenticated Principal, and idempotency key before returning any existing
+task-state response. A message UUID alone is not sufficient to disclose prior
+task status across Runtime identities. A mismatch fails closed before Agent
+execution. Regression coverage:
+`test_existing_task_from_different_runtime_identity_is_rejected` in
+`test_protected_agent_message_dispatcher.py`.
+
