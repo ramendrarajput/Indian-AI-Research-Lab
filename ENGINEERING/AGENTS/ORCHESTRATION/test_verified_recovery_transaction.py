@@ -153,7 +153,12 @@ class VerifiedRecoveryTransactionTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "Insufficient"):
             self.reconcile()
         self.assertEqual(self.store.get("task-1")["state"], "RECONCILIATION_REQUIRED")
-        self.assertEqual(self.store.list_events("task-1"), [])
+        # The execution claim is durable, but no verified recovery event
+        # may be appended when an operator key is revoked.
+        self.assertEqual(
+            [event["event_type"] for event in self.store.list_events("task-1")],
+            ["STATE_RUNNING"],
+        )
 
     def test_revocation_registry_must_share_exact_database_file(self):
         other = AuthenticatedRevocationController(
