@@ -1082,3 +1082,20 @@ owner binding.
 
 Focused tests:
 `python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_recovery_attestation`.
+
+### Recovery signing-key revocation and dual-control key independence
+
+`RecoveryAttestationVerifier` now accepts deployment-supplied revoked evidence
+issuer and operator key ID sets. A revoked evidence issuer key fails the
+verification; signatures from revoked operator key IDs do not count toward
+approval. Dual control also requires distinct public-key fingerprints, not
+merely distinct principal labels or key IDs, preventing one signing key from
+being aliased under two identities to satisfy the threshold.
+
+Revocation snapshots must be sourced from a trusted, current key registry by
+the caller. The verifier does not itself provide online revocation freshness,
+key enrollment, or atomic coordination with task reconciliation; those remain
+deployment integration responsibilities.
+
+Regression tests cover revoked evidence keys, revoked operator keys, and
+public-key alias substitution.
