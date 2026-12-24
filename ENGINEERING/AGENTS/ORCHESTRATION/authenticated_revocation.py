@@ -113,13 +113,30 @@ class AuthenticatedRevocationController:
                     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
                     version INTEGER NOT NULL,
                     snapshot_digest TEXT NOT NULL,
-                    revoked_key_ids_json TEXT NOT NULL
+                    revoked_key_ids_json TEXT NOT NULL,
+                    issued_at INTEGER NOT NULL DEFAULT 0,
+                    expires_at INTEGER NOT NULL DEFAULT 0
                 )
             """)
+            columns = {
+                row[1] for row in connection.execute(
+                    "PRAGMA table_info(provenance_revocation_checkpoint)"
+                )
+            }
+            if "issued_at" not in columns:
+                connection.execute(
+                    "ALTER TABLE provenance_revocation_checkpoint "
+                    "ADD COLUMN issued_at INTEGER NOT NULL DEFAULT 0"
+                )
+            if "expires_at" not in columns:
+                connection.execute(
+                    "ALTER TABLE provenance_revocation_checkpoint "
+                    "ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0"
+                )
             connection.execute("""
                 INSERT OR IGNORE INTO provenance_revocation_checkpoint
-                (singleton, version, snapshot_digest, revoked_key_ids_json)
-                VALUES (1, 0, '', '[]')
+                (singleton, version, snapshot_digest, revoked_key_ids_json, issued_at, expires_at)
+                VALUES (1, 0, '', '[]', 0, 0)
             """)
 
     def sign_for_testing_or_control_plane(self, snapshot: RevocationSnapshot) -> str:
@@ -169,8 +186,12 @@ class AuthenticatedRevocationController:
             merged = current_ids.union(snapshot.revoked_key_ids)
             connection.execute(
                 "UPDATE provenance_revocation_checkpoint SET version=?, snapshot_digest=?, "
-                "revoked_key_ids_json=? WHERE singleton=1",
-                (snapshot.version, digest, json.dumps(sorted(merged), separators=(",", ":"))),
+                "revoked_key_ids_json=?, issued_at=?, expires_at=? WHERE singleton=1",
+                (
+                    snapshot.version, digest,
+                    json.dumps(sorted(merged), separators=(",", ":")),
+                    snapshot.issued_at, snapshot.expires_at,
+                ),
             )
             connection.commit()
             return frozenset(merged)
