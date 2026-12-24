@@ -1135,6 +1135,22 @@ Runtime/Task State database and the authority-fenced reconciliation method.
 The recovery-attestation test module also imports its filesystem test
 dependencies explicitly so controller-backed revocation cases can execute.
 
+## Recovery checkpoint validity and legacy database migration
+
+The authenticated revocation checkpoint persists the signed snapshot validity
+window (`issued_at`, `expires_at`) alongside its version, digest and monotonic
+revoked-key set. Verified recovery reads that metadata inside the same
+`BEGIN IMMEDIATE` transaction used for the task-state transition and rejects
+a checkpoint when it is not yet valid or has expired.
+
+Existing databases are migrated by adding the two validity columns. Legacy
+rows receive the fail-closed defaults `issued_at=0`, `expires_at=0`; these
+rows cannot authorize verified recovery. A fresh, authenticated control-plane
+snapshot must be accepted before recovery can proceed.
+
+Regression coverage now verifies validity-window persistence and legacy-schema
+migration, in addition to the expired-checkpoint recovery denial test.
+
 ## Recovery Security Implementation Status (2026-12-24)
 
 This status table distinguishes code present in this branch from controls that
