@@ -55,6 +55,48 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.coordinator = OrchestrationCoordinator(execution_authorizer=lambda **_kwargs: True)
         self.context = OrchestrationContext()
 
+    def test_message_envelope_parser_round_trips_valid_message(self):
+        from ENGINEERING.AGENTS.ORCHESTRATION.agent_message_envelope import AgentMessageEnvelope
+        original = AgentMessageEnvelope.create(
+            orchestration_id="orch-parse", task_id="analysis",
+            sender_agent="researcher", recipient_agent="analyst",
+            payload={"items": ["a", "b"]}, provenance_task_ids=("research",),
+        )
+        parsed = AgentMessageEnvelope.from_dict(original.to_dict())
+        self.assertEqual(parsed.to_dict(), original.to_dict())
+
+    def test_message_envelope_parser_rejects_unknown_fields_and_versions(self):
+        from ENGINEERING.AGENTS.ORCHESTRATION.agent_message_envelope import AgentMessageEnvelope
+        message = AgentMessageEnvelope.create(
+            orchestration_id="orch-parse", task_id="analysis",
+            sender_agent="researcher", recipient_agent="analyst", payload={"ok": True},
+        ).to_dict()
+        extra = dict(message)
+        extra["untrusted_extra"] = "ignored?"
+        with self.assertRaises(ValueError):
+            AgentMessageEnvelope.from_dict(extra)
+        future = dict(message)
+        future["schema_version"] = 2
+        with self.assertRaises(ValueError):
+            AgentMessageEnvelope.from_dict(future)
+
+    def test_message_envelope_parser_rejects_invalid_identity_timestamp_and_payload(self):
+        from ENGINEERING.AGENTS.ORCHESTRATION.agent_message_envelope import AgentMessageEnvelope
+        message = AgentMessageEnvelope.create(
+            orchestration_id="orch-parse", task_id="analysis",
+            sender_agent="researcher", recipient_agent="analyst", payload={"ok": True},
+        ).to_dict()
+        for field, value in (
+            ("message_id", "not-a-uuid"),
+            ("sender_agent", " researcher"),
+            ("created_at", "2026-12-24T10:00:00"),
+            ("payload", {"bad": float("nan")}),
+        ):
+            invalid = dict(message)
+            invalid[field] = value
+            with self.subTest(field=field), self.assertRaises((ValueError, TypeError)):
+                AgentMessageEnvelope.from_dict(invalid)
+
     def test_dependency_message_envelope_tracks_sender_recipient_and_provenance(self):
         from ENGINEERING.AGENTS.ORCHESTRATION.agent_message_envelope import AgentMessageEnvelope
         envelope = AgentMessageEnvelope.create(
