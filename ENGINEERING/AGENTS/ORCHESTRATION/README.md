@@ -1516,3 +1516,25 @@ database. It does not make registry state portable across independent database
 copies, nor does it replace deployment-level key distribution, backup, or
 control-plane audit requirements.
 
+
+
+## Durable Agent signing-key lifecycle audit trail
+
+The SQLite Agent Key Registry records successful enrollment, rotation, and
+revocation in `agent_key_audit_events` in the same `BEGIN IMMEDIATE`
+transaction as the corresponding key-state mutation. A rotation event binds
+the new key ID and fingerprint to the prior key ID and incremented key version.
+Idempotent enrollment does not create a duplicate event, and failed lifecycle
+operations roll back without adding an event.
+
+The audit table has SQLite triggers that reject UPDATE and DELETE operations.
+The registry exposes a bounded, ascending `audit_events()` reader with an
+`after_event_id` cursor. Tests cover the ENROLLED → ROTATED → REVOKED sequence,
+pagination, append-only triggers, and absence of events for failed operations.
+
+**Security boundary:** this is append-only within the SQLite database, not a
+cryptographically signed or externally anchored audit log. A database owner
+with sufficient filesystem/schema access can replace the database or remove
+triggers. Production forensic guarantees require protected database custody,
+independent backups, and external integrity anchoring. This registry audit
+trail is also separate from SAEL execution authorization.
