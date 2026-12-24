@@ -73,6 +73,53 @@ class AuthenticatedRevocationTests(unittest.TestCase):
         self.assertEqual(accepted, frozenset({"compromised-v1"}))
         self.assertEqual(self.controller.high_water_mark()[0], 1)
 
+    def test_checkpoint_validity_window_is_persisted(self):
+        import sqlite3
+
+        item = self.snapshot(1, ["key-a"])
+        self.controller.accept(item, self.signed(item))
+        with sqlite3.connect(self.path) as connection:
+            issued_at, expires_at = connection.execute(
+                "SELECT issued_at, expires_at "
+                "FROM provenance_revocation_checkpoint WHERE singleton=1"
+            ).fetchone()
+        self.assertEqual(issued_at, item.issued_at)
+        self.assertEqual(expires_at, item.expires_at)
+
+    def test_legacy_checkpoint_schema_is_migrated_fail_closed(self):
+        import sqlite3
+
+        legacy_path = Path(self.tmp.name) / "legacy.db"
+        with sqlite3.connect(legacy_path) as connection:
+            connection.execute("""
+                CREATE TABLE provenance_revocation_checkpoint (
+                    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                    version INTEGER NOT NULL,
+                    snapshot_digest TEXT NOT NULL,
+                    revoked_key_ids_json TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
+                INSERT INTO provenance_revocation_checkpoint
+                VALUES (1, 4, 'legacy-digest', '["legacy-key"]')
+            """)
+        migrated = AuthenticatedRevocationController(
+            issuer="brahma-security-control-plane",
+            verification_key=b"R" * 32,
+            checkpoint_database=legacy_path,
+            clock=lambda: self.now,
+        )
+        self.assertEqual(migrated.revoked_key_ids(), frozenset({"legacy-key"}))
+        with sqlite3.connect(legacy_path) as connection:
+            issued_at, expires_at = connection.execute(
+                "SELECT issued_at, expires_at "
+                "FROM provenance_revocation_checkpoint WHERE singleton=1"
+            ).fetchone()
+        # Legacy checkpoints have no authenticated validity metadata. They
+        # must remain unusable for verified recovery until a fresh snapshot
+        # is accepted by the trusted control plane.
+        self.assertEqual((issued_at, expires_at), (0, 0))
+
     def test_invalid_signature_and_wrong_issuer_are_rejected(self):
         item = self.snapshot(1, ["key-v1"])
         with self.assertRaises(PermissionError):
