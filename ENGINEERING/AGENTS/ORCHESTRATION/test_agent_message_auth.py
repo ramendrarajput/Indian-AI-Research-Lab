@@ -72,5 +72,53 @@ class AgentMessageAuthenticationTests(unittest.TestCase):
             verify_agent_message(signed, trusted_keys=self.trusted)
 
 
+    def test_registered_key_verification_binds_sender_and_recipient(self):
+        import tempfile
+        from pathlib import Path
+        from ENGINEERING.AGENTS.ORCHESTRATION.agent_key_registry import SQLiteAgentKeyRegistry
+        from ENGINEERING.AGENTS.ORCHESTRATION.agent_message_auth import verify_registered_agent_message
+        with tempfile.TemporaryDirectory() as directory:
+            registry = SQLiteAgentKeyRegistry(database=Path(directory) / "keys.sqlite")
+            registry.enroll(
+                agent_id="researcher", key_id="researcher-key-v1",
+                public_key=self.public_key,
+            )
+            signed = self._signed()
+            parsed = verify_registered_agent_message(
+                signed, key_registry=registry,
+                expected_sender="researcher", expected_recipient="analyst",
+            )
+            self.assertEqual(parsed.sender_agent, "researcher")
+            with self.assertRaisesRegex(PermissionError, "sender"):
+                verify_registered_agent_message(
+                    signed, key_registry=registry,
+                    expected_sender="analyst", expected_recipient="analyst",
+                )
+            with self.assertRaisesRegex(PermissionError, "recipient"):
+                verify_registered_agent_message(
+                    signed, key_registry=registry,
+                    expected_sender="researcher", expected_recipient="other",
+                )
+
+    def test_revoked_registered_key_is_rejected(self):
+        import tempfile
+        from pathlib import Path
+        from ENGINEERING.AGENTS.ORCHESTRATION.agent_key_registry import SQLiteAgentKeyRegistry
+        from ENGINEERING.AGENTS.ORCHESTRATION.agent_message_auth import verify_registered_agent_message
+        with tempfile.TemporaryDirectory() as directory:
+            registry = SQLiteAgentKeyRegistry(database=Path(directory) / "keys.sqlite")
+            registry.enroll(
+                agent_id="researcher", key_id="researcher-key-v1",
+                public_key=self.public_key,
+            )
+            registry.revoke(agent_id="researcher", key_id="researcher-key-v1")
+            with self.assertRaisesRegex(PermissionError, "revoked"):
+                verify_registered_agent_message(
+                    self._signed(), key_registry=registry,
+                    expected_sender="researcher", expected_recipient="analyst",
+                )
+
+
+
 if __name__ == "__main__":
     unittest.main()
