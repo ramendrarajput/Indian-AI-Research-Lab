@@ -80,10 +80,6 @@ class SQLiteAgentDeliveryStoreTests(unittest.TestCase):
         self.assertEqual(claim["message_id"], "msg-1")
 
     def test_expired_message_is_never_claimed(self):
-        self.store.enqueue(
-            message_id="expired", recipient_agent="analyst", body={"x": 1},
-            expires_at=datetime.now(timezone.utc) - timedelta(seconds=1),
-        ) if False else None
         with self.assertRaises(ValueError):
             self.store.enqueue(
                 message_id="expired", recipient_agent="analyst", body={"x": 1},
