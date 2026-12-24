@@ -111,7 +111,8 @@ class AuthenticatedRevocationTests(unittest.TestCase):
             checkpoint_database=legacy_path,
             clock=lambda: self.now,
         )
-        self.assertEqual(migrated.revoked_key_ids(), frozenset({"legacy-key"}))
+        with self.assertRaisesRegex(PermissionError, "stale or not currently valid"):
+            migrated.revoked_key_ids()
         with sqlite3.connect(legacy_path) as connection:
             issued_at, expires_at = connection.execute(
                 "SELECT issued_at, expires_at "
@@ -147,7 +148,9 @@ class AuthenticatedRevocationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "version gap"):
             self.controller.accept(skipped, self.signed(skipped))
         self.assertEqual(self.controller.high_water_mark()[0], 0)
-        self.assertEqual(self.controller.revoked_key_ids(), frozenset())
+        # No checkpoint was accepted: authenticated reads must fail closed.
+        with self.assertRaisesRegex(PermissionError, "stale or not currently valid"):
+            self.controller.revoked_key_ids()
 
     def test_identical_same_version_snapshot_is_idempotent(self):
         item = self.snapshot(1, ["key-a"])
