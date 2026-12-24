@@ -60,6 +60,28 @@ class RecoveryAttestationVerifier:
         self._revoked_evidence_key_ids = frozenset(revoked_evidence_key_ids)
         self._revoked_operator_key_ids = frozenset(revoked_operator_key_ids)
 
+    def verify_with_revocation_controller(self, *, revocation_controller,
+                                          **verification_arguments) -> VerifiedRecoveryAuthorization:
+        """Verify attestations while holding the shared durable revocation lock.
+
+        The controller must use a trusted, deployment-managed checkpoint DB.
+        Snapshot acceptance is serialized with this verification, so a key
+        cannot be used concurrently with a revocation being committed.
+        """
+        transaction = getattr(revocation_controller, "key_use_transaction", None)
+        if not callable(transaction):
+            raise TypeError("revocation_controller must provide key_use_transaction().")
+        with transaction() as revoked_key_ids:
+            if not isinstance(revoked_key_ids, (set, frozenset)):
+                raise TypeError("revocation controller returned an invalid key set.")
+            verifier = RecoveryAttestationVerifier(
+                evidence_issuer_keys=self._evidence_keys,
+                operator_keys=self._operator_keys,
+                revoked_evidence_key_ids=self._revoked_evidence_key_ids | frozenset(revoked_key_ids),
+                revoked_operator_key_ids=self._revoked_operator_key_ids | frozenset(revoked_key_ids),
+            )
+            return verifier.verify(**verification_arguments)
+
     def verify(self, *, task_id: str, attempt: int, idempotency_key: str,
                outcome: str, evidence_ref: str, evidence_record: Mapping[str, object],
                evidence_bytes: bytes, approval_ref: str,
