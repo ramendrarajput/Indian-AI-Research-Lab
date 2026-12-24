@@ -228,6 +228,12 @@ class AuthenticatedRevocationTests(unittest.TestCase):
         import threading
         import time
 
+        # A protected key-use operation requires a fresh authenticated checkpoint.
+        # Seed version 1 before spawning the process so the test isolates SQLite
+        # serialization rather than relying on an uninitialized checkpoint.
+        baseline = self.snapshot(1, [])
+        self.controller.accept(baseline, self.signed(baseline))
+
         context = multiprocessing.get_context("spawn")
         entered = context.Event()
         release = context.Event()
