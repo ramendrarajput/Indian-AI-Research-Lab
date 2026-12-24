@@ -817,3 +817,18 @@ Focused regression test:
 This is an in-process isolation guarantee, not authenticated transport,
 cryptographic sender identity, or durable replay protection. Those remain
 separate security milestones and must not be inferred from envelope metadata.
+
+## Strict versioned Agent Message parsing
+
+AgentMessageEnvelope.from_dict() is the strict boundary for serialized
+messages. It accepts only the exact schema-v1 field set, rejects unknown or
+future schema versions, validates canonical routing identifiers and UUID
+message IDs, requires timezone-aware ISO-8601 timestamps, rejects duplicate
+provenance task IDs, and snapshots payloads through the bounded JSON-like data
+contract. This parser validates structure; it does not authenticate the sender,
+prove provenance, authorize delivery, or prevent replay. Those require separate
+trusted transport, cryptographic verification, SAEL policy, and durable replay
+state.
+
+Focused tests cover valid round-trip parsing, unknown fields, unsupported
+versions, malformed identity/timestamps, and unsafe payloads.
