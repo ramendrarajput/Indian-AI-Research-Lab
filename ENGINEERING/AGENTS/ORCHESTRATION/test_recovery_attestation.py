@@ -1,6 +1,8 @@
 """Tests for cryptographically bound recovery evidence and approvals."""
 import hashlib
 import json
+from pathlib import Path
+import tempfile
 import unittest
 
 from cryptography.hazmat.primitives import serialization
