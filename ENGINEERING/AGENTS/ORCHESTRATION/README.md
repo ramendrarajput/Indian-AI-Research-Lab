@@ -926,3 +926,31 @@ verify messages, then use idempotent task execution keyed by message identity;
 SAEL authorization remains a separate gate before privileged actions.
 
 Focused tests: `python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_agent_delivery_store`
+
+## Authenticated durable Agent message transport bridge
+
+`AgentMessageTransport` composes the signed-envelope, key registry, durable
+receipt ledger, and delivery queue boundaries. Producers enqueue a strict
+versioned signed envelope under its signed `message_id` and recipient. On
+claim, the receiver resolves the registered sender key, verifies the Ed25519
+signature and sender/recipient binding, checks that the signed message ID equals
+the queue ID, and records the authenticated envelope in the durable receipt
+ledger before acknowledging delivery.
+
+Crash window handling: if the receipt transaction commits but queue
+acknowledgement fails, the transport leaves the delivery lease to expire rather
+than marking the message permanently rejected. A later claimant re-verifies
+the signature and compares the canonical envelope digest to the existing
+receipt; only a matching receipt allows it to complete queue acknowledgement.
+A reused message ID with different authenticated content is a conflict. Invalid
+signatures and routing mismatches are rejected without a receipt.
+
+This bridge does not execute Agent tasks. The caller must still pass accepted
+messages to the trusted Coordinator, validate task-specific schemas, and obtain
+fresh SAEL authorization before privileged execution. Delivery and receipt
+stores remain separate SQLite databases, so a distributed multi-host setup
+requires a shared transactional/consensus-backed service. The transport does
+not guarantee exactly-once external side effects; task execution must be
+idempotent and independently recoverable.
+
+Focused tests: `python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_agent_message_transport`
