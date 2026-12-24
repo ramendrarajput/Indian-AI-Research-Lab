@@ -114,6 +114,12 @@ jobs:
             ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator.CoordinatorDependencyTests.test_downstream_mutation_cannot_change_producer_output_or_sibling_handoff \
             ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator.CoordinatorDependencyTests.test_failed_dependency_output_is_not_passed_to_downstream_agent
 
+
+      - name: Run bounded dependency snapshot security tests
+        run: |
+          python -m unittest -v \
+            ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator.CoordinatorDependencyTests.test_dependency_snapshot_rejects_custom_objects_without_copy_hooks \
+            ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator.CoordinatorDependencyTests.test_dependency_snapshot_rejects_non_finite_and_unbounded_values
       - name: Run authenticated revocation snapshot tests
         run: |
           python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_authenticated_revocation
