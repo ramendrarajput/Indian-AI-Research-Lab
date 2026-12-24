@@ -853,3 +853,25 @@ truth or grant permission to execute tools. Every privileged operation still
 requires independent Runtime/Kernel SAEL authorization.
 
 Focused tests: `python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_agent_message_auth`
+
+## Trusted Agent signing-key lifecycle
+
+`SQLiteAgentKeyRegistry` provides a durable registry for Ed25519 public keys.
+It supports explicit enrollment, atomic key rotation, revocation, active-key
+resolution, and restart-persistent state. Enrollment is idempotent only for
+identical active key material. An Agent may have one active key; a second key
+requires explicit rotation, which revokes the previous key and activates the
+next version in one SQLite transaction. Only public key bytes and their
+SHA-256 fingerprints are stored; private keys remain deployment-owned.
+
+`verify_registered_agent_message()` resolves the sender's active key by both
+Agent identity and key ID, verifies the Ed25519 signature, then enforces the
+expected sender and recipient identities. Unknown, mismatched, or revoked keys
+fail closed. Registry access is not a substitute for SAEL authorization and
+this local SQLite reference implementation is not a distributed consensus
+service. Multi-host deployments need a separately protected registry/control
+plane and explicit backup/restore governance.
+
+Focused tests cover enrollment, idempotency, rotation, revocation, wrong-Agent
+resolution, persistence after restart, sender/recipient binding, and revoked
+key rejection. Durable message replay protection remains a separate milestone.
