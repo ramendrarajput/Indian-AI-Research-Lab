@@ -6,6 +6,7 @@ be unknown and require reconciliation using the task's idempotency key.
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 from typing import Any
