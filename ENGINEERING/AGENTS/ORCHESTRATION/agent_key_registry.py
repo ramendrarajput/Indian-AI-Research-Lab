@@ -58,11 +58,70 @@ class SQLiteAgentKeyRegistry:
                 CREATE INDEX IF NOT EXISTS idx_agent_signing_keys_agent_status
                 ON agent_signing_keys(agent_id, status)
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS agent_key_audit_events (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    event_type TEXT NOT NULL CHECK(event_type IN ('ENROLLED','ROTATED','REVOKED')),
+                    agent_id TEXT NOT NULL,
+                    key_id TEXT NOT NULL,
+                    related_key_id TEXT,
+                    fingerprint TEXT NOT NULL,
+                    key_version INTEGER NOT NULL CHECK(key_version > 0),
+                    occurred_at TEXT NOT NULL
+                )
+            """)
+            db.execute("""
+                CREATE INDEX IF NOT EXISTS idx_agent_key_audit_agent_event
+                ON agent_key_audit_events(agent_id, event_id)
+            """)
+            db.execute("""
+                CREATE TRIGGER IF NOT EXISTS agent_key_audit_no_update
+                BEFORE UPDATE ON agent_key_audit_events
+                BEGIN SELECT RAISE(ABORT, 'Agent key audit events are append-only'); END
+            """)
+            db.execute("""
+                CREATE TRIGGER IF NOT EXISTS agent_key_audit_no_delete
+                BEFORE DELETE ON agent_key_audit_events
+                BEGIN SELECT RAISE(ABORT, 'Agent key audit events are append-only'); END
+            """)
 
     def _connect(self):
         connection = sqlite3.connect(self.database, timeout=10.0)
         connection.row_factory = sqlite3.Row
         return connection
+
+    @staticmethod
+    def _append_audit_event(
+        db: sqlite3.Connection, *, event_type: str, agent_id: str,
+        key_id: str, related_key_id: str | None, fingerprint: str,
+        key_version: int,
+    ) -> None:
+        db.execute(
+            "INSERT INTO agent_key_audit_events "
+            "(event_type,agent_id,key_id,related_key_id,fingerprint,key_version,occurred_at) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (event_type, agent_id, key_id, related_key_id, fingerprint,
+             key_version, _utc_now()),
+        )
+
+    def audit_events(
+        self, *, agent_id: str, after_event_id: int = 0, limit: int = 100,
+    ) -> list[dict[str, object]]:
+        """Read the append-only lifecycle audit trail; newest events are not rewritten."""
+        agent_id = _canonical_id(agent_id, "agent_id")
+        if type(after_event_id) is not int or after_event_id < 0:
+            raise ValueError("after_event_id must be a non-negative integer")
+        if type(limit) is not int or not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000")
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT event_id,event_type,agent_id,key_id,related_key_id,"
+                "fingerprint,key_version,occurred_at "
+                "FROM agent_key_audit_events WHERE agent_id=? AND event_id>? "
+                "ORDER BY event_id ASC LIMIT ?",
+                (agent_id, after_event_id, limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def enroll(self, *, agent_id: str, key_id: str,
                public_key: Ed25519PublicKey) -> int:
@@ -93,6 +152,11 @@ class SQLiteAgentKeyRegistry:
                 "(key_id,agent_id,public_key,fingerprint,key_version,status,created_at) "
                 "VALUES (?,?,?,?,1,'active',?)",
                 (key_id, agent_id, raw, fingerprint, _utc_now()),
+            )
+            self._append_audit_event(
+                db, event_type="ENROLLED", agent_id=agent_id,
+                key_id=key_id, related_key_id=None, fingerprint=fingerprint,
+                key_version=1,
             )
         return 1
 
@@ -127,6 +191,11 @@ class SQLiteAgentKeyRegistry:
                 "VALUES (?,?,?,?,?,'active',?)",
                 (new_key_id, agent_id, raw, fingerprint, version, _utc_now()),
             )
+            self._append_audit_event(
+                db, event_type="ROTATED", agent_id=agent_id,
+                key_id=new_key_id, related_key_id=old_key_id,
+                fingerprint=fingerprint, key_version=version,
+            )
         return version
 
     def revoke(self, *, agent_id: str, key_id: str) -> bool:
@@ -139,6 +208,17 @@ class SQLiteAgentKeyRegistry:
                 "WHERE key_id=? AND agent_id=? AND status='active'",
                 (_utc_now(), key_id, agent_id),
             )
+            if cursor.rowcount == 1:
+                row = db.execute(
+                    "SELECT fingerprint,key_version FROM agent_signing_keys WHERE key_id=?",
+                    (key_id,),
+                ).fetchone()
+                self._append_audit_event(
+                    db, event_type="REVOKED", agent_id=agent_id,
+                    key_id=key_id, related_key_id=None,
+                    fingerprint=str(row["fingerprint"]),
+                    key_version=int(row["key_version"]),
+                )
             return cursor.rowcount == 1
 
     @contextmanager
