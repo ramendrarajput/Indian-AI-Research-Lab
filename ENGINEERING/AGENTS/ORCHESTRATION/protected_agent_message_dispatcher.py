@@ -72,9 +72,9 @@ class ProtectedAgentMessageDispatcher:
         envelope = self.transport.receive_next(recipient_agent=recipient_agent)
         if envelope is None:
             return None
-        return self.dispatch_envelope(envelope, expected_recipient=recipient_agent)
+        return self._dispatch_authenticated_envelope(envelope, expected_recipient=recipient_agent)
 
-    def dispatch_envelope(
+    def _dispatch_authenticated_envelope(
         self, envelope: AgentMessageEnvelope, *, expected_recipient: str,
     ) -> dict[str, Any]:
         if not isinstance(envelope, AgentMessageEnvelope):
