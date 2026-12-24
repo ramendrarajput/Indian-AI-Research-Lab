@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -139,6 +140,28 @@ class SQLiteAgentKeyRegistry:
                 (_utc_now(), key_id, agent_id),
             )
             return cursor.rowcount == 1
+
+    @contextmanager
+    def key_use_transaction(self, *, agent_id: str, key_id: str):
+        """Hold a SQLite write reservation while a registered key is in use.
+
+        Rotation and revocation use BEGIN IMMEDIATE on this same database.
+        Therefore a protected verification either completes before a key
+        lifecycle change, or observes the changed status and is denied.
+        """
+        agent_id = _canonical_id(agent_id, "agent_id")
+        key_id = _canonical_id(key_id, "key_id")
+        with self._connect() as db:
+            db.execute("PRAGMA busy_timeout = 10000")
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT public_key FROM agent_signing_keys "
+                "WHERE key_id=? AND agent_id=? AND status='active'",
+                (key_id, agent_id),
+            ).fetchone()
+            if row is None:
+                raise PermissionError("Agent signing key is unknown, mismatched, or revoked")
+            yield Ed25519PublicKey.from_public_bytes(bytes(row["public_key"]))
 
     def resolve(self, *, agent_id: str, key_id: str) -> Ed25519PublicKey:
         agent_id = _canonical_id(agent_id, "agent_id")
