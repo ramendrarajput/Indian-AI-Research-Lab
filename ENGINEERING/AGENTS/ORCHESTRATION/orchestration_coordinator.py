@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import math
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, Callable
 
@@ -449,6 +450,7 @@ class OrchestrationCoordinator(EventPublisher):
             for task in schedule.tasks
         }
         outcomes: dict[str, bool] = {}
+        outputs: dict[str, Any] = {}
         while pending:
             ready_ids = [
                 task_id for task_id, task in pending.items()
@@ -492,9 +494,24 @@ class OrchestrationCoordinator(EventPublisher):
                         idempotent=task.idempotent,
                         retry_backoff_seconds=task.retry_backoff_seconds,
                         required_capabilities=task.required_capabilities,
+                        dependency_outputs={
+                            dependency: outputs[dependency]
+                            for dependency in task.dependencies
+                            if dependency in outputs
+                        },
                     )
                 result.results.append(execution)
                 outcomes[task_id] = execution.success
+                if execution.success:
+                    try:
+                        outputs[task_id] = deepcopy(execution.output)
+                    except Exception as exc:
+                        # A successful Agent may have returned a non-copyable
+                        # object. Do not pass shared mutable state downstream.
+                        execution.success = False
+                        execution.error = f"Dependency output isolation failed: {exc}"
+                        outcomes[task_id] = False
+                        result.success = False
                 if not execution.success:
                     result.success = False
 
@@ -510,6 +527,7 @@ class OrchestrationCoordinator(EventPublisher):
         idempotent: bool = False,
         retry_backoff_seconds: float = 0.5,
         required_capabilities: tuple[str, ...] = (),
+        dependency_outputs: dict[str, Any] | None = None,
     ) -> AgentExecutionResult:
         agent = registry.get(agent_name)
         if agent is None:
@@ -582,6 +600,8 @@ class OrchestrationCoordinator(EventPublisher):
                 task_context = context.fork_for_task(effective_task_id)
                 task_context.metadata['idempotency_key'] = effective_task_id
                 task_context.metadata['attempt'] = attempt
+                if dependency_outputs is not None:
+                    task_context.metadata['dependency_outputs'] = deepcopy(dependency_outputs)
                 task_context.activate_agent(agent_name)
 
                 def authority_checkpoint():
