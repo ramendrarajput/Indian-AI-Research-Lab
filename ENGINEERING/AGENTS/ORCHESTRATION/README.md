@@ -799,3 +799,21 @@ Dependency outputs are now also delivered as versioned `AgentMessageEnvelope` re
 The envelope is immutable as a dataclass and `to_dict()` returns a fresh bounded payload copy. The coordinator constructs the envelope from its registered task schedule and completed dependency outputs; Agents cannot supply or override the sender/provenance fields through this path.
 
 Trust limitations: this metadata is coordinator-observed provenance, not a digital signature or cryptographic attestation. It is not proof that a claimed fact is true, and it never grants execution authority. Validate payload schemas and use SAEL for every privileged action. Authenticated cross-process transport and durable message audit are future work.
+
+## Agent Message Envelope isolation across retries
+
+Coordinator-delivered dependency_messages are now copied through the shared
+bounded JSON-like snapshot contract when each Agent attempt receives its task
+context. This gives every retry an independent message snapshot: mutation by a
+failed attempt cannot alter the next attempt's input or the coordinator's
+message envelope. Unsupported objects, non-finite numbers, excessive nesting,
+and oversized payloads continue to fail closed under the shared snapshot
+limits.
+
+Focused regression test:
+
+    python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestration_coordinator.CoordinatorDependencyTests.test_dependency_messages_are_isolated_between_retry_attempts
+
+This is an in-process isolation guarantee, not authenticated transport,
+cryptographic sender identity, or durable replay protection. Those remain
+separate security milestones and must not be inferred from envelope metadata.
