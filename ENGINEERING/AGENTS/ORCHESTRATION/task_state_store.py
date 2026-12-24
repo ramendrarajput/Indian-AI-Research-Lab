@@ -376,6 +376,12 @@ class SQLiteTaskStateStore:
             authorization = verifier.verify_with_revocation_state(
                 revoked_key_ids=revoked, **verification_arguments
             )
+            checkpoint = connection.execute(
+                "SELECT version, snapshot_digest FROM provenance_revocation_checkpoint "
+                "WHERE singleton=1"
+            ).fetchone()
+            if checkpoint is None:
+                raise PermissionError("Authenticated revocation checkpoint is unavailable.")
             if (authorization.task_id != task_id
                     or authorization.attempt != expected_attempts
                     or authorization.idempotency_key != expected_idempotency_key
