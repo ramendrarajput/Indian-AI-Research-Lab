@@ -1045,3 +1045,19 @@ Principal's task by supplying its task ID and evidence references. The task
 owner binding is part of the same SQLite compare-and-set transaction as the
 terminal state update and audit event. Regression coverage:
 `test_runtime_reconciliation_rejects_different_task_owner`.
+
+### Reference-only reconciliation is disabled
+
+The legacy `SQLiteTaskStateStore.reconcile()` entrypoint accepted caller-supplied
+`evidence_ref` and `approval_ref` strings and could finalize a task without
+checking their underlying records or a live Runtime Principal/session. These
+strings are labels, not evidence or approval credentials. The method now fails
+closed with `PermissionError` for otherwise well-formed terminal requests.
+Callers must use the Runtime-authority-fenced API; deployments must additionally
+verify evidence integrity and approval policy before invoking that API. This
+change prevents the legacy compatibility method from bypassing the protected
+recovery boundary. Tests:
+`test_reference_only_reconciliation_is_disabled`,
+`test_reference_only_reconciliation_cannot_finalize_even_matching_snapshot`,
+and `test_reference_only_reconciliation_rejects_invalid_outcome`.
+
