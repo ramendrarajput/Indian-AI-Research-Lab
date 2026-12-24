@@ -39,6 +39,50 @@ class CoordinationResult:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
+def _snapshot_dependency_value(value: Any) -> Any:
+    """Copy only bounded JSON-like values; never invoke custom copy hooks."""
+    budget = {"nodes": 0}
+    max_nodes = 10_000
+    max_depth = 32
+    max_string_length = 1_000_000
+
+    def visit(item: Any, depth: int) -> Any:
+        budget["nodes"] += 1
+        if budget["nodes"] > max_nodes:
+            raise ValueError("dependency output exceeds maximum item count")
+        if depth > max_depth:
+            raise ValueError("dependency output exceeds maximum nesting depth")
+        item_type = type(item)
+        if item is None or item_type is bool:
+            return item
+        if item_type is str:
+            if len(item) > max_string_length:
+                raise ValueError("dependency output string exceeds maximum length")
+            return item
+        if item_type is int:
+            if item.bit_length() > 4096:
+                raise ValueError("dependency output integer exceeds maximum size")
+            return item
+        if item_type is float:
+            if not math.isfinite(item):
+                raise ValueError("dependency output numbers must be finite")
+            return item
+        if item_type is dict:
+            result = {}
+            for key, child in item.items():
+                if type(key) is not str:
+                    raise TypeError("dependency output object keys must be strings")
+                if len(key) > max_string_length:
+                    raise ValueError("dependency output key exceeds maximum length")
+                result[key] = visit(child, depth + 1)
+            return result
+        if item_type in (list, tuple):
+            return [visit(child, depth + 1) for child in item]
+        raise TypeError("dependency output must contain only JSON-compatible values")
+
+    return visit(value, 0)
+
+
 class OrchestrationCoordinator(EventPublisher):
     """Coordinates registered agents; every execution is gated by SAEL."""
 
@@ -504,13 +548,13 @@ class OrchestrationCoordinator(EventPublisher):
                 outcomes[task_id] = execution.success
                 if execution.success:
                     try:
-                        outputs[task_id] = deepcopy(execution.output)
+                        outputs[task_id] = _snapshot_dependency_value(execution.output)
                     except Exception as exc:
-                        # Preserve the completed task outcome, but never expose a
-                        # non-copyable live object to downstream Agents.
+                        # Preserve task completion, but never pass arbitrary
+                        # Python objects or unbounded data to downstream Agents.
                         outputs[task_id] = {
                             "available": False,
-                            "reason": f"Dependency output could not be isolated: {exc}",
+                            "reason": f"Dependency output rejected: {exc}",
                         }
                 if not execution.success:
                     result.success = False
