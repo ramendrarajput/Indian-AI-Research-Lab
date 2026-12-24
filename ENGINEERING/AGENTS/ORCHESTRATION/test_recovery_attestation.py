@@ -61,6 +61,62 @@ class RecoveryAttestationTests(unittest.TestCase):
         args.update(overrides)
         return self.verifier.verify(**args)
 
+    def test_controller_backed_verification_observes_revoked_evidence_key(self):
+        from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import (
+            AuthenticatedRevocationController, RevocationSnapshot,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            now = 200
+            controller = AuthenticatedRevocationController(
+                issuer="brahma-security-control-plane",
+                verification_key=b"R" * 32,
+                checkpoint_database=Path(directory) / "revocations.db",
+                clock=lambda: now,
+            )
+            snapshot = RevocationSnapshot(
+                issuer="brahma-security-control-plane", version=1,
+                revoked_key_ids=("ledger-issuer-v1",),
+                issued_at=190, expires_at=300,
+            )
+            controller.accept(snapshot, controller.sign_for_testing_or_control_plane(snapshot))
+            with self.assertRaisesRegex(PermissionError, "has been revoked"):
+                self.verifier.verify_with_revocation_controller(
+                    revocation_controller=controller,
+                    task_id="task-7", attempt=3, idempotency_key="msg-7",
+                    outcome="SUCCEEDED", evidence_ref="evidence:tx-991",
+                    evidence_record=self.evidence, evidence_bytes=self.body,
+                    approval_ref="approval:task-7:3", approval_record=self.approval,
+                    now=now,
+                )
+
+    def test_controller_backed_verification_observes_revoked_operator_key(self):
+        from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import (
+            AuthenticatedRevocationController, RevocationSnapshot,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            now = 200
+            controller = AuthenticatedRevocationController(
+                issuer="brahma-security-control-plane",
+                verification_key=b"R" * 32,
+                checkpoint_database=Path(directory) / "revocations.db",
+                clock=lambda: now,
+            )
+            snapshot = RevocationSnapshot(
+                issuer="brahma-security-control-plane", version=1,
+                revoked_key_ids=("operator-a-v1",),
+                issued_at=190, expires_at=300,
+            )
+            controller.accept(snapshot, controller.sign_for_testing_or_control_plane(snapshot))
+            with self.assertRaisesRegex(PermissionError, "Insufficient"):
+                self.verifier.verify_with_revocation_controller(
+                    revocation_controller=controller,
+                    task_id="task-7", attempt=3, idempotency_key="msg-7",
+                    outcome="SUCCEEDED", evidence_ref="evidence:tx-991",
+                    evidence_record=self.evidence, evidence_bytes=self.body,
+                    approval_ref="approval:task-7:3", approval_record=self.approval,
+                    now=now,
+                )
+
     def test_valid_evidence_and_task_bound_approval(self):
         result = self.verify()
         self.assertEqual(result.task_id, "task-7")
