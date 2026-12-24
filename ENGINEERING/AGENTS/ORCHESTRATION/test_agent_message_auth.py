@@ -89,7 +89,7 @@ class AgentMessageAuthenticationTests(unittest.TestCase):
                 expected_sender="researcher", expected_recipient="analyst",
             )
             self.assertEqual(parsed.sender_agent, "researcher")
-            with self.assertRaisesRegex(PermissionError, "sender"):
+            with self.assertRaisesRegex(PermissionError, "unknown|mismatched|revoked"):
                 verify_registered_agent_message(
                     signed, key_registry=registry,
                     expected_sender="analyst", expected_recipient="analyst",
