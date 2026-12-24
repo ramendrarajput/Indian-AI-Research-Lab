@@ -1207,3 +1207,15 @@ Focused E2E tests:
 `python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_verified_recovery_transaction`.
 The test suite covers valid atomic commit, revoked evidence key, revoked
 operator key, separate-database rejection, and task-attempt substitution.
+
+### Recovery concurrency and crash-consistency regression coverage
+
+The atomic recovery E2E suite now additionally tests two simultaneous attempts
+to reconcile the same task and injects an audit-event insert failure. Exactly
+one concurrent recovery may transition the task and append its verified audit
+event. If the audit insert fails, the terminal task-state update must roll
+back, leaving the task in `RECONCILIATION_REQUIRED`.
+
+These are deterministic SQLite transaction tests; they do not yet simulate
+process termination or power loss at every SQLite durability boundary. Those
+remain separate crash-recovery and filesystem durability tests.
