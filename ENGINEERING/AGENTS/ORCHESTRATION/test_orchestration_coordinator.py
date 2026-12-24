@@ -1111,7 +1111,29 @@ class CoordinatorDependencyTests(unittest.TestCase):
         from pathlib import Path
         calls = []
         with tempfile.TemporaryDirectory() as directory:
-            store = SQLiteTaskStateStore(Path(directory) / "recovery.sqlite3")
+            class TestTaskStateStore(SQLiteTaskStateStore):
+                def reconcile(self, *, task_id, outcome, agent_name, evidence_ref,
+                              approval_ref, expected_attempts, expected_idempotency_key):
+                    # Explicitly unbound test double: production Runtime-bound
+                    # recovery must use reconcile_with_runtime_authority().
+                    current = self.get(task_id)
+                    if (current is None or current["state"] != "RECONCILIATION_REQUIRED"
+                            or current["attempts"] != expected_attempts
+                            or current["idempotency_key"] != expected_idempotency_key):
+                        return None
+                    with self._connect() as connection:
+                        connection.execute(
+                            "UPDATE task_state SET state=? WHERE task_id=?",
+                            (outcome, task_id),
+                        )
+                    self.append_event(
+                        task_id=task_id, agent_name=agent_name,
+                        event_type="TASK_RECONCILED_TEST_ONLY",
+                        detail=f"evidence_ref={evidence_ref}; approval_ref={approval_ref}",
+                    )
+                    return self.get(task_id)
+
+            store = TestTaskStateStore(Path(directory) / "recovery.sqlite3")
             store.record(task_id="recover-approved", state="RUNNING", attempts=2, idempotency_key="stable")
             coordinator = OrchestrationCoordinator(
                 task_state_store=store,
