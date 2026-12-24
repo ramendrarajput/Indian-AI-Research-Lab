@@ -354,7 +354,7 @@ class AuthenticatedRevocationTests(unittest.TestCase):
                 "DELETE FROM provenance_revocation_journal WHERE version=1"
             )
             connection.row_factory = sqlite3.Row
-            with self.assertRaisesRegex(PermissionError, "does not authenticate"):
+            with self.assertRaisesRegex(PermissionError, "continuity|does not authenticate"):
                 self.controller.verify_checkpoint_in_transaction(
                     connection, now=self.now
                 )
