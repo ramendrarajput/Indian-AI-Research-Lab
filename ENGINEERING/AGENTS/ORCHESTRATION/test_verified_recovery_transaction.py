@@ -107,10 +107,10 @@ class VerifiedRecoveryTransactionTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def accept_snapshot(self, revoked):
+    def accept_snapshot(self, revoked, *, expires_at=300):
         snapshot = RevocationSnapshot(
             issuer="brahma-control-plane", version=1,
-            revoked_key_ids=tuple(revoked), issued_at=190, expires_at=300,
+            revoked_key_ids=tuple(revoked), issued_at=190, expires_at=expires_at,
         )
         self.controller.accept(snapshot, self.revocation_key.sign(snapshot.canonical_bytes()))
 
@@ -159,6 +159,20 @@ class VerifiedRecoveryTransactionTests(unittest.TestCase):
             [event["event_type"] for event in self.store.list_events("task-1")],
             ["STATE_RUNNING"],
         )
+
+    def test_expired_revocation_checkpoint_blocks_reconciliation(self):
+        self.accept_snapshot((), expires_at=210)
+        self.now = 220
+        self.arguments["now"] = self.now
+        with self.assertRaisesRegex(PermissionError, "checkpoint is stale"):
+            self.reconcile()
+        self.assertEqual(
+            self.store.get("task-1")["state"], "RECONCILIATION_REQUIRED"
+        )
+        self.assertFalse(any(
+            event["event_type"] == "TASK_RECONCILED_VERIFIED"
+            for event in self.store.list_events("task-1")
+        ))
 
     def test_revocation_registry_must_share_exact_database_file(self):
         other = AuthenticatedRevocationController(
