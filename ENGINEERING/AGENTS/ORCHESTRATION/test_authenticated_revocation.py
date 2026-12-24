@@ -129,6 +129,8 @@ class AuthenticatedRevocationTests(unittest.TestCase):
             self.controller.accept(wrong, self.signed(wrong))
 
     def test_lower_version_and_same_version_equivocation_are_rejected(self):
+        initial = self.snapshot(1, ["key-initial"])
+        self.controller.accept(initial, self.signed(initial))
         first = self.snapshot(2, ["key-a"])
         self.controller.accept(first, self.signed(first))
         stale = self.snapshot(1, ["key-b"])
@@ -138,8 +140,15 @@ class AuthenticatedRevocationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "equivocation"):
             self.controller.accept(equivocation, self.signed(equivocation))
 
+    def test_snapshot_version_gap_is_rejected_without_advancing_checkpoint(self):
+        skipped = self.snapshot(2, ["key-skipped"])
+        with self.assertRaisesRegex(ValueError, "version gap"):
+            self.controller.accept(skipped, self.signed(skipped))
+        self.assertEqual(self.controller.high_water_mark()[0], 0)
+        self.assertEqual(self.controller.revoked_key_ids(), frozenset())
+
     def test_identical_same_version_snapshot_is_idempotent(self):
-        item = self.snapshot(3, ["key-a"])
+        item = self.snapshot(1, ["key-a"])
         signature = self.signed(item)
         self.controller.accept(item, signature)
         self.assertEqual(self.controller.accept(item, signature), frozenset({"key-a"}))
