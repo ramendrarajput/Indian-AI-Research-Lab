@@ -69,10 +69,20 @@ class ProtectedAgentMessageDispatcher:
         are never automatically replayed: recovery must reconcile their
         external side effects before any operator-authorized retry.
         """
-        envelope = self.transport.receive_next(recipient_agent=recipient_agent)
+        result: dict[str, Any] = {}
+
+        def dispatch_after_authentication(envelope: AgentMessageEnvelope) -> None:
+            result.update(self._dispatch_authenticated_envelope(
+                envelope, expected_recipient=recipient_agent,
+            ))
+
+        envelope = self.transport.receive_next(
+            recipient_agent=recipient_agent,
+            on_authenticated=dispatch_after_authentication,
+        )
         if envelope is None:
             return None
-        return self._dispatch_authenticated_envelope(envelope, expected_recipient=recipient_agent)
+        return result
 
     def _dispatch_authenticated_envelope(
         self, envelope: AgentMessageEnvelope, *, expected_recipient: str,
