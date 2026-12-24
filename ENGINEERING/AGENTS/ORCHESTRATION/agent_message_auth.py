@@ -89,6 +89,27 @@ def verify_agent_message(
         raise PermissionError("message recipient does not match receiving Agent")
     return envelope
 
+def verify_and_accept_registered_agent_message(
+    signed_message: dict[str, Any], *,
+    key_registry: SQLiteAgentKeyRegistry,
+    receipt_ledger: Any,
+    expected_sender: str,
+    expected_recipient: str,
+) -> AgentMessageEnvelope:
+    """Authenticate sender, bind recipient, then atomically reject message replay."""
+    from .agent_message_receipt_ledger import SQLiteMessageReceiptLedger
+    if not isinstance(receipt_ledger, SQLiteMessageReceiptLedger):
+        raise TypeError("receipt_ledger must be a SQLiteMessageReceiptLedger")
+    envelope = verify_registered_agent_message(
+        signed_message, key_registry=key_registry,
+        expected_sender=expected_sender,
+        expected_recipient=expected_recipient,
+    )
+    # Acceptance is recorded only after cryptographic and identity checks pass.
+    receipt_ledger.accept(envelope)
+    return envelope
+
+
 def verify_registered_agent_message(
     signed_message: dict[str, Any], *,
     key_registry: SQLiteAgentKeyRegistry,
