@@ -1099,3 +1099,26 @@ deployment integration responsibilities.
 
 Regression tests cover revoked evidence keys, revoked operator keys, and
 public-key alias substitution.
+
+### Live durable revocation integration for recovery attestations
+
+`RecoveryAttestationVerifier.verify_with_revocation_controller()` reads the
+current monotonic revocation set while holding the controller's SQLite
+`key_use_transaction()` write reservation. It merges the caller's explicitly
+configured deny lists with the durable revoked-key set and verifies both
+Evidence issuer and Operator approval signatures under that lock. Snapshot
+acceptance uses the same database reservation, so a concurrent revocation
+cannot be committed between the revocation check and signature verification.
+The lock is held only for local cryptographic verification; callers must not
+perform network I/O inside it.
+
+Use a controller configured with the production Ed25519 snapshot verifier and
+a trusted, protected checkpoint database. The HMAC mode is retained for
+existing tests/compatibility and must not be treated as a production control
+plane. The task-state transition is still a separate operation; a future
+integration must coordinate this verification with task reconciliation so
+that authorization cannot go stale between verification and commit.
+
+Regression coverage:
+`test_controller_backed_verification_observes_revoked_evidence_key` and
+`test_controller_backed_verification_observes_revoked_operator_key`.
