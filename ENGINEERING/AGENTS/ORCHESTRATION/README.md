@@ -1154,6 +1154,19 @@ test expected only the checkpoint mismatch message. The test now accepts the
 continuity or checkpoint-authentication denial while still requiring
 `PermissionError`. No production security behavior was weakened.
 
+## CI stabilization and revocation version-gap enforcement
+
+The continuity CI run exposed a stale test fixture: the rollback/equivocation
+test initialized the checkpoint directly at version 2, which is now correctly
+rejected because the journal must start at version 1 and remain contiguous.
+The fixture now accepts version 1 before testing rollback and equivocation.
+The same-version idempotency fixture now starts at version 1.
+
+The controller also rejects an incoming snapshot whose version is greater
+than the current high-water mark plus one. A regression test confirms that
+a skipped initial version does not advance the checkpoint or revoke any key.
+This aligns ingestion with journal replay's contiguous-history requirement.
+
 ## Revocation journal continuity and anti-truncation checks
 
 Journal replay now requires strictly contiguous versions beginning at version 1;
