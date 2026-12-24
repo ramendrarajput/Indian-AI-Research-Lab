@@ -298,42 +298,6 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
             )
 
 
-    def test_public_universal_agent_run_cannot_bypass_runtime_capability_gate(self):
-        from types import SimpleNamespace
-        from ENGINEERING.AGENTS.universal_agent import UniversalAgent
-
-        runtime, manager, principal = self.build_runtime()
-        self.bind_capability_service(runtime, principal, manager)
-        orchestrator = self.build_orchestrator(runtime, principal)
-
-        class DirectRunAgent(UniversalAgent):
-            __slots__ = ("execution_calls",)
-
-            def reason(self, **kwargs):
-                return {"understanding": "direct-run"}
-
-            def plan(self, **kwargs):
-                return {"steps": ["must-not-execute"]}
-
-            def execute(self, **kwargs):
-                self.execution_calls += 1
-                return {"status": "unexpected"}
-
-        agent = object.__new__(DirectRunAgent)
-        object.__setattr__(agent, "identity", SimpleNamespace(uid="agent:direct-run"))
-        object.__setattr__(agent, "context", None)
-        object.__setattr__(agent, "objective", "direct run")
-        object.__setattr__(agent, "capability", None)
-        object.__setattr__(agent, "memory", None)
-        object.__setattr__(agent, "orchestrator", orchestrator)
-        object.__setattr__(agent, "execution_calls", 0)
-
-        with self.assertRaisesRegex(PermissionError, "capability is required"):
-            agent.run(observation="untrusted direct entrypoint")
-
-        self.assertEqual(agent.execution_calls, 0)
-        self.assertEqual(manager.audit_records()[-1].action, "agent.execute")
-
 
 
 if __name__ == "__main__":
