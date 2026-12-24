@@ -1135,6 +1135,19 @@ Runtime/Task State database and the authority-fenced reconciliation method.
 The recovery-attestation test module also imports its filesystem test
 dependencies explicitly so controller-backed revocation cases can execute.
 
+## Revocation journal continuity and anti-truncation checks
+
+Journal replay now requires strictly contiguous versions beginning at version 1;
+merely increasing version numbers are insufficient. This prevents a database
+writer from deleting an intermediate signed row and rewriting the checkpoint
+to match a remaining signed tip.
+
+A regression test simulates deletion of version 1 followed by checkpoint
+rewriting to the surviving version-2 payload. Verification must reject the
+history because its authenticated prefix is incomplete. This is an integrity
+check within the current trust model; it does not provide an external anchor
+against replacement of the entire database and all locally stored signed rows.
+
 ## Revocation journal CI corrections and audit binding
 
 The first journal CI attempt exposed a Python syntax error in the checkpoint
