@@ -333,6 +333,24 @@ class AuthenticatedRevocationTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "does not authenticate"):
             self.controller.revoked_key_ids()
 
+    def test_revoked_key_ids_rejects_tampered_checkpoint(self):
+        import sqlite3
+
+        first = self.snapshot(1, ["key-a"])
+        second = self.snapshot(2, ["key-b"])
+        self.controller.accept(first, self.signed(first))
+        self.controller.accept(second, self.signed(second))
+
+        with sqlite3.connect(self.path) as connection:
+            connection.execute(
+                "UPDATE provenance_revocation_checkpoint "
+                "SET revoked_key_ids_json=? WHERE singleton=1",
+                ('["key-b"]',),
+            )
+
+        with self.assertRaisesRegex(PermissionError, "does not authenticate"):
+            self.controller.revoked_key_ids()
+
     def test_key_use_transaction_rejects_tampered_cumulative_checkpoint(self):
         import sqlite3
 
