@@ -178,6 +178,10 @@ jobs:
         run: |
           python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_task_state_store
 
+      - name: Run atomic verified recovery transaction tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_verified_recovery_transaction
+
       - name: Run cryptographic recovery evidence and approval tests
         run: |
           python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_recovery_attestation
