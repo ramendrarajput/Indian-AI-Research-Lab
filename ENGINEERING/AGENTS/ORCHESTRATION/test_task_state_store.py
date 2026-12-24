@@ -367,7 +367,7 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
             )
             self.assertIsNone(result)
             self.assertEqual(store.get("owned-task")["state"], "RECONCILIATION_REQUIRED")
-            self.assertEqual(store.list_events("owned-task"), [])
+            self.assertEqual([event["event_type"] for event in store.list_events("owned-task")], ["STATE_RUNNING"])
 
     def test_atomic_recovery_commit_checks_session_revocation_in_same_database(self):
         import sqlite3
@@ -440,7 +440,7 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
             )
             self.assertEqual(result["state"], "SUCCEEDED")
             events = store.list_events("fenced-success")
-            self.assertEqual([event["event_type"] for event in events], ["TASK_RECONCILED"])
+            self.assertEqual([event["event_type"] for event in events], ["STATE_RUNNING", "TASK_RECONCILED"])
             self.assertIn("authority_epoch=0", events[0]["detail"])
 
 
@@ -504,14 +504,14 @@ class SQLiteTaskStateStoreTests(unittest.TestCase):
             if outcomes["recovery"] is None:
                 # Revocation acquired the SQLite write transaction first.
                 self.assertEqual(state["state"], "RECONCILIATION_REQUIRED")
-                self.assertEqual(store.list_events("race-task"), [])
+                self.assertEqual([event["event_type"] for event in store.list_events("race-task")], ["STATE_RUNNING"])
             else:
                 # Recovery acquired the transaction first; revocation followed.
                 self.assertEqual(outcomes["recovery"]["state"], "SUCCEEDED")
                 self.assertEqual(state["state"], "SUCCEEDED")
                 self.assertEqual(
                     [event["event_type"] for event in store.list_events("race-task")],
-                    ["TASK_RECONCILED"],
+                    ["STATE_RUNNING", "TASK_RECONCILED"],
                 )
             self.assertEqual(registry.authority_epoch(principal_id="race-principal"), 1)
 
