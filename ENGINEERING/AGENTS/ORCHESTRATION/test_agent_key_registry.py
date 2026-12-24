@@ -59,6 +59,52 @@ class SQLiteAgentKeyRegistryTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.registry.resolve(agent_id="researcher", key_id="researcher-v1")
 
+    def test_lifecycle_changes_write_append_only_audit_events(self):
+        self.registry.enroll(
+            agent_id="researcher", key_id="researcher-v1", public_key=self.key1
+        )
+        self.registry.rotate(
+            agent_id="researcher", old_key_id="researcher-v1",
+            new_key_id="researcher-v2", new_public_key=self.key2,
+        )
+        self.registry.revoke(agent_id="researcher", key_id="researcher-v2")
+
+        events = self.registry.audit_events(agent_id="researcher")
+        self.assertEqual([event["event_type"] for event in events],
+                         ["ENROLLED", "ROTATED", "REVOKED"])
+        self.assertEqual(events[1]["key_id"], "researcher-v2")
+        self.assertEqual(events[1]["related_key_id"], "researcher-v1")
+        self.assertEqual(events[2]["key_version"], 2)
+        self.assertEqual(
+            self.registry.audit_events(agent_id="researcher", after_event_id=1),
+            events[1:],
+        )
+
+        import sqlite3
+        with self.registry._connect() as db:
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "append-only"):
+                db.execute(
+                    "UPDATE agent_key_audit_events SET event_type='ENROLLED' WHERE event_id=?",
+                    (events[0]["event_id"],),
+                )
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "append-only"):
+                db.execute(
+                    "DELETE FROM agent_key_audit_events WHERE event_id=?",
+                    (events[0]["event_id"],),
+                )
+
+    def test_failed_lifecycle_operation_does_not_append_audit_event(self):
+        self.registry.enroll(
+            agent_id="researcher", key_id="researcher-v1", public_key=self.key1
+        )
+        before = self.registry.audit_events(agent_id="researcher")
+        with self.assertRaises(PermissionError):
+            self.registry.rotate(
+                agent_id="researcher", old_key_id="researcher-unknown",
+                new_key_id="researcher-v2", new_public_key=self.key2,
+            )
+        self.assertEqual(self.registry.audit_events(agent_id="researcher"), before)
+
     def test_restart_preserves_registry_and_revocation_state(self):
         self.registry.enroll(agent_id="researcher", key_id="researcher-v1", public_key=self.key1)
         self.registry = SQLiteAgentKeyRegistry(database=self.path)
