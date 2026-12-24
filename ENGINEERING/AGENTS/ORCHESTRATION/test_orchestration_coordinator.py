@@ -1223,6 +1223,61 @@ class CoordinatorDependencyTests(unittest.TestCase):
                 "TASK_RECONCILIATION_DENIED",
             )
 
+    def test_runtime_bound_recovery_fails_closed_before_legacy_callbacks(self):
+        import tempfile
+        from pathlib import Path
+
+        calls = []
+        principal = Principal(
+            "runtime-recovery-operator", frozenset({"agent.execute"}), authenticated=True
+        )
+        manager = SecurityManager(
+            rules=[PolicyRule("runtime-recovery-operator", "agent.execute", "recovery-scope")]
+        )
+        manager.initialize()
+
+        class ActiveRegistry:
+            def __init__(self, database):
+                self.database = str(database)
+            def assert_active(self, *, session_id, principal_id):
+                if session_id != "runtime-session" or principal_id != principal.principal_id:
+                    raise PermissionError("session mismatch")
+
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "runtime-recovery.sqlite3"
+            registry = ActiveRegistry(database)
+            runtime = RuntimeContext(
+                security_manager=manager, session_registry=registry
+            )
+            runtime.authenticated_principal = principal
+            runtime.metadata.session_id = "runtime-session"
+            store = SQLiteTaskStateStore(database)
+            store.record(
+                task_id="runtime-recovery-task", state="RECONCILIATION_REQUIRED",
+                attempts=1, idempotency_key="idem-runtime",
+            )
+            coordinator = OrchestrationCoordinator.from_runtime_context(
+                runtime, principal=principal, resource="recovery-scope",
+                task_state_store=store,
+                recovery_evidence_verifier=lambda **_kwargs: calls.append("evidence") or True,
+                recovery_approval_verifier=lambda **_kwargs: calls.append("approval") or True,
+                recovery_authorizer=lambda **_kwargs: calls.append("sael") or True,
+            )
+            with self.assertRaisesRegex(PermissionError, "Runtime-bound recovery is unavailable"):
+                coordinator.reconcile_interrupted_task(
+                    task_id="runtime-recovery-task", agent_name="worker",
+                    outcome="SUCCEEDED", evidence_ref="evidence:runtime",
+                    approval_ref="approval:runtime",
+                )
+            self.assertEqual(calls, [])
+            self.assertEqual(
+                store.get("runtime-recovery-task")["state"], "RECONCILIATION_REQUIRED"
+            )
+            self.assertEqual(
+                store.list_events("runtime-recovery-task")[-1]["event_type"],
+                "TASK_RECONCILIATION_DENIED",
+            )
+
     def test_retry_configuration_rejected_for_non_idempotent_task(self):
         schedule = ExecutionSchedule(
             ExecutionMode.DEPENDENCY,
