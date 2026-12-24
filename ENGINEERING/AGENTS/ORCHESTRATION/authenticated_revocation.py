@@ -186,6 +186,9 @@ class AuthenticatedRevocationController:
             if snapshot.version < current_version:
                 connection.rollback()
                 raise ValueError("Revocation snapshot rollback detected.")
+            if snapshot.version > current_version + 1:
+                connection.rollback()
+                raise ValueError("Revocation snapshot version gap detected.")
             if snapshot.version == current_version and snapshot.version != 0:
                 if digest != current_digest:
                     connection.rollback()
