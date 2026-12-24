@@ -1135,6 +1135,17 @@ Runtime/Task State database and the authority-fenced reconciliation method.
 The recovery-attestation test module also imports its filesystem test
 dependencies explicitly so controller-backed revocation cases can execute.
 
+## Revocation journal CI corrections and audit binding
+
+The first journal CI attempt exposed a Python syntax error in the checkpoint
+tampering test's SQL literal. The test now uses a parameterized SQL statement.
+The atomic recovery audit-event path also reads the verified checkpoint
+version and digest inside the same transaction before recording those values.
+
+Additional negative tests cover a missing intermediate journal version and a
+checkpoint row that claims unsigned legacy state. These changes strengthen
+the integrity checks; CI must pass before the journal is considered validated.
+
 ## Authenticated append-only revocation journal
 
 An append-only `provenance_revocation_journal` now records each accepted
