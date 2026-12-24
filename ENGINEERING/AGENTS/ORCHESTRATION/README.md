@@ -783,3 +783,10 @@ In dependency-mode execution, a successful task's output is copied into a coordi
 - This handoff is limited to direct dependencies; it is not a global shared-memory channel.
 
 Regression coverage verifies successful handoff, consumer isolation, and failed-dependency blocking. This is an in-process data-isolation contract, not a process boundary. Treat all Agent outputs as untrusted data, validate schemas before using them for privileged actions, and do not interpret a dependency result as authorization.
+
+ 
+## Bounded dependency output snapshots
+
+Dependency handoff accepts only exact built-in JSON-like values: null, booleans, strings, integers, finite floats, string-keyed dictionaries, lists, and tuples. Tuples are normalized to lists. Custom Python objects and subclasses are rejected without invoking user-defined copy hooks. Snapshots are bounded to 10,000 visited values, nesting depth 32, strings/keys up to 1,000,000 characters, and integers up to 4,096 bits. Rejected outputs remain unavailable to downstream tasks through an explicit marker; the producer's completed execution status is preserved.
+
+This is data-contract validation within the coordinator process, not a sandbox. It does not make downstream content trustworthy or authorize privileged actions. Schema validation and SAEL authorization remain required at each consuming boundary.
