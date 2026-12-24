@@ -130,15 +130,23 @@ class VerifiedRecoveryTransactionTests(unittest.TestCase):
         result = self.reconcile()
         self.assertEqual(result["state"], "SUCCEEDED")
         events = self.store.list_events("task-1")
-        self.assertEqual([event["event_type"] for event in events], ["TASK_RECONCILED_VERIFIED"])
-        self.assertIn("revocation_version=1", events[0]["detail"])
+        self.assertEqual(
+            [event["event_type"] for event in events],
+            ["STATE_RUNNING", "TASK_RECONCILED_VERIFIED"],
+        )
+        self.assertIn("revocation_version=1", events[-1]["detail"])
 
     def test_revoked_evidence_key_blocks_reconciliation(self):
         self.accept_snapshot(("ledger-v1",))
         with self.assertRaisesRegex(PermissionError, "revoked"):
             self.reconcile()
         self.assertEqual(self.store.get("task-1")["state"], "RECONCILIATION_REQUIRED")
-        self.assertEqual(self.store.list_events("task-1"), [])
+        # The execution-claim lifecycle event remains; failed verification
+        # must not append a verified-reconciliation event.
+        self.assertEqual(
+            [event["event_type"] for event in self.store.list_events("task-1")],
+            ["STATE_RUNNING"],
+        )
 
     def test_revoked_operator_key_blocks_reconciliation(self):
         self.accept_snapshot(("operator-v1",))
