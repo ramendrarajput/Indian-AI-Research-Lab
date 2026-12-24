@@ -100,6 +100,41 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.assertEqual(observed["provenance_task_ids"], ["research"])
         self.assertEqual(observed["payload"], {"finding": "verified-source"})
 
+    def test_dependency_messages_are_isolated_between_retry_attempts(self):
+        observed = []
+        class Producer:
+            def run(self, context):
+                return {"facts": ["original"]}
+        class Consumer:
+            calls = 0
+            def run(self, context):
+                self.calls += 1
+                message = context.metadata["dependency_messages"][0]
+                message["payload"]["facts"].append(f"attempt-{self.calls}")
+                observed.append(list(message["payload"]["facts"]))
+                if self.calls == 1:
+                    raise RuntimeError("transient failure after mutation")
+                return "recovered"
+        registry = OrchestrationRegistry()
+        registry.register("producer", Producer())
+        registry.register("consumer", Consumer())
+        schedule = ExecutionSchedule(
+            ExecutionMode.DEPENDENCY,
+            [
+                ScheduledTask("producer", task_id="research"),
+                ScheduledTask(
+                    "consumer", task_id="analysis", dependencies=["research"],
+                    max_attempts=2, idempotent=True,
+                ),
+            ],
+        )
+        result = self.coordinator.execute(
+            schedule=schedule, registry=registry, context=self.context
+        )
+        self.assertTrue(result.success)
+        self.assertEqual(observed[0], ["original", "attempt-1"])
+        self.assertEqual(observed[1], ["original", "attempt-2"])
+
     def test_dependency_outputs_are_available_to_downstream_agent(self):
         observed = {}
         class Producer:
