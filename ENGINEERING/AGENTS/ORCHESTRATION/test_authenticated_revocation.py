@@ -313,6 +313,26 @@ class AuthenticatedRevocationTests(unittest.TestCase):
             )
         self.assertEqual(revoked, frozenset({"key-a", "key-b"}))
 
+    def test_key_use_transaction_rejects_tampered_cumulative_checkpoint(self):
+        import sqlite3
+
+        first = self.snapshot(1, ["key-a"])
+        second = self.snapshot(2, ["key-b"])
+        self.controller.accept(first, self.signed(first))
+        self.controller.accept(second, self.signed(second))
+
+        with sqlite3.connect(self.path) as connection:
+            connection.execute(
+                "UPDATE provenance_revocation_checkpoint "
+                "SET revoked_key_ids_json=? WHERE singleton=1",
+                ('["key-b"]',),
+            )
+
+        # Protected operations must fail before yielding control to the caller.
+        with self.assertRaisesRegex(PermissionError, "continuity|does not authenticate"):
+            with self.controller.key_use_transaction():
+                self.fail("tampered revocation state must never authorize key use")
+
     def test_journal_detects_tampered_cumulative_checkpoint(self):
         import sqlite3
 
