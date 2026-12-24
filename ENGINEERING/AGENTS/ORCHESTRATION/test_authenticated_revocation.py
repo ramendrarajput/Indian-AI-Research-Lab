@@ -317,6 +317,39 @@ class AuthenticatedRevocationTests(unittest.TestCase):
                     connection, now=self.now
                 )
 
+    def test_journal_detects_missing_intermediate_version(self):
+        import sqlite3
+
+        first = self.snapshot(1, ["key-a"])
+        second = self.snapshot(2, ["key-b"])
+        self.controller.accept(first, self.signed(first))
+        self.controller.accept(second, self.signed(second))
+        with sqlite3.connect(self.path) as connection:
+            connection.execute(
+                "DELETE FROM provenance_revocation_journal WHERE version=1"
+            )
+            connection.row_factory = sqlite3.Row
+            with self.assertRaisesRegex(PermissionError, "does not authenticate"):
+                self.controller.verify_checkpoint_in_transaction(
+                    connection, now=self.now
+                )
+
+    def test_journal_detects_legacy_unsigned_checkpoint_state(self):
+        import sqlite3
+
+        with sqlite3.connect(self.path) as connection:
+            connection.execute(
+                "UPDATE provenance_revocation_checkpoint SET "
+                "version=1, snapshot_digest=?, revoked_key_ids_json=?, "
+                "issued_at=?, expires_at=? WHERE singleton=1",
+                ("f" * 64, '["forged-key"]', self.now - 10, self.now + 300),
+            )
+            connection.row_factory = sqlite3.Row
+            with self.assertRaisesRegex(PermissionError, "does not authenticate"):
+                self.controller.verify_checkpoint_in_transaction(
+                    connection, now=self.now
+                )
+
     def test_journal_detects_tampered_snapshot_payload_or_signature(self):
         import sqlite3
 
