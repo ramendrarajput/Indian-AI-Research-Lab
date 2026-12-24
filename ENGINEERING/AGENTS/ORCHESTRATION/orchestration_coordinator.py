@@ -318,6 +318,23 @@ class OrchestrationCoordinator(EventPublisher):
         if not evidence_ref or not approval_ref:
             raise PermissionError("Recovery denied: evidence and approval references are required.")
 
+        # Runtime-bound recovery is disabled until the Runtime-owned Recovery
+        # Authority is wired to reconcile_with_verified_recovery(). The legacy
+        # callback sequence below is retained only for isolated, unbound tests.
+        if self._runtime_bound:
+            try:
+                raise PermissionError(
+                    "Runtime-bound recovery is unavailable: trusted Recovery Authority "
+                    "and atomic verified-recovery integration are not configured."
+                )
+            except Exception as exc:
+                self.task_state_store.append_event(
+                    task_id=task_id, agent_name="runtime-recovery",
+                    event_type="TASK_RECONCILIATION_DENIED",
+                    detail=f"Recovery verification failed: {exc}",
+                )
+                raise
+
         evidence_verifier = self.recovery_evidence_verifier
         approval_verifier = self.recovery_approval_verifier
         recovery_authorizer = self.recovery_authorizer
