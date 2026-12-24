@@ -83,5 +83,5 @@ class AgentMessageEnvelope:
             "message_type": self.message_type,
             "created_at": self.created_at,
             "provenance_task_ids": list(self.provenance_task_ids),
-            "payload": _snapshot_dependency_value(self.payload),
+            "payload": snapshot_dependency_value(self.payload),
         }
