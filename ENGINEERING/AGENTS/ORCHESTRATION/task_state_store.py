@@ -324,50 +324,18 @@ class SQLiteTaskStateStore:
         evidence_ref: str, approval_ref: str,
         expected_attempts: int, expected_idempotency_key: str | None,
     ) -> dict[str, Any] | None:
-        """Atomically finalize only the exact task snapshot that was verified.
+        """Reject legacy reference-only recovery; use the authority-fenced API.
 
-        Only terminal outcomes are accepted. The compare-and-set predicate
-        prevents reconciliation from consuming evidence for a stale attempt
-        count or idempotency identity.
+        Evidence and approval references are labels, not verified credentials.
+        This compatibility entrypoint cannot establish Runtime authority,
+        task ownership, evidence integrity, or approval validity.
         """
         if (not task_id or not agent_name or not evidence_ref or not approval_ref
                 or outcome not in {"SUCCEEDED", "FAILED"}):
             raise ValueError("A task, terminal outcome, agent, evidence and approval are required.")
-        connection = self._connect()
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            cursor = connection.execute(
-                """
-                UPDATE task_state
-                SET state=?, error=?, updated_at=CURRENT_TIMESTAMP
-                WHERE task_id=? AND state='RECONCILIATION_REQUIRED'
-                  AND attempts=? AND idempotency_key IS ?
-                """,
-                (
-                    outcome,
-                    f"Reconciled from verified evidence; evidence_ref={evidence_ref}; approval_ref={approval_ref}",
-                    task_id, expected_attempts, expected_idempotency_key,
-                ),
-            )
-            if cursor.rowcount != 1:
-                connection.rollback()
-                return None
-            connection.execute(
-                """
-                INSERT INTO task_events(task_id, agent_name, event_type, detail)
-                VALUES (?, ?, 'TASK_RECONCILED', ?)
-                """,
-                (
-                    task_id, agent_name,
-                    f"outcome={outcome}; evidence_ref={evidence_ref}; approval_ref={approval_ref}",
-                ),
-            )
-            connection.commit()
-        except Exception:
-            connection.rollback()
-            raise
-        return self.get(task_id)
-
+        raise PermissionError(
+            "reference-only reconciliation is disabled; use reconcile_with_runtime_authority"
+        )
 
     def reconcile_with_runtime_authority(
         self, *, task_id: str, outcome: str, agent_name: str,
