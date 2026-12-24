@@ -48,19 +48,18 @@ class ProtectedAgentMessageDispatcherTests(unittest.TestCase):
         self.temp.cleanup()
 
     def test_valid_message_dispatches_through_boot_manager_and_records_success(self):
-        result = self.dispatcher.dispatch_envelope(
-            self.envelope, expected_recipient="agent:analyst"
-        )
+        self.transport.receive_next = lambda **kwargs: kwargs["on_authenticated"](self.envelope) or self.envelope
+        result = self.dispatcher.dispatch_next(recipient_agent="agent:analyst")
         self.assertEqual(result["status"], "succeeded")
         self.assertEqual(len(self.calls), 1)
         self.assertEqual(self.calls[0]["agent"], self.agent)
         self.assertEqual(self.store.get(self.envelope.message_id)["state"], "SUCCEEDED")
 
     def test_duplicate_succeeded_message_is_not_executed_twice(self):
-        self.dispatcher.dispatch_envelope(
+        self.dispatcher._dispatch_authenticated_envelope(
             self.envelope, expected_recipient="agent:analyst"
         )
-        result = self.dispatcher.dispatch_envelope(
+        result = self.dispatcher._dispatch_authenticated_envelope(
             self.envelope, expected_recipient="agent:analyst"
         )
         self.assertEqual(result["status"], "already_succeeded")
@@ -78,7 +77,7 @@ class ProtectedAgentMessageDispatcherTests(unittest.TestCase):
             orchestration_session_id="runtime-session-1",
             principal_id="principal-runtime",
         )
-        result = self.dispatcher.dispatch_envelope(
+        result = self.dispatcher._dispatch_authenticated_envelope(
             self.envelope, expected_recipient="agent:analyst"
         )
         self.assertEqual(result["status"], "reconciliation_required")
@@ -90,7 +89,7 @@ class ProtectedAgentMessageDispatcherTests(unittest.TestCase):
             raise OSError("ambiguous side effect")
         self.boot.execute_agent = fail
         with self.assertRaisesRegex(OSError, "ambiguous side effect"):
-            self.dispatcher.dispatch_envelope(
+            self.dispatcher._dispatch_authenticated_envelope(
                 self.envelope, expected_recipient="agent:analyst"
             )
         self.assertEqual(
@@ -103,7 +102,7 @@ class ProtectedAgentMessageDispatcherTests(unittest.TestCase):
             identity=SimpleNamespace(uid="agent:substitute")
         )
         with self.assertRaisesRegex(PermissionError, "exact registered Agent identity"):
-            self.dispatcher.dispatch_envelope(
+            self.dispatcher._dispatch_authenticated_envelope(
                 self.envelope, expected_recipient="agent:analyst"
             )
         self.assertEqual(self.calls, [])
@@ -116,13 +115,13 @@ class ProtectedAgentMessageDispatcherTests(unittest.TestCase):
             payload={"observation": "x", "objective": "y"},
         )
         with self.assertRaisesRegex(ValueError, "unsupported Agent message type"):
-            self.dispatcher.dispatch_envelope(bad, expected_recipient="agent:analyst")
+            self.dispatcher._dispatch_authenticated_envelope(bad, expected_recipient="agent:analyst")
         self.assertEqual(self.calls, [])
 
     def test_unprotected_runtime_fails_closed(self):
         self.boot._secure_bootstrap = False
         with self.assertRaisesRegex(PermissionError, "Protected Runtime bootstrap"):
-            self.dispatcher.dispatch_envelope(
+            self.dispatcher._dispatch_authenticated_envelope(
                 self.envelope, expected_recipient="agent:analyst"
             )
         self.assertEqual(self.calls, [])
