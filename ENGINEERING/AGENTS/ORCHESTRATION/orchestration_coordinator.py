@@ -621,7 +621,11 @@ class OrchestrationCoordinator(EventPublisher):
                 if dependency_outputs is not None:
                     task_context.metadata['dependency_outputs'] = deepcopy(dependency_outputs)
                 if dependency_messages is not None:
-                    task_context.metadata['dependency_messages'] = dependency_messages
+                    # Each retry receives an independent bounded snapshot; an Agent
+                    # cannot poison the next attempt by mutating its message metadata.
+                    task_context.metadata['dependency_messages'] = snapshot_dependency_value(
+                        dependency_messages
+                    )
                 task_context.activate_agent(agent_name)
 
                 def authority_checkpoint():
