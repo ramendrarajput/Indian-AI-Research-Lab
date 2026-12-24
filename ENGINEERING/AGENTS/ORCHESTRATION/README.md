@@ -903,3 +903,26 @@ its payload is true or that an Agent may execute a privileged action.
 Focused tests cover first acceptance, duplicate replay, ID/content conflict,
 restart persistence, concurrent duplicate delivery, invalid lookup, and the
 end-to-end signature/key/recipient/receipt acceptance order.
+
+## Durable Agent message delivery and recovery
+
+`SQLiteAgentDeliveryStore` adds a persistent delivery state machine for one
+SQLite-backed deployment. Messages are enqueued idempotently by `message_id`
+with immutable canonical JSON content, a recipient, a bounded attempt budget,
+and a timezone-aware expiry. Recipient-scoped workers claim pending messages
+using expiring lease tokens. Acknowledgement and rejection require the current
+lease token; stale or forged tokens fail closed. Retry releases a valid lease,
+records the failure reason, and schedules another attempt; exhausting the retry
+budget or reaching expiry prevents further claims. Expired leases can be
+reclaimed after process interruption, while pending messages survive restart.
+
+States: `pending` → `leased` → (`accepted` | `rejected`), with retry returning
+`leased` to `pending`, and expiry/retry exhaustion moving work to `expired`.
+The store uses SQLite write transactions to serialize claim/transition updates
+within its database. It does not provide distributed consensus, cross-database
+atomicity with the authenticated receipt ledger, exactly-once side effects, or
+proof that the receiver completed its task. Consumers must authenticate and
+verify messages, then use idempotent task execution keyed by message identity;
+SAEL authorization remains a separate gate before privileged actions.
+
+Focused tests: `python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_agent_delivery_store`
