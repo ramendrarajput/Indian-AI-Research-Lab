@@ -1316,11 +1316,11 @@ class CoordinatorDependencyTests(unittest.TestCase):
         self.assertIn("JSON-compatible", observed["unsafe-output"]["reason"])
 
     def test_dependency_snapshot_rejects_non_finite_and_unbounded_values(self):
-        from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_coordinator import _snapshot_dependency_value
+        from ENGINEERING.AGENTS.ORCHESTRATION.dependency_payload import snapshot_dependency_value
         with self.assertRaises(ValueError):
-            _snapshot_dependency_value({"number": float("nan")})
+            snapshot_dependency_value({"number": float("nan")})
         with self.assertRaises(ValueError):
-            _snapshot_dependency_value({"text": "x" * 1_000_001})
+            snapshot_dependency_value({"text": "x" * 1_000_001})
         nested = []
         cursor = nested
         for _ in range(34):
@@ -1328,7 +1328,7 @@ class CoordinatorDependencyTests(unittest.TestCase):
             cursor.append(child)
             cursor = child
         with self.assertRaises(ValueError):
-            _snapshot_dependency_value(nested)
+            snapshot_dependency_value(nested)
 
 
 if __name__ == "__main__":
