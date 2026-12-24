@@ -832,3 +832,24 @@ state.
 
 Focused tests cover valid round-trip parsing, unknown fields, unsupported
 versions, malformed identity/timestamps, and unsafe payloads.
+
+## Ed25519-authenticated Agent message records
+
+`agent_message_auth.py` adds deterministic UTF-8 JSON signing and verification
+for `AgentMessageEnvelope` transport records. The signer uses Ed25519 and
+returns an envelope, registered `key_id`, and base64 signature; private key
+material is never included. The verifier resolves only a deployment-supplied
+trusted public-key mapping, verifies the exact canonical envelope bytes before
+parsing the envelope, and can enforce the receiving Agent's expected identity.
+Unknown keys, malformed signatures, tampered payloads, and recipient mismatch
+fail closed.
+
+The trusted key mapping and private-key custody are deployment control-plane
+responsibilities. This module does not implement key enrollment, rotation,
+revocation, durable replay prevention, authenticated network transport, or
+SAEL authorization. A valid signature proves possession of the corresponding
+registered signing key for the signed bytes only; it does not prove payload
+truth or grant permission to execute tools. Every privileged operation still
+requires independent Runtime/Kernel SAEL authorization.
+
+Focused tests: `python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_agent_message_auth`
