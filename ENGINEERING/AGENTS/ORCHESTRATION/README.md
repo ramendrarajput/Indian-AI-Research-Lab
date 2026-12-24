@@ -1149,9 +1149,9 @@ alone is not evidence of an end-to-end production security guarantee.
 | Evidence content digest and task/attempt binding | Implemented in verifier | Evidence bytes and signed record must come from a trusted registry. |
 | Dual-control signer independence | Implemented in verifier | Requires distinct trusted principal identities and distinct public-key fingerprints. |
 | Revocation snapshot authentication and monotonic checkpoint | Implemented in revocation controller | Production must configure the Ed25519 signature-verifier path; HMAC helper is for tests/compatibility only. |
-| Revocation-aware signature verification | Implemented as a controller-backed verifier method | The controller and Task State Store are not yet bound by a single recovery transaction API. |
+| Revocation-aware signature verification | Implemented in two forms: standalone `verify_with_revocation_controller()` and store-transaction `verify_with_revocation_state()` | The atomic store method reads the durable checkpoint row itself; it does not call the controller object's `key_use_transaction()`. |
 | Coordinator recovery sequence and SAEL check | Implemented | Evidence/approval callbacks remain injected interfaces; a concrete trusted-registry adapter is not yet wired by default. |
-| Atomic revocation + task reconciliation | Planned / not yet implemented | A revocation accepted after signature verification but before task-state commit must invalidate the recovery attempt. |
+| Atomic revocation + task reconciliation | Implemented at Task State Store API level | `reconcile_with_verified_recovery()` holds `BEGIN IMMEDIATE`, reads the authenticated checkpoint row, verifies against that set, checks Runtime authority, and commits task state plus audit together. Coordinator integration remains incomplete. |
 | Durable audit integrity / tamper evidence | Partial | Task events are durable SQLite rows; cryptographic chaining, external anchoring, and independent audit verification are not established here. |
 | End-to-end CI validation of latest recovery changes | Not yet verified | The last observed recovery workflow (#2265) failed in dependency-aware coordinator tests. Test-isolation/import fixes were committed afterwards, but a successful run for those fixes has not been observed. |
 
@@ -1169,24 +1169,24 @@ alone is not evidence of an end-to-end production security guarantee.
 
 ### Next implementation milestone
 
-Implement a revocation high-water-mark fence in the Task State Store transaction:
-capture the authenticated revocation checkpoint version and digest used during
-verification, then compare both inside the same `BEGIN IMMEDIATE` transaction
-that validates Runtime authority, task ownership, attempt/idempotency and writes
-the terminal state plus audit event. The revocation controller must use the
-same SQLite database file so accepting a newer revocation checkpoint serializes
-with that commit. Add race tests for revocation-before-commit, task-state
-substitution, and successful unchanged-checkpoint reconciliation. This is a
-fencing protocol, not a claim that two separate Python API calls are atomic.
+The Task State Store now performs this high-water-mark read and verification
+inside its own `BEGIN IMMEDIATE` transaction. The next milestone is not another
+store-level fence: it is Runtime bootstrap and Coordinator integration so that
+trusted providers and the pinned verifier are supplied only by a Runtime-owned
+Recovery Authority. Preserve the same-database invariant and add integration
+races proving that revocation acceptance and Coordinator reconciliation have
+a single, testable order.
 
 ## Atomic verified recovery transaction
 
-`SQLiteTaskStateStore.reconcile_with_verified_recovery()` is the integrated
-recovery entry point. It rejects a revocation controller configured against a
-different database path, starts `BEGIN IMMEDIATE` on the Task State Store
-database, reads the durable authenticated revocation checkpoint, verifies the
-signed Evidence and Operator Approval against that in-transaction revocation
-set, checks that the authorization exactly matches the requested task,
+`SQLiteTaskStateStore.reconcile_with_verified_recovery()` is the store-level
+atomic recovery entry point. It checks that the supplied revocation controller
+identifies the same database file, starts `BEGIN IMMEDIATE` on the Task State
+Store database, reads the durable authenticated revocation checkpoint directly
+from that database, and calls `verifier.verify_with_revocation_state()` against
+the in-transaction revoked-key set. It does not call the controller object's
+`key_use_transaction()` method. It then checks that the authorization exactly
+matches the requested task,
 attempt, idempotency key, outcome and references, validates the live Runtime
 Principal authority epoch and ACTIVE session, then updates terminal task state
 and inserts the audit event before committing the same transaction.
@@ -1236,7 +1236,7 @@ changed; this is a test expectation correction.
 
 The repository currently contains two distinct recovery commit APIs:
 
-- `SQLiteTaskStateStore.reconcile_with_verified_recovery()` verifies signed Evidence and Operator Approval using a verifier and revocation controller while holding the Task State Store's SQLite write transaction. It also checks the Runtime session and authority epoch in that transaction.
+- `SQLiteTaskStateStore.reconcile_with_verified_recovery()` verifies signed Evidence and Operator Approval using the supplied verifier and the revocation checkpoint row read directly under the Task State Store's SQLite write transaction. The controller object is used for same-database identity validation; its `key_use_transaction()` method is not invoked by this API. Runtime session and authority epoch are checked in the same transaction.
 - `SQLiteTaskStateStore.reconcile_with_runtime_authority()` checks Runtime session and authority epoch in the same transaction, but it does **not** verify signed Evidence or Operator Approval. Its evidence and approval references are audit labels only at this layer.
 
 The current `OrchestrationCoordinator.reconcile_interrupted_task()` verifies Evidence, Approval, and fresh SAEL authorization through separately injected callbacks, then commits through `reconcile_with_runtime_authority()` when Runtime-bound. It does not call `reconcile_with_verified_recovery()`. Consequently, the coordinator path does not yet provide the same single-transaction revocation fencing as the verified recovery store API; the pre-commit callback checks and the Runtime-authority transaction are separate phases.
