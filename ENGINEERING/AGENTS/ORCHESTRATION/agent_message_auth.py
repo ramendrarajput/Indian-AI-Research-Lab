@@ -126,11 +126,15 @@ def verify_registered_agent_message(
     if type(signed_message) is not dict:
         raise ValueError("signed message must be an object")
     key_id = signed_message.get("key_id")
-    public_key = key_registry.resolve(agent_id=expected_sender, key_id=key_id)
-    envelope = verify_agent_message(
-        signed_message, trusted_keys={key_id: public_key},
-        expected_recipient=expected_recipient,
-    )
-    if envelope.sender_agent != expected_sender:
-        raise PermissionError("message sender does not match registered key owner")
-    return envelope
+    # Keep key status stable for the complete cryptographic verification.
+    # Registry.rotate()/revoke() serialize on the same SQLite write reservation.
+    with key_registry.key_use_transaction(
+        agent_id=expected_sender, key_id=key_id,
+    ) as public_key:
+        envelope = verify_agent_message(
+            signed_message, trusted_keys={key_id: public_key},
+            expected_recipient=expected_recipient,
+        )
+        if envelope.sender_agent != expected_sender:
+            raise PermissionError("message sender does not match registered key owner")
+        return envelope
