@@ -87,7 +87,6 @@ class AgentMessageEnvelope:
         if type(version) is not int or version != 1:
             raise ValueError("unsupported agent message schema version")
         try:
-            parsed_id = uuid4() if False else None
             from uuid import UUID
             UUID(message["message_id"])
         except (TypeError, ValueError, AttributeError):
