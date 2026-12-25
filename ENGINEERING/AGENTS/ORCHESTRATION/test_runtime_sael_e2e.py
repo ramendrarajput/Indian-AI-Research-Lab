@@ -277,6 +277,14 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
         self.assertEqual(agent.execution_calls, 0)
 
 
+    def test_runtime_principal_mismatch_blocks_memory_binding(self):
+        runtime, _manager, principal = self.build_runtime()
+        runtime.authenticated_principal = Principal(
+            "agent:substituted", frozenset({"agent.execute"}), authenticated=True
+        )
+        with self.assertRaisesRegex(PermissionError, "exact authenticated Runtime Principal"):
+            runtime.bind_memory_access(memory=object(), principal=principal)
+
     def test_runtime_principal_mismatch_blocks_orchestrator_binding(self):
         runtime, _manager, principal = self.build_runtime()
         runtime.authenticated_principal = Principal(
