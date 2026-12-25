@@ -144,6 +144,48 @@ class SecurityManagerTests(unittest.TestCase):
                 principal_id="agent:research", action="", resource="memory:public"
             )
 
+    def test_non_overridable_safety_denials_cannot_be_overridden_by_wildcard_policy(self):
+        manager = SecurityManager(rules=[
+            PolicyRule("*", "*", "*"),
+        ], approval_provider=type("Approver", (), {
+            "verify": lambda self, **kwargs: True,
+        })())
+        manager.initialize()
+        principal = Principal(
+            "agent:untrusted",
+            frozenset({"data.exfiltrate", "security.disable_safety"}),
+            authenticated=True,
+        )
+        for action in ("data.exfiltrate", "security.disable_safety"):
+            decision = manager.authorize(AuthorizationRequest(
+                principal, action, "resource:any", "apparently-approved",
+            ))
+            self.assertFalse(decision.allowed)
+            self.assertEqual(
+                decision.reason, "non_overridable_ethical_safety_denial"
+            )
+
+    def test_agent_delegation_and_policy_mutation_require_human_approval(self):
+        principal = Principal(
+            "agent:orchestrator",
+            frozenset({"agent.delegate", "security.policy_mutate"}),
+            authenticated=True,
+        )
+        manager = SecurityManager(rules=[
+            PolicyRule("agent:orchestrator", "agent.delegate", "agent:child"),
+            PolicyRule("agent:orchestrator", "security.policy_mutate", "runtime:policy"),
+        ])
+        manager.initialize()
+        for action, resource in (
+            ("agent.delegate", "agent:child"),
+            ("security.policy_mutate", "runtime:policy"),
+        ):
+            decision = manager.authorize(AuthorizationRequest(
+                principal, action, resource, "unverified-approval",
+            ))
+            self.assertFalse(decision.allowed)
+            self.assertEqual(decision.reason, "human_approval_required")
+
     def test_audit_records_are_created(self):
         self.manager.authorize(AuthorizationRequest(
             self.principal, "memory.read", "memory:public"
