@@ -78,43 +78,46 @@ class SQLiteAgentKeyRegistry:
             columns = {row["name"] for row in db.execute(
                 "PRAGMA table_info(agent_key_audit_events)"
             ).fetchall()}
-            if "previous_digest" not in columns:
-                db.execute("ALTER TABLE agent_key_audit_events ADD COLUMN previous_digest TEXT")
-            if "event_digest" not in columns:
-                db.execute("ALTER TABLE agent_key_audit_events ADD COLUMN event_digest TEXT")
-            # Backfill pre-chain rows in event order. Existing append-only triggers
-            # are temporarily removed only inside this schema migration transaction.
-            db.execute("DROP TRIGGER IF EXISTS agent_key_audit_no_update")
-            db.execute("DROP TRIGGER IF EXISTS agent_key_audit_no_delete")
-            previous = "0" * 64
-            legacy_rows = db.execute(
-                "SELECT event_id,event_type,agent_id,key_id,related_key_id,"
-                "fingerprint,key_version,occurred_at FROM agent_key_audit_events "
-                "ORDER BY event_id ASC"
-            ).fetchall()
-            for event in legacy_rows:
-                payload = {
-                    "event_id": int(event["event_id"]),
-                    "event_type": str(event["event_type"]),
-                    "agent_id": str(event["agent_id"]),
-                    "key_id": str(event["key_id"]),
-                    "related_key_id": event["related_key_id"],
-                    "fingerprint": str(event["fingerprint"]),
-                    "key_version": int(event["key_version"]),
-                    "occurred_at": str(event["occurred_at"]),
-                    "previous_digest": previous,
-                }
-                digest = hashlib.sha256(json.dumps(
-                    payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-                ).encode("utf-8")).hexdigest()
-                db.execute(
-                    "UPDATE agent_key_audit_events SET previous_digest=?,event_digest=? "
-                    "WHERE event_id=?", (previous, digest, int(event["event_id"]))
-                )
-                previous = digest
-            db.execute("DROP TRIGGER IF EXISTS agent_key_audit_no_update")
+            needs_chain_migration = (
+                "previous_digest" not in columns or "event_digest" not in columns
+            )
+            if needs_chain_migration:
+                if "previous_digest" not in columns:
+                    db.execute("ALTER TABLE agent_key_audit_events ADD COLUMN previous_digest TEXT")
+                if "event_digest" not in columns:
+                    db.execute("ALTER TABLE agent_key_audit_events ADD COLUMN event_digest TEXT")
+                # Only legacy databases are backfilled. Never drop append-only
+                # triggers or rewrite an established chain during normal startup.
+                db.execute("DROP TRIGGER IF EXISTS agent_key_audit_no_update")
+                db.execute("DROP TRIGGER IF EXISTS agent_key_audit_no_delete")
+                previous = "0" * 64
+                legacy_rows = db.execute(
+                    "SELECT event_id,event_type,agent_id,key_id,related_key_id,"
+                    "fingerprint,key_version,occurred_at FROM agent_key_audit_events "
+                    "ORDER BY event_id ASC"
+                ).fetchall()
+                for event in legacy_rows:
+                    payload = {
+                        "event_id": int(event["event_id"]),
+                        "event_type": str(event["event_type"]),
+                        "agent_id": str(event["agent_id"]),
+                        "key_id": str(event["key_id"]),
+                        "related_key_id": event["related_key_id"],
+                        "fingerprint": str(event["fingerprint"]),
+                        "key_version": int(event["key_version"]),
+                        "occurred_at": str(event["occurred_at"]),
+                        "previous_digest": previous,
+                    }
+                    digest = hashlib.sha256(json.dumps(
+                        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+                    ).encode("utf-8")).hexdigest()
+                    db.execute(
+                        "UPDATE agent_key_audit_events SET previous_digest=?,event_digest=? "
+                        "WHERE event_id=?", (previous, digest, int(event["event_id"]))
+                    )
+                    previous = digest
             db.execute("""
-                CREATE TRIGGER agent_key_audit_no_update
+                CREATE TRIGGER IF NOT EXISTS agent_key_audit_no_update
                 BEFORE UPDATE ON agent_key_audit_events
                 WHEN NOT (
                     OLD.previous_digest IS NULL AND OLD.event_digest IS NULL
@@ -209,12 +212,6 @@ class SQLiteAgentKeyRegistry:
             raise ValueError("after_event_id must be a non-negative integer")
         if type(limit) is not int or not 1 <= limit <= 1000:
             raise ValueError("limit must be between 1 and 1000")
-        with self._connect() as db:
-            rows = db.execute(
-                "SELECT event_id,event_type,agent_id,key_id,related_key_id,"
-                "fingerprint,key_version,occurred_at,previous_digest,event_digest "
-                "FROM agent_key_audit_events ORDER BY event_id ASC"
-            ).fetchall()
         with self._connect() as db:
             self._verify_audit_chain(db)
             rows = db.execute(
