@@ -214,6 +214,11 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
 
     def test_checkpoint_sequence_links_to_previous_checkpoint(self):
         checkpoint_key = Ed25519PrivateKey.generate()
+        checkpoint_public_key = checkpoint_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        checkpoint_verifier = Ed25519SnapshotVerifier(checkpoint_public_key)
         signer = type("Signer", (), {"sign": lambda self, payload: checkpoint_key.sign(payload)})()
         class MemoryCheckpointStore:
             def __init__(self):
@@ -238,7 +243,7 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
         self.register(lease)
         second = self.registry.create_and_store_signed_audit_checkpoint(
             signer=signer, checkpoint_store=store,
-            previous_checkpoint_verifier=self.verifier,
+            previous_checkpoint_verifier=checkpoint_verifier,
         )
         self.assertEqual(first.sequence_number, 1)
         self.assertEqual(second.sequence_number, 2)
@@ -267,7 +272,7 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
             signer=signer, checkpoint_store=store,
         )
         store.checkpoint = replace(first, signature=b"forged-signature")
-        with self.assertRaises(InvalidSignature):
+        with self.assertRaisesRegex(PermissionError, "authentication failed"):
             self.registry.create_and_store_signed_audit_checkpoint(
                 signer=signer, checkpoint_store=store,
                 previous_checkpoint_verifier=verifier,
