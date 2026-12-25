@@ -87,7 +87,8 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
         context = self.build_context(rules=rules)
         with tempfile.TemporaryDirectory() as directory:
             memory = FakeMemoryEngine()
-            facade = context.bind_memory_access(
+            facade = context.authenticated_principal = principal
+            context.bind_memory_access(
                 memory=memory,
                 principal=principal,
                 provenance_keyring=self.provenance_test_keyring,
@@ -116,7 +117,8 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
         context = self.build_context(rules=rules)
         with tempfile.TemporaryDirectory() as directory:
             memory = FakeMemoryEngine()
-            facade = context.bind_memory_access(
+            facade = context.authenticated_principal = principal
+            context.bind_memory_access(
                 memory=memory,
                 principal=principal,
                 provenance_keyring=self.provenance_test_keyring,
@@ -153,7 +155,8 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
         context = self.build_context(rules=rules)
         with tempfile.TemporaryDirectory() as directory:
             memory = FakeMemoryEngine()
-            facade = context.bind_memory_access(
+            facade = context.authenticated_principal = principal
+            context.bind_memory_access(
                 memory=memory,
                 principal=principal,
                 provenance_keyring=self.provenance_test_keyring,
@@ -185,7 +188,8 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
         )
         context = self.build_context()
         with tempfile.TemporaryDirectory() as directory:
-            facade = context.bind_memory_access(
+            facade = context.authenticated_principal = principal
+            context.bind_memory_access(
                 memory=FakeMemoryEngine(),
                 principal=principal,
                 provenance_keyring=self.provenance_test_keyring,
@@ -209,7 +213,8 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
             "BRAHMA_RUNTIME_TEST_KEYS": '{"runtime-v1":"' + ("CD" * 32) + '"}',
             "BRAHMA_RUNTIME_TEST_ACTIVE": "runtime-v1",
         }, clear=False):
-            facade = context.bind_memory_access(
+            facade = context.authenticated_principal = principal
+            context.bind_memory_access(
                 memory=FakeMemoryEngine(), principal=principal,
                 provenance_secret_provider=provider,
                 audit_database=Path(directory) / "read.db",
@@ -256,7 +261,8 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
                 "BRAHMA_RUNTIME_ED_KEYS": '{"runtime-ed-v1":"' + ("EF" * 32) + '"}',
                 "BRAHMA_RUNTIME_ED_ACTIVE": "runtime-ed-v1",
             }, clear=False):
-                context.bind_memory_access(
+                context.authenticated_principal = principal
+            context.bind_memory_access(
                     memory=FakeMemoryEngine(), principal=principal,
                     provenance_secret_provider=provider,
                     authenticated_revocation_controller=controller,
@@ -288,7 +294,8 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(ValueError):
-                context.bind_memory_access(
+                context.authenticated_principal = principal
+            context.bind_memory_access(
                     memory=FakeMemoryEngine(), principal=principal,
                     provenance_keyring=self.provenance_test_keyring,
                     provenance_secret_provider=provider,
@@ -300,7 +307,8 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
         principal = Principal("agent:keyring-required", frozenset({"memory.read"}), authenticated=True)
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(TypeError):
-                context.bind_memory_access(
+                context.authenticated_principal = principal
+            context.bind_memory_access(
                     memory=FakeMemoryEngine(), principal=principal,
                     audit_database=Path(directory) / "read.db",
                 )
@@ -310,7 +318,8 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
         principal = Principal("agent:anonymous", frozenset(), authenticated=False)
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(PermissionError):
-                context.bind_memory_access(
+                context.authenticated_principal = principal
+            context.bind_memory_access(
                     memory=FakeMemoryEngine(),
                     principal=principal,
                     provenance_keyring=self.provenance_test_keyring,
@@ -321,7 +330,8 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
         context = self.build_context()
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(TypeError):
-                context.bind_memory_access(
+                context.authenticated_principal = principal
+            context.bind_memory_access(
                     memory=FakeMemoryEngine(),
                     principal=SimpleNamespace(principal_id="spoofed", authenticated=True),
                     audit_database=Path(directory) / "audit.db",
