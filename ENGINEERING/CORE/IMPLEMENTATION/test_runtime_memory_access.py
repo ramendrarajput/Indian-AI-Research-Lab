@@ -328,7 +328,6 @@ class RuntimeMemoryAccessTests(unittest.TestCase):
 
     def test_principal_must_be_security_manager_contract(self):
         context = self.build_context()
-        context.authenticated_principal = principal
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(TypeError):
                 context.bind_memory_access(
