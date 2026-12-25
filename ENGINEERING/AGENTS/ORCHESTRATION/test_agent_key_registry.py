@@ -228,6 +228,7 @@ class SQLiteAgentKeyRegistryTests(unittest.TestCase):
         )
         second = runtime_registry.create_and_store_signed_audit_checkpoint(
             signer=signer, checkpoint_store=store,
+            previous_checkpoint_verifier=Ed25519SnapshotVerifier(checkpoint_public_key),
         )
         self.assertEqual(second.sequence_number, 2)
         self.assertEqual(second.event_count, 2)
