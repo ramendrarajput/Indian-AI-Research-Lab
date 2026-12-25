@@ -1631,3 +1631,5 @@ remain supported for existing non-task-scoped operations. Capability verificatio
 still requires a live Runtime session and a fresh SAEL allow decision; task binding
 is not a substitute for delegation-chain validation or parent/child authority
 attenuation.
+
+Task-scoped capability verification additionally rejects non-canonical signed task identifiers and inconsistent version/task-field combinations. This prevents a trusted issuer's malformed payload from silently entering the delegation path; callers must still validate parent-child attenuation, delegation depth, and budgets separately.
