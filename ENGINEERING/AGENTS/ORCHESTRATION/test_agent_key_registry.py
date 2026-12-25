@@ -136,6 +136,23 @@ class SQLiteAgentKeyRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "journal integrity"):
             self.registry.audit_events(agent_id="researcher")
 
+    def test_reopening_registry_never_rewrites_tampered_audit_chain(self):
+        self.registry.enroll(
+            agent_id="researcher", key_id="researcher-v1", public_key=self.key1
+        )
+        with self.registry._connect() as db:
+            db.execute("DROP TRIGGER agent_key_audit_no_update")
+            db.execute(
+                "UPDATE agent_key_audit_events SET fingerprint=? WHERE event_id=1",
+                ("f" * 64,),
+            )
+
+        # Startup may restore missing triggers, but must never silently rebuild
+        # or bless an established chain after an integrity violation.
+        self.registry = SQLiteAgentKeyRegistry(database=self.path)
+        with self.assertRaisesRegex(PermissionError, "journal integrity"):
+            self.registry.audit_events(agent_id="researcher")
+
     def test_restart_preserves_registry_and_revocation_state(self):
         self.registry.enroll(agent_id="researcher", key_id="researcher-v1", public_key=self.key1)
         self.registry = SQLiteAgentKeyRegistry(database=self.path)
