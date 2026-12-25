@@ -424,13 +424,26 @@ class RuntimeSessionRegistry:
     def create_and_store_signed_audit_checkpoint(
         self, *, signer: SessionLeaseSigner, checkpoint_store: RuntimeAuditCheckpointStore,
         signing_key_id: str = "", signing_key_version: int = 0,
+        previous_checkpoint_verifier: SessionSignatureVerifier | None = None,
+        previous_checkpoint_key_registry=None,
     ) -> RuntimeAuditCheckpoint:
-        """Create and persist a monotonic checkpoint in independent storage."""
+        """Create a checkpoint only after authenticating the prior external checkpoint."""
         if not callable(getattr(checkpoint_store, "store_latest", None)) or not callable(
             getattr(checkpoint_store, "load_latest", None)
         ):
             raise TypeError("checkpoint_store must implement load_latest() and store_latest().")
         previous = checkpoint_store.load_latest()
+        if previous is not None:
+            if not callable(getattr(previous_checkpoint_verifier, "verify", None)):
+                raise RuntimeError(
+                    "A trusted verifier is required before extending an existing audit checkpoint."
+                )
+            # Do not let a corrupt, forged, or locally inconsistent checkpoint become
+            # the predecessor of a newly signed checkpoint.
+            self.verify_signed_audit_checkpoint(
+                previous, previous_checkpoint_verifier,
+                key_registry=previous_checkpoint_key_registry,
+            )
         checkpoint = self.create_signed_audit_checkpoint(
             signer, previous_checkpoint=previous,
             signing_key_id=signing_key_id, signing_key_version=signing_key_version,
