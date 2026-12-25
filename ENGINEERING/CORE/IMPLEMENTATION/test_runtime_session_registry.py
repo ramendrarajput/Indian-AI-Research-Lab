@@ -234,13 +234,64 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
         lease = self.lease(session_id="checkpoint-sequence-two")
         self.register(lease)
         second = self.registry.create_and_store_signed_audit_checkpoint(
-            signer=signer, checkpoint_store=store
+            signer=signer, checkpoint_store=store,
+            previous_checkpoint_verifier=verifier,
         )
         self.assertEqual(first.sequence_number, 1)
         self.assertEqual(second.sequence_number, 2)
         self.assertEqual(second.previous_checkpoint_hash, first.checkpoint_hash())
         with self.assertRaisesRegex(ValueError, "sequence rollback or gap"):
             store.store_latest(first)
+
+    def test_checkpoint_extension_rejects_forged_previous_signature(self):
+        checkpoint_key = Ed25519PrivateKey.generate()
+        signer = type("Signer", (), {"sign": lambda self, payload: checkpoint_key.sign(payload)})()
+        verifier = Ed25519SnapshotVerifier(checkpoint_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        ))
+
+        class MemoryCheckpointStore:
+            def __init__(self):
+                self.checkpoint = None
+            def load_latest(self):
+                return self.checkpoint
+            def store_latest(self, checkpoint):
+                self.checkpoint = checkpoint
+
+        store = MemoryCheckpointStore()
+        first = self.registry.create_and_store_signed_audit_checkpoint(
+            signer=signer, checkpoint_store=store,
+        )
+        store.checkpoint = replace(first, signature=b"forged-signature")
+        with self.assertRaises(InvalidSignature):
+            self.registry.create_and_store_signed_audit_checkpoint(
+                signer=signer, checkpoint_store=store,
+                previous_checkpoint_verifier=verifier,
+            )
+        self.assertEqual(store.checkpoint.signature, b"forged-signature")
+
+    def test_checkpoint_extension_requires_verifier_for_existing_checkpoint(self):
+        checkpoint_key = Ed25519PrivateKey.generate()
+        signer = type("Signer", (), {"sign": lambda self, payload: checkpoint_key.sign(payload)})()
+
+        class MemoryCheckpointStore:
+            def __init__(self):
+                self.checkpoint = None
+            def load_latest(self):
+                return self.checkpoint
+            def store_latest(self, checkpoint):
+                self.checkpoint = checkpoint
+
+        store = MemoryCheckpointStore()
+        first = self.registry.create_and_store_signed_audit_checkpoint(
+            signer=signer, checkpoint_store=store,
+        )
+        with self.assertRaisesRegex(RuntimeError, "trusted verifier is required"):
+            self.registry.create_and_store_signed_audit_checkpoint(
+                signer=signer, checkpoint_store=store,
+            )
+        self.assertIs(store.checkpoint, first)
 
     def test_external_checkpoint_missing_fails_closed(self):
         class EmptyCheckpointStore:
