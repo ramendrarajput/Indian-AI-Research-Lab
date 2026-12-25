@@ -56,6 +56,27 @@ class AgentCapabilityTests(unittest.TestCase):
         with self.assertRaises(CapabilityError):
             self.authority.verify(token, **self.scope)
 
+    def test_signed_payload_with_noncanonical_task_scope_is_rejected(self):
+        import base64
+        import hashlib
+        import hmac
+        import json
+
+        payload = {
+            "v": 2, "principal_id": self.scope["principal_id"],
+            "agent_id": self.scope["agent_id"], "action": self.scope["action"],
+            "resource": self.scope["resource"], "issued_at": self.now[0],
+            "expires_at": self.now[0] + 30, "task_id": " task:alpha",
+        }
+        encoded = base64.urlsafe_b64encode(
+            json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+        ).rstrip(b"=").decode("ascii")
+        signature = base64.urlsafe_b64encode(
+            hmac.new(b"x" * 32, encoded.encode("ascii"), hashlib.sha256).digest()
+        ).rstrip(b"=").decode("ascii")
+        with self.assertRaises(CapabilityError):
+            self.authority.verify(encoded + "." + signature, **self.scope, task_id=" task:alpha")
+
     def test_lifetime_and_normalization_are_enforced(self):
         with self.assertRaises(ValueError):
             self.authority.issue(**self.scope, lifetime_seconds=121)
