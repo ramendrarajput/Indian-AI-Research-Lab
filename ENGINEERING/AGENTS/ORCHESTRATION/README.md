@@ -1538,3 +1538,22 @@ with sufficient filesystem/schema access can replace the database or remove
 triggers. Production forensic guarantees require protected database custody,
 independent backups, and external integrity anchoring. This registry audit
 trail is also separate from SAEL execution authorization.
+
+
+## Agent key audit hash-chain integrity
+
+The Agent Key Registry audit trail now includes a global, ordered SHA-256 hash
+chain. Each canonical event payload binds its event ID, type, Agent identity,
+key IDs, fingerprint, key version, timestamp, and previous event digest. The
+first event uses a zero-digest genesis value. New lifecycle events extend the
+chain in the same SQLite transaction as the key mutation. Audit reads verify
+the complete chain before returning a page, so changing event fields or
+removing an intermediate event is detected.
+
+Existing audit rows are migrated in event-ID order and receive a deterministic
+hash chain before append-only triggers are restored. The chain is tamper-evident
+against accidental or unsophisticated database edits, but SHA-256 chaining is
+not a digital signature: an attacker able to rewrite the entire database and
+recompute every digest can forge a replacement history. Independent signed
+checkpoints and external anchoring remain required for stronger forensic
+assurance. This mechanism does not grant SAEL execution authorization.
