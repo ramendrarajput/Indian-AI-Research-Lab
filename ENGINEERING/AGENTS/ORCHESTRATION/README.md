@@ -1609,3 +1609,13 @@ revocable checkpoint-signing keys should also pass the trusted key registry so
 verification applies the signing key's lifecycle policy. The first checkpoint
 still starts from the explicit genesis state. This prevents the Runtime signer
 from blindly extending an unauthenticated value returned by checkpoint storage.
+
+
+## Runtime Memory Principal identity binding
+
+Runtime Memory binding now requires object identity with the exact authenticated
+Principal installed by trusted Runtime bootstrap. A caller-created or substituted
+Principal is rejected even when its `authenticated` flag is true. This matches the
+identity checks already enforced by Knowledge, scientific-history, queue, and
+orchestration bindings. The regression test verifies rejection before Memory
+facade construction or keyring use.
