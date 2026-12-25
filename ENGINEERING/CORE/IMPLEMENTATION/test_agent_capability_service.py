@@ -78,6 +78,14 @@ class AgentCapabilityServiceTests(unittest.TestCase):
             self.service.verify_for_use(token, **self.scope)
         self.assertEqual(len(self.security.calls), 2)
 
+    def test_task_scope_is_checked_before_live_authorization(self):
+        token = self.service.issue(**self.scope, task_id="task:alpha")
+        self.service.verify_for_use(token, **self.scope, task_id="task:alpha")
+        calls_before = len(self.security.calls)
+        with self.assertRaises(CapabilityError):
+            self.service.verify_for_use(token, **self.scope, task_id="task:beta")
+        self.assertEqual(len(self.security.calls), calls_before)
+
     def test_token_scope_mismatch_is_rejected_before_live_authorization(self):
         token = self.authority.issue(
             principal_id=self.principal.principal_id, **self.scope,
