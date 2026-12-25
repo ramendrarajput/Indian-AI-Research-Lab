@@ -1072,7 +1072,7 @@ return '<section class="blk" id="live"><div class="wrap"><h2>🧠 Live Intellige
 +'<div class="lv-c"><div class="lv-t"><span>Neural network</span><i id="lvnnS">forward pass</i></div><canvas id="lvnn"></canvas></div>'
 +'<div class="lv-col"><div class="lv-c"><div class="lv-t"><span>ML / DL training</span><i id="lvtrS">epoch 000</i></div><canvas id="lvtr"></canvas></div>'
 +'<div class="lv-c"><div class="lv-t"><span>brahma_core.py</span><i>running</i></div><canvas id="lvcode"></canvas></div></div>'
-+'</div><p class="lv-foot">PROJECT BRAHMA · INDIAN AI RESEARCH LAB · RAG · ML · DL · SECURITY</p></div>'+trainBlk()+cnBlk()+agBlk()+gnBlk()+'</div></section>';
++'</div><p class="lv-foot">PROJECT BRAHMA · INDIAN AI RESEARCH LAB · RAG · ML · DL · SECURITY</p></div>'+'</div></section>'+secBlk('sec-train',t('🧪 Khud train karein','🧪 Train it yourself'),t('Dataset, loss, optimizer aur hidden layers khud chuniye (ya apni CSV upload kijiye) aur ek asli neural network ko apne browser me train hote dekhiye — decision boundary, loss curve aur feature importance live.','Pick the dataset, loss, optimizer and hidden layers yourself (or upload your own CSV) and watch a real neural network train in your browser — decision boundary, loss curve and feature importance, live.'),trainBlk())+secBlk('sec-cnn',t('🔢 CNN Lab — network kaise dekhta hai','🔢 CNN Lab — how a network sees'),t('Ek digit ya letter likhiye aur dekhiye ek asli CNN use slow-motion me kaise padhta hai: convolution, ReLU, pooling, dense layers, softmax aur loss — step by step.','Type a digit or a letter and watch a real CNN read it in slow motion: convolution, ReLU, pooling, dense layers, softmax and loss — step by step.'),cnBlk())+secBlk('sec-agent',t('🤖 Agentic AI Lab','🤖 Agentic AI Lab'),t('Agent ka poora loop: goal → guardrail → plan → think → tool call → observe → reflect → answer. Calculator, SIP/compound interest, date, converter, knowledge search aur memory ke saath.','The whole agent loop: goal → guardrail → plan → think → tool call → observe → reflect → answer. With a calculator, SIP/compound interest, date, converter, knowledge search and memory.'),agBlk())+secBlk('sec-genai',t('✨ GenAI Studio','✨ GenAI Studio'),t('Text, awaaz, chitra, video aur ulti dishayein (image → text, speech → text): har ek ke andar kaunsa network chalta hai, step by step — BRAHMA ke prompts par.','Text, voice, images, video and the reverse directions (image → text, speech → text): which network runs inside each, step by step — on BRAHMA prompts.'),gnBlk());
 }
 var LIVE={raf:0,run:false,vis:false,t0:0,reduce:false,cv:{},bg:null,ps:[],io:null};
 function lvFit(c){
@@ -2308,7 +2308,11 @@ function gnMods(){return [
  {id:"image",ic:"🖼",n:t("Text → Image","Text → Image"),net:[t("Asli model: CLIP text encoder → U-Net / DiT denoiser (cross-attention) jo VAE latent me 20–50 baar noise hataata hai → VAE decoder","Real model: CLIP text encoder → U-Net / DiT denoiser (cross-attention) removing noise 20–50 times in a VAE latent → VAE decoder"),t("Is demo me: diffusion ka asli math (noise schedule, DDIM update) chalta hai, par denoiser asli U-Net nahi — pehle se bani BRAHMA scene par 'oracle' hai. Scenes pehle se listed hain, naya chitra nahi banta.","In this demo: the real diffusion math (noise schedule, DDIM update) runs, but the denoiser is not a real U-Net — it's an 'oracle' on pre-drawn BRAHMA scenes. Scenes are pre-listed; no new picture is invented.")],
   pr:[{p:"Indian AI Research Lab at sunrise",d:t("Lab ka suraj-uday","The lab at sunrise")},{p:"BRAHMA sci-fi city at night under a bright moon",d:t("Documentary ka sci-fi shehar","Documentary sci-fi city")},{p:"A glowing security shield protecting BRAHMA data",d:t("Suraksha kavach","Security shield")},{p:"BRAHMA artificial neural network brain, glowing",d:t("BRAHMA ka neural dimaag","BRAHMA neural brain")}]},
  {id:"video",ic:"🎞",n:t("Image → Video","Image → Video"),net:[t("Asli model: VAE encoder → 3D U-Net / video DiT (spatial + temporal attention) jo saare frames ko saath me denoise karta hai → VAE decoder","Real model: VAE encoder → 3D U-Net / video DiT (spatial + temporal attention) denoising all frames together → VAE decoder"),t("Is demo me: video pehle se bane animated BRAHMA scene ka hai; motion field aur temporal denoising samjhane ke liye dikhaye gaye hain (illustrative)","In this demo: the video is a pre-drawn animated BRAHMA scene; the motion field and temporal denoising are shown for explanation (illustrative)")],
-  pr:[{p:"Sunrise over the lab: the sun rises and clouds drift",d:t("Image: lab suraj-uday","Image: lab at sunrise")},{p:"Sci-fi night city: moon rises, windows twinkle",d:t("Image: sci-fi shehar","Image: sci-fi city")},{p:"Security shield: scanning rings sweep outward",d:t("Image: suraksha kavach","Image: security shield")},{p:"Neural network brain: signals travel through the network",d:t("Image: neural dimaag","Image: neural brain")}]}
+  pr:[{p:"Sunrise over the lab: the sun rises and clouds drift",d:t("Image: lab suraj-uday","Image: lab at sunrise")},{p:"Sci-fi night city: moon rises, windows twinkle",d:t("Image: sci-fi shehar","Image: sci-fi city")},{p:"Security shield: scanning rings sweep outward",d:t("Image: suraksha kavach","Image: security shield")},{p:"Neural network brain: signals travel through the network",d:t("Image: neural dimaag","Image: neural brain")}]},
+ {id:"img2txt",ic:"📝",n:t("Image → Text","Image → Text"),net:[t("Asli model: Vision Transformer (ViT) image ko patches me todkar encode karta hai → Transformer decoder cross-attention se caption ke shabd ek-ek karke likhta hai","Real model: a Vision Transformer (ViT) splits the image into patches and encodes them → a Transformer decoder writes the caption word by word using cross-attention"),t("Is demo me: image ke patches aur unke features (rang, roshni, edge) asli numbers hain; caption pehle se likha hai, aur 'kis shabd ne kahan dekha' wala attention-map in asli features par ek saral niyam se bana hai (illustrative)","In this demo: the image patches and their features (colour, brightness, edges) are real numbers; the caption is pre-written, and the 'where each word looks' attention map comes from a simple rule on those real features (illustrative)")],
+  pr:[{p:"Describe: the Indian AI Research Lab at sunrise",d:t("Image 1 · lab suraj-uday","Image 1 · lab sunrise")},{p:"Describe: the BRAHMA sci-fi night city",d:t("Image 2 · sci-fi shehar","Image 2 · sci-fi city")},{p:"Describe: the BRAHMA security shield",d:t("Image 3 · suraksha kavach","Image 3 · security shield")},{p:"Describe: the BRAHMA neural brain",d:t("Image 4 · neural dimaag","Image 4 · neural brain")}]},
+ {id:"asr",ic:"🎤",n:t("Speech → Text","Speech → Text"),net:[t("Asli model: audio → mel-spectrogram → encoder (Conformer / Whisper Transformer) → decoder jo text ke tokens likhta hai (CTC ya attention)","Real model: audio → mel-spectrogram → encoder (Conformer / Whisper Transformer) → decoder that writes text tokens (CTC or attention)"),t("Is demo me: ye neural nahi, classic ASR hai — aawaz me shabd alag karna aur har shabd ko DTW (dynamic time warping) se vocabulary ke templates se milana. Audio, mel, segmentation aur DTW sab asli hain. Input aawaz noise aur alag pitch/speed ke saath hai, isliye match asli mehnat se hota hai.","In this demo: this is classic (not neural) ASR — split the audio into words and match each word against vocabulary templates with DTW (dynamic time warping). Audio, mel, segmentation and DTW are all real. The input voice has noise and a different pitch/speed, so the match is genuinely computed.")],
+  pr:[{p:"namaste main brahma hoon",d:t("Aawaz 1 · parichay","Voice 1 · introduction")},{p:"suraksha sabse pehle",d:t("Aawaz 2 · suraksha","Voice 2 · security")},{p:"indian ai research lab",d:t("Aawaz 3 · lab ka naam","Voice 3 · lab name")}]}
 ];}
 // ---------- shared drawing ----------
 function gnPaint(key,data,w,lo,hi,mono){
@@ -2483,7 +2487,7 @@ function gnUnits(text){
  }
  return out;
 }
-function gnSynth(units,sr){
+function gnSynth(units,sr,opt){opt=opt||{};
  var tot=0,i;units.forEach(function(u){u.start=tot;tot+=u.dur});
  var N=Math.ceil(tot*sr)+Math.floor(0.1*sr),wav=new Float32Array(N),rng=gnRng(7),ph=0;
  var res=function(f,bw){var r=Math.exp(-Math.PI*bw/sr);return {b1:2*r*Math.cos(2*Math.PI*f/sr),b2:-r*r,g:1-r,y1:0,y2:0}};
@@ -2498,7 +2502,7 @@ function gnSynth(units,sr){
   else{var L={l:[350,1200,2700],r:[420,1300,1600],w:[300,700,2200],y:[300,2200,3000]}[u.ch];F=L;vA=0.75}
   var R=[res(F[0],70),res(F[1],110),res(F[2],160)],RN=nf?res(nf[0],nf[1]):null,gains=[1,0.6,0.3],s;
   for(s=0;s<n&&o+s<N;s++){
-   var tg=(o+s)/sr,f0=125*(1-0.14*tg/Math.max(tot,1))*(1+0.04*Math.sin(2*Math.PI*3.2*tg))*(u.k==="v"&&s<0.04*sr?1.07:1);
+   var tg=(o+s)/sr,f0=125*(opt.f0||1)*(1-0.14*tg/Math.max(tot,1))*(1+0.04*Math.sin(2*Math.PI*3.2*tg))*(u.k==="v"&&s<0.04*sr?1.07:1);
    ph+=f0/sr;if(ph>=1)ph-=1;var src=ph*2-1,v=0,q;
    if(vA>0){for(q=0;q<3;q++)v+=gains[q]*run(R[q],src);v*=vA*3}
    var nz=0;if(nA>0){var na=nA;if(stop){var bs=0.45*n;na=s<bs?0:nA*Math.exp(-(s-bs)/(0.014*sr))}nz=run(RN,rng()*2-1)*na*3.2}
@@ -2506,6 +2510,7 @@ function gnSynth(units,sr){
   }
  });
  var mx=0;for(i=0;i<N;i++)if(Math.abs(wav[i])>mx)mx=Math.abs(wav[i]);for(i=0;i<N;i++)wav[i]=wav[i]/(mx||1)*0.85;
+ if(opt.noise){for(i=0;i<N;i++)wav[i]+=opt.noise*(rng()*2-1)}
  return wav;
 }
 function gnMel(wav,sr){
@@ -2724,12 +2729,161 @@ function gnM_play(x,u,D,T,st){
  cnTx(x,D.prompt,500,410,12,"#fff","left",600);cnTx(x,t("Asli model me 5–10 second ka video isi tarah ek-saath bana lete hain.","A real model produces 5–10 seconds of video this way in one go."),500,438,11,CN_DIM,"left");
 }
 
+// ---- image -> text (captioning) ----
+var GN_CAPS=[["a","domed","research","lab","at","sunrise","with","a","glowing","sun","behind","purple","mountains","."],["a","sci-fi","night","city","with","a","bright","moon","above","glowing","neon","towers","."],["a","glowing","teal","security","shield","with","a","golden","lock","protecting","data","."],["a","glowing","neural","network","brain","with","signals","flowing","between","layers","."]];
+var GN_WR={domed:{dark:1,cen:1,low:1},research:{dark:1,cen:1,low:1},lab:{dark:1,cen:1.5,low:1},sunrise:{bri:2,up:.6},sun:{bri:3},mountains:{dark:1,low:1.4},purple:{low:1,dark:.5},"sci-fi":{edge:1.5,dark:.5},night:{dark:1.3},city:{dark:1,low:1.5},moon:{bri:3,up:1,right:1},bright:{bri:2.5},neon:{bri:1.5,edge:1.5},towers:{low:1.5,dark:1,edge:1},shield:{cen:3},teal:{cen:1.5},security:{cen:2},golden:{bri:1.5,cen:1.5},lock:{cen:3,edge:1},protecting:{cen:2},data:{cen:1},neural:{bri:1.5,edge:2},network:{bri:1.5,edge:2},brain:{cen:2,bri:1},signals:{bri:2.5,edge:1},flowing:{bri:2},between:{edge:1.5},layers:{edge:2},glowing:{bri:2},above:{up:1.5},behind:{up:1,cen:1}};
+var GN_ALT={a:["the","an","one"],domed:["old","tall","large"],research:["science","tech","data"],lab:["office","campus","tower"],sunrise:["sunset","dawn","morning"],sun:["moon","star","light"],mountains:["hills","clouds","trees"],purple:["blue","dark","red"],"sci-fi":["modern","big","busy"],night:["evening","dark","winter"],city:["town","skyline","street"],moon:["sun","star","lamp"],neon:["bright","blue","tall"],towers:["buildings","lights","houses"],shield:["badge","circle","logo"],teal:["blue","green","cyan"],security:["safety","cyber","network"],golden:["yellow","gold","orange"],lock:["key","chip","gem"],protecting:["guarding","holding","showing"],data:["files","servers","code"],neural:["digital","bright","glowing"],network:["graph","web","circuit"],brain:["mind","chip","sphere"],signals:["lights","pulses","waves"],flowing:["moving","running","going"],layers:["nodes","paths","rows"],"with":["and","near","in"],at:["in","on","by"],behind:["over","near","under"],above:["over","near","by"],between:["across","through","over"],glowing:["shining","bright","lit"],bright:["big","white","full"],".":[",","!","?"]};
+function gnPrepCap(pi){
+ var W=48,P=6,x0=gnSceneData(pi,0,W),feats=[],i,j,k,q;
+ for(i=0;i<P;i++)for(j=0;j<P;j++){var r=0,g=0,b=0,n=0,ed=0;
+  for(var a=0;a<8;a++)for(var c=0;c<8;c++){var p=((i*8+a)*W+j*8+c)*3;r+=x0[p];g+=x0[p+1];b+=x0[p+2];n++;if(c<7){var p2=p+3;ed+=Math.abs(x0[p]-x0[p2])+Math.abs(x0[p+1]-x0[p2+1])+Math.abs(x0[p+2]-x0[p2+2])}if(a<7){var p3=p+W*3;ed+=Math.abs(x0[p]-x0[p3])+Math.abs(x0[p+1]-x0[p3+1])+Math.abs(x0[p+2]-x0[p3+2])}}
+  r=(r/n+1)/2;g=(g/n+1)/2;b=(b/n+1)/2;feats.push({r:r,g:g,b:b,bri:0.3*r+0.59*g+0.11*b,edge:Math.min(1,ed/n/0.9),i:i,j:j})}
+ var mxE=Math.max.apply(null,feats.map(function(f){return f.edge}))||1;feats.forEach(function(f){f.edge/=mxE});
+ var words=GN_CAPS[pi],atts=[],probs=[];
+ words.forEach(function(w,wi){var wr=GN_WR[w]||{},sc=feats.map(function(f){var y=f.i/5,x=f.j/5,cen=1-Math.hypot(x-.5,y-.5)*1.6;return (wr.bri||0)*f.bri+(wr.dark||0)*(1-f.bri)+(wr.cen||0)*cen+(wr.up||0)*(1-y)+(wr.low||0)*y+(wr.right||0)*x+(wr.edge||0)*f.edge}),mx=Math.max.apply(null,sc),e=sc.map(function(s){return Math.exp((s-mx)/0.35)}),sm=e.reduce(function(a,b){return a+b},0);
+  atts.push(e.map(function(v){return v/sm}));
+  var pk=(GN_WR[w]?0.62:0.9)+0.28*gnH(wi,pi+3)*(GN_WR[w]?1:0.1),alts=GN_ALT[w]||["the","and","of"],rest=1-pk,sh=[0.5,0.3,0.2];probs.push([{w:w,p:pk}].concat(alts.map(function(a,q){return {w:a,p:rest*sh[q]}})))});
+ var d=[4,5,5,5,Math.max(5,words.length*1.9+1),6],names=["in","patch","feat","enc","dec","res"],nt=[t("Input image","Input image"),t("Patchify","Patchify"),t("Patch features","Patch features"),t("Encoder","Encoder"),t("Decoder","Decoder"),t("Caption","Caption")],
+ nets=["Image pixels","Patch embedding (ViT)","Patch embedding (ViT)","Transformer encoder · self-attention","Transformer decoder · cross-attention","Text out"],real=[true,true,true,false,false,true],
+ hi=["Caption ke liye model ko sirf pixels milte hain: 48×48×3 = 6912 numbers. Isse use ek vakya likhna hai.","Vision Transformer pehle image ko 6×6 = 36 patches me todta hai (har patch 8×8 pixel). Har patch ek 'token' ban jata hai — bilkul text ke tokens jaisa.","Har patch se features nikalte hain: ausat rang (R,G,B), roshni aur edge ki taakat. Asli ViT me ye 768 numbers ka vector hota hai jo network seekhti hai; yaha jo 4–5 numbers dikhe wo asli hisaab se hain.","Encoder me har patch baaki sabhi patches ko 'dekhta' hai (self-attention). Neeche asli features ki similarity dikhayi hai — milte-julte patches (jaise aasman ke) jude hote hain. Asli model me ye weights seekhe hue hote hain.","Decoder caption ek-ek shabd likhta hai. Har shabd likhte waqt wo image ke kuch patches par dhyaan deta hai (cross-attention) — jaise 'sun' likhte waqt chamakdaar patches par. Attention map asli features par saral niyam se bana hai (illustrative); shabd ki probabilities samjhane ke liye hain.","Taiyaar caption! Asli model naye chitra ke liye bhi caption likh deta hai; yaha demo ke liye BRAHMA scenes aur unke captions pehle se listed hain."],
+ en=["For captioning the model only gets pixels: 48×48×3 = 6912 numbers. From these it must write a sentence.","A Vision Transformer first cuts the image into 6×6 = 36 patches (each 8×8 pixels). Each patch becomes a 'token' — just like text tokens.","Features come from each patch: average colour (R,G,B), brightness and edge strength. In a real ViT this is a learned 768-number vector; the 4–5 numbers shown here are computed for real.","In the encoder every patch 'looks at' every other patch (self-attention). Below is the similarity of the real features — similar patches (like sky) link up. In a real model these weights are learned.","The decoder writes the caption one word at a time. For each word it attends to some patches (cross-attention) — e.g. bright patches when writing 'sun'. The attention map comes from a simple rule on the real features (illustrative); the word probabilities are for explanation.","Caption ready! A real model can caption new pictures too; for the demo the BRAHMA scenes and their captions are pre-listed."],st=[];
+ for(i=0;i<6;i++)st.push({k:names[i],n:nt[i],d:d[i],net:nets[i],real:real[i],hi:hi[i],en:en[i]});
+ GN.D={scene:pi,W:W,P:P,x0:x0,feats:feats,words:words,atts:atts,probs:probs,prompt:gnMods()[4].pr[pi].p};return st;
+}
+function gnCapHeat(x,px,py,sz,att,P,col){var i,mx=Math.max.apply(null,att);for(i=0;i<att.length;i++){var a=att[i]/mx,r=Math.floor(i/P),c=i%P;x.fillStyle="rgba("+(col||"245,178,26")+","+0.62*a*a+")";x.fillRect(px+c*sz/P,py+r*sz/P,sz/P,sz/P)}}
+function gnC_in(x,u,D){
+ gnSceneAt(x,60,110,360,D.scene,0);cnTx(x,D.prompt,240,500,13,CN_GOLD,"center",600);
+ var W=D.W,ci=Math.floor(cnCl(u*1.5,0,1)*20),px=480,py=130;cnTx(x,t("Asli pixel values (red channel, ek chhota hissa)","Real pixel values (red channel, a small crop)"),480,118,12,CN_TEAL,"left");
+ for(var a=0;a<6;a++)for(var b=0;b<8;b++){var v=(D.x0[((12+a)*W+16+b)*3]+1)/2,c=cnPos(v);x.fillStyle="rgba("+c[0]+","+c[1]+","+c[2]+",.35)";x.fillRect(px+b*58,py+a*38,56,36);cnTx(x,v.toFixed(2),px+b*58+28,py+a*38+24,12,CN_INK,"center")}
+ cnTx(x,"48 × 48 × 3 = 6,912 "+t("numbers","numbers"),480,400,18,"#fff","left",700);cnTx(x,t("0 = kaala · 1 = chamakdaar","0 = black · 1 = bright"),480,430,11,CN_DIM,"left");
+}
+function gnC_patch(x,u,D){
+ var sz=380,px=60,py=110;gnSceneAt(x,px,py,sz,D.scene,0);var n=Math.floor(cnCl(u*1.4,0,1)*36),i,P=D.P;
+ x.strokeStyle="rgba(245,178,26,.8)";x.lineWidth=1.3;for(i=0;i<=P;i++){x.beginPath();x.moveTo(px+i*sz/P,py);x.lineTo(px+i*sz/P,py+sz*Math.min(1,n/12));x.stroke();x.beginPath();x.moveTo(px,py+i*sz/P);x.lineTo(px+sz*Math.min(1,n/12),py+i*sz/P);x.stroke()}
+ for(i=0;i<n;i++){var r=Math.floor(i/P),c=i%P;cnTx(x,String(i+1),px+c*sz/P+6,py+r*sz/P+15,10,"rgba(255,255,255,.8)","left",700)}
+ var k=Math.min(35,n),r2=Math.floor(k/P),c2=k%P;cnRect(x,px+c2*sz/P,py+r2*sz/P,sz/P,sz/P,CN_GOLD,2.5,"#f5b21a");
+ var z=gnPaint("pz",D.x0,D.W,-1,1);x.imageSmoothingEnabled=false;x.drawImage(z,c2*8,r2*8,8,8,520,150,200,200);cnRect(x,519,149,202,202,CN_GOLD,2);cnTx(x,t("patch #"+(k+1)+" (8×8 pixel)","patch #"+(k+1)+" (8×8 pixels)"),620,376,12,CN_GOLD,"center",600);
+ cnTx(x,"6 × 6 = 36 "+t("patch = 36 token","patches = 36 tokens"),520,430,18,"#fff","left",700);cnTx(x,t("Text me shabd token hote hain, image me patch.","In text words are tokens; in images, patches."),520,462,12,CN_DIM,"left");
+}
+function gnC_feat(x,u,D){
+ var P=D.P,sz=360,px=60,py=120,i;cnTx(x,t("Har patch ka ausat rang","Mean colour of every patch"),60,108,12,CN_TEAL,"left");
+ for(i=0;i<36;i++){var f=D.feats[i],a=cnCl(u*1.6-i*0.02,0,1);x.fillStyle="rgba("+Math.round(f.r*255)+","+Math.round(f.g*255)+","+Math.round(f.b*255)+","+a+")";x.fillRect(px+(i%P)*sz/P,py+Math.floor(i/P)*sz/P,sz/P-2,sz/P-2)}
+ var k=Math.min(35,Math.floor(u*36)),f=D.feats[k];cnRect(x,px+(k%P)*sz/P-1,py+Math.floor(k/P)*sz/P-1,sz/P,sz/P,CN_GOLD,2.5,"#f5b21a");
+ cnTx(x,t("patch #"+(k+1)+" ka feature vector","feature vector of patch #"+(k+1)),480,150,15,CN_GOLD,"left",700);
+ var rows=[["R",f.r],["G",f.g],["B",f.b],[t("roshni","brightness"),f.bri],[t("edge","edge"),f.edge]];
+ rows.forEach(function(r,q){var y=190+q*52;cnTx(x,r[0],480,y+20,14,"#fff","left",700);x.fillStyle="rgba(57,197,180,.15)";x.fillRect(580,y,320,28);var c=cnPos(r[1]);x.fillStyle="rgb("+c[0]+","+c[1]+","+c[2]+")";x.fillRect(580,y,320*cnCl(r[1],0,1),28);cnTx(x,r[1].toFixed(2),910,y+20,13,CN_INK,"left",600)});
+ cnTx(x,t("Asli ViT me ye 768 numbers ka seekha hua vector hota hai.","In a real ViT this is a learned vector of 768 numbers."),480,480,11,CN_DIM,"left");
+}
+function gnC_enc(x,u,D){
+ var F=D.feats,n=36,cs=11,px=90,py=120,i,j,vec=F.map(function(f){return [f.r,f.g,f.b,f.bri,f.edge,f.i/5,f.j/5]});
+ var sim=function(a,b){var d=0,na=0,nb=0,q;for(q=0;q<a.length;q++){var aa=a[q]-0.5,bb=b[q]-0.5;d+=aa*bb;na+=aa*aa;nb+=bb*bb}return d/Math.sqrt(na*nb+1e-9)};
+ var show=Math.floor(cnCl(u*1.3,0,1)*n);cnTx(x,t("36 patch × 36 patch similarity (asli features ka cosine)","36 × 36 patch similarity (cosine of real features)"),90,108,12,CN_TEAL,"left");
+ for(i=0;i<n;i++)for(j=0;j<n;j++){if(i>show)continue;var s=sim(vec[i],vec[j]),c=cnSgn(s);x.fillStyle="rgb("+c[0]+","+c[1]+","+c[2]+")";x.fillRect(px+j*cs,py+i*cs,cs-1,cs-1)}
+ if(show<n){x.fillStyle="rgba(245,178,26,.9)";x.fillRect(px,py+show*cs,n*cs,2)}
+ cnTx(x,t("patch ↓ dekhta hai → patch","patch ↓ looks at → patch"),px,py+n*cs+18,11,CN_DIM,"left");
+ var gx=560;gnSceneAt(x,gx,130,300,D.scene,0);var k=Math.min(35,show),att=vec.map(function(v,j){return Math.max(0,sim(vec[k],v))});var sm=att.reduce(function(a,b){return a+b},0)||1;gnCapHeat(x,gx,130,300,att.map(function(v){return v/sm}),D.P,"255,139,209");
+ cnTx(x,t("patch #"+(k+1)+" kin patches ko 'dekh' raha hai","which patches patch #"+(k+1)+" 'looks at'"),gx+150,456,12,CN_MAG,"center",600);
+ cnTx(x,t("Asli model me ye weights khud seekhe jate hain (Q·K).","In a real model these weights are learned (Q·K)."),gx+150,484,11,CN_DIM,"center");
+}
+function gnWrap(x,txt,px,py,maxw,sz,lh,col,glow){var words=txt.split(" "),ln="",y=py;words.forEach(function(w){x.font="700 "+sz+"px 'Spline Sans Mono',monospace";if(ln&&x.measureText(ln+w).width>maxw){cnTx(x,ln,px,y,sz,col,"left",700,glow);ln="";y+=lh}ln+=w+" "});cnTx(x,ln,px,y,sz,col,"left",700,glow)}
+function gnC_dec(x,u,D){
+ var N=D.words.length,j=Math.min(N-1,Math.floor(u*N)),v=u*N-j,i;
+ gnSceneAt(x,50,110,330,D.scene,0);gnCapHeat(x,50,110,330,D.atts[j],D.P);
+ cnTx(x,t("shabd '"+D.words[j]+"' likhte waqt model yaha dekh raha hai","while writing '"+D.words[j]+"' the model looks here"),215,470,11,CN_GOLD,"center",600);
+ cnTx(x,t("Token "+(j+1)+" / "+N,"Token "+(j+1)+" / "+N),420,130,14,CN_GOLD,"left",700);
+ var pr=D.probs[j];for(i=0;i<4;i++){var y=150+i*40,w=pr[i].p*420*cnCl(v*2.4,0,1),pk=i===0&&v>0.55;x.fillStyle=pk?CN_GOLD:"rgba(57,197,180,.7)";x.fillRect(520,y,Math.max(2,w),26);cnTx(x,pr[i].w,510,y+19,14,pk?CN_GOLD:"#fff","right",700);cnTx(x,(pr[i].p*100).toFixed(0)+"%",526+w,y+19,12,CN_INK,"left")}
+ cnTx(x,t("(probabilities samjhane ke liye)","(probabilities are illustrative)"),420,330,10,CN_DIM,"left");
+ var txt=D.words.slice(0,j).join(" ")+(v>0.55?" "+D.words[j]:"");cnTx(x,t("Caption ab tak:","Caption so far:"),420,376,11,CN_DIM,"left");gnWrap(x,txt,420,400,520,20,28,"#fff","#39c5b4");
+}
+function gnC_res(x,u,D){
+ var a=cnEase(u*2);x.globalAlpha=a;gnSceneAt(x,60,110,340,D.scene,0);x.globalAlpha=1;
+ var txt=D.words.join(" ").replace(" .","."),n=Math.floor(cnCl(u*1.8,0,1)*txt.length);
+ cnTx(x,t("Model ka likha caption:","The caption the model wrote:"),440,150,12,CN_DIM,"left");gnWrap(x,txt.slice(0,n),440,196,490,26,38,"#fff","#39c5b4");
+ cnTx(x,D.words.length+t(" token · har ek par poora decoder chala"," tokens · the full decoder ran for each"),440,440,14,CN_TEAL,"left",600);
+}
+
+// ---- speech -> text (classic ASR: segmentation + DTW template matching) ----
+var GN_VOCAB=["namaste","main","brahma","hoon","suraksha","sabse","pehle","indian","ai","research","lab","project","security","check","agent","memory","model","data"];
+var GN_TPL=null;
+function gnTemplates(){
+ if(GN_TPL)return;GN_TPL={};GN_VOCAB.forEach(function(w){var wav=gnSynth(gnUnits(w),16000),M=gnMel(wav,16000);GN_TPL[w]={mel:M.mel,fr:M.fr,nm:M.nm}});
+}
+function gnTrim(M,a,b){var nm=M.nm,out=new Float32Array((b-a)*nm);for(var i=a;i<b;i++)for(var j=0;j<nm;j++)out[(i-a)*nm+j]=M.mel[i*nm+j];return {mel:out,fr:b-a,nm:nm}}
+function gnDtw(A,B){
+ var n=A.fr,m=B.fr,nm=A.nm,D=new Float32Array((n+1)*(m+1)).fill(1e9),i,j,k;D[0]=0;
+ for(i=1;i<=n;i++)for(j=1;j<=m;j++){var d=0;for(k=0;k<nm;k++){var q=A.mel[(i-1)*nm+k]-B.mel[(j-1)*nm+k];d+=q*q}d=Math.sqrt(d);D[i*(m+1)+j]=d+Math.min(D[(i-1)*(m+1)+j],D[i*(m+1)+j-1],D[(i-1)*(m+1)+j-1])}
+ var path=[],ci=n,cj=m;while(ci>0&&cj>0){path.push([ci-1,cj-1]);var a=D[(ci-1)*(m+1)+cj-1],b=D[(ci-1)*(m+1)+cj],c=D[ci*(m+1)+cj-1];if(a<=b&&a<=c){ci--;cj--}else if(b<c)ci--;else cj--}
+ path.reverse();return {cost:D[n*(m+1)+m]/(n+m),D:D,n:n,m:m,path:path};
+}
+function gnPrepAsr(pi){
+ gnTemplates();var text=gnMods()[5].pr[pi].p,sr=16000,words=text.split(" "),i,j;
+ // build the spoken input: different pitch/speed than templates + noise
+ var units=gnUnits(text).map(function(u){return {ch:u.ch,k:u.k,cls:u.cls,dur:u.dur*0.93}}),wav=gnSynth(units,sr,{f0:1.12,noise:0.05}),M=gnMel(wav,sr);
+ // energy-based segmentation
+ var en=[],f;for(f=0;f<M.fr;f++){var s=0;for(j=0;j<M.nm;j++)s+=M.mel[f*M.nm+j];en.push(s/M.nm)}
+ var sorted=en.slice().sort(function(a,b){return a-b}),floor=sorted[Math.floor(sorted.length*0.1)],mx=sorted[sorted.length-1],th=floor+0.22*(mx-floor),segs=[],cur=null,gap=0;
+ for(f=0;f<M.fr;f++){if(en[f]>th){if(!cur)cur={a:f,b:f+1};else cur.b=f+1;gap=0}else if(cur){gap++;if(gap>=7){segs.push(cur);cur=null}}}
+ if(cur)segs.push(cur);segs=segs.filter(function(s){return s.b-s.a>=6}).map(function(s){return {a:Math.max(0,s.a-2),b:Math.min(M.fr,s.b+2)}});
+ var res=segs.map(function(sg){var seg=gnTrim(M,sg.a,sg.b),list=GN_VOCAB.map(function(w){var r=gnDtw(seg,GN_TPL[w]);return {w:w,c:r.cost,r:r}});list.sort(function(a,b){return a.c-b.c});return {seg:seg,list:list}});
+ var d=[Math.max(5,wav.length/sr+1.5),5,5,Math.max(6,res.length*4+1),6],names=["audio","mel","seg","match","res"],nt=[t("Audio in","Audio in"),t("Mel-spectrogram","Mel-spectrogram"),t("Segmentation","Segmentation"),t("DTW matching","DTW matching"),t("Transcript","Transcript")],
+ nets=["Microphone audio · 16 kHz","Feature extractor (log-mel, real FFT)","Voice-activity detection (energy)","Template matching · DTW (asli ASR me encoder-decoder)","Decoder: sabse kam cost wala shabd"],
+ hi=["Pehle aawaz suniye — ye wahi robotic aawaz hai par ab pitch badli hui, thodi dheemi aur noise ke saath, jaise asli microphone me hota hai. ASR ko isme se shabd nikalne hain.","Aawaz ko 10 ms ke frames me kaat kar har frame ka mel-spectrogram nikalte hain (asli FFT). Asli ASR (Whisper) bhi sabse pehle yahi karta hai.","Chup (silence) wale hisse dhundh kar aawaz ko shabdon me baanta jata hai: jahan energy kam hai wahi shabd ki seema hai. Neeche asli energy-curve aur dhundhe hue shabd hain.","Har shabd ka spectrogram vocabulary ke har shabd ke template se DTW se milaya jata hai — DTW dono ko samay me kheench-tan kar sabse achha mel dhundhta hai (rang = kharcha, safed line = best path). Jis template ka kharcha sabse kam, wahi jawab.","Taiyaar transcript! Har shabd ka sabse kam-kharche wala template chuna gaya. Asli neural ASR me encoder aawaz ko samajhta hai aur decoder text-tokens likhta hai, par step wahi hain: aawaz → features → shabd."],
+ en=["First listen: the same robotic voice, now with different pitch, a bit slower and with noise, like a real microphone. ASR must extract the words from it.","The audio is cut into 10 ms frames and each frame becomes a mel-spectrogram (real FFT). A real ASR such as Whisper starts with exactly this.","Silent parts are found and the audio is split into words: where the energy is low is a word boundary. Below: the real energy curve and the words it found.","Each word's spectrogram is compared with every vocabulary template using DTW — it stretches both in time to find the best fit (colour = cost, white line = best path). The template with the lowest cost wins.","Transcript ready! For each word the lowest-cost template was picked. In neural ASR an encoder understands the audio and a decoder writes text tokens, but the steps are the same: audio → features → words."],st=[];
+ for(i=0;i<5;i++)st.push({k:names[i],n:nt[i],d:d[i],net:nets[i],real:true,hi:hi[i],en:en[i]});
+ GN.D={text:text,words:words,wav:wav,sr:sr,mel:M.mel,fr:M.fr,nm:M.nm,dur:wav.length/sr,en:en,th:th,floor:floor,segs:segs,res:res,hyp:res.map(function(r){return r.list[0].w})};return st;
+}
+function gnA_audio(x,u,D,T,st){
+ var pos=cnCl((T-st.s)/D.dur,0,1);gnV_wave(x,D,60,130,880,170,1,pos);x.fillStyle="rgba(245,178,26,.95)";x.fillRect(60+pos*880,130,2,170);
+ cnTx(x,"🔊  "+(GN.aSrc?t("sun rahe hain…","playing…"):t("play dabaiye","press play")),60,340,16,CN_GOLD,"left",700);
+ cnTx(x,t("Input aawaz: pitch ×1.12, speed ×0.93, noise jodi gayi","Input voice: pitch ×1.12, speed ×0.93, noise added"),60,380,13,CN_TEAL,"left",600);
+ cnTx(x,D.wav.length.toLocaleString()+" samples · "+D.sr.toLocaleString()+" Hz · "+D.dur.toFixed(2)+" s",60,410,13,CN_DIM,"left");
+ cnTx(x,t("Ye text model ko pata nahi — use sirf aawaz milti hai.","The model is not told the text — it only gets the sound."),60,450,12,CN_DIM,"left");
+}
+function gnA_mel(x,u,D){gnV_mel(x,u,D)}
+function gnA_seg(x,u,D){
+ var c=gnSpec("spec",D,D.fr);x.drawImage(c,60,120,880,170);cnRect(x,59,119,882,172,"rgba(57,197,180,.4)",1.2);
+ var i,mx=Math.max.apply(null,D.en||[1]);cnTx(x,t("mel-spectrogram","mel-spectrogram"),60,112,11,CN_DIM,"left");
+ var en=[],f,j;for(f=0;f<D.fr;f++){var s=0;for(j=0;j<D.nm;j++)s+=D.mel[f*D.nm+j];en.push(s/D.nm)}
+ var m2=Math.max.apply(null,en),ty=470,H=130,n=Math.floor(cnCl(u*1.2,0,1)*D.fr);cnTx(x,t("energy (har frame ka ausat)","energy (mean of each frame)"),60,320,11,CN_DIM,"left");
+ x.strokeStyle=CN_TEAL;x.lineWidth=2;x.beginPath();for(f=0;f<n;f++){var px=60+f/D.fr*880,py=ty-en[f]/m2*H;if(f)x.lineTo(px,py);else x.moveTo(px,py)}x.stroke();
+ var thy=ty-D.th/m2*H;x.strokeStyle="rgba(255,139,209,.8)";x.setLineDash([6,5]);x.beginPath();x.moveTo(60,thy);x.lineTo(940,thy);x.stroke();x.setLineDash([]);cnTx(x,t("threshold","threshold"),940,thy-6,10,CN_MAG,"right");
+ D.segs.forEach(function(sg,k){var a=sg.a/D.fr*880,w=(sg.b-sg.a)/D.fr*880,vis=sg.a<n;if(!vis)return;x.fillStyle="rgba(245,178,26,.16)";x.fillRect(60+a,120,w,170);x.strokeStyle=CN_GOLD;x.lineWidth=1.6;x.strokeRect(60+a,120,w,170);cnTx(x,String(k+1),60+a+w/2,148,14,CN_GOLD,"center",800)});
+ cnTx(x,t("mile "+D.segs.length+" shabd","found "+D.segs.length+" words")+(D.segs.length===D.words.length?" ✓":""),940,320,14,CN_GOLD,"right",700);
+}
+function gnA_match(x,u,D){
+ var N=D.res.length,j=Math.min(N-1,Math.floor(u*N)),v=u*N-j,R=D.res[j],best=R.list[0].r,i,k;
+ cnTx(x,t("Shabd "+(j+1)+" / "+N+" — vocabulary ke "+GN_VOCAB.length+" templates se DTW","Word "+(j+1)+" / "+N+" — DTW against "+GN_VOCAB.length+" vocabulary templates"),60,106,14,CN_GOLD,"left",700);
+ // cost matrix of the best candidate
+ var gx=60,gy=130,gw=360,gh=330,n=best.n,m=best.m,cw=gw/m,ch=gh/n,mx=0;for(i=1;i<=n;i++)for(k=1;k<=m;k++){var d=best.D[i*(m+1)+k];if(d<1e8&&d>mx)mx=d}
+ var reveal=cnCl(v*2.2,0,1);
+ for(i=0;i<n;i++)for(k=0;k<m;k++){if((i+1)/n>reveal)continue;var dv=best.D[(i+1)*(m+1)+k+1]/mx,c=cnPos(1-cnCl(dv,0,1));x.fillStyle="rgb("+c[0]+","+c[1]+","+c[2]+")";x.fillRect(gx+k*cw,gy+i*ch,cw+0.5,ch+0.5)}
+ cnRect(x,gx-1,gy-1,gw+2,gh+2,"rgba(57,197,180,.5)",1.2);
+ var pn=Math.floor(cnCl((v-0.4)*3,0,1)*best.path.length);x.strokeStyle="#fff";x.lineWidth=2.2;x.beginPath();for(i=0;i<pn;i++){var p=best.path[i],px=gx+(p[1]+.5)*cw,py=gy+(p[0]+.5)*ch;if(i)x.lineTo(px,py);else x.moveTo(px,py)}x.stroke();
+ cnTx(x,t("template: ","template: ")+R.list[0].w+t(" →","→"),gx+gw/2,gy+gh+20,12,CN_TEAL,"center",600);cnTx(x,t("↓ aapka shabd (samay)","↓ your word (time)"),gx,gy-6,10,CN_DIM,"left");
+ // ranking
+ var bx=470,top=R.list.slice(0,6),cmax=top[5].c,cmin=top[0].c;cnTx(x,t("DTW kharcha (kam = behtar)","DTW cost (lower = better)"),bx,140,13,CN_TEAL,"left",600);
+ var ra=cnCl((v-0.55)*3,0,1);
+ top.forEach(function(e,q){var y=165+q*46,w=(0.25+0.75*(e.c-cmin)/(cmax-cmin+1e-9))*340*Math.max(0.05,ra),pk=q===0&&ra>0.8;x.fillStyle=pk?CN_GOLD:"rgba(57,197,180,.65)";if(pk){x.shadowColor="#f5b21a";x.shadowBlur=12}x.fillRect(bx+110,y,Math.max(2,w),28);x.shadowBlur=0;cnTx(x,e.w,bx+100,y+20,14,pk?CN_GOLD:"#fff","right",700);cnTx(x,e.c.toFixed(3),bx+116+w,y+20,12,CN_INK,"left",600)});
+ var margin=(R.list[1].c-R.list[0].c)/R.list[0].c*100;
+ if(ra>0.8)cnTx(x,t("chuna gaya: ","chosen: ")+R.list[0].w+"   ("+t("doosre se ","")+margin.toFixed(0)+t("% behtar","% better than runner-up")+")",bx,470,15,CN_GOLD,"left",700,"#f5b21a");
+ var so="";for(i=0;i<N;i++)so+=(i<j||(i===j&&ra>0.8)?D.res[i].list[0].w:"…")+" ";cnTx(x,so,60,520,16,"#fff","left",700);
+}
+function gnA_res(x,u,D){
+ var txt=D.hyp.join(" "),n=Math.floor(cnCl(u*1.8,0,1)*txt.length),ok=txt===D.text;
+ cnTx(x,t("Bola gaya:","Spoken:"),70,120,12,CN_DIM,"left");cnTx(x,D.text,70,150,18,CN_INK,"left",600);
+ cnTx(x,t("ASR ne suna:","ASR heard:"),70,210,12,CN_DIM,"left");cnTx(x,txt.slice(0,n),70,270,40,"#fff","left",700,"#39c5b4");
+ cnTx(x,ok?"✔ "+t("bilkul sahi pehchana","recognised exactly"):"✘ "+t("kuch shabd alag pehchane gaye","some words differ"),70,330,16,ok?CN_TEAL:CN_MAG,"left",700);
+ D.res.forEach(function(r,i){var y=380+i*0+0;cnTx(x,r.list[0].w+" · cost "+r.list[0].c.toFixed(2),70+i*220,420,12,CN_DIM,"left")});
+ cnTx(x,t("Dhyan: ye chhote vocabulary ka classic ASR hai. Whisper jaisa neural ASR khule vocabulary me kisi bhi bhasha ki aawaz samajhta hai.","Note: this is classic ASR on a tiny vocabulary. A neural ASR like Whisper understands open-vocabulary speech in many languages."),70,480,11,CN_DIM,"left");
+}
+
 // ---- studio UI + engine ----
-var GN_PFX={text:"gnT_",voice:"gnV_",image:"gnI_",video:"gnM_"};
+var GN_PFX={text:"gnT_",voice:"gnV_",image:"gnI_",video:"gnM_",img2txt:"gnC_",asr:"gnA_"};
+function gnAudioStage(){var s=GN.st.length?GN.st[gnStageAt(GN.T)]:null;return !!s&&((GN.mod==="voice"&&s.k==="speak")||(GN.mod==="asr"&&s.k==="audio"))}
 function gnStageAt(T){var i;for(i=GN.st.length-1;i>=0;i--)if(T>=GN.st[i].s)return i;return 0}
 function gnAudioStop(){if(GN.aSrc){try{GN.aSrc.stop()}catch(e){}GN.aSrc=null}}
 function gnAudioSync(){
- var want=GN.play&&!GN.aDone&&GN.mod==="voice"&&GN.D&&GN.st.length&&GN.st[gnStageAt(GN.T)].k==="speak";
+ var want=GN.play&&!GN.aDone&&GN.D&&gnAudioStage();
  if(want&&!GN.aSrc){try{var AC=window.AudioContext||window.webkitAudioContext;if(!GN.aCtx)GN.aCtx=new AC();if(GN.aCtx.state==="suspended")GN.aCtx.resume();var b=GN.aCtx.createBuffer(1,GN.D.wav.length,GN.D.sr);b.copyToChannel(GN.D.wav,0);var s=GN.aCtx.createBufferSource();s.buffer=b;s.connect(GN.aCtx.destination);var off=Math.max(0,GN.T-GN.st[gnStageAt(GN.T)].s);if(off<GN.D.dur){s.start(0,off);GN.aSrc=s;s.onended=function(){if(GN.aSrc===s){GN.aSrc=null;GN.aDone=true}}}else GN.aDone=true}catch(e){GN.aDone=true}}
  else if(!want&&GN.aSrc)gnAudioStop();
 }
@@ -2763,7 +2917,7 @@ function gnUI(){
 function gnLoop(ms){
  GN.raf=0;if(!GN.vis)return;
  var dt=GN.last?Math.min(0.1,(ms-GN.last)/1000):0;GN.last=ms;
- if(GN.play&&GN.st.length){var sp=GN.speed,s=GN.st[gnStageAt(GN.T)];if(GN.mod==="voice"&&s.k==="speak")sp=1;GN.T+=dt*sp;if(GN.T>=GN.TT){GN.T=GN.TT;GN.play=false}}
+ if(GN.play&&GN.st.length){var sp=GN.speed,s=GN.st[gnStageAt(GN.T)];if(gnAudioStage())sp=1;GN.T+=dt*sp;if(GN.T>=GN.TT){GN.T=GN.TT;GN.play=false}}
  gnAudioSync();gnDraw();gnUI();GN.raf=requestAnimationFrame(gnLoop);
 }
 function gnKick(){if(GN.vis&&!GN.raf){GN.last=0;GN.raf=requestAnimationFrame(gnLoop)}}
@@ -2780,7 +2934,7 @@ function gnSetMod(id){
 }
 function gnPick(i){
  var m=GN.mod,st;GN.pi=i;gnAudioStop();GN.aDone=false;
- st=m==="text"?gnPrepText(i):m==="voice"?gnPrepVoice(i):m==="image"?gnPrepImage(i):gnPrepVideo(i);
+ st=m==="text"?gnPrepText(i):m==="voice"?gnPrepVoice(i):m==="image"?gnPrepImage(i):m==="video"?gnPrepVideo(i):m==="img2txt"?gnPrepCap(i):gnPrepAsr(i);
  var a=0;st.forEach(function(s){s.s=a;a+=s.d});GN.st=st;GN.TT=a;GN.T=0;GN.play=true;GN.last=0;GN.speed=parseFloat(document.getElementById("gnspeed").value)||1;
  document.getElementById("gnchips").innerHTML=st.map(function(s,k){return '<button type="button" data-i="'+k+'">'+(k+1)+' · '+esc(s.n)+'</button>'}).join("");
  gnRenderMod();var w=document.getElementById("gnwrap");if(w&&w.getBoundingClientRect().top<0)w.scrollIntoView({behavior:"smooth",block:"center"});
@@ -2812,6 +2966,7 @@ function gnInit(){
 }
 
 
+function secBlk(id,h,lead,inner){return '<section class="blk" id="'+id+'"><div class="wrap"><h2>'+h+'</h2><p class="lead">'+lead+'</p>'+inner+'</div></section>'}
 // ---------- render + router
 var CONTENT={}, app=document.getElementById("app"), nav=document.getElementById("navlinks");
 var CURRENT="home";
