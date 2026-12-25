@@ -194,6 +194,10 @@ class RuntimeContext:
             raise TypeError("principal must be a trusted SecurityManager Principal")
         if not principal.authenticated:
             raise PermissionError("Memory access requires an authenticated principal")
+        if self.authenticated_principal is not principal:
+            raise PermissionError(
+                "Memory principal must be the exact authenticated Runtime Principal."
+            )
         if self.security_manager is None:
             raise RuntimeError("Kernel SecurityManager is unavailable")
         if self.security_manager.health() != "healthy":
