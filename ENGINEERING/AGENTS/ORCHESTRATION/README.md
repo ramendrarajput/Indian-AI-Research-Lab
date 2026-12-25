@@ -1595,3 +1595,17 @@ Production deployments seeking signed Agent-key audit evidence must therefore
 use the same trusted Runtime authority database and verify the external signed
 checkpoint at startup or before relying on the evidence. The checkpoint proves
 the Runtime audit-chain prefix; it does not itself authorize Agent execution.
+
+
+### Authenticate the previous checkpoint before extending the chain
+
+The Runtime checkpoint writer now requires a trusted signature verifier whenever
+an external checkpoint already exists. It verifies the previous checkpoint's
+signature and its anchored local audit-chain prefix before using its sequence
+number or hash as the predecessor of a new checkpoint. A missing verifier,
+forged prior signature, or checkpoint inconsistent with the local chain fails
+closed and leaves the external checkpoint unchanged. Deployments using
+revocable checkpoint-signing keys should also pass the trusted key registry so
+verification applies the signing key's lifecycle policy. The first checkpoint
+still starts from the explicit genesis state. This prevents the Runtime signer
+from blindly extending an unauthenticated value returned by checkpoint storage.
