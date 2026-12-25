@@ -106,6 +106,14 @@ class AgentCapabilityAuthority:
             )}, task_id=payload.get("task_id"))
         except (ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
             raise CapabilityError("Agent capability payload is invalid") from exc
+        if capability.task_id is not None and (
+                not isinstance(capability.task_id, str)
+                or not capability.task_id.strip()
+                or capability.task_id != capability.task_id.strip()):
+            raise CapabilityError("Agent capability task scope is invalid")
+        if (payload.get("v") == 1 and capability.task_id is not None
+                or payload.get("v") == 2 and capability.task_id is None):
+            raise CapabilityError("Agent capability task scope version is invalid")
         now = self._clock()
         if (isinstance(now, bool) or not isinstance(now, int)
                 or isinstance(capability.issued_at, bool) or not isinstance(capability.issued_at, int)
