@@ -2215,3 +2215,26 @@ The external recovery adapter tests now reject receipt substitution across targe
 ### Future-dated signed operator approval regression
 
 The dual-control verifier suite now includes a future-dated approval that is correctly signed by the trusted operator key but has an `issued_at` timestamp later than the verifier's current time. Verification must reject it for invalid timestamps. This isolates temporal validity from signature validity and confirms that a cryptographically authentic approval is not accepted before its declared validity window begins.
+
+
+## Agent ethics and non-overridable safety controls
+
+The Kernel SecurityManager now separates high-impact actions from
+non-overridable safety denials. Canonical actions such as `agent.delegate`,
+`agent.create`, `security.policy_mutate`, `system.shell.execute`,
+`network.write`, and sensitive external writes require an injected trusted
+human-approval provider even when a principal permission and PolicyRule match.
+
+Actions explicitly representing unbounded delegation, self-escalation,
+safety-disablement, audit rewriting/deletion, data exfiltration, or covert
+surveillance are denied before ordinary policy matching. Wildcard policy rules
+and approval references cannot override these denials. Safer bounded operations
+must use distinct canonical action identifiers and still pass live SAEL checks.
+
+This is a deterministic enforcement layer, not a complete ethical reasoning
+system. It depends on every tool adapter mapping real operations to the exact
+canonical action identifiers above; unmapped or misclassified tools can bypass
+semantic intent checks. Production rollout therefore requires a reviewed action
+catalog, adapter conformance tests, durable audit, independent approval
+verification, and red-team testing. Ethical judgement in ambiguous cases must
+remain reviewable; agents must not be allowed to rewrite these guardrails.
