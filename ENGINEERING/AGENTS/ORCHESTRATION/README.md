@@ -1567,3 +1567,31 @@ triggers or recomputes existing event digests. This prevents a restart from
 silently blessing modified audit history. A regression test tampers with an
 existing event, reopens the Registry, and requires the subsequent audit read to
 fail closed rather than rewriting the chain.
+
+
+### Agent lifecycle events in the signed Runtime audit chain
+
+When `SQLiteAgentKeyRegistry` and `RuntimeSessionRegistry` are configured
+against the same SQLite database file, each successful Agent key enrollment,
+rotation, and revocation is now mirrored into the Runtime's existing
+`runtime_audit_chain` using the `agent_key_registry` domain. The mirror is
+appended on the same SQLite connection and inside the same transaction as the
+Agent key-state mutation and local Agent audit event. A failure to append the
+Runtime chain event therefore rolls back the key mutation as well.
+
+This deliberately reuses the existing `RuntimeAuditCheckpoint`,
+`RuntimeAuditCheckpointStore`, signed checkpoint creation, external monotonic
+store, and verification implementation in
+`ENGINEERING/CORE/IMPLEMENTATION/runtime_session_registry.py`; it does not
+create a second checkpoint format or another checkpoint database. A deployment
+must inject a deployment-owned signer, verifier, and independently protected
+checkpoint store. The external store must atomically reject sequence rollback,
+sequence gaps, and a mismatched previous-checkpoint hash. A local file beside
+the SQLite database is not an independent trust anchor.
+
+If the Agent Key Registry uses a different database file, the Runtime chain
+mirror is not activated; only the Agent Registry's local hash chain applies.
+Production deployments seeking signed Agent-key audit evidence must therefore
+use the same trusted Runtime authority database and verify the external signed
+checkpoint at startup or before relying on the evidence. The checkpoint proves
+the Runtime audit-chain prefix; it does not itself authorize Agent execution.
