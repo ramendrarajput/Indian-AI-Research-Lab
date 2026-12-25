@@ -3,9 +3,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import Ed25519SnapshotVerifier
 from ENGINEERING.AGENTS.ORCHESTRATION.agent_key_registry import SQLiteAgentKeyRegistry
+from ENGINEERING.CORE.IMPLEMENTATION.runtime_session_registry import RuntimeSessionRegistry
 
 
 class SQLiteAgentKeyRegistryTests(unittest.TestCase):
@@ -152,6 +155,83 @@ class SQLiteAgentKeyRegistryTests(unittest.TestCase):
         self.registry = SQLiteAgentKeyRegistry(database=self.path)
         with self.assertRaisesRegex(PermissionError, "journal integrity"):
             self.registry.audit_events(agent_id="researcher")
+
+    def test_shared_runtime_database_anchors_agent_key_events_with_signed_checkpoint(self):
+        checkpoint_private_key = Ed25519PrivateKey.generate()
+        checkpoint_public_key = checkpoint_private_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        runtime_registry = RuntimeSessionRegistry(
+            issuer="brahma-runtime-control-plane",
+            database=self.path,
+            signature_verifier=Ed25519SnapshotVerifier(checkpoint_public_key),
+        )
+        self.registry.enroll(
+            agent_id="researcher", key_id="researcher-v1", public_key=self.key1
+        )
+
+        with self.registry._connect() as db:
+            mirrored = db.execute(
+                "SELECT domain,source_event_id,payload FROM runtime_audit_chain "
+                "WHERE domain='agent_key_registry'"
+            ).fetchall()
+        self.assertEqual(len(mirrored), 1)
+        self.assertEqual(mirrored[0]["source_event_id"], 1)
+        self.assertIn('"event_type":"ENROLLED"', mirrored[0]["payload"])
+
+        signer = type(
+            "Signer", (), {"sign": lambda self, payload: checkpoint_private_key.sign(payload)}
+        )()
+
+        class MemoryCheckpointStore:
+            def __init__(self):
+                self.checkpoint = None
+
+            def load_latest(self):
+                return self.checkpoint
+
+            def store_latest(self, checkpoint):
+                if self.checkpoint is None:
+                    if checkpoint.sequence_number != 1:
+                        raise ValueError("first checkpoint sequence must be one")
+                else:
+                    if checkpoint.sequence_number != self.checkpoint.sequence_number + 1:
+                        raise ValueError("checkpoint sequence rollback or gap rejected")
+                    if checkpoint.previous_checkpoint_hash != self.checkpoint.checkpoint_hash():
+                        raise ValueError("checkpoint predecessor mismatch")
+                    if checkpoint.chain_id < self.checkpoint.chain_id:
+                        raise ValueError("checkpoint rollback rejected")
+                self.checkpoint = checkpoint
+
+        store = MemoryCheckpointStore()
+        checkpoint = runtime_registry.create_and_store_signed_audit_checkpoint(
+            signer=signer, checkpoint_store=store,
+        )
+        verified = runtime_registry.verify_external_audit_checkpoint(
+            checkpoint_store=store,
+            signature_verifier=Ed25519SnapshotVerifier(checkpoint_public_key),
+        )
+        self.assertEqual(verified.chain_id, checkpoint.chain_id)
+        self.assertEqual(verified.event_count, 1)
+
+        self.registry.rotate(
+            agent_id="researcher", old_key_id="researcher-v1",
+            new_key_id="researcher-v2", new_public_key=self.key2,
+        )
+        self.assertEqual(
+            runtime_registry.verify_external_audit_checkpoint(
+                checkpoint_store=store,
+                signature_verifier=Ed25519SnapshotVerifier(checkpoint_public_key),
+            ).chain_id,
+            checkpoint.chain_id,
+        )
+        second = runtime_registry.create_and_store_signed_audit_checkpoint(
+            signer=signer, checkpoint_store=store,
+        )
+        self.assertEqual(second.sequence_number, 2)
+        self.assertEqual(second.event_count, 2)
+        self.assertEqual(second.previous_checkpoint_hash, checkpoint.checkpoint_hash())
 
     def test_restart_preserves_registry_and_revocation_state(self):
         self.registry.enroll(agent_id="researcher", key_id="researcher-v1", public_key=self.key1)
