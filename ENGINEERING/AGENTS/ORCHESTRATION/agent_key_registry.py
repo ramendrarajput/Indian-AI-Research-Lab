@@ -129,16 +129,42 @@ class SQLiteAgentKeyRegistry:
         return connection
 
     @staticmethod
+    def _verify_audit_chain(db: sqlite3.Connection) -> str:
+        previous = "0" * 64
+        rows = db.execute(
+            "SELECT event_id,event_type,agent_id,key_id,related_key_id,"
+            "fingerprint,key_version,occurred_at,previous_digest,event_digest "
+            "FROM agent_key_audit_events ORDER BY event_id ASC"
+        ).fetchall()
+        for row in rows:
+            payload = {
+                "event_id": int(row["event_id"]),
+                "event_type": str(row["event_type"]),
+                "agent_id": str(row["agent_id"]),
+                "key_id": str(row["key_id"]),
+                "related_key_id": row["related_key_id"],
+                "fingerprint": str(row["fingerprint"]),
+                "key_version": int(row["key_version"]),
+                "occurred_at": str(row["occurred_at"]),
+                "previous_digest": previous,
+            }
+            expected = hashlib.sha256(json.dumps(
+                payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+            ).encode("utf-8")).hexdigest()
+            if row["previous_digest"] != previous or row["event_digest"] != expected:
+                raise PermissionError("Agent key audit journal integrity verification failed")
+            previous = expected
+        return previous
+
+    @staticmethod
     def _append_audit_event(
         db: sqlite3.Connection, *, event_type: str, agent_id: str,
         key_id: str, related_key_id: str | None, fingerprint: str,
         key_version: int,
     ) -> None:
         occurred_at = _utc_now()
-        previous_row = db.execute(
-            "SELECT event_digest FROM agent_key_audit_events ORDER BY event_id DESC LIMIT 1"
-        ).fetchone()
-        previous = str(previous_row["event_digest"]) if previous_row else "0" * 64
+        # Never extend an already-tampered journal.
+        previous = SQLiteAgentKeyRegistry._verify_audit_chain(db)
         cursor = db.execute(
             "INSERT INTO agent_key_audit_events "
             "(event_type,agent_id,key_id,related_key_id,fingerprint,key_version,"
@@ -176,31 +202,16 @@ class SQLiteAgentKeyRegistry:
                 "fingerprint,key_version,occurred_at,previous_digest,event_digest "
                 "FROM agent_key_audit_events ORDER BY event_id ASC"
             ).fetchall()
-        previous = "0" * 64
-        selected = []
-        for row in rows:
-            payload = {
-                "event_id": int(row["event_id"]),
-                "event_type": str(row["event_type"]),
-                "agent_id": str(row["agent_id"]),
-                "key_id": str(row["key_id"]),
-                "related_key_id": row["related_key_id"],
-                "fingerprint": str(row["fingerprint"]),
-                "key_version": int(row["key_version"]),
-                "occurred_at": str(row["occurred_at"]),
-                "previous_digest": previous,
-            }
-            expected = hashlib.sha256(json.dumps(
-                payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-            ).encode("utf-8")).hexdigest()
-            if row["previous_digest"] != previous or row["event_digest"] != expected:
-                raise PermissionError("Agent key audit journal integrity verification failed")
-            previous = expected
-            if row["agent_id"] == agent_id and int(row["event_id"]) > after_event_id:
-                selected.append(dict(row))
-                if len(selected) >= limit:
-                    break
-        return selected
+        with self._connect() as db:
+            self._verify_audit_chain(db)
+            rows = db.execute(
+                "SELECT event_id,event_type,agent_id,key_id,related_key_id,"
+                "fingerprint,key_version,occurred_at,previous_digest,event_digest "
+                "FROM agent_key_audit_events WHERE agent_id=? AND event_id>? "
+                "ORDER BY event_id ASC LIMIT ?",
+                (agent_id, after_event_id, limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def enroll(self, *, agent_id: str, key_id: str,
                public_key: Ed25519PublicKey) -> int:
