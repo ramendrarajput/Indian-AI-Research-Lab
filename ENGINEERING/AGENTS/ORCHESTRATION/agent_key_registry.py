@@ -7,6 +7,7 @@ not SAEL execution authorization.
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -74,6 +75,43 @@ class SQLiteAgentKeyRegistry:
                 CREATE INDEX IF NOT EXISTS idx_agent_key_audit_agent_event
                 ON agent_key_audit_events(agent_id, event_id)
             """)
+            columns = {row["name"] for row in db.execute(
+                "PRAGMA table_info(agent_key_audit_events)"
+            ).fetchall()}
+            if "previous_digest" not in columns:
+                db.execute("ALTER TABLE agent_key_audit_events ADD COLUMN previous_digest TEXT")
+            if "event_digest" not in columns:
+                db.execute("ALTER TABLE agent_key_audit_events ADD COLUMN event_digest TEXT")
+            # Backfill pre-chain rows in event order. Existing append-only triggers
+            # are temporarily removed only inside this schema migration transaction.
+            db.execute("DROP TRIGGER IF EXISTS agent_key_audit_no_update")
+            db.execute("DROP TRIGGER IF EXISTS agent_key_audit_no_delete")
+            previous = "0" * 64
+            legacy_rows = db.execute(
+                "SELECT event_id,event_type,agent_id,key_id,related_key_id,"
+                "fingerprint,key_version,occurred_at FROM agent_key_audit_events "
+                "ORDER BY event_id ASC"
+            ).fetchall()
+            for event in legacy_rows:
+                payload = {
+                    "event_id": int(event["event_id"]),
+                    "event_type": str(event["event_type"]),
+                    "agent_id": str(event["agent_id"]),
+                    "key_id": str(event["key_id"]),
+                    "related_key_id": event["related_key_id"],
+                    "fingerprint": str(event["fingerprint"]),
+                    "key_version": int(event["key_version"]),
+                    "occurred_at": str(event["occurred_at"]),
+                    "previous_digest": previous,
+                }
+                digest = hashlib.sha256(json.dumps(
+                    payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+                ).encode("utf-8")).hexdigest()
+                db.execute(
+                    "UPDATE agent_key_audit_events SET previous_digest=?,event_digest=? "
+                    "WHERE event_id=?", (previous, digest, int(event["event_id"]))
+                )
+                previous = digest
             db.execute("""
                 CREATE TRIGGER IF NOT EXISTS agent_key_audit_no_update
                 BEFORE UPDATE ON agent_key_audit_events
@@ -96,12 +134,31 @@ class SQLiteAgentKeyRegistry:
         key_id: str, related_key_id: str | None, fingerprint: str,
         key_version: int,
     ) -> None:
-        db.execute(
+        occurred_at = _utc_now()
+        previous_row = db.execute(
+            "SELECT event_digest FROM agent_key_audit_events ORDER BY event_id DESC LIMIT 1"
+        ).fetchone()
+        previous = str(previous_row["event_digest"]) if previous_row else "0" * 64
+        cursor = db.execute(
             "INSERT INTO agent_key_audit_events "
-            "(event_type,agent_id,key_id,related_key_id,fingerprint,key_version,occurred_at) "
-            "VALUES (?,?,?,?,?,?,?)",
+            "(event_type,agent_id,key_id,related_key_id,fingerprint,key_version,"
+            "occurred_at,previous_digest,event_digest) VALUES (?,?,?,?,?,?,?,NULL,NULL)",
             (event_type, agent_id, key_id, related_key_id, fingerprint,
-             key_version, _utc_now()),
+             key_version, occurred_at),
+        )
+        event_id = int(cursor.lastrowid)
+        payload = {
+            "event_id": event_id, "event_type": event_type, "agent_id": agent_id,
+            "key_id": key_id, "related_key_id": related_key_id,
+            "fingerprint": fingerprint, "key_version": key_version,
+            "occurred_at": occurred_at, "previous_digest": previous,
+        }
+        digest = hashlib.sha256(json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")).hexdigest()
+        db.execute(
+            "UPDATE agent_key_audit_events SET previous_digest=?,event_digest=? "
+            "WHERE event_id=?", (previous, digest, event_id)
         )
 
     def audit_events(
@@ -116,12 +173,34 @@ class SQLiteAgentKeyRegistry:
         with self._connect() as db:
             rows = db.execute(
                 "SELECT event_id,event_type,agent_id,key_id,related_key_id,"
-                "fingerprint,key_version,occurred_at "
-                "FROM agent_key_audit_events WHERE agent_id=? AND event_id>? "
-                "ORDER BY event_id ASC LIMIT ?",
-                (agent_id, after_event_id, limit),
+                "fingerprint,key_version,occurred_at,previous_digest,event_digest "
+                "FROM agent_key_audit_events ORDER BY event_id ASC"
             ).fetchall()
-        return [dict(row) for row in rows]
+        previous = "0" * 64
+        selected = []
+        for row in rows:
+            payload = {
+                "event_id": int(row["event_id"]),
+                "event_type": str(row["event_type"]),
+                "agent_id": str(row["agent_id"]),
+                "key_id": str(row["key_id"]),
+                "related_key_id": row["related_key_id"],
+                "fingerprint": str(row["fingerprint"]),
+                "key_version": int(row["key_version"]),
+                "occurred_at": str(row["occurred_at"]),
+                "previous_digest": previous,
+            }
+            expected = hashlib.sha256(json.dumps(
+                payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+            ).encode("utf-8")).hexdigest()
+            if row["previous_digest"] != previous or row["event_digest"] != expected:
+                raise PermissionError("Agent key audit journal integrity verification failed")
+            previous = expected
+            if row["agent_id"] == agent_id and int(row["event_id"]) > after_event_id:
+                selected.append(dict(row))
+                if len(selected) >= limit:
+                    break
+        return selected
 
     def enroll(self, *, agent_id: str, key_id: str,
                public_key: Ed25519PublicKey) -> int:
