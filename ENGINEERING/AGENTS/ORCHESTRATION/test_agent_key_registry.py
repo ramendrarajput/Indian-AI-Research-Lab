@@ -105,6 +105,37 @@ class SQLiteAgentKeyRegistryTests(unittest.TestCase):
             )
         self.assertEqual(self.registry.audit_events(agent_id="researcher"), before)
 
+    def test_audit_journal_detects_event_tampering(self):
+        self.registry.enroll(
+            agent_id="researcher", key_id="researcher-v1", public_key=self.key1
+        )
+        self.registry.rotate(
+            agent_id="researcher", old_key_id="researcher-v1",
+            new_key_id="researcher-v2", new_public_key=self.key2,
+        )
+        with self.registry._connect() as db:
+            db.execute("DROP TRIGGER agent_key_audit_no_update")
+            db.execute(
+                "UPDATE agent_key_audit_events SET fingerprint=? WHERE event_id=1",
+                ("0" * 64,),
+            )
+        with self.assertRaisesRegex(PermissionError, "journal integrity"):
+            self.registry.audit_events(agent_id="researcher")
+
+    def test_audit_journal_detects_deleted_middle_event(self):
+        self.registry.enroll(
+            agent_id="researcher", key_id="researcher-v1", public_key=self.key1
+        )
+        self.registry.rotate(
+            agent_id="researcher", old_key_id="researcher-v1",
+            new_key_id="researcher-v2", new_public_key=self.key2,
+        )
+        with self.registry._connect() as db:
+            db.execute("DROP TRIGGER agent_key_audit_no_delete")
+            db.execute("DELETE FROM agent_key_audit_events WHERE event_id=1")
+        with self.assertRaisesRegex(PermissionError, "journal integrity"):
+            self.registry.audit_events(agent_id="researcher")
+
     def test_restart_preserves_registry_and_revocation_state(self):
         self.registry.enroll(agent_id="researcher", key_id="researcher-v1", public_key=self.key1)
         self.registry = SQLiteAgentKeyRegistry(database=self.path)
