@@ -1619,3 +1619,15 @@ Principal is rejected even when its `authenticated` flag is true. This matches t
 identity checks already enforced by Knowledge, scientific-history, queue, and
 orchestration bindings. The regression test verifies rejection before Memory
 facade construction or keyring use.
+
+
+## Task-scoped Agent capabilities
+
+Agent capability tokens may optionally bind to a canonical task ID. Task-bound
+capabilities use token version 2 and are accepted only when the caller supplies
+the exact same task ID during verification. A task-bound token cannot be replayed
+for another task or used through the unscoped verification path. Version-1 tokens
+remain supported for existing non-task-scoped operations. Capability verification
+still requires a live Runtime session and a fresh SAEL allow decision; task binding
+is not a substitute for delegation-chain validation or parent/child authority
+attenuation.
