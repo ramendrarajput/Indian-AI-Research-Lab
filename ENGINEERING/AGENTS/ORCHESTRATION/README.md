@@ -1557,3 +1557,13 @@ not a digital signature: an attacker able to rewrite the entire database and
 recompute every digest can forge a replacement history. Independent signed
 checkpoints and external anchoring remain required for stronger forensic
 assurance. This mechanism does not grant SAEL execution authorization.
+
+
+### Audit-chain startup integrity correction
+
+Chain backfill is now a one-time schema migration for legacy audit tables that
+lack digest columns. Normal Registry construction no longer drops append-only
+triggers or recomputes existing event digests. This prevents a restart from
+silently blessing modified audit history. A regression test tampers with an
+existing event, reopens the Registry, and requires the subsequent audit read to
+fail closed rather than rewriting the chain.
