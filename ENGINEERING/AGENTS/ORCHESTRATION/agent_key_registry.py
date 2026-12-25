@@ -112,9 +112,22 @@ class SQLiteAgentKeyRegistry:
                     "WHERE event_id=?", (previous, digest, int(event["event_id"]))
                 )
                 previous = digest
+            db.execute("DROP TRIGGER IF EXISTS agent_key_audit_no_update")
             db.execute("""
-                CREATE TRIGGER IF NOT EXISTS agent_key_audit_no_update
+                CREATE TRIGGER agent_key_audit_no_update
                 BEFORE UPDATE ON agent_key_audit_events
+                WHEN NOT (
+                    OLD.previous_digest IS NULL AND OLD.event_digest IS NULL
+                    AND NEW.previous_digest IS NOT NULL AND NEW.event_digest IS NOT NULL
+                    AND NEW.event_id = OLD.event_id
+                    AND NEW.event_type = OLD.event_type
+                    AND NEW.agent_id = OLD.agent_id
+                    AND NEW.key_id = OLD.key_id
+                    AND NEW.related_key_id IS OLD.related_key_id
+                    AND NEW.fingerprint = OLD.fingerprint
+                    AND NEW.key_version = OLD.key_version
+                    AND NEW.occurred_at = OLD.occurred_at
+                )
                 BEGIN SELECT RAISE(ABORT, 'Agent key audit events are append-only'); END
             """)
             db.execute("""
