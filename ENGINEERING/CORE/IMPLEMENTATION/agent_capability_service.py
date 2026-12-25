@@ -45,20 +45,22 @@ class AgentCapabilityService:
             raise PermissionError("Kernel SAEL denied Agent capability operation")
 
     def issue(self, *, agent_id: str, action: str, resource: str,
-              lifetime_seconds: int = 60) -> str:
+              lifetime_seconds: int = 60, task_id: str | None = None) -> str:
         self._authorize_live(action=action, resource=resource)
         return self._authority.issue(
             principal_id=self._principal.principal_id,
             agent_id=agent_id, action=action, resource=resource,
-            lifetime_seconds=lifetime_seconds,
+            lifetime_seconds=lifetime_seconds, task_id=task_id,
         )
 
     def verify_for_use(self, token: str, *, agent_id: str,
-                       action: str, resource: str) -> AgentCapability:
+                       action: str, resource: str,
+                       task_id: str | None = None) -> AgentCapability:
         # Token cryptographic/scope validation precedes the live policy check.
         capability = self._authority.verify(
             token, principal_id=self._principal.principal_id,
             agent_id=agent_id, action=action, resource=resource,
+            task_id=task_id,
         )
         self._authorize_live(action=action, resource=resource)
         return capability
