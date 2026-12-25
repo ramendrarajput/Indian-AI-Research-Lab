@@ -202,6 +202,27 @@ class SQLiteAgentKeyRegistry:
             "UPDATE agent_key_audit_events SET previous_digest=?,event_digest=? "
             "WHERE event_id=?", (previous, digest, event_id)
         )
+        # If this Registry shares the trusted Runtime authority database, mirror
+        # the event into Runtime's independently checkpointable audit chain in
+        # the SAME SQLite transaction as the key lifecycle mutation.
+        runtime_chain = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='runtime_audit_chain'"
+        ).fetchone()
+        if runtime_chain is not None:
+            from ENGINEERING.CORE.IMPLEMENTATION.runtime_session_registry import (
+                RuntimeSessionRegistry,
+            )
+            RuntimeSessionRegistry._append_audit_chain_event(
+                db, domain="agent_key_registry", source_event_id=event_id,
+                payload={
+                    "event_id": event_id, "event_type": event_type,
+                    "agent_id": agent_id, "key_id": key_id,
+                    "related_key_id": related_key_id,
+                    "fingerprint": fingerprint, "key_version": key_version,
+                    "occurred_at": occurred_at, "previous_digest": previous,
+                    "event_digest": digest,
+                },
+            )
 
     def audit_events(
         self, *, agent_id: str, after_event_id: int = 0, limit: int = 100,
