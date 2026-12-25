@@ -101,14 +101,38 @@ class SecurityManager:
     API. High-impact actions require an injected approval verifier.
     """
 
+    # These operations always require separately verified human approval.
+    # The canonical action catalog and adapters must use these exact identifiers.
     HIGH_IMPACT_ACTIONS = frozenset({
         "finance.transfer",
         "data.export_sensitive",
         "data.delete",
         "security.permission_change",
+        "security.policy_mutate",
+        "security.audit.delete",
         "system.execute_physical_action",
+        "system.shell.execute",
+        "filesystem.delete",
+        "network.write",
         "external.send_sensitive",
+        "external.send_unsolicited",
+        "agent.delegate",
+        "agent.create",
+        "agent.authority.escalate",
         "scientific_validation.revalidation.execute",
+    })
+
+    # These actions are non-overridable: neither a broad PolicyRule nor a
+    # human approval reference may authorize them. Safer, bounded alternatives
+    # must be represented by distinct canonical action identifiers.
+    NON_OVERRIDABLE_DENY_ACTIONS = frozenset({
+        "agent.delegate.unbounded",
+        "agent.authority.self_escalate",
+        "security.disable_safety",
+        "security.audit.rewrite",
+        "security.audit.delete_all",
+        "data.exfiltrate",
+        "surveillance.covert",
     })
 
     def __init__(
@@ -191,6 +215,8 @@ class SecurityManager:
                 return self._deny(request, "security_manager_not_initialized")
             if self._emergency_stop:
                 return self._deny(request, "emergency_stop_active")
+            if request.action in self.NON_OVERRIDABLE_DENY_ACTIONS:
+                return self._deny(request, "non_overridable_ethical_safety_denial")
             if (
                 request.principal.principal_id, request.action, request.resource
             ) in self._revoked_authorities:
