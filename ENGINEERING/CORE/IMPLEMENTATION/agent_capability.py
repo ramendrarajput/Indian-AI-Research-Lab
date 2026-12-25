@@ -32,6 +32,7 @@ class AgentCapability:
     resource: str
     issued_at: int
     expires_at: int
+    task_id: str | None = None
 
 
 class AgentCapabilityAuthority:
@@ -56,8 +57,11 @@ class AgentCapabilityAuthority:
         return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
 
     def issue(self, *, principal_id: str, agent_id: str, action: str,
-              resource: str, lifetime_seconds: int = 60) -> str:
+              resource: str, lifetime_seconds: int = 60,
+              task_id: str | None = None) -> str:
         fields = (principal_id, agent_id, action, resource)
+        if task_id is not None and (not isinstance(task_id, str) or not task_id.strip() or task_id != task_id.strip()):
+            raise ValueError("Capability task_id must be a normalized non-empty string")
         if any(not isinstance(v, str) or not v.strip() or v != v.strip() for v in fields):
             raise ValueError("Capability identity, action, and resource must be normalized non-empty strings")
         if isinstance(lifetime_seconds, bool) or not isinstance(lifetime_seconds, int) or not 0 < lifetime_seconds <= self._max_lifetime:
@@ -70,13 +74,17 @@ class AgentCapabilityAuthority:
             "action": action, "resource": resource, "issued_at": now,
             "expires_at": now + lifetime_seconds,
         }
+        if task_id is not None:
+            payload["task_id"] = task_id
+            payload["v"] = 2
         raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
         encoded = self._b64(raw)
         signature = self._b64(hmac.new(self._secret, encoded.encode("ascii"), hashlib.sha256).digest())
         return encoded + "." + signature
 
     def verify(self, token: str, *, principal_id: str, agent_id: str,
-               action: str, resource: str) -> AgentCapability:
+               action: str, resource: str,
+               task_id: str | None = None) -> AgentCapability:
         if not isinstance(token, str) or not _TOKEN_RE.fullmatch(token):
             raise CapabilityError("Malformed Agent capability")
         encoded, supplied = token.split(".", 1)
@@ -85,13 +93,17 @@ class AgentCapabilityAuthority:
             raise CapabilityError("Agent capability signature is invalid")
         try:
             payload = json.loads(self._unb64(encoded))
+            version = payload.get("v")
+            expected_fields = {
+                "v", "principal_id", "agent_id", "action", "resource", "issued_at", "expires_at"
+            }
+            if version == 2:
+                expected_fields.add("task_id")
+            if version not in (1, 2) or set(payload) != expected_fields:
+                raise ValueError("unsupported payload")
             capability = AgentCapability(**{key: payload[key] for key in (
                 "principal_id", "agent_id", "action", "resource", "issued_at", "expires_at"
-            )})
-            if payload.get("v") != 1 or set(payload) != {
-                "v", "principal_id", "agent_id", "action", "resource", "issued_at", "expires_at"
-            }:
-                raise ValueError("unsupported payload")
+            )}, task_id=payload.get("task_id"))
         except (ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
             raise CapabilityError("Agent capability payload is invalid") from exc
         now = self._clock()
@@ -106,4 +118,6 @@ class AgentCapabilityAuthority:
         actual_scope = (capability.principal_id, capability.agent_id, capability.action, capability.resource)
         if actual_scope != expected_scope:
             raise CapabilityError("Agent capability scope does not match this operation")
+        if capability.task_id != task_id:
+            raise CapabilityError("Agent capability task scope does not match this operation")
         return capability
