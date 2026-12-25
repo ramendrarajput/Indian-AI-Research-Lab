@@ -105,6 +105,64 @@ nav a.ext{color:var(--mute);text-decoration:none;flex:none}
 .gn-net b{color:#f5b21a}
 .gn-sp{background:#0b1030;color:#cfd6ff;border:1px solid #2a3470;border-radius:8px;padding:7px;font:500 12px "Spline Sans Mono",monospace}
 #gncv{display:block;width:100%;min-width:720px;aspect-ratio:1000/560;background:#070a22}
+.ab{display:grid;grid-template-columns:300px 1fr;background:#fff;color:#31333f;border-radius:16px;overflow:hidden;border:1px solid #d6d9e0;box-shadow:0 20px 60px #0005;font:400 16px/1.6 "Source Sans Pro","Hind",system-ui,sans-serif;color-scheme:light;text-align:left;min-height:760px}
+.ab *{box-sizing:border-box}
+.ab hr{border:0;border-top:1px solid rgba(49,51,63,.2);margin:6px 0;width:100%}
+.ab-sb{background:#f0f2f6;padding:40px 26px 24px;display:flex;flex-direction:column;gap:22px;border-right:1px solid #e6e9ef}
+.ab-lb{display:block;font-size:15px;color:#31333f;margin:0 0 8px}
+.ab select{appearance:none;-webkit-appearance:none;width:100%;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6' fill='none' stroke='%2331333f' stroke-width='2.8' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 14px center/15px;border:1px solid transparent;border-radius:10px;padding:13px 40px 13px 16px;font:inherit;color:#31333f;cursor:pointer}
+.ab select.ph{color:#9a9eab}.ab select option{color:#31333f}
+.ab select:focus{outline:0;border-color:#ff4b4b}
+.ab-card{display:flex;gap:10px;margin-top:12px;font-size:13.5px;line-height:1.4;color:#6b6f7b;align-items:flex-start}
+.ab-card b{display:block;color:#31333f;font-weight:600}.ab-card span{display:block}
+.ab-dot{width:10px;height:10px;border-radius:50%;margin-top:5px;flex:none}
+.ab-pt{font:700 28px/1.2 "Source Sans Pro","Hind",system-ui,sans-serif;color:#31333f;margin-top:14px}
+.ab-cap{color:#808495;font-size:17px;margin-top:10px}
+.ab-mn{display:flex;flex-direction:column;padding:32px 40px 18px;min-width:0}
+.ab-tb{width:100%;background:#fff;border:1px solid rgba(49,51,63,.2);border-radius:10px;padding:14px;font:inherit;color:#31333f;text-transform:uppercase;cursor:pointer;display:flex;gap:8px;justify-content:center}
+.ab-tb:hover{border-color:#ff4b4b;color:#ff4b4b}
+.ab-term{display:none;margin:10px 0 0;background:#0e1117;color:#8ff0b0;font:500 12.5px/1.7 "Spline Sans Mono",ui-monospace,monospace;border-radius:10px;padding:14px 16px;max-height:210px;overflow:auto;white-space:pre-wrap}
+.ab-term.on{display:block}
+.ab-h1{font:700 36px/1.2 "Source Sans Pro","Hind",system-ui,sans-serif;color:#31333f;margin:30px 0 4px;letter-spacing:.2px}
+.ab-cap2{color:#808495;font-size:18px;margin-bottom:12px}.ab-cap2.sm{font-size:15px;margin:0}
+.ab-row{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-top:6px}
+.ab-new{background:none;border:1px solid rgba(49,51,63,.2);border-radius:8px;color:#6b6f7b;font:inherit;font-size:13px;padding:3px 10px;cursor:pointer;white-space:nowrap}.ab-new:hover{color:#ff4b4b;border-color:#ff4b4b}
+.ab-log{flex:1;min-height:230px;max-height:430px;overflow:auto;padding:14px 4px 8px;display:flex;flex-direction:column;gap:20px}
+.ab-m{display:flex;gap:12px}.ab-m.u{justify-content:flex-end}
+.ab-ub{background:#f0f2f6;border-radius:18px;padding:9px 16px;max-width:82%;white-space:pre-wrap;word-break:break-word}
+.ab-av{flex:none;width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#f5b21a,#39c5b4);color:#07102a;font:700 17px/32px "Tiro Devanagari Hindi",serif;text-align:center}
+.ab-bd{min-width:0;flex:1}
+.ab-tag{font:600 10.5px "Spline Sans Mono",monospace;color:#808495;text-transform:uppercase;letter-spacing:.05em;margin-bottom:2px}
+.ab-st{color:#808495;font-size:14px;display:flex;gap:6px;align-items:center}
+.ab-dots{display:inline-flex;gap:3px}.ab-dots i{width:5px;height:5px;border-radius:50%;background:#ff4b4b;animation:abd 1s infinite}.ab-dots i:nth-child(2){animation-delay:.15s}.ab-dots i:nth-child(3){animation-delay:.3s}
+@keyframes abd{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.ab-tx{line-height:1.65;word-break:break-word}
+.ab-tx p{margin:0 0 10px}.ab-tx p:last-child{margin-bottom:0}
+.ab-tx ul,.ab-tx ol{margin:4px 0 10px 22px;padding:0}.ab-tx li{margin:3px 0}
+.ab-tx b{font-weight:700}
+.ab-tx a{color:#ff4b4b}
+.ab-tx code{background:#eef0f4;padding:1px 6px;border-radius:5px;font:500 .88em "Spline Sans Mono",monospace}
+.ab-tx pre{background:#0e1117;color:#e6edf3;border-radius:8px;padding:12px 14px;overflow:auto;margin:6px 0 10px;font:500 12.5px/1.6 "Spline Sans Mono",monospace}
+.ab-tx pre code{background:none;padding:0;color:inherit;font:inherit}
+.ab-tx blockquote{margin:6px 0 10px;padding:6px 14px;border-left:3px solid #ff4b4b;background:#f7f8fa;color:#4a4d5a}
+.ab-tx.ab-live::after{content:"▍";color:#ff4b4b;animation:abb 1s steps(1) infinite;margin-left:1px}
+@keyframes abb{50%{opacity:0}}
+.ab-ft{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+.ab-sr{font-size:12px;color:#808495}
+.ab-srb,.ab-cp{background:none;border:1px solid rgba(49,51,63,.2);border-radius:999px;padding:1px 10px;font:inherit;font-size:12px;color:#6b6f7b;cursor:pointer}
+.ab-srb:hover,.ab-cp:hover{color:#ff4b4b;border-color:#ff4b4b}.ab-cp{margin-left:auto}
+.ab-nx{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.ab-chip{background:#fff;border:1px solid rgba(49,51,63,.2);border-radius:999px;padding:6px 14px;font:inherit;font-size:14px;color:#31333f;cursor:pointer;text-align:left}
+.ab-chip:hover{border-color:#ff4b4b;color:#ff4b4b}
+.ab-sys{align-self:center;font-size:12.5px;color:#808495;background:#f0f2f6;border-radius:999px;padding:2px 14px}
+.ab-in{display:flex;align-items:flex-end;gap:8px;background:#f0f2f6;border-radius:12px;padding:8px 10px 8px 20px;margin-top:10px}
+.ab-in:focus-within{box-shadow:0 0 0 1px #ff4b4b}
+.ab-in textarea{flex:1;border:0;background:transparent;resize:none;font:inherit;padding:9px 0;color:#31333f;outline:0;max-height:120px;min-height:26px}
+.ab-in textarea::placeholder{color:#808495}
+.ab-send{flex:none;width:38px;height:38px;border-radius:10px;border:0;background:#dfe3ec;color:#fff;cursor:pointer;display:grid;place-items:center}
+.ab-send.on{background:#ff4b4b}
+.ab-fn{font-size:12px;color:#808495;margin-top:8px;text-align:center}
+@media(max-width:860px){.ab{grid-template-columns:1fr}.ab-sb{padding:22px 18px;gap:14px;border-right:0;border-bottom:1px solid #e6e9ef}.ab-mn{padding:20px 16px 14px}.ab-h1{font-size:28px;margin-top:20px}.ab-ub{max-width:92%}.ab-row{flex-direction:column;align-items:flex-start}}
 .cn-note{margin:12px 4px 0;font:500 13px/1.6 "Spline Sans Mono",monospace;color:#cfd6ff;min-height:4.8em}
 
 .tr-grid{display:grid;grid-template-columns:minmax(230px,.8fr) 1.2fr;gap:12px}
@@ -475,7 +533,7 @@ engageBar("home")+
 '<svg class="mandala" viewBox="0 0 400 400" role="img" aria-label="BRAHMA cognitive cycle" id="m"><circle class="ring" cx="200" cy="200" r="150"/><circle class="ring" cx="200" cy="200" r="100" stroke-dasharray="3 6"/><text x="200" y="208" text-anchor="middle" style="font:34px \'Tiro Devanagari Hindi\',serif;fill:var(--gold)">ॐ</text></svg>'+
 '</div></header><div class="wrap"><div class="stage" id="stage" aria-live="polite"></div>'+
 '<div class="g" style="margin-top:22px">'+stats.map(function(s){return '<div class="c stat"><h3>'+s[0]+'</h3><p>'+s[1]+'</p></div>'}).join("")+'</div></div>'+
-liveBlk()+
+secBlk('sec-ask',t('💬 Ask BRAHMA','💬 Ask BRAHMA'),t('Project BRAHMA ke baare me kuch bhi poochhiye — jawab ChatGPT ki tarah dheere dheere likhe jaate hain. Baaki sawalo ke liye BRAHMA khud (Local ya Online) aapki madad karega.','Ask anything about Project BRAHMA — answers are written out live, ChatGPT-style. For everything else, BRAHMA itself (Local or Online) is the tool to use.'),abBlk())+liveBlk()+
 demoBlk()+
 audioBlk()+
 videoBlk()+
@@ -3109,6 +3167,304 @@ function cmpInit(){
  window.addEventListener("resize",function(){if(CMP.cv&&CMP.rc)cmpDraw()});
 }
 
+// ---------- ASK BRAHMA: Streamlit-style chat. Answers stream word by word; non-BRAHMA questions get redirected to BRAHMA itself ----------
+var AB={msgs:[],model:"",app:"",busy:false,tt:[],stop:false,term:false,cur:null};
+var AB_LABS=[
+ ["ai","🧠","AI Lab","LLMs, ML, deep learning, agentic AI, multi-agent, knowledge systems",1],
+ ["quantum","⚛","Quantum Lab","Quantum computing, algorithms, information theory, simulation",0],
+ ["physics","⚙","Physics Lab","Mechanics, electromagnetism, thermodynamics, relativity, simulation",0],
+ ["biology","🧬","Biology Lab","Computational biology, bioinformatics, systems biology, artificial life",0],
+ ["cogsci","🧩","Cognitive Science Lab","Learning, memory, decision making, reasoning, consciousness",0],
+ ["math","📐","Mathematics Lab","Calculus, linear algebra, optimization, number theory",0],
+ ["robotics","🤖","Robotics Lab","Autonomous robots, motion planning, embedded AI",0],
+ ["finance","💰","Finance Lab","Financial intelligence, trading, economic modeling, risk",0],
+ ["knowledge","📚","Knowledge Lab","Knowledge graphs, semantic search, ontology, long-term memory",0],
+ ["research","🔬","Research Lab","Experiments, simulations, publications, discovery",0]
+];
+var AB_KB=[];
+function abK(s){return s.split("|").map(function(x){var i=x.lastIndexOf(":");return (i>0&&!isNaN(+x.slice(i+1)))?[x.slice(0,i),+x.slice(i+1)]:[x,1]})}
+function abE(id,k,qh,qe,src,nx,hi,en){AB_KB.push({id:id,k:abK(k),qh:qh,qe:qe,src:src,nx:nx,hi:hi.join("\n"),en:en.join("\n")})}
+function abLabLines(hi){return AB_LABS.map(function(l){return "- "+l[1]+" **"+l[2]+"** — "+l[3]+" *("+(l[4]?(hi?"Active":"Active"):"Foundation")+")*"})}
+
+abE("greet","hello:2|hey:2|hii:2|namaste:2|namaskar:2|नमस्ते:2|good morning:2|good evening:2","","",[],["what","labs","models"],
+ ["Namaste! 🙏 Mai **BRAHMA** hu. Project BRAHMA ke baare me kuch bhi poochhiye — architecture, labs, models, founder ya install. Baaki sawalo ke liye mai aapko Project BRAHMA use karne ka rasta bataunga."],
+ ["Hello! 🙏 I am **BRAHMA**. Ask me anything about Project BRAHMA — architecture, labs, models, founder or install. For everything else I will show you how to use Project BRAHMA itself."]);
+abE("thanks","thanks:2|thank you:2|shukriya:2|dhanyavad:2|dhanyawad:2|धन्यवाद:2|शुक्रिया:2","","",[],["what","labs","install"],
+ ["Aapka swagat hai! 🙏 Aur kuch jaanna ho to poochhte rahiye."],["You are welcome! 🙏 Ask away if you want to know more."]);
+abE("founder","founder:2|ramendra:2|rajput:2|संस्थापक:2|फाउंडर:2|रामेंद्र:2|creator:2|patwari:2|gadarwara:2|who made:2|who created:2|who built:2|kisne banaya:1.5|kisne banayi:1.5|motto:1|mission:1","Founder kaun hain?","Who is the founder?",["founder"],["org","what","links"],
+ ["**Ramendra Singh Rajput** — Government Patwari, MCA, Independent Researcher. Wo **Indian AI Research Lab** ke Founder aur **Project BRAHMA** ke Creator hain.","","Project BRAHMA Madhya Pradesh ke chhote shehar **Gadarwara** se independently ban raha hai — bina corporate team, bina institutional funding aur bina dedicated research laboratory ke.","","**Mission:** ek open scientific ecosystem banana jo har discipline me intelligence ko aage badhaye — sirf AI banana nahi, *Intelligence ko khud samajhna*.","","**Motto:** *Research creates Knowledge. Engineering creates Intelligence. Intelligence creates Civilization.*"],
+ ["**Ramendra Singh Rajput** — Government Patwari, MCA, Independent Researcher. He is the Founder of **Indian AI Research Lab** and the Creator of **Project BRAHMA**.","","Project BRAHMA is being built independently from **Gadarwara**, a small town in Madhya Pradesh — with no corporate team, no institutional funding and no dedicated research laboratory.","","**Mission:** to build an open scientific ecosystem that advances intelligence in every discipline — not only building AI, but *understanding Intelligence itself*.","","**Motto:** *Research creates Knowledge. Engineering creates Intelligence. Intelligence creates Civilization.*"]);
+abE("org","lab kis liye:3|lab for:3|indian ai research lab:3|educational:2|commercial:2|disclaimer:2|not for business:3|research purposes:2|संस्था:1|institute:1","BRAHMA Lab kis liye hai?","What is the BRAHMA lab for?",["home"],["license","founder","what"],
+ ["**Indian AI Research Lab** wo research lab hai jiske under Project BRAHMA banta hai. BRAHMA app par saaf likha hai:","","> *This Lab Is For AI Research And Educational Purposes Only, Not For Business.*","","Yaani ye project research aur education ke liye hai. Code **MIT License** ke saath open hai, isliye aap ise padh, chala aur usse seekh sakte hain."],
+ ["**Indian AI Research Lab** is the research lab under which Project BRAHMA is built. The BRAHMA app states it clearly:","","> *This Lab Is For AI Research And Educational Purposes Only, Not For Business.*","","So the project is meant for research and education. The code is open under the **MIT License**, so you can read it, run it and learn from it."]);
+abE("pipeline","cognitive:2|pipeline:2|universal cognitive pipeline:3|observation:.6|reasoning:.6|planning:.6|execution:.6|reflection:.6|stages:1|cycle:1|kaise sochta:2|how does it think:3|how does brahma think:3","BRAHMA kaise sochta hai?","How does BRAHMA think?",["engineering"],["runtime","labs","what"],
+ ["**Universal Cognitive Pipeline** — poori intelligence Project BRAHMA me isi ek cycle ko follow karti hai (human cognition, scientific research, software engineering aur biological evolution se prerit):","","1. **Observation** — data ya sawaal se jaankari lena","2. **Reasoning**","3. **Planning**","4. **Execution**","5. **Reflection**","6. **Learning**","7. **Memory**","","Har laboratory isi pipeline ko share karti hai."],
+ ["**Universal Cognitive Pipeline** — all intelligence in Project BRAHMA follows this one cycle (inspired by human cognition, scientific research, software engineering and biological evolution):","","1. **Observation** — taking in information from data or a question","2. **Reasoning**","3. **Planning**","4. **Execution**","5. **Reflection**","6. **Learning**","7. **Memory**","","Every laboratory shares this same pipeline."]);
+abE("runtime","runtime:1|kernel:1.5|philosophy:1.5|one intelligence:3|many laboratories:3|infinite possibilities:3|universal runtime:3|cognitive runtime:3|universal agent:1.5|shared:.5","BRAHMA ka runtime kaise kaam karta hai?","How does the BRAHMA runtime work?",["engineering"],["pipeline","modules","labs"],
+ ["Runtime ek hi principle par chalta hai: **One Intelligence. Many Laboratories. Infinite Possibilities.**","","Har laboratory same memory, same reasoning engine, same planning mechanism aur same runtime kernel share karti hai. Sirf scientific knowledge badalti hai — cognitive architecture universal rehta hai.","","Runtime folder (`ENGINEERING/RUNTIME/`) me kernel, agent, planning, reflection, learning aur memory hain."],
+ ["The runtime runs on a single principle: **One Intelligence. Many Laboratories. Infinite Possibilities.**","","Every laboratory shares the same memory, the same reasoning engine, the same planning mechanism and the same runtime kernel. Only the scientific knowledge changes — the cognitive architecture stays universal.","","The runtime folder (`ENGINEERING/RUNTIME/`) holds the kernel, agent, planning, reflection, learning and memory."]);
+abE("labs","labs:2|laboratories:2|laboratory:2|lab:1.5|ai lab:2|quantum:1|physics:1|biology:1|robotics:1|finance lab:2|10 labs:2|scientific:1|लैब:2|प्रयोगशाला:2|प्रयोगशालाएं:2","BRAHMA ke 10 labs kaun se hain?","Which are the 10 BRAHMA labs?",["engineering"],["pipeline","modules","runtime"],
+ ["BRAHMA me **10 Scientific Laboratories** hain. Har lab independent hai par shared runtime use karta hai:","",].concat(abLabLines(1),["","Har lab me sirf teen permanent files hain: `manifest.py`, `lab.py` aur `README.md`. Sidebar ke **BRAHMA Applications** se kisi lab ko chun kar uski detail dekh sakte hain."]),
+ ["BRAHMA has **10 Scientific Laboratories**. Each lab is independent but uses the shared runtime:","",].concat(abLabLines(0),["","Every lab has just three permanent files: `manifest.py`, `lab.py` and `README.md`. Pick a lab in the sidebar under **BRAHMA Applications** to see its details."]));
+abE("modules","modules:1.5|module:1.5|core:1|config:1|prompts:1|services:1|engineering modules:3|8 modules:3|repository structure:3|folders:1|folder:1|structure:1|architecture:1.5|मॉड्यूल:2","Engineering ke 8 modules kaun se hain?","What are the 8 engineering modules?",["engineering"],["runtime","labs","memory"],
+ ["Engineering layer me **8 modules** hain — har ek ki ek tay zimmedari:","","- **CORE** — AI abstraction, runtime execution, memory, knowledge systems, vector stores, embeddings, agents","- **CONFIG** — runtime settings, model selection, branding, paths, environment","- **PROMPTS** — reusable prompt architectures: agents, system instructions, templates, RAG, reasoning","- **SERVICES** — speech, external APIs, Wikipedia, cloud","- **TOOLS** — diagnostics, environment validation, development helpers","- **UI** — Streamlit interface; UI sirf intelligence dikhata hai, rakhta nahi","- **LABS** — scientific laboratories","- **RUNTIME** — kernel, agent, planning, reflection, learning, memory","","Ye reusable infrastructure hai, application-specific code nahi."],
+ ["The engineering layer has **8 modules**, each with one fixed responsibility:","","- **CORE** — AI abstraction, runtime execution, memory, knowledge systems, vector stores, embeddings, agents","- **CONFIG** — runtime settings, model selection, branding, paths, environment","- **PROMPTS** — reusable prompt architectures: agents, system instructions, templates, RAG, reasoning","- **SERVICES** — speech, external APIs, Wikipedia, cloud","- **TOOLS** — diagnostics, environment validation, development helpers","- **UI** — the Streamlit interface; the UI only shows intelligence, it does not hold it","- **LABS** — scientific laboratories","- **RUNTIME** — kernel, agent, planning, reflection, learning, memory","","This is reusable infrastructure, not application-specific code."]);
+abE("models","local:1|online:1|ollama:1|gemini:1|llm:1|llms:1|model:1|models:1|router:1|routing:1|offline:1|fark:.5|difference:.5|local brahma:3|online brahma:3|लोकल:1|ऑनलाइन:1|मॉडल:1","Local aur Online BRAHMA me kya fark hai?","Local vs Online BRAHMA — what is the difference?",["engineering"],["memory","install","ui"],
+ ["BRAHMA ke **2 models** hain, aur BRAHMA unke beech route karta hai:","","- **Local BRAHMA** — Ollama par chalne wale local models, aapke apne system par. Data bahar nahi jaata aur internet ki zaroorat nahi.","- **Online BRAHMA** — Gemini jaise internet par chalne wale cloud models.","","App ke sidebar me **Train or Select BRAHMA LLMs** se in dono me se ek chunte hain. Dono ke peeche wahi BRAHMA core, wahi memory aur wahi runtime hai.","","*Note: is page ke demo me Local/Online sirf label aur streaming-speed badalte hain; asli models BRAHMA app me chalte hain.*"],
+ ["BRAHMA has **2 models**, and BRAHMA routes between them:","","- **Local BRAHMA** — local models running on Ollama, on your own machine. Your data stays with you and no internet is needed.","- **Online BRAHMA** — cloud models such as Gemini, running over the internet.","","In the app sidebar you pick one of them under **Train or Select BRAHMA LLMs**. Both sit on the same BRAHMA core, the same memory and the same runtime.","","*Note: in this page demo, Local/Online only change the label and the streaming speed; the real models run in the BRAHMA app.*"]);
+abE("memory","chromadb:2|chroma:2|rag:1.5|vector:1|embedding:1|embeddings:1|retrieval:1|memory:1|yaad:1|knowledge base:1|vector store:2|vector database:2","BRAHMA ki memory aur RAG kaise kaam karte hain?","How do BRAHMA memory and RAG work?",["engineering"],["models","modules","pipeline"],
+ ["BRAHMA ka core **RAG** (retrieval augmented generation) par based hai: sawal aane par pehle apni memory se relevant documents nikalta hai, phir unke aadhar par jawab banata hai — isse jawab real data par tikte hain aur hallucination kam hota hai.","","Memory **ChromaDB** (vector store) me rehti hai, aur core Local (Ollama) aur Online (Gemini) models ke beech route karta hai."],
+ ["BRAHMA core is built on **RAG** (retrieval augmented generation): when a question arrives it first pulls relevant documents from its memory and then builds the answer from them — so answers stay grounded in real data and hallucination drops.","","Memory lives in **ChromaDB** (a vector store), and the core routes between the Local (Ollama) and Online (Gemini) models."]);
+abE("install","install:1|installation:1|setup:1|set up:1|clone:1.5|pip:1.5|requirements:2|dependencies:2|python 3 12:2|streamlit:1.5|venv:2|how to run:1.5|chalana:1|chalaye:1|chalau:1|download:1|github:1.5|source code:1.5|repo:1|repository:1|इंस्टॉल:2|चलाएं:1","BRAHMA ko kaise install aur chalaye?","How do I install and run BRAHMA?",["requirements"],["models","modules","license"],
+ ["BRAHMA local me chalane ke liye **Python 3.12** chahiye:","","```","git clone "+GH+".git","cd Indian-AI-Research-Lab","python -m venv venv","venv\\Scripts\\activate        # Windows","source venv/bin/activate     # Linux / macOS","pip install -r requirements.txt","streamlit run app.py","```","","`app.py` chalne par runtime pehle poora engineering framework initialize karta hai, uske baad UI khulti hai. Code: [GitHub]("+GH+")."],
+ ["To run BRAHMA locally you need **Python 3.12**:","","```","git clone "+GH+".git","cd Indian-AI-Research-Lab","python -m venv venv","venv\\Scripts\\activate        # Windows","source venv/bin/activate     # Linux / macOS","pip install -r requirements.txt","streamlit run app.py","```","","When `app.py` starts, the runtime first initialises the whole engineering framework and only then launches the UI. Code: [GitHub]("+GH+")."]);
+abE("docs","docs:1.5|documentation:1.5|roadmap:1.5|constitution:2|decision log:3|vision:1|rule book:3|changelog:2|master architecture:3|readme:1.5|document:1|documents:1","BRAHMA ka roadmap aur docs kya hain?","What are the BRAHMA roadmap and docs?",["docs"],["milestone","status","lifecycle"],
+ ["BRAHMA me documentation hi **constitutional source of truth** hai — har architectural faisla implementation se pehle record hota hai. `docs/` me: **Vision, Constitution, Master Architecture, Decision Log, Roadmap, Rule Book, Changelog**.","","**Long-term roadmap** (software releases ke around nahi, architectural evolution ke around):","","1. Universal Runtime","2. Universal Agent","3. Scientific Laboratories","4. Cross-Laboratory Intelligence","5. Artificial Scientists","6. Distributed Intelligence","7. Universal Intelligence","8. Artificial Scientific Civilization"],
+ ["In BRAHMA the documentation itself is the **constitutional source of truth** — every architectural decision is recorded before implementation. Inside `docs/`: **Vision, Constitution, Master Architecture, Decision Log, Roadmap, Rule Book, Changelog**.","","**Long-term roadmap** (designed around architectural evolution, not software releases):","","1. Universal Runtime","2. Universal Agent","3. Scientific Laboratories","4. Cross-Laboratory Intelligence","5. Artificial Scientists","6. Distributed Intelligence","7. Universal Intelligence","8. Artificial Scientific Civilization"]);
+abE("milestone","milestone:2|first successful cognitive boot:4|cognitive boot:3|guru purnima:3|gurupurnima:3|30 july:3|historic:2|itihas:1|history:1","Pehla Cognitive Boot kab hua?","When was the first cognitive boot?",["archive"],["docs","runtime","status"],
+ ["🪔 **First Successful Cognitive Boot** — **30 July 2026, Guru Purnima**.","","Pehli baar Universal Runtime ne repository root se safaltapoorvak execute kiya aur saabit kiya ki architectural foundation ek true Universal Intelligence System ke evolution ko support karne layak thi.","","Bahar se ye ek Streamlit application ka execution lagta tha, par architecturally har engineering layer — repository organization se runtime execution tak — ek coherent cognitive system ki tarah chali."],
+ ["🪔 **First Successful Cognitive Boot** — **30 July 2026, Guru Purnima**.","","For the first time the Universal Runtime executed successfully from the repository root, proving the architectural foundation could support the evolution of a true Universal Intelligence System.","","From outside it looked like a Streamlit app running, but architecturally every engineering layer — from repository organisation to runtime execution — worked as one coherent cognitive system."]);
+abE("status","status:1|release:1.5|releases:1.5|version:1|v0 1:2|stable:1|published:1.5|package:1|contributors:1.5|public:1|sthiti:1.5|production:1.5|launch:1.5|api:1|apis:1|sdk:1|sdks:1","BRAHMA ki sthiti aur release status?","BRAHMA current status and releases?",["public"],["docs","milestone","license"],
+ ["Project BRAHMA abhi **Version 0.1** par hai. Repository par abhi koi published release, package ya contributor list nahi hai.","","**PUBLIC/** layer (stable releases, APIs, SDKs, documentation) tab bharegi jab Universal Runtime aur Laboratories stable ho jayein. Abhi 10 labs me se **AI Lab Active** hai, baaki 9 **Foundation** stage par."],
+ ["Project BRAHMA is currently at **Version 0.1**. The repository has no published release, package or contributor list yet.","","The **PUBLIC/** layer (stable releases, APIs, SDKs, documentation) will fill in once the Universal Runtime and the Laboratories are stable. Of the 10 labs, **AI Lab is Active** and the other 9 are at the **Foundation** stage."]);
+abE("license","license:2|licence:2|mit:2|open source:2|opensource:2|contribute:2|contributing:2|contribution:2|fork:1.5|pull request:2|code of conduct:3|योगदान:2|free:.5","License kya hai aur contribute kaise karein?","What is the license and how do I contribute?",["docs"],["install","status","links"],
+ ["Project BRAHMA **MIT License** ke saath open hai.","","**Contribute karne ka tareeka** (`CONTRIBUTING.md`): **Fork → Branch → Develop → Commit → Pull Request**. Community ke niyam `CODE_OF_CONDUCT.md` me hain.","","Repository: [GitHub]("+GH+")"],
+ ["Project BRAHMA is open under the **MIT License**.","","**How to contribute** (`CONTRIBUTING.md`): **Fork → Branch → Develop → Commit → Pull Request**. Community rules are in `CODE_OF_CONDUCT.md`.","","Repository: [GitHub]("+GH+")"]);
+abE("links","social:1.5|youtube:1.5|linkedin:2|instagram:2|telegram:2|contact:2|connect:1|follow:1|channel:1.5|sampark:2|link:1|links:1|jud sakte:2|kahan jud:3","BRAHMA se kahan jud sakte hain?","Where can I follow BRAHMA?",["founder"],["founder","media","install"],
+ ["BRAHMA ke updates, demos aur code in jagah milte hain:","","- [GitHub]("+GH+")","- YouTube aur LinkedIn (page ke upar ke links)","- Instagram aur Telegram — *jaldi aa rahe hain*"],
+ ["You can find BRAHMA updates, demos and code here:","","- [GitHub]("+GH+")","- YouTube and LinkedIn (links at the top of the page)","- Instagram and Telegram — *coming soon*"]);
+abE("media","podcast:2|documentary:2|audio:1|video:1|episodes:1.5|episode:1.5|ep01:2|archive org:2|sunna:1|dekhna:1","Audio/Video Documentary aur Podcast kahan hain?","Where are the documentary and podcast?",["home"],["demos","founder","what"],
+ ["Is home page par BRAHMA ki **Audio Documentary**, **Video Documentary** aur **Podcast** series ke alag sections hain — wahin se seedha sun aur dekh sakte hain. Header ke buttons (🎧 🎬 🎙) bhi unhi sections par le jaate hain."],
+ ["The home page has separate sections for the BRAHMA **Audio Documentary**, **Video Documentary** and **Podcast** series — you can listen and watch right there. The header buttons (🎧 🎬 🎙) also jump to those sections."]);
+abE("demos","live demos:3|live demo:3|demo:1.5|demos:1.5|website:1.5|site:1|live intelligence:3|cnn:1.5|neural:1|agentic:1|genai:1.5|studio:1|playground:2|interactive:1.5|sections:1.5|section:1.5|features:1.5","Is page par kaun se live demos hain?","What live demos are on this page?",["home"],["models","labs","media"],
+ ["Is page par kai **live, in-browser demos** hain (sab aapke browser me chalte hain):","","- 🧠 **Live Intelligence** — neural network, training loss aur code ka animation","- 🧪 **Train it yourself** — dataset, loss aur optimizer chun kar asli neural network train karein","- 🔢 **CNN Lab** — ek asli CNN character ko slow-motion me padhta hai","- ⚔️ **Compare Lab** — CNN vs MLP, shift/rotate/noise ke saath","- 🤖 **Agentic AI Lab** — agent ka poora loop step by step","- ✨ **GenAI Studio** — text, voice, image, video aur ulti dishayein","","Ye BRAHMA ke concepts samjhane ke liye educational demos hain."],
+ ["This page has several **live, in-browser demos** (all running in your browser):","","- 🧠 **Live Intelligence** — animated neural network, training loss and code","- 🧪 **Train it yourself** — pick a dataset, loss and optimizer and train a real neural network","- 🔢 **CNN Lab** — a real CNN reads a character in slow motion","- ⚔️ **Compare Lab** — CNN vs MLP under shift, rotation and noise","- 🤖 **Agentic AI Lab** — the whole agent loop, step by step","- ✨ **GenAI Studio** — text, voice, image, video and the reverse directions","","These are educational demos that explain BRAHMA concepts."]);
+abE("ui","terminal:1.5|interface:1|ui:1|layout:1|laid out:1.5|sidebar:1.5|applications:1.5|dropdown:1.5|ask brahma:3","BRAHMA app ka UI kaisa hai?","How is the BRAHMA app UI laid out?",["engineering"],["models","labs","install"],
+ ["BRAHMA ka app **Streamlit** par bana hai. UI sirf intelligence dikhata hai, rakhta nahi.","","- **Sidebar → Train or Select BRAHMA LLMs** — Local ya Online BRAHMA chuniye","- **Sidebar → BRAHMA Applications** — applications/labs ki list","- **PROJECT BRAHMA TERMINAL** button — upar ka terminal button (is demo me boot log dikhata hai)","- **Ask BRAHMA** — niche ka chat box, jahan sawal poochte hain","","Ye page isi layout ka demo hai."],
+ ["The BRAHMA app is built on **Streamlit**. The UI only shows intelligence, it does not hold it.","","- **Sidebar → Train or Select BRAHMA LLMs** — choose Local or Online BRAHMA","- **Sidebar → BRAHMA Applications** — the list of applications/labs","- **PROJECT BRAHMA TERMINAL** button — the terminal button on top (in this demo it prints a boot log)","- **Ask BRAHMA** — the chat box at the bottom where you ask questions","","This page is a demo of that layout."]);
+abE("lifecycle","lifecycle:2|evolution:1.5|repository evolution:3|research engineering:2|stage:.5","Har idea ka lifecycle kya hai?","What is the lifecycle of an idea?",["research"],["docs","pipeline","status"],
+ ["Har idea ek fixed lifecycle se guzarta hai — **Repository Evolution**:","","**Research → Engineering → BRAHMA Runtime → Scientific Laboratories → Applications → Public Systems → Archive**","","Knowledge kabhi koi stage skip nahi karti aur kuch bhi discard nahi hota. Research hamesha engineering se pehle aati hai."],
+ ["Every idea passes through one fixed lifecycle — **Repository Evolution**:","","**Research → Engineering → BRAHMA Runtime → Scientific Laboratories → Applications → Public Systems → Archive**","","Knowledge never skips a stage and nothing is discarded. Research always comes before engineering."]);
+abE("what","parichay:2|overview:2|full form:2|fullform:2|kya hai:1|what is:1|क्या है:1|about:1|introduction:2|intro:1|explain:1|samjhao:1|batao:1|matlab:2|meaning:2|universal intelligence:2|chatbot:1|kya karta:2|what does:1|maksad:2|lakshya:2|goal:1|purpose:1","Project BRAHMA kya hai?","What is Project BRAHMA?",["home"],["labs","models","founder"],
+ ["**Project BRAHMA** (*Bharat Research Architecture for Holistic Multidisciplinary Advancement*) ek chatbot nahi, ek **Universal Intelligence Architecture** hai — research, engineering aur alag-alag scientific fields ek hi cognitive runtime par.","","Iske peeche ka sawaal hai: *\"How should intelligence itself be architected?\"* Yahan intelligence koi product feature nahi, ek scientific discipline ki tarah engineer ki jaati hai.","","- **10** Scientific Laboratories","- **8** Engineering Modules","- Version **v0.1**, **MIT** open license","","Ise **Indian AI Research Lab** ke under **Ramendra Singh Rajput** bana rahe hain."],
+ ["**Project BRAHMA** (*Bharat Research Architecture for Holistic Multidisciplinary Advancement*) is not a chatbot — it is a **Universal Intelligence Architecture**: research, engineering and many scientific fields on one cognitive runtime.","","The question behind every module is: *\"How should intelligence itself be architected?\"* Here intelligence is engineered as a scientific discipline, not a product feature.","","- **10** Scientific Laboratories","- **8** Engineering Modules","- Version **v0.1**, **MIT** open license","","It is being built under the **Indian AI Research Lab** by **Ramendra Singh Rajput**."]);
+function abById(id){for(var i=0;i<AB_KB.length;i++)if(AB_KB[i].id===id)return AB_KB[i];return null}
+function abIsHi(){return LANG==="hi"}
+function abNorm(q){return " "+String(q).toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu," ").trim()+" "}
+function abClean(q){return String(q).replace(/[*`\[\]()<>_#>]/g,"").replace(/\s+/g," ").trim().slice(0,70)}
+function abOos(q){
+ var c=abClean(q),hi=abIsHi();
+ return hi?
+ ["Aapka sawal «"+c+"» **Project BRAHMA** ke baare me nahi hai, isliye is demo me mai uska jawab nahi de sakta. 🙏","","Par iska hal BRAHMA ke paas hai. **Project BRAHMA** ko use kijiye — aapke saare queries ke jawab aur saari problems ko BRAHMA apne powerful **Local BRAHMA** aur **Online BRAHMA** LLMs se solve kar sakta hai.","","- **Local BRAHMA** — aapke apne system par chalne wala local model (Ollama): private, offline.","- **Online BRAHMA** — internet par chalne wala cloud model (Gemini).","","**BRAHMA chalane ke liye:**","","```","git clone "+GH+".git","cd Indian-AI-Research-Lab","pip install -r requirements.txt","streamlit run app.py","```","","Phir sidebar me **Train or Select BRAHMA LLMs** se Local ya Online BRAHMA chuniye aur wahi sawal **Ask BRAHMA** me poochhiye. Poora code: [Project BRAHMA on GitHub]("+GH+")."].join("\n"):
+ ["Your question «"+c+"» is not about **Project BRAHMA**, so I cannot answer it in this demo. 🙏","","But BRAHMA itself can. Use **Project BRAHMA** — it can answer all your queries and solve all your problems with its powerful **Local BRAHMA** and **Online BRAHMA** LLMs.","","- **Local BRAHMA** — a local model on your own machine (Ollama): private, offline.","- **Online BRAHMA** — a cloud model over the internet (Gemini).","","**To run BRAHMA:**","","```","git clone "+GH+".git","cd Indian-AI-Research-Lab","pip install -r requirements.txt","streamlit run app.py","```","","Then pick Local or Online BRAHMA under **Train or Select BRAHMA LLMs** in the sidebar and ask the same question in **Ask BRAHMA**. Full code: [Project BRAHMA on GitHub]("+GH+")."].join("\n")}
+function abFb(){
+ return abIsHi()?
+ ["Is specific detail ka jawab mere paas abhi nahi hai — mai sirf wahi batata hu jo BRAHMA ki site aur docs me likha hai, andaaza nahi lagata.","","Aap ye puchh sakte hain: BRAHMA kya hai, 10 labs, 8 modules, Local/Online BRAHMA, install, founder, roadmap.","","Poori jaankari ke liye [GitHub repository]("+GH+") ya Docs page dekhiye."].join("\n"):
+ ["I do not have that specific detail — I only state what is written on the BRAHMA site and docs, I do not guess.","","You can ask about: what BRAHMA is, the 10 labs, the 8 modules, Local/Online BRAHMA, install, founder, roadmap.","","For the full picture see the [GitHub repository]("+GH+") or the Docs page."].join("\n")}
+function abLab(id){
+ var l=null;AB_LABS.forEach(function(x){if(x[0]===id)l=x});if(!l)return null;var hi=abIsHi();
+ var st=l[4]?"Active":"Foundation";
+ return {text:hi?["**"+l[1]+" "+l[2]+"** BRAHMA ki 10 scientific laboratories me se ek hai.","","- **Focus:** "+l[3],"- **Status:** "+st+(l[4]?" (abhi isi par kaam sabse aage hai)":" (neev ka stage)"),"","Har lab me sirf teen permanent files hain — `manifest.py`, `lab.py`, `README.md` — baaki sab shared Engineering Runtime se aata hai."].join("\n"):
+  ["**"+l[1]+" "+l[2]+"** is one of the 10 scientific laboratories of BRAHMA.","","- **Focus:** "+l[3],"- **Status:** "+st+(l[4]?" (the most advanced lab right now)":" (foundation stage)"),"","Every lab has just three permanent files — `manifest.py`, `lab.py`, `README.md` — everything else comes from the shared Engineering Runtime."].join("\n"),
+  src:["engineering"],nx:["labs","runtime","pipeline"],kind:"lab"}}
+function abRoute(q){
+ var n=abNorm(q),br=/ (brahma|brahm|ब्रह्मा|ब्रह्म|ramendra|रामेंद्र|रामेन्द्र) /.test(n)||n.indexOf(" indian ai research lab ")>=0;
+ var best=null,bs=0;
+ AB_KB.forEach(function(e){var s=0;e.k.forEach(function(k){if(n.indexOf(" "+k[0]+" ")>=0)s+=k[1]});if(s>0&&br)s+=1;if(s>bs){bs=s;best=e}});
+ if(best&&bs>=2)return {text:abIsHi()?best.hi:best.en,src:best.src,nx:best.nx,kind:best.id==="greet"||best.id==="thanks"?"chat":"kb",id:best.id,score:bs};
+ if(br)return {text:abFb(),src:["docs"],nx:["what","labs","models"],kind:"fb",score:bs};
+ return {text:abOos(q),src:[],nx:["what","models","install"],kind:"oos",score:bs}}
+
+// ---------- markdown (tiny, safe: everything is escaped first) ----------
+function abInl(x){x=esc(x);
+ x=x.replace(/`([^`]+)`/g,"<code>$1</code>");
+ x=x.replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>");
+ x=x.replace(/\*([^*\s][^*]*)\*/g,"<i>$1</i>");
+ x=x.replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>');
+ return x}
+function abMd(s,stream){
+ if(stream){var q=(s.match(/\*\*/g)||[]).length;if(q%2){var k=s.lastIndexOf("**");s=s.slice(0,k)+s.slice(k+2)}}
+ var parts=s.split("```"),h="";
+ parts.forEach(function(p,pi){
+  if(pi%2){p=p.replace(/^[a-z]*\n/,"");h+="<pre><code>"+esc(p.replace(/\n$/,""))+"</code></pre>";return}
+  var lines=p.split("\n"),mode="",buf=[];
+  function flush(){if(!buf.length)return;
+   if(mode==="p")h+="<p>"+buf.join("<br>")+"</p>";
+   else if(mode==="ul")h+="<ul>"+buf.map(function(x){return "<li>"+x+"</li>"}).join("")+"</ul>";
+   else if(mode==="ol")h+="<ol>"+buf.map(function(x){return "<li>"+x+"</li>"}).join("")+"</ol>";
+   else if(mode==="q")h+="<blockquote>"+buf.join("<br>")+"</blockquote>";
+   buf=[];mode=""}
+  lines.forEach(function(L){var m;
+   if(!L.trim()){flush();return}
+   if(m=L.match(/^[-•]\s+(.*)/)){if(mode!=="ul"){flush();mode="ul"}buf.push(abInl(m[1]));return}
+   if(m=L.match(/^\d+\.\s+(.*)/)){if(mode!=="ol"){flush();mode="ol"}buf.push(abInl(m[1]));return}
+   if(m=L.match(/^>\s?(.*)/)){if(mode!=="q"){flush();mode="q"}buf.push(abInl(m[1]));return}
+   if(mode!=="p"){flush();mode="p"}buf.push(abInl(L))});
+  flush()});
+ return h}
+
+// ---------- timers ----------
+function abT(fn,ms){var id=setTimeout(fn,ms);AB.tt.push(id);return id}
+function abClear(){AB.tt.forEach(clearTimeout);AB.tt=[]}
+function abPage(p){for(var i=0;i<PAGES.length;i++)if(PAGES[i][0]===p)return PAGES[i][1][LANG]||PAGES[i][1].en;return p}
+function abModelTag(){return AB.model==="local"?"Local BRAHMA":AB.model==="online"?"Online BRAHMA":"BRAHMA"}
+function abSpeed(){return AB.model==="online"?62:AB.model==="local"?105:84}
+
+// ---------- DOM ----------
+function abLogEl(){return document.getElementById("abLog")}
+function abNear(el){return el.scrollHeight-el.scrollTop-el.clientHeight<90}
+function abScroll(force){var el=abLogEl();if(!el)return;if(force||abNear(el))el.scrollTop=el.scrollHeight}
+function abAddUser(tx){var d=document.createElement("div");d.className="ab-m u";d.innerHTML='<div class="ab-ub"></div>';d.firstChild.textContent=tx;abLogEl().appendChild(d);return d}
+function abAddSys(tx){var d=document.createElement("div");d.className="ab-sys";d.textContent=tx;abLogEl().appendChild(d);return d}
+function abAddAsst(i){var d=document.createElement("div");d.className="ab-m a";d.setAttribute("data-i",i);
+ d.innerHTML='<div class="ab-av">ॐ</div><div class="ab-bd"><div class="ab-tag"></div><div class="ab-st"></div><div class="ab-tx"></div><div class="ab-ft"></div></div>';
+ d.querySelector(".ab-tag").textContent=(AB.msgs[i].md||"BRAHMA")+(AB.msgs[i].md==="BRAHMA"?" · auto":" · "+t("demo mode","demo mode"));
+ abLogEl().appendChild(d);return d}
+function abFoot(node,i,withNext){
+ var m=AB.msgs[i],h="",ft=node.querySelector(".ab-ft");
+ var src=(m.src||[]).filter(function(p){return p!=="home"});
+ if(src.length)h+='<span class="ab-sr">'+t("Source:","Source:")+'</span>'+src.map(function(p){return '<button class="ab-srb" data-go="'+p+'">'+esc(abPage(p))+' ↗</button>'}).join("");
+ h+='<button class="ab-cp" data-cp="1">⧉ Copy</button>';
+ ft.innerHTML=h;
+ var old=node.parentNode.querySelectorAll(".ab-nx");for(var k=0;k<old.length;k++)old[k].parentNode.removeChild(old[k]);
+ if(withNext&&m.nx&&m.nx.length){var nx=document.createElement("div");nx.className="ab-nx";
+  nx.innerHTML=m.nx.map(function(id){var e=abById(id);return e&&e.qh?'<button class="ab-chip" data-q="'+id+'">'+esc(abIsHi()?e.qh:e.qe)+'</button>':""}).join("");
+  node.querySelector(".ab-bd").appendChild(nx)}}
+function abRestore(){
+ var log=abLogEl();log.innerHTML="";
+ if(!AB.msgs.length){abWelcome();return}
+ AB.msgs.forEach(function(m,i){
+  if(m.r==="u")abAddUser(m.tx);else if(m.r==="s")abAddSys(m.tx);
+  else{var n=abAddAsst(i);n.querySelector(".ab-st").style.display="none";n.querySelector(".ab-tx").innerHTML=abMd(m.tx);abFoot(n,i,i===AB.msgs.length-1)}});
+ abScroll(true)}
+function abWelcome(){
+ var d=document.createElement("div");d.className="ab-m a ab-wel";
+ var ids=["what","labs","models","founder","install"];
+ d.innerHTML='<div class="ab-av">ॐ</div><div class="ab-bd"><div class="ab-tag">BRAHMA</div><div class="ab-tx">'+abMd(abIsHi()?
+  "Namaste! 🙏 Mai **BRAHMA** hu. **Project BRAHMA** ke baare me kuch bhi poochhiye — architecture, labs, models, founder, install. Baaki sawalo ke liye mai aapko Project BRAHMA use karne ka rasta bataunga, jo Local aur Online BRAHMA LLMs se aapki har problem solve kar sakta hai.":
+  "Hello! 🙏 I am **BRAHMA**. Ask me anything about **Project BRAHMA** — architecture, labs, models, founder, install. For everything else I will show you how to use Project BRAHMA, which can solve every problem with its Local and Online BRAHMA LLMs.")+'</div><div class="ab-nx">'+
+  ids.map(function(id){var e=abById(id);return '<button class="ab-chip" data-q="'+id+'">'+esc(abIsHi()?e.qh:e.qe)+'</button>'}).join("")+
+  '<button class="ab-chip" data-raw="1">'+esc(abIsHi()?"Mujhe Python me sorting code likhna hai":"Write a sorting algorithm in Python")+'</button></div></div>';
+ abLogEl().appendChild(d)}
+
+// ---------- ask / stream ----------
+function abSetBtn(){var b=document.getElementById("abSend"),ta=document.getElementById("abIn");if(!b)return;
+ if(AB.busy){b.className="ab-send on stop";b.innerHTML='<svg viewBox="0 0 24 24" width="16" height="16"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>';b.setAttribute("aria-label","Stop")}
+ else{var on=ta&&ta.value.trim().length>0;b.className="ab-send"+(on?" on":"");b.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';b.setAttribute("aria-label","Send")}}
+function abAsk(q,force,label){
+ q=String(q||"").trim();if(!q||AB.busy)return;
+ var wel=abLogEl().querySelector(".ab-wel");if(wel)wel.parentNode.removeChild(wel);
+ AB.msgs.push({r:"u",tx:label||q});abAddUser(label||q);
+ var res=force||abRoute(q);
+ var i=AB.msgs.length;
+ AB.msgs.push({r:"a",tx:res.text,md:abModelTag(),src:res.src,nx:res.nx,kind:res.kind});
+ var node=abAddAsst(i),st=node.querySelector(".ab-st"),tx=node.querySelector(".ab-tx");
+ AB.busy=true;AB.stop=false;AB.cur={node:node,i:i,out:""};abSetBtn();abScroll(true);
+ var k=AB.model==="online"?.6:1,hi=abIsHi();
+ var srcNames=(res.src||[]).map(abPage).join(" · ");
+ var s1=hi?"🔎 Sawal samajh raha hu":"🔎 Reading your question";
+ st.innerHTML='<span class="ab-dots"><i></i><i></i><i></i></span> '+s1;
+ if(res.kind==="oos"){
+  abT(function(){st.innerHTML='<span class="ab-dots"><i></i><i></i><i></i></span> '+(hi?"↪ Ye BRAHMA ke topic se bahar hai — BRAHMA use karne ka rasta taiyaar kar raha hu":"↪ This is outside the BRAHMA topic — preparing how to use BRAHMA")},650*k);
+  abT(function(){abBegin(node,res.text)},1300*k)}
+ else if(res.kind==="chat"||res.kind==="lab"&&false){abT(function(){abBegin(node,res.text)},450*k)}
+ else{
+  abT(function(){st.innerHTML='<span class="ab-dots"><i></i><i></i><i></i></span> '+(hi?"📚 BRAHMA knowledge me dhoondh raha hu":"📚 Searching the BRAHMA knowledge")},550*k);
+  abT(function(){st.innerHTML=res.kind==="fb"?(hi?"⚠ Is detail ka pakka source nahi mila":"⚠ No solid source for this detail"):("✓ "+(hi?"Source mila: ":"Source found: ")+esc(srcNames||"BRAHMA core"))},1100*k);
+  abT(function(){abBegin(node,res.text)},1600*k)}}
+function abBegin(node,full){
+ var st=node.querySelector(".ab-st"),tx=node.querySelector(".ab-tx");
+ st.style.display="none";tx.classList.add("ab-live");
+ var tk=full.match(/\s+|[^\s]+/g)||[],p=0,out="",sp=abSpeed();
+ function fin(stopped){
+  tx.classList.remove("ab-live");var m=AB.msgs[AB.cur.i];
+  if(stopped){out+="  …\n\n*"+(abIsHi()?"(jawab beech me roka gaya)":"(answer stopped)")+"*";m.tx=out;m.nx=[]}
+  tx.innerHTML=abMd(m.tx);abFoot(node,AB.cur.i,!stopped);
+  AB.busy=false;AB.cur=null;abSetBtn();abScroll(true)}
+ function tick(){
+  if(!document.body.contains(node)){AB.busy=false;AB.cur=null;return}
+  if(AB.stop){AB.stop=false;fin(true);return}
+  var n=1+(Math.random()<.35?1:0)+(Math.random()<.1?2:0),c=0;
+  while(p<tk.length&&c<n){var w=tk[p++];out+=w;if(w.trim())c++}
+  tx.innerHTML=abMd(out,true);AB.cur.out=out;abScroll(false);
+  if(p>=tk.length){abT(function(){fin(false)},120);return}
+  var d=sp*(.6+Math.random()*.9);
+  if(/[.!?।:]\s*$/.test(out))d+=sp*5;else if(/[,;]\s*$/.test(out))d+=sp*2;else if(/\n\s*$/.test(out))d+=sp*3;
+  abT(tick,d)}
+ tick()}
+function abStopNow(){
+ if(!AB.busy)return;
+ if(AB.cur&&AB.cur.node.querySelector(".ab-tx.ab-live")){AB.stop=true;return}
+ // still in the "thinking" phase
+ abClear();var c=AB.cur,m=AB.msgs[c.i];m.tx="*"+(abIsHi()?"(jawab roka gaya)":"(answer stopped)")+"*";m.nx=[];
+ c.node.querySelector(".ab-st").style.display="none";c.node.querySelector(".ab-tx").innerHTML=abMd(m.tx);abFoot(c.node,c.i,false);
+ AB.busy=false;AB.cur=null;abSetBtn()}
+
+// ---------- sidebar + terminal ----------
+function abCard(){
+ var el=document.getElementById("abCard");if(!el)return;var hi=abIsHi();
+ var d=AB.model==="local"?["#21c36b","Local BRAHMA",hi?"Ollama · aapke system par · private, offline":"Ollama · on your machine · private, offline"]:
+  AB.model==="online"?["#3b8cff","Online BRAHMA",hi?"Gemini · cloud · internet chahiye":"Gemini · cloud · needs internet"]:
+  ["#9aa0b4",hi?"Model chuna nahi":"No model selected",hi?"BRAHMA khud route karega (auto)":"BRAHMA will route automatically (auto)"];
+ el.innerHTML='<span class="ab-dot" style="background:'+d[0]+'"></span><div><b>'+d[1]+'</b><span>'+d[2]+'</span></div>'}
+var AB_TERM=["# simulated boot log — illustrative","$ streamlit run app.py","[kernel]   universal runtime ........ initialised","[config]   models ................... local ⇄ online router","[memory]   ChromaDB ................. connected","[labs]     10 laboratories .......... loaded (AI Lab: active)","[pipeline] Observation → Reasoning → Planning → Execution → Reflection → Learning → Memory","✔ First Successful Cognitive Boot","  Local URL: http://localhost:8501"];
+function abTermRun(full){
+ var el=document.getElementById("abTerm");if(!el)return;el.textContent="";
+ if(full){el.textContent=AB_TERM.join("\n");return}
+ var i=0;(function nx(){if(i>=AB_TERM.length||!AB.term)return;el.textContent+=(i?"\n":"")+AB_TERM[i++];el.scrollTop=el.scrollHeight;abT(nx,i===2?420:240)})()}
+function abToggleTerm(){
+ AB.term=!AB.term;var el=document.getElementById("abTerm"),b=document.getElementById("abTb");if(!el)return;
+ el.className="ab-term"+(AB.term?" on":"");b.setAttribute("aria-expanded",AB.term?"true":"false");
+ if(AB.term)abTermRun(false);else el.textContent=""}
+
+// ---------- block + init ----------
+function abBlk(){
+ var hi=abIsHi();
+ return '<div class="ab" id="abRoot">'+
+ '<aside class="ab-sb"><div><label class="ab-lb" for="abSel">Train or Select BRAHMA LLMs</label>'+
+ '<select id="abSel" class="ph"><option value="">Choose an option</option><option value="local">Local BRAHMA</option><option value="online">Online BRAHMA</option></select>'+
+ '<div class="ab-card" id="abCard"></div></div><hr>'+
+ '<div><div class="ab-pt">Project BRAHMA</div><div class="ab-cap">Founder: Ramendra Singh Rajput</div></div><hr>'+
+ '<div><label class="ab-lb" for="abApp">BRAHMA Applications</label>'+
+ '<select id="abApp" class="ph"><option value="">Choose an option</option>'+AB_LABS.map(function(l){return '<option value="'+l[0]+'">'+l[1]+' '+l[2]+'</option>'}).join("")+'</select></div>'+
+ '</aside>'+
+ '<main class="ab-mn">'+
+ '<button class="ab-tb" id="abTb" aria-expanded="false" aria-controls="abTerm">▣ PROJECT BRAHMA 🖥️ TERMINAL</button>'+
+ '<pre class="ab-term" id="abTerm" aria-label="terminal"></pre>'+
+ '<div class="ab-h1">PROJECT BRAHMA</div><div class="ab-cap2">Powered by Indian AI Research Lab</div><hr>'+
+ '<div class="ab-row"><div class="ab-cap2 sm">This Lab Is For AI Research And Educational Purposes Only, Not For Business</div><button class="ab-new" id="abNew">＋ '+t("Nayi chat","New chat")+'</button></div>'+
+ '<div class="ab-log" id="abLog" role="log" aria-live="polite"></div>'+
+ '<div class="ab-in"><textarea id="abIn" rows="1" maxlength="400" placeholder="Ask BRAHMA" aria-label="Ask BRAHMA"></textarea><button class="ab-send" id="abSend" aria-label="Send"></button></div>'+
+ '<div class="ab-fn">'+t("Demo: jawab is site ke BRAHMA knowledge se aate hain (streaming ke saath). Asli Local/Online LLMs BRAHMA app me chalte hain.","Demo: answers come from this site’s BRAHMA knowledge, streamed live. The real Local/Online LLMs run in the BRAHMA app.")+'</div>'+
+ '</main></div>'}
+function abInit(){
+ var root=document.getElementById("abRoot");if(!root)return;
+ abClear();AB.busy=false;AB.cur=null;AB.stop=false;
+ var sel=document.getElementById("abSel"),app=document.getElementById("abApp"),ta=document.getElementById("abIn"),log=abLogEl();
+ sel.value=AB.model;app.value="";sel.className=AB.model?"":"ph";abCard();
+ var te=document.getElementById("abTerm");te.className="ab-term"+(AB.term?" on":"");if(AB.term)abTermRun(true);
+ abRestore();abSetBtn();
+ sel.addEventListener("change",function(){AB.model=sel.value;sel.className=sel.value?"":"ph";abCard();
+  var tx=(abIsHi()?"Model badla: ":"Model switched: ")+abModelTag();AB.msgs.push({r:"s",tx:tx});
+  var w=log.querySelector(".ab-wel");abAddSys(tx);if(w){/* keep welcome */}abScroll(true)});
+ app.addEventListener("change",function(){var v=app.value;app.className=v?"":"ph";if(!v||AB.busy){app.value="";app.className="ph";return}
+  var r=abLab(v),l=null;AB_LABS.forEach(function(x){if(x[0]===v)l=x});
+  abAsk(l[2],r,"📂 "+(abIsHi()?"Application: ":"Application: ")+l[1]+" "+l[2]);app.value="";app.className="ph"});
+ document.getElementById("abTb").addEventListener("click",abToggleTerm);
+ document.getElementById("abNew").addEventListener("click",function(){abClear();AB.busy=false;AB.cur=null;AB.msgs=[];abRestore();abSetBtn()});
+ ta.addEventListener("input",function(){ta.style.height="auto";ta.style.height=Math.min(ta.scrollHeight,120)+"px";abSetBtn()});
+ ta.addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();abSubmit()}});
+ document.getElementById("abSend").addEventListener("click",function(){if(AB.busy)abStopNow();else abSubmit()});
+ log.addEventListener("click",function(e){
+  var b=e.target.closest("button");if(!b)return;
+  if(b.hasAttribute("data-q")){var en=abById(b.getAttribute("data-q"));if(en)abAsk(abIsHi()?en.qh:en.qe)}
+  else if(b.hasAttribute("data-raw")){abAsk(b.textContent)}
+  else if(b.hasAttribute("data-go")){go(b.getAttribute("data-go"))}
+  else if(b.hasAttribute("data-cp")){var m=b.closest(".ab-m"),i=+m.getAttribute("data-i");
+   try{navigator.clipboard.writeText(AB.msgs[i].tx.replace(/\*\*/g,"")).then(function(){b.textContent="✓ Copied";abT(function(){b.textContent="⧉ Copy"},1300)},function(){})}catch(x){}}});
+}
+function abSubmit(){var ta=document.getElementById("abIn");if(!ta)return;var v=ta.value;if(!v.trim())return;ta.value="";ta.style.height="auto";abAsk(v);abSetBtn()}
+
 
 function secBlk(id,h,lead,inner){return '<section class="blk" id="'+id+'"><div class="wrap"><h2>'+h+'</h2><p class="lead">'+lead+'</p>'+inner+'</div></section>'}
 // ---------- render + router
@@ -3138,6 +3494,7 @@ function renderPages(){
  agInit();
  gnInit();
  cmpInit();
+ abInit();
 }
 function go(id){if(!CONTENT[id])id="home";CURRENT=id;
  document.querySelectorAll(".page").forEach(function(p){p.classList.toggle("on",p.id=="pg-"+id)});
