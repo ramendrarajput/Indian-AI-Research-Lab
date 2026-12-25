@@ -1,8 +1,11 @@
 """Tests for signed Runtime session leases and durable revocation."""
 import sqlite3
+from dataclasses import replace
 import tempfile
 import time
 import unittest
+
+from cryptography.exceptions import InvalidSignature
 from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
 from pathlib import Path
@@ -235,7 +238,7 @@ class RuntimeSessionRegistryTests(unittest.TestCase):
         self.register(lease)
         second = self.registry.create_and_store_signed_audit_checkpoint(
             signer=signer, checkpoint_store=store,
-            previous_checkpoint_verifier=verifier,
+            previous_checkpoint_verifier=self.verifier,
         )
         self.assertEqual(first.sequence_number, 1)
         self.assertEqual(second.sequence_number, 2)
