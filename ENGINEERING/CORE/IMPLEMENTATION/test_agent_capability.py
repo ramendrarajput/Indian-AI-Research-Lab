@@ -47,6 +47,15 @@ class AgentCapabilityTests(unittest.TestCase):
         with self.assertRaises(CapabilityError):
             other.verify(token, **self.scope)
 
+    def test_task_scoped_capability_rejects_cross_task_replay(self):
+        token = self.authority.issue(**self.scope, task_id="task:alpha")
+        valid = self.authority.verify(token, **self.scope, task_id="task:alpha")
+        self.assertEqual(valid.task_id, "task:alpha")
+        with self.assertRaises(CapabilityError):
+            self.authority.verify(token, **self.scope, task_id="task:beta")
+        with self.assertRaises(CapabilityError):
+            self.authority.verify(token, **self.scope)
+
     def test_lifetime_and_normalization_are_enforced(self):
         with self.assertRaises(ValueError):
             self.authority.issue(**self.scope, lifetime_seconds=121)
