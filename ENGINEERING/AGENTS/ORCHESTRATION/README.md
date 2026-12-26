@@ -2028,3 +2028,21 @@ actually been entered. The test fixture now sets that flag when its overridden
 at its post-execution checkpoint. This corrects the test fixture, not the
 cancellation implementation. The follow-up commit's CI result must be checked
 before treating the regression as resolved.
+
+
+### Durable Emergency Stop state and restart enforcement
+
+`durable_emergency_stop.py` introduces a SQLite-backed stop-state store with
+an append-only event journal, a SHA-256 hash chain, and tamper verification.
+The EmergencyStopController optionally consumes this store: registration
+checks persisted global/local stop state, and every execution checkpoint
+denies work when the store reports a stop or is unavailable. Authorized
+resume is persisted before in-memory state is cleared. Regression coverage
+includes restart persistence, journal tampering, append-only enforcement, and
+fail-closed database failure.
+
+The journal is tamper-evident, not cryptographically authenticated against a
+privileged database attacker. Production deployment still needs OS-level
+database protection, externally anchored signatures/backups, and a durable
+reconciliation process for crashes between stop persistence and budget
+revocation.
