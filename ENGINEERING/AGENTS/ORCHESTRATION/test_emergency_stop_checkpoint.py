@@ -9,6 +9,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from ENGINEERING.AGENTS.ORCHESTRATION.durable_emergency_stop import SQLiteEmergencyStopStore
 from ENGINEERING.AGENTS.ORCHESTRATION.emergency_stop_checkpoint import (
     create_emergency_stop_checkpoint, verify_emergency_stop_checkpoint,
+    SQLiteRuntimeAuditCheckpointStore,
 )
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_audit_key_registry import (
     AuditSigningKeyRecord, AuditSigningKeyRegistry,
@@ -77,6 +78,51 @@ class EmergencyStopCheckpointTests(unittest.TestCase):
             verify_emergency_stop_checkpoint(
                 checkpoint=altered, key_registry=self.registry,
             )
+
+    def test_checkpoint_store_enforces_monotonic_sequence_and_chain(self):
+        store = SQLiteRuntimeAuditCheckpointStore(
+            database=Path(self.temp.name) / "checkpoint.sqlite3",
+        )
+        self.store.set_state(scope="*", stopped=True, reason="incident")
+        first = create_emergency_stop_checkpoint(
+            store=self.store, signing_key=self.signer,
+            signing_key_id="emergency-stop-key", signing_key_version=1,
+            created_at=self.now, sequence_number=1,
+        )
+        store.store_latest(first)
+        self.assertEqual(store.load_latest(), first)
+        second = create_emergency_stop_checkpoint(
+            store=self.store, signing_key=self.signer,
+            signing_key_id="emergency-stop-key", signing_key_version=1,
+            created_at=self.now + 1, sequence_number=2,
+            previous_checkpoint_hash=first.checkpoint_hash(),
+        )
+        store.store_latest(second)
+        store.verify_integrity()
+        self.assertEqual(store.load_latest(), second)
+        with self.assertRaisesRegex(ValueError, "next monotonic"):
+            store.store_latest(first)
+
+    def test_checkpoint_store_rejects_wrong_previous_checkpoint(self):
+        store = SQLiteRuntimeAuditCheckpointStore(
+            database=Path(self.temp.name) / "checkpoint.sqlite3",
+        )
+        self.store.set_state(scope="*", stopped=True, reason="incident")
+        first = create_emergency_stop_checkpoint(
+            store=self.store, signing_key=self.signer,
+            signing_key_id="emergency-stop-key", signing_key_version=1,
+            created_at=self.now,
+        )
+        altered = type(first)(
+            chain_id=first.chain_id, chain_hash=first.chain_hash,
+            event_count=first.event_count, created_at=first.created_at,
+            signature=first.signature, sequence_number=1,
+            previous_checkpoint_hash="f" * 64,
+            signing_key_id=first.signing_key_id,
+            signing_key_version=first.signing_key_version,
+        )
+        with self.assertRaisesRegex(ValueError, "does not extend"):
+            store.store_latest(altered)
 
     def test_checkpoint_rejects_unknown_key_version(self):
         self.store.set_state(scope="*", stopped=True, reason="incident")
