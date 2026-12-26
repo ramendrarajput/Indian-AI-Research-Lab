@@ -34,11 +34,27 @@ class SQLiteEmergencyStopStore:
                 grant_id TEXT PRIMARY KEY, requested_by_scope TEXT NOT NULL,
                 reason TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('pending','completed')),
                 attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '')""")
-            if not existed:
-                for action in ("UPDATE","DELETE"):
-                    db.execute(f"""CREATE TRIGGER emergency_stop_events_no_{action.lower()}
-                        BEFORE {action} ON emergency_stop_events BEGIN
-                        SELECT RAISE(ABORT, 'emergency stop journal is append-only'); END""")
+            # Event digests are finalized with one UPDATE inside the same
+            # transaction that inserted the event. Permit that one-time
+            # blank-to-digest transition, but reject every later mutation.
+            db.execute("DROP TRIGGER IF EXISTS emergency_stop_events_no_update")
+            db.execute("""CREATE TRIGGER emergency_stop_events_no_update
+                BEFORE UPDATE ON emergency_stop_events
+                WHEN OLD.digest <> ''
+                  OR NEW.event_id <> OLD.event_id
+                  OR NEW.scope <> OLD.scope
+                  OR NEW.action <> OLD.action
+                  OR NEW.reason <> OLD.reason
+                  OR NEW.previous_digest <> OLD.previous_digest
+                  OR NEW.digest = ''
+                  OR length(NEW.digest) <> 64
+                BEGIN
+                    SELECT RAISE(ABORT, 'emergency stop journal is append-only');
+                END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS emergency_stop_events_no_delete
+                BEFORE DELETE ON emergency_stop_events BEGIN
+                    SELECT RAISE(ABORT, 'emergency stop journal is append-only');
+                END""")
             self._verify(db)
 
     def _connect(self):
