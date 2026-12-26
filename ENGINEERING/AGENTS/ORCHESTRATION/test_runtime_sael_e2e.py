@@ -287,7 +287,7 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
             )
         self.assertEqual(agent.execution_calls, 0)
 
-    def test_runtime_without_sael_fails_closed_at_binding):
+    def test_runtime_without_sael_fails_closed_at_binding(self):
         principal = Principal(self.PRINCIPAL_ID, frozenset({"agent.execute"}), authenticated=True)
         runtime = RuntimeContext()
         runtime.authenticated_principal = principal
