@@ -20,11 +20,15 @@ class EmergencyStopController:
     external processes, and resume never resets a cancelled token.
     """
     def __init__(self, *, authorize_stop: Callable[..., Any],
-                 authorize_resume: Callable[..., Any]):
+                 authorize_resume: Callable[..., Any], budget_ledger: Any = None):
         if not callable(authorize_stop) or not callable(authorize_resume):
             raise TypeError("trusted stop and resume authorization callbacks are required")
         self._authorize_stop = authorize_stop
         self._authorize_resume = authorize_resume
+        if budget_ledger is not None and not callable(getattr(budget_ledger, "revoke_subtree", None)):
+            raise TypeError("budget_ledger must provide revoke_subtree()")
+        self._budget_ledger = budget_ledger
+        self._budget_grants: dict[str, str] = {}
         self._contexts: dict[str, Any] = {}
         self._stopped: dict[str, str] = {}
         self._global_reason: str | None = None
@@ -38,17 +42,24 @@ class EmergencyStopController:
         if getattr(decision, "allowed", decision) is not True:
             raise EmergencyStopError(f"{action} authorization denied")
 
-    def register(self, context: Any) -> None:
+    def register(self, context: Any, *, budget_grant_id: str | None = None) -> None:
         key = getattr(context, "orchestration_id", None)
         token = getattr(context, "cancellation_token", None)
         if not isinstance(key, str) or not key.strip():
             raise EmergencyStopError("context has no canonical orchestration_id")
         if not callable(getattr(token, "cancel", None)):
             raise EmergencyStopError("context has no cooperative cancellation token")
+        if budget_grant_id is not None and (not isinstance(budget_grant_id, str) or not budget_grant_id.strip()):
+            raise EmergencyStopError("budget_grant_id must be canonical and non-empty")
         with self._lock:
             if key in self._contexts and self._contexts[key] is not context:
                 raise EmergencyStopError("orchestration identity collision")
             self._contexts[key] = context
+            if budget_grant_id is not None:
+                existing = self._budget_grants.get(key)
+                if existing is not None and existing != budget_grant_id:
+                    raise EmergencyStopError("orchestration budget grant cannot be rebound")
+                self._budget_grants[key] = budget_grant_id
             if self._global_reason is not None or key in self._stopped:
                 context.request_cancellation()
 
@@ -67,9 +78,18 @@ class EmergencyStopController:
             else:
                 self._stopped[orchestration_id] = reason.strip()
                 targets = [(orchestration_id, self._contexts[orchestration_id])]
+            revocation_errors = []
             for key, context in targets:
                 context.request_cancellation()
                 self._events.append(EmergencyStopEvent(key, "STOP", reason.strip()))
+                grant_id = self._budget_grants.get(key)
+                if self._budget_ledger is not None and grant_id is not None:
+                    try:
+                        self._budget_ledger.revoke_subtree(grant_id=grant_id)
+                    except Exception as exc:
+                        revocation_errors.append((key, exc))
+            if revocation_errors:
+                raise EmergencyStopError("execution cancelled, but one or more budget subtrees could not be revoked") from revocation_errors[0][1]
 
     def assert_running(self, *, orchestration_id: str) -> None:
         with self._lock:
