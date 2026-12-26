@@ -2135,3 +2135,8 @@ This is a signed checkpoint primitive, not yet automatic BootManager enforcement
 ## Verified checkpoint acceptance
 
 `accept_emergency_stop_checkpoint()` is the guarded persistence path: it verifies the checkpoint signature against the root-authorized audit key registry, verifies the local checkpoint-store sequence/hash chain, checks the signed event count and hash against the corresponding prefix of the current verified Emergency Stop journal, and only then persists the checkpoint. Tests cover successful acceptance and rejection when the journal prefix no longer matches. This is not yet wired into BootManager startup and the SQLite checkpoint store is not a remote anti-rollback anchor.
+
+
+## BootManager signed Emergency Stop checkpoint gate
+
+When `require_emergency_stop=True`, BootManager now requires an independently configured checkpoint store and audit key registry in addition to the durable Emergency Stop journal and Agent Budget Ledger. Before Runtime construction it verifies the checkpoint-store integrity, requires a latest checkpoint, verifies its registered Ed25519 signature/key lifecycle, and checks that its event count and chain hash exactly cover the current verified Emergency Stop journal. Missing, stale, mismatched, or unverifiable checkpoints deny protected boot. This gate is opt-in for compatibility and does not yet provide remote anti-rollback protection; deployment must anchor checkpoint heads outside both local SQLite databases.
