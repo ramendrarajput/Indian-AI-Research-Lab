@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from ENGINEERING.AGENTS.ORCHESTRATION.durable_emergency_stop import SQLiteEmergencyStopStore
 from ENGINEERING.AGENTS.ORCHESTRATION.emergency_stop_checkpoint import (
     create_emergency_stop_checkpoint, verify_emergency_stop_checkpoint,
-    SQLiteRuntimeAuditCheckpointStore,
+    accept_emergency_stop_checkpoint, SQLiteRuntimeAuditCheckpointStore,
 )
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_audit_key_registry import (
     AuditSigningKeyRecord, AuditSigningKeyRegistry,
@@ -77,6 +77,39 @@ class EmergencyStopCheckpointTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "signature"):
             verify_emergency_stop_checkpoint(
                 checkpoint=altered, key_registry=self.registry,
+            )
+
+    def test_accept_checkpoint_verifies_signature_and_journal_prefix(self):
+        checkpoint_store = SQLiteRuntimeAuditCheckpointStore(
+            database=Path(self.temp.name) / "checkpoint.sqlite3",
+        )
+        self.store.set_state(scope="*", stopped=True, reason="incident")
+        checkpoint = create_emergency_stop_checkpoint(
+            store=self.store, signing_key=self.signer,
+            signing_key_id="emergency-stop-key", signing_key_version=1,
+            created_at=self.now,
+        )
+        accept_emergency_stop_checkpoint(
+            checkpoint=checkpoint, journal_store=self.store,
+            key_registry=self.registry, checkpoint_store=checkpoint_store,
+        )
+        self.assertEqual(checkpoint_store.load_latest(), checkpoint)
+
+    def test_accept_checkpoint_rejects_journal_prefix_mismatch(self):
+        checkpoint_store = SQLiteRuntimeAuditCheckpointStore(
+            database=Path(self.temp.name) / "checkpoint.sqlite3",
+        )
+        self.store.set_state(scope="*", stopped=True, reason="incident")
+        checkpoint = create_emergency_stop_checkpoint(
+            store=self.store, signing_key=self.signer,
+            signing_key_id="emergency-stop-key", signing_key_version=1,
+            created_at=self.now,
+        )
+        self.store.set_state(scope="agent:child", stopped=True, reason="later event")
+        with self.assertRaisesRegex(ValueError, "journal prefix"):
+            accept_emergency_stop_checkpoint(
+                checkpoint=checkpoint, journal_store=self.store,
+                key_registry=self.registry, checkpoint_store=checkpoint_store,
             )
 
     def test_checkpoint_store_enforces_monotonic_sequence_and_chain(self):
