@@ -2190,3 +2190,10 @@ If an operation raises after invocation, its outcome is recorded as uncertain, b
 Trust boundary: only trusted Runtime infrastructure may construct this executor, supply a verified Principal, and pass a fixed operation callable that closes over the intended tool/provider. Never expose the raw executor, journal path, SecurityManager, budget ledger, or arbitrary operation callback to an Agent. The implementation is a single-process adapter, not a sandbox or a proof that every Runtime tool/provider path is routed through it. Full enforcement requires migrating all invocation entry points and testing that raw handles cannot escape.
 
 Focused tests: python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_secure_agent_executor.
+## Trusted Runtime Operation Gateway
+
+runtime_execution_gateway.py adds a bootstrap-owned capability registry above SecureAgentExecutor. Runtime bootstrap registers fixed operation IDs with canonical SAEL action/resource identifiers, fixed resource budgets, and trusted handler callables, then seals the registry. Agent-facing execute requests can select only a registered operation ID and provide canonical JSON arguments; they cannot supply a Python callable, alter the action/resource/budget, or mutate the catalog after sealing. Arguments are fingerprinted into the SecureAgentExecutor replay journal.
+
+Tests cover registered capability execution, unknown operation denial, immutable sealed registry, and rejection of non-JSON arguments. The gateway is an integration primitive, not yet proof that all existing Runtime tool/provider entry points use it. Production rollout must route every invocation path through this gateway and prevent Agents from obtaining raw provider handles, the registration API, or the underlying SecureAgentExecutor. The executor journal and budget ledger are separate SQLite transactions; crash-safe reconciliation of a charged budget with an uncertain provider side effect remains required.
+
+Focused tests: python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_runtime_execution_gateway.
