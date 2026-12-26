@@ -180,6 +180,11 @@ class Orchestrator:
                 raise PermissionError("Execution denied: Agent has no canonical AgentIdentity.uid.")
             if not isinstance(capability_token, str) or not capability_token:
                 raise PermissionError("Execution denied: Runtime-bound Agent capability is required.")
+            if getattr(capability_service, "delegation_enabled", False):
+                try:
+                    capability_service.assert_registered_agent(agent)
+                except Exception as exc:
+                    raise PermissionError("Execution denied: Agent is not the trusted registered implementation.") from exc
             if (not isinstance(task_id, str) or not task_id.strip()
                     or task_id != task_id.strip()):
                 raise PermissionError(
@@ -236,6 +241,8 @@ class Orchestrator:
         def authorization_checkpoint():
             if capability_service is not None:
                 try:
+                    if getattr(capability_service, "delegation_enabled", False):
+                        capability_service.assert_registered_agent(agent)
                     capability_service.verify_for_use(capability_token, **capability_scope)
                 except Exception:
                     return False
