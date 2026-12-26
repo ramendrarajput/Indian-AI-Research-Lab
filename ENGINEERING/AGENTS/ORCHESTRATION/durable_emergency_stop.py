@@ -1,0 +1,98 @@
+"""Durable, tamper-evident Emergency Stop state for BRAHMA Runtime."""
+from __future__ import annotations
+import hashlib
+import json
+import sqlite3
+from pathlib import Path
+from threading import RLock
+
+class DurableEmergencyStopError(PermissionError):
+    """Raised when durable stop state is unavailable or inconsistent."""
+
+class SQLiteEmergencyStopStore:
+    """Persist stop state and a hash-chained event journal.
+
+    The digest chain detects accidental/unsophisticated tampering; it is not a
+    keyed signature or protection against an attacker who can rewrite the DB
+    and recompute the entire chain. Protect the database with OS permissions
+    and an external signing/backup control plane.
+    """
+    def __init__(self, *, database: str | Path):
+        self.database = str(database)
+        Path(self.database).parent.mkdir(parents=True, exist_ok=True)
+        self._lock = RLock()
+        with self._connect() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS emergency_stop_state (
+                scope TEXT PRIMARY KEY, stopped INTEGER NOT NULL CHECK(stopped IN (0,1)),
+                reason TEXT NOT NULL, version INTEGER NOT NULL)""")
+            existed = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='emergency_stop_events'").fetchone()
+            db.execute("""CREATE TABLE IF NOT EXISTS emergency_stop_events (
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL,
+                action TEXT NOT NULL CHECK(action IN ('STOP','RESUME')),
+                reason TEXT NOT NULL, previous_digest TEXT NOT NULL, digest TEXT NOT NULL)""")
+            if not existed:
+                for action in ("UPDATE","DELETE"):
+                    db.execute(f"""CREATE TRIGGER emergency_stop_events_no_{action.lower()}
+                        BEFORE {action} ON emergency_stop_events BEGIN
+                        SELECT RAISE(ABORT, 'emergency stop journal is append-only'); END""")
+            self._verify(db)
+
+    def _connect(self):
+        db=sqlite3.connect(self.database, timeout=15.0)
+        db.row_factory=sqlite3.Row
+        db.execute("PRAGMA busy_timeout=15000")
+        return db
+
+    @staticmethod
+    def _verify(db):
+        previous="0"*64
+        for row in db.execute("SELECT * FROM emergency_stop_events ORDER BY event_id"):
+            payload={"event_id":int(row["event_id"]),"scope":row["scope"],
+                     "action":row["action"],"reason":row["reason"],
+                     "previous_digest":previous}
+            expected=hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+            if row["previous_digest"] != previous or row["digest"] != expected:
+                raise DurableEmergencyStopError("emergency stop journal integrity verification failed")
+            previous=expected
+        return previous
+
+    def set_state(self, *, scope: str, stopped: bool, reason: str) -> None:
+        if not isinstance(scope,str) or not scope.strip() or not isinstance(reason,str) or not reason.strip():
+            raise DurableEmergencyStopError("scope and reason must be non-empty")
+        if type(stopped) is not bool:
+            raise DurableEmergencyStopError("stopped must be a boolean")
+        action="STOP" if stopped else "RESUME"
+        with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            previous=self._verify(db)
+            cursor=db.execute("INSERT INTO emergency_stop_events(scope,action,reason,previous_digest,digest) VALUES(?,?,?,?,?)",
+                              (scope,action,reason.strip(),previous,""))
+            event_id=cursor.lastrowid
+            payload={"event_id":event_id,"scope":scope,"action":action,
+                     "reason":reason.strip(),"previous_digest":previous}
+            digest=hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+            db.execute("UPDATE emergency_stop_events SET digest=? WHERE event_id=?",(digest,event_id))
+            db.execute("""INSERT INTO emergency_stop_state(scope,stopped,reason,version)
+                VALUES(?,?,?,1) ON CONFLICT(scope) DO UPDATE SET
+                stopped=excluded.stopped,reason=excluded.reason,version=emergency_stop_state.version+1""",
+                (scope,int(stopped),reason.strip()))
+            # Ensure the newly appended row is valid before commit.
+            self._verify(db)
+
+    def is_stopped(self, *, scope: str) -> bool:
+        with self._connect() as db:
+            self._verify(db)
+            row=db.execute("SELECT stopped FROM emergency_stop_state WHERE scope=?",(scope,)).fetchone()
+            return bool(row["stopped"]) if row else False
+
+    def active_stops(self) -> dict[str,str]:
+        with self._connect() as db:
+            self._verify(db)
+            return {r["scope"]:r["reason"] for r in db.execute(
+                "SELECT scope,reason FROM emergency_stop_state WHERE stopped=1")}
+
+    def events(self) -> tuple[dict[str,object],...]:
+        with self._connect() as db:
+            self._verify(db)
+            return tuple(dict(r) for r in db.execute(
+                "SELECT event_id,scope,action,reason,previous_digest,digest FROM emergency_stop_events ORDER BY event_id"))
