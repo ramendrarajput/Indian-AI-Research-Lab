@@ -204,7 +204,9 @@ class EmergencyStopControllerTests(unittest.TestCase):
                 context = OrchestrationContext(orchestration_id=orchestration_id)
                 created.append((orchestration_id, agent_id, context))
                 return context
-            restored = restarted.restore_orchestration_bindings(context_factory=factory)
+            restored = restarted.restore_orchestration_bindings(
+                context_factory=factory, authorize_restore=lambda **_: True,
+            )
             self.assertEqual(set(restored), {"orchestration:root", "orchestration:child"})
             self.assertEqual(len(created), 2)
             for orchestration_id in restored:
@@ -240,7 +242,43 @@ class EmergencyStopControllerTests(unittest.TestCase):
                 controller.restore_orchestration_bindings(
                     context_factory=lambda **kwargs: OrchestrationContext(
                         orchestration_id=kwargs["orchestration_id"]
-                    )
+                    ),
+                    authorize_restore=lambda **_: True,
+                )
+            self.assertEqual(controller._contexts, {})
+
+    def test_restore_requires_fresh_authorization_and_denial_creates_no_context(self):
+        import tempfile
+        from pathlib import Path
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_grant import AgentDelegationGrant
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_registry import SQLiteAgentDelegationRegistry
+
+        with tempfile.TemporaryDirectory() as temp:
+            registry = SQLiteAgentDelegationRegistry(database=Path(temp) / "lineage.sqlite")
+            root = AgentDelegationGrant(
+                grant_id="fresh:root", parent_grant_id=None,
+                principal_id="principal:fresh", parent_agent_id=None,
+                child_agent_id="agent:fresh-root", task_id="task:fresh",
+                actions=("agent.delegate", "resource.read"), resources=("resource:fresh",),
+                issued_at=100, expires_at=300, depth=0, can_delegate=True,
+            )
+            registry.register_root(root)
+            registry.bind_orchestration(
+                orchestration_id="orchestration:fresh",
+                agent_id="agent:fresh-root", grant_id="fresh:root",
+            )
+            controller = EmergencyStopController(
+                authorize_stop=lambda **_: True, authorize_resume=lambda **_: True,
+                delegation_registry=SQLiteAgentDelegationRegistry(
+                    database=Path(temp) / "lineage.sqlite"
+                ),
+            )
+            with self.assertRaisesRegex(EmergencyStopError, "fresh recovery authorization denied"):
+                controller.restore_orchestration_bindings(
+                    context_factory=lambda **kwargs: OrchestrationContext(
+                        orchestration_id=kwargs["orchestration_id"]
+                    ),
+                    authorize_restore=lambda **_: False,
                 )
             self.assertEqual(controller._contexts, {})
 
