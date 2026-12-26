@@ -2238,3 +2238,8 @@ semantic intent checks. Production rollout therefore requires a reviewed action
 catalog, adapter conformance tests, durable audit, independent approval
 verification, and red-team testing. Ethical judgement in ambiguous cases must
 remain reviewable; agents must not be allowed to rewrite these guardrails.
+
+
+## BootManager Emergency Stop recovery integration tests
+
+Protected BootManager integration tests now exercise the durable Emergency Stop preflight with real SQLite stop storage and the protected Runtime session composition. A persisted global STOP must prevent Runtime construction. A pending budget revocation that cannot be reconciled must remain pending and also prevent Runtime construction. These tests assert that manager.context remains unset on both denial paths.
