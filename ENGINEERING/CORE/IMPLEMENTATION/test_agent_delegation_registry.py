@@ -1,0 +1,143 @@
+"""Tests for durable Agent delegation lineage and subtree revocation."""
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_grant import (
+    AgentDelegationGrant, DelegationGrantError,
+)
+from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_registry import (
+    SQLiteAgentDelegationRegistry,
+)
+
+
+def make_grant(grant_id, child_agent_id, *, parent=None, actions=None,
+               resources=None, issued_at=100, expires_at=200,
+               depth=0, can_delegate=True):
+    return AgentDelegationGrant(
+        grant_id=grant_id,
+        parent_grant_id=parent.grant_id if parent else None,
+        principal_id=parent.principal_id if parent else "principal:root",
+        parent_agent_id=parent.child_agent_id if parent else None,
+        child_agent_id=child_agent_id,
+        task_id=parent.task_id if parent else "task:one",
+        actions=tuple(actions or (parent.actions if parent else ("memory.read", "research.search"))),
+        resources=tuple(resources or (parent.resources if parent else ("memory:public", "web:public"))),
+        issued_at=issued_at, expires_at=expires_at, depth=depth,
+        can_delegate=can_delegate,
+    )
+
+
+class SQLiteAgentDelegationRegistryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = Path(self.temp.name) / "delegations.sqlite"
+        self.registry = SQLiteAgentDelegationRegistry(database=self.path)
+        self.root = make_grant("grant:root", "agent:root")
+        self.registry.register_root(self.root)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_register_and_resolve_root_and_child_after_restart(self):
+        child = make_grant(
+            "grant:child", "agent:child", parent=self.root,
+            actions=("memory.read",), resources=("memory:public",),
+            issued_at=110, expires_at=180, depth=1, can_delegate=True,
+        )
+        self.registry.register_child(child, max_depth=3)
+        restarted = SQLiteAgentDelegationRegistry(database=self.path)
+        self.assertEqual(restarted.resolve_active(grant_id="grant:child"), child)
+        self.assertEqual(restarted.resolve_active(grant_id="grant:root"), self.root)
+
+    def test_child_registration_rejects_widening_and_inactive_parent(self):
+        widened = make_grant(
+            "grant:wide", "agent:wide", parent=self.root,
+            actions=("system.shell.execute",), resources=("memory:public",),
+            issued_at=110, expires_at=180, depth=1,
+        )
+        with self.assertRaises(DelegationGrantError):
+            self.registry.register_child(widened, max_depth=3)
+        self.registry.revoke_subtree(grant_id="grant:root")
+        child = make_grant(
+            "grant:child", "agent:child", parent=self.root,
+            actions=("memory.read",), resources=("memory:public",),
+            issued_at=110, expires_at=180, depth=1,
+        )
+        with self.assertRaisesRegex(PermissionError, "missing or revoked"):
+            self.registry.register_child(child, max_depth=3)
+
+    def test_parent_revocation_atomically_revokes_all_descendants(self):
+        child = make_grant(
+            "grant:child", "agent:child", parent=self.root,
+            actions=("memory.read",), resources=("memory:public",),
+            issued_at=110, expires_at=180, depth=1, can_delegate=True,
+        )
+        grandchild = make_grant(
+            "grant:grandchild", "agent:grandchild", parent=child,
+            actions=("memory.read",), resources=("memory:public",),
+            issued_at=120, expires_at=170, depth=2,
+        )
+        self.registry.register_child(child, max_depth=3)
+        self.registry.register_child(grandchild, max_depth=3)
+        revoked = self.registry.revoke_subtree(grant_id="grant:child")
+        self.assertEqual(set(revoked), {"grant:child", "grant:grandchild"})
+        for grant_id in ("grant:child", "grant:grandchild"):
+            with self.assertRaisesRegex(PermissionError, "revoked"):
+                self.registry.resolve_active(grant_id=grant_id)
+        self.assertEqual(self.registry.resolve_active(grant_id="grant:root"), self.root)
+
+    def test_revoking_root_blocks_every_descendant(self):
+        child = make_grant(
+            "grant:child", "agent:child", parent=self.root,
+            actions=("memory.read",), resources=("memory:public",),
+            issued_at=110, expires_at=180, depth=1, can_delegate=True,
+        )
+        grandchild = make_grant(
+            "grant:grandchild", "agent:grandchild", parent=child,
+            actions=("memory.read",), resources=("memory:public",),
+            issued_at=120, expires_at=170, depth=2,
+        )
+        self.registry.register_child(child, max_depth=3)
+        self.registry.register_child(grandchild, max_depth=3)
+        revoked = self.registry.revoke_subtree(grant_id="grant:root")
+        self.assertEqual(set(revoked), {"grant:root", "grant:child", "grant:grandchild"})
+        with self.assertRaises(PermissionError):
+            self.registry.resolve_active(grant_id="grant:grandchild")
+
+    def test_audit_events_are_hash_chained_and_append_only(self):
+        self.assertEqual([e["event_type"] for e in self.registry.audit_events()],
+                         ["GRANT_REGISTERED"])
+        child = make_grant(
+            "grant:child", "agent:child", parent=self.root,
+            actions=("memory.read",), resources=("memory:public",),
+            issued_at=110, expires_at=180, depth=1,
+        )
+        self.registry.register_child(child, max_depth=2)
+        self.registry.revoke_subtree(grant_id="grant:root")
+        events = self.registry.audit_events()
+        self.assertEqual([e["event_type"] for e in events],
+                         ["GRANT_REGISTERED", "GRANT_REGISTERED", "GRANT_REVOKED", "GRANT_REVOKED"])
+        with self.registry._connect() as db:
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "append-only"):
+                db.execute("UPDATE agent_delegation_audit SET event_type='X' WHERE event_id=1")
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "append-only"):
+                db.execute("DELETE FROM agent_delegation_audit WHERE event_id=1")
+
+    def test_audit_tampering_fails_closed(self):
+        with self.registry._connect() as db:
+            db.execute("DROP TRIGGER agent_delegation_audit_no_update")
+            db.execute("UPDATE agent_delegation_audit SET grant_id='grant:tampered' WHERE event_id=1")
+        with self.assertRaisesRegex(PermissionError, "integrity"):
+            self.registry.resolve_active(grant_id="grant:root")
+        with self.assertRaisesRegex(PermissionError, "integrity"):
+            self.registry.revoke_subtree(grant_id="grant:root")
+
+    def test_missing_grant_cannot_be_revoked(self):
+        with self.assertRaises(KeyError):
+            self.registry.revoke_subtree(grant_id="grant:missing")
+
+
+if __name__ == "__main__":
+    unittest.main()
