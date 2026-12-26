@@ -101,6 +101,20 @@ class AgentDelegationGrantTests(unittest.TestCase):
         with self.assertRaises(DelegationGrantError):
             grant(depth=True)
 
+
+    def test_child_identity_and_grant_id_must_be_unique(self):
+        parent = grant()
+        with self.assertRaises(DelegationGrantError):
+            validate_child_grant(parent, child(parent, child_agent_id=parent.child_agent_id), max_depth=3)
+        with self.assertRaises(DelegationGrantError):
+            validate_child_grant(parent, child(parent, grant_id=parent.grant_id), max_depth=3)
+
+    def test_grant_at_maximum_depth_cannot_delegate_further(self):
+        parent = grant(depth=1, grant_id="grant:parent", parent_grant_id="grant:root",
+                       parent_agent_id="agent:root")
+        with self.assertRaises(DelegationGrantError):
+            validate_child_grant(parent, child(parent, depth=2, can_delegate=True), max_depth=2)
+
     def test_grant_is_immutable_and_serializes_canonically(self):
         parent = grant()
         with self.assertRaises((AttributeError, TypeError)):
