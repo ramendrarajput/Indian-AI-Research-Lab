@@ -250,6 +250,34 @@ class SQLiteAgentBudgetLedger:
                              "spend_microunits": row["reserved_spend_microunits"]},
             }
 
+
+    def revoke_subtree(self, *, grant_id: str) -> list[str]:
+        """Atomically revoke a grant and every descendant budget record."""
+        if not isinstance(grant_id, str) or not grant_id.strip():
+            raise AgentBudgetError("grant_id must be non-empty")
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._verify_audit(db)
+            rows = db.execute("""
+                WITH RECURSIVE subtree(grant_id) AS (
+                    SELECT grant_id FROM agent_budgets WHERE grant_id=?
+                    UNION ALL
+                    SELECT child.grant_id FROM agent_budgets child
+                    JOIN subtree parent ON child.parent_grant_id=parent.grant_id
+                )
+                SELECT grant_id FROM subtree ORDER BY grant_id
+            """, (grant_id,)).fetchall()
+            if not rows:
+                raise AgentBudgetError("budget grant not found")
+            revoked = [row["grant_id"] for row in rows]
+            placeholders = ",".join("?" for _ in revoked)
+            db.execute(
+                f"UPDATE agent_budgets SET status='revoked' WHERE grant_id IN ({placeholders})",
+                revoked,
+            )
+            self._audit(db, "SUBTREE_REVOKED", grant_id, {"revoked_count": len(revoked)})
+            return revoked
+
     def audit_events(self) -> list[dict[str, object]]:
         with self._connect() as db:
             self._verify_audit(db)
