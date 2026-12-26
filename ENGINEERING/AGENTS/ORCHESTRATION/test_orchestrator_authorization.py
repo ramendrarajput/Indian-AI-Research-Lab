@@ -94,7 +94,7 @@ class ExecutionAuthorizationTests(unittest.TestCase):
             self.assertEqual(scope["delegation_token"], "delegation:signed")
             self.assertEqual(scope["task_id"], "task:one")
             self.assertEqual(scope["agent_id"], "agent:child")
-        self.assertEqual(len(capability_service.registered), 4)
+        self.assertEqual(len(capability_service.registered), 3)
 
     def test_delegated_execution_without_grant_fails_before_agent_execute(self):
         from types import SimpleNamespace
