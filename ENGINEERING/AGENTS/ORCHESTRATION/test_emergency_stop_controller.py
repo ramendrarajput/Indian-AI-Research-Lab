@@ -49,6 +49,46 @@ class EmergencyStopControllerTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             EmergencyStopController(authorize_stop=None, authorize_resume=lambda **_: True)
 
+    def test_budget_grant_requires_trusted_ledger_at_registration(self):
+        context = OrchestrationContext()
+        with self.assertRaisesRegex(EmergencyStopError, "trusted budget ledger"):
+            self.controller.register(context, budget_grant_id="budget:unverified")
+
+    def test_budget_checkpoint_rejects_inactive_budget_ancestor(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_budget_ledger import (
+            AgentBudgetError, AgentResourceBudget, SQLiteAgentBudgetLedger,
+        )
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as temp:
+            ledger = SQLiteAgentBudgetLedger(database=Path(temp) / "ledger.sqlite")
+            limit = AgentResourceBudget(10, 5, 5, 100)
+            ledger.register_root(grant_id="budget:root", budget=limit)
+            ledger.allocate_child(
+                parent_grant_id="budget:root", child_grant_id="budget:child",
+                budget=AgentResourceBudget(5, 2, 2, 50),
+            )
+            controller = EmergencyStopController(
+                authorize_stop=lambda **_: True, authorize_resume=lambda **_: True,
+                budget_ledger=ledger,
+            )
+            context = OrchestrationContext()
+            controller.register(context, budget_grant_id="budget:child")
+            self.assertEqual(
+                controller.consume_budget(
+                    orchestration_id=context.orchestration_id,
+                    amount=AgentResourceBudget(1, 1, 0, 0),
+                )["tool_calls"], 1,
+            )
+            ledger.revoke_subtree(grant_id="budget:root")
+            with self.assertRaisesRegex(EmergencyStopError, "budget authority"):
+                controller.assert_running(orchestration_id=context.orchestration_id)
+            with self.assertRaisesRegex(EmergencyStopError, "budget authority"):
+                controller.consume_budget(
+                    orchestration_id=context.orchestration_id,
+                    amount=AgentResourceBudget(1, 0, 0, 0),
+                )
+
     def test_stop_revokes_registered_budget_subtree(self):
         from ENGINEERING.CORE.IMPLEMENTATION.agent_budget_ledger import (
             AgentBudgetError, AgentResourceBudget, SQLiteAgentBudgetLedger,
