@@ -54,7 +54,9 @@ class EmergencyStopController:
         if getattr(decision, "allowed", decision) is not True:
             raise EmergencyStopError(f"{action} authorization denied")
 
-    def register(self, context: Any, *, budget_grant_id: str | None = None,\n                 agent_id: str | None = None, delegation_grant_id: str | None = None,\n                 parent_orchestration_id: str | None = None) -> None:
+    def register(self, context: Any, *, budget_grant_id: str | None = None,
+                 agent_id: str | None = None, delegation_grant_id: str | None = None,
+                 parent_orchestration_id: str | None = None) -> None:
         key = getattr(context, "orchestration_id", None)
         token = getattr(context, "cancellation_token", None)
         if not isinstance(key, str) or not key.strip():
