@@ -129,6 +129,24 @@ class ProtectedRuntimeBootstrapProviderTests(unittest.TestCase):
             with self.assertRaisesRegex(PermissionError, "Global Emergency Stop"):
                 provider()
 
+    def test_production_profile_requires_emergency_stop_dependencies(self):
+        with self.assertRaisesRegex(ValueError, "Protected production bootstrap"):
+            self.build(require_emergency_stop=True)
+
+    def test_production_profile_accepts_both_emergency_stop_dependencies(self):
+        from ENGINEERING.AGENTS.ORCHESTRATION.durable_emergency_stop import SQLiteEmergencyStopStore
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_budget_ledger import SQLiteAgentBudgetLedger
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            provider = self.build(
+                emergency_stop_store=SQLiteEmergencyStopStore(database=root / "stop.sqlite"),
+                agent_budget_ledger=SQLiteAgentBudgetLedger(database=root / "budget.sqlite"),
+                require_emergency_stop=True,
+            )
+            self.assertIsNotNone(provider)
+
     def test_stop_dependencies_must_be_supplied_together(self):
         from ENGINEERING.AGENTS.ORCHESTRATION.durable_emergency_stop import SQLiteEmergencyStopStore
         import tempfile
