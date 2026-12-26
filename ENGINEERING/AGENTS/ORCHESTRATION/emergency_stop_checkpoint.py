@@ -207,3 +207,20 @@ def accept_emergency_stop_checkpoint(
     if checkpoint.chain_hash != expected_hash:
         raise ValueError("Checkpoint does not match the Emergency Stop journal prefix.")
     checkpoint_store.store_latest(checkpoint)
+
+
+def verify_current_emergency_stop_checkpoint(
+    *, journal_store, checkpoint_store: "SQLiteRuntimeAuditCheckpointStore",
+    key_registry,
+) -> RuntimeAuditCheckpoint:
+    """Require a valid signed checkpoint covering the complete current journal."""
+    checkpoint_store.verify_integrity()
+    checkpoint = checkpoint_store.load_latest()
+    if checkpoint is None:
+        raise ValueError("No trusted Emergency Stop checkpoint is available.")
+    verify_emergency_stop_checkpoint(checkpoint=checkpoint, key_registry=key_registry)
+    events = journal_store.events()
+    expected_hash = events[-1]["digest"] if events else "0" * 64
+    if checkpoint.event_count != len(events) or checkpoint.chain_hash != expected_hash:
+        raise ValueError("Emergency Stop checkpoint is stale or does not match the current journal.")
+    return checkpoint
