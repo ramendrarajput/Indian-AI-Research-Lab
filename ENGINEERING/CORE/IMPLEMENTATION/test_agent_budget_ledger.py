@@ -101,7 +101,7 @@ class AgentBudgetLedgerTests(unittest.TestCase):
             self.ledger.consume(grant_id="root", amount=self.budget(compute=1))
 
     def test_audit_tampering_is_detected_even_if_database_trigger_is_bypassed(self):
-        self.ledger.consume(grant_id="root", amount=self.budget(api=1))
+        self.ledger.consume(grant_id="root", amount=self.budget(apis=1))
         with self.ledger._connect() as db:
             db.execute("DROP TRIGGER agent_budget_audit_no_update")
             db.execute("UPDATE agent_budget_audit SET amounts_json='{}' WHERE event_id=1")
