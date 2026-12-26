@@ -1987,3 +1987,15 @@ This is a cooperative cancellation primitive, not a durable control plane,
 descendant budget revocation bridge, OS process terminator, or guarantee that
 uncooperative/native code stops immediately. Those require Runtime integration,
 durable signed audit, and executor-specific cancellation adapters.
+
+
+### Orchestrator Emergency Stop enforcement
+
+The Orchestrator can now receive an EmergencyStopController, register its
+OrchestrationContext, and check controller state before execution authorization
+and again at every cooperative authorization checkpoint. The Runtime factory
+passes through a controller only when the trusted Runtime context exposes one.
+Regression tests verify a pre-execution stop prevents Agent execution and a
+stop requested during Agent execution is detected by the post-execution
+checkpoint. This remains cooperative: an Agent blocked indefinitely inside
+non-cooperative code cannot be forcibly interrupted by this hook.
