@@ -2168,3 +2168,8 @@ This is an initial durable lineage mechanism, not a complete process supervisor.
 ### Fresh authorization on restart recovery
 
 Restart restoration now requires a trusted `authorize_restore` callback. For every persisted orchestration, Runtime must make a new authorization decision with action `restore_orchestration`, the orchestration/Agent/grant identities, and a recovery reason. A historical active delegation grant is necessary but not sufficient. Denial or callback failure aborts restoration fail-closed; no context for the denied orchestration is created, and any contexts created earlier in the same restore attempt are cooperatively cancelled. The callback must be wired to the live SAEL/Runtime authorization path and must not be replaced by an unconditional allow callback in production. Restored contexts are fresh and remain non-executing until ordinary per-action authorization and budget checks succeed.
+
+
+### Atomic in-memory rollback for failed recovery
+
+A restart recovery attempt is treated as one in-memory registration transaction. If any descendant grant validation, fresh authorization, context creation, or final running checkpoint fails, every context created by that attempt is cooperatively cancelled and its in-memory context, parent/child links, Agent identity, delegation/budget grant maps, and local stop marker are removed in reverse restoration order. This prevents a partially restored Parent from remaining registered after a Child denial and permits a clean retry. Durable orchestration bindings are retained as historical lineage; rollback does not reactivate revoked grants, clear durable STOP state, or resume prior work.
