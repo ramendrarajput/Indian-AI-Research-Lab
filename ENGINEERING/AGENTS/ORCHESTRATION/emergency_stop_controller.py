@@ -88,6 +88,19 @@ class EmergencyStopController:
                 parent_grant_id = self._delegation_grants.get(parent_orchestration_id)
                 if parent_grant_id is None or grant.parent_grant_id != parent_grant_id:
                     raise EmergencyStopError("child grant does not descend from the registered parent")
+            bind = getattr(self._delegation_registry, "bind_orchestration", None)
+            if grant is not None and callable(bind):
+                try:
+                    bind(
+                        orchestration_id=key, agent_id=agent_id,
+                        grant_id=delegation_grant_id,
+                        parent_orchestration_id=parent_orchestration_id,
+                        budget_grant_id=budget_grant_id,
+                    )
+                except Exception as exc:
+                    raise EmergencyStopError(
+                        "durable orchestration lineage binding failed; registration denied"
+                    ) from exc
             self._contexts[key] = context
             if parent_orchestration_id is not None:
                 self._parents[key] = parent_orchestration_id
@@ -110,6 +123,66 @@ class EmergencyStopController:
             persisted_local = any(self._durable_store.is_stopped(scope=item) for item in [key, *ancestor_ids]) if self._durable_store is not None else False
             if persisted_global or persisted_local or self._global_reason is not None or any(item in self._stopped for item in [key, *ancestor_ids]):
                 context.request_cancellation()
+
+    def restore_orchestration_bindings(self, *, context_factory: Callable[..., Any]) -> tuple[str, ...]:
+        """Rebuild registered contexts from durable lineage without resuming old work.
+
+        The factory must create a fresh context carrying the persisted orchestration_id.
+        Any restore failure cancels every context created during this attempt.
+        """
+        if not callable(context_factory):
+            raise TypeError("context_factory must be callable")
+        if self._delegation_registry is None or not callable(
+            getattr(self._delegation_registry, "orchestration_bindings", None)
+        ):
+            raise EmergencyStopError("durable orchestration lineage registry is unavailable")
+        bindings = self._delegation_registry.orchestration_bindings()
+        pending = {item["orchestration_id"]: item for item in bindings}
+        restored: list[str] = []
+        try:
+            while pending:
+                progressed = False
+                for orchestration_id, item in tuple(pending.items()):
+                    parent_id = item["parent_orchestration_id"]
+                    if parent_id is not None and parent_id not in restored:
+                        continue
+                    self._delegation_registry.resolve_active(grant_id=item["grant_id"])
+                    context = context_factory(
+                        orchestration_id=orchestration_id,
+                        agent_id=item["agent_id"],
+                    )
+                    if getattr(context, "orchestration_id", None) != orchestration_id:
+                        raise EmergencyStopError(
+                            "context_factory did not preserve persisted orchestration identity"
+                        )
+                    self.register(
+                        context,
+                        agent_id=item["agent_id"],
+                        delegation_grant_id=item["grant_id"],
+                        parent_orchestration_id=parent_id,
+                        budget_grant_id=item["budget_grant_id"],
+                    )
+                    restored.append(orchestration_id)
+                    del pending[orchestration_id]
+                    progressed = True
+                if not progressed:
+                    raise EmergencyStopError(
+                        "durable orchestration lineage is incomplete or cyclic"
+                    )
+            for orchestration_id in restored:
+                self.assert_running(orchestration_id=orchestration_id)
+            return tuple(restored)
+        except Exception as exc:
+            with self._lock:
+                for orchestration_id in restored:
+                    context = self._contexts.get(orchestration_id)
+                    if context is not None:
+                        context.request_cancellation()
+            if isinstance(exc, EmergencyStopError):
+                raise
+            raise EmergencyStopError(
+                "durable orchestration restore failed closed; no restored work may resume"
+            ) from exc
 
     def request_stop(self, *, orchestration_id: str, reason: str) -> None:
         if not isinstance(reason, str) or not reason.strip():
