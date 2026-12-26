@@ -21,18 +21,26 @@ from ENGINEERING.CORE.IMPLEMENTATION.security_manager import SecurityManager
 
 
 
-class _ValidEmptyCheckpointStore:
+class _ValidJournalCheckpointStore:
+    def __init__(self, journal_store):
+        self._journal_store = journal_store
+
     def verify_integrity(self):
         return None
 
     def load_latest(self):
+        events = self._journal_store.events()
         return RuntimeAuditCheckpoint(
-            chain_id=0, chain_hash="0" * 64, event_count=0,
-            created_at=1_800_000_000, signature=b"test-signature",
-            sequence_number=1, previous_checkpoint_hash="0" * 64,
-            signing_key_id="test-key", signing_key_version=1,
+            chain_id=0,
+            chain_hash=events[-1]["digest"] if events else "0" * 64,
+            event_count=len(events),
+            created_at=1_800_000_000,
+            signature=b"test-signature",
+            sequence_number=1,
+            previous_checkpoint_hash="0" * 64,
+            signing_key_id="test-key",
+            signing_key_version=1,
         )
-
 
 class _TestAuditKeyRegistry:
     def verify_checkpoint_signature(self, **kwargs):
@@ -219,7 +227,7 @@ class BootManagerSecurityBootstrapTests(unittest.TestCase):
                 security_manager=base._security_manager,
                 emergency_stop_store=stop_store,
                 agent_budget_ledger=ledger,
-                emergency_stop_checkpoint_store=_ValidEmptyCheckpointStore(),
+                emergency_stop_checkpoint_store=_ValidJournalCheckpointStore(stop_store),
                 emergency_stop_key_registry=_TestAuditKeyRegistry(),
                 require_emergency_stop=True,
             )
