@@ -1951,3 +1951,13 @@ uses caller-supplied integer units; a trusted metering adapter must convert
 actual runtime/provider usage into these units before this ledger can enforce
 real compute, time, API, or monetary consumption. No wall-clock/process
 preemption is claimed.
+
+
+### Budget ledger adversarial regression hardening
+
+The budget ledger regression suite additionally verifies that a parent cannot
+consume capacity reserved for a child after partial parent consumption, and
+that hash-chain tampering is detected even if a database administrator
+bypasses the append-only triggers. The audit hash chain is tamper-evident,
+not a keyed signature or external immutable log; privileged database/file
+access remains in the threat model and requires separate storage hardening.
