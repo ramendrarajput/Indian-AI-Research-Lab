@@ -76,15 +76,23 @@ class EmergencyStopController:
                 raise EmergencyStopError("unknown orchestration")
         self._authorize(self._authorize_stop, action="emergency_stop",
                         orchestration_id=orchestration_id, reason=reason)
+        with self._lock:
+            if orchestration_id == "*":
+                targets = list(self._contexts.items())
+            else:
+                targets = [(orchestration_id, self._contexts[orchestration_id])]
+            grant_ids = tuple(sorted({self._budget_grants[key] for key, _ in targets if key in self._budget_grants}))
+        # Persist Stop and all required revocations atomically in one SQLite transaction.
         if self._durable_store is not None:
-            self._durable_store.set_state(scope=orchestration_id, stopped=True, reason=reason.strip())
+            self._durable_store.set_state(
+                scope=orchestration_id, stopped=True, reason=reason.strip(),
+                budget_grant_ids=grant_ids,
+            )
         with self._lock:
             if orchestration_id == "*":
                 self._global_reason = reason.strip()
-                targets = list(self._contexts.items())
             else:
                 self._stopped[orchestration_id] = reason.strip()
-                targets = [(orchestration_id, self._contexts[orchestration_id])]
             revocation_errors = []
             for key, context in targets:
                 context.request_cancellation()
