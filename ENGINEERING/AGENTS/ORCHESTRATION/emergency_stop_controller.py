@@ -20,7 +20,7 @@ class EmergencyStopController:
     external processes, and resume never resets a cancelled token.
     """
     def __init__(self, *, authorize_stop: Callable[..., Any],
-                 authorize_resume: Callable[..., Any], budget_ledger: Any = None):
+                 authorize_resume: Callable[..., Any], budget_ledger: Any = None, durable_store: Any = None):
         if not callable(authorize_stop) or not callable(authorize_resume):
             raise TypeError("trusted stop and resume authorization callbacks are required")
         self._authorize_stop = authorize_stop
@@ -28,6 +28,9 @@ class EmergencyStopController:
         if budget_ledger is not None and not callable(getattr(budget_ledger, "revoke_subtree", None)):
             raise TypeError("budget_ledger must provide revoke_subtree()")
         self._budget_ledger = budget_ledger
+        if durable_store is not None and not all(callable(getattr(durable_store, name, None)) for name in ("set_state", "is_stopped")):
+            raise TypeError("durable_store must provide set_state() and is_stopped()")
+        self._durable_store = durable_store
         self._budget_grants: dict[str, str] = {}
         self._contexts: dict[str, Any] = {}
         self._stopped: dict[str, str] = {}
@@ -60,7 +63,9 @@ class EmergencyStopController:
                 if existing is not None and existing != budget_grant_id:
                     raise EmergencyStopError("orchestration budget grant cannot be rebound")
                 self._budget_grants[key] = budget_grant_id
-            if self._global_reason is not None or key in self._stopped:
+            persisted_global = self._durable_store.is_stopped(scope="*") if self._durable_store is not None else False
+            persisted_local = self._durable_store.is_stopped(scope=key) if self._durable_store is not None else False
+            if persisted_global or persisted_local or self._global_reason is not None or key in self._stopped:
                 context.request_cancellation()
 
     def request_stop(self, *, orchestration_id: str, reason: str) -> None:
@@ -71,6 +76,8 @@ class EmergencyStopController:
                 raise EmergencyStopError("unknown orchestration")
         self._authorize(self._authorize_stop, action="emergency_stop",
                         orchestration_id=orchestration_id, reason=reason)
+        if self._durable_store is not None:
+            self._durable_store.set_state(scope=orchestration_id, stopped=True, reason=reason.strip())
         with self._lock:
             if orchestration_id == "*":
                 self._global_reason = reason.strip()
@@ -92,6 +99,14 @@ class EmergencyStopController:
                 raise EmergencyStopError("execution cancelled, but one or more budget subtrees could not be revoked") from revocation_errors[0][1]
 
     def assert_running(self, *, orchestration_id: str) -> None:
+        if self._durable_store is not None:
+            try:
+                if self._durable_store.is_stopped(scope="*") or self._durable_store.is_stopped(scope=orchestration_id):
+                    raise EmergencyStopError("durable emergency stop is active")
+            except EmergencyStopError:
+                raise
+            except Exception as exc:
+                raise EmergencyStopError("durable stop state unavailable; execution denied") from exc
         with self._lock:
             context = self._contexts.get(orchestration_id)
             if context is None:
@@ -110,6 +125,8 @@ class EmergencyStopController:
                 raise EmergencyStopError("no matching emergency stop is active")
         self._authorize(self._authorize_resume, action="emergency_resume",
                         orchestration_id=orchestration_id, reason=reason)
+        if self._durable_store is not None:
+            self._durable_store.set_state(scope=orchestration_id, stopped=False, reason=reason.strip())
         with self._lock:
             if orchestration_id == "*":
                 self._global_reason = None
