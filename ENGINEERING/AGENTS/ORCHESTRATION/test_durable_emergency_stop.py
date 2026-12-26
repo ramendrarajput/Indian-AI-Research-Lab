@@ -1,0 +1,36 @@
+"""Tests for durable Emergency Stop state and journal."""
+import sqlite3, tempfile, unittest
+from pathlib import Path
+from ENGINEERING.AGENTS.ORCHESTRATION.durable_emergency_stop import SQLiteEmergencyStopStore, DurableEmergencyStopError
+
+class DurableEmergencyStopTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.path=Path(self.temp.name)/"stop.sqlite"
+        self.store=SQLiteEmergencyStopStore(database=self.path)
+    def tearDown(self): self.temp.cleanup()
+    def test_stop_survives_store_restart(self):
+        self.store.set_state(scope="*",stopped=True,reason="incident")
+        reopened=SQLiteEmergencyStopStore(database=self.path)
+        self.assertEqual(reopened.active_stops(),{"*":"incident"})
+    def test_authorized_resume_clears_persisted_state(self):
+        self.store.set_state(scope="orch-1",stopped=True,reason="incident")
+        self.store.set_state(scope="orch-1",stopped=False,reason="approved recovery")
+        self.assertFalse(self.store.is_stopped(scope="orch-1"))
+        self.assertEqual([e["action"] for e in self.store.events()],["STOP","RESUME"])
+    def test_journal_tampering_is_detected(self):
+        self.store.set_state(scope="*",stopped=True,reason="incident")
+        with sqlite3.connect(self.path) as db:
+            db.execute("DROP TRIGGER emergency_stop_events_no_update")
+            db.execute("UPDATE emergency_stop_events SET reason='forged' WHERE event_id=1")
+        with self.assertRaisesRegex(DurableEmergencyStopError,"integrity"):
+            self.store.active_stops()
+    def test_append_only_trigger_rejects_mutation(self):
+        self.store.set_state(scope="*",stopped=True,reason="incident")
+        with self.assertRaises(sqlite3.DatabaseError):
+            with sqlite3.connect(self.path) as db:
+                db.execute("UPDATE emergency_stop_events SET reason='forged' WHERE event_id=1")
+    def test_invalid_state_input_fails_closed(self):
+        with self.assertRaises(DurableEmergencyStopError):
+            self.store.set_state(scope="",stopped=True,reason="x")
+if __name__=="__main__": unittest.main()
