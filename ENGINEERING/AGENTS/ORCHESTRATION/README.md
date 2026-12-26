@@ -2125,3 +2125,8 @@ deployment controls and require operational verification.
 The Emergency Stop hash-chain prefix can now be committed into a portable RuntimeAuditCheckpoint and signed with a deployment-owned Ed25519 key. Verification resolves the key ID and version through the root-authorized AuditSigningKeyRegistry, enforcing the registered validity window and revocation lifecycle. Tests cover successful verification, altered checkpoint payload rejection, and unknown signing-key rejection.
 
 This is a signed checkpoint primitive, not yet automatic BootManager enforcement. Production must keep the signing private key outside the journal database and persist each checkpoint in an independently protected monotonic checkpoint store; a checkpoint stored only beside the SQLite journal does not prevent rollback. The key registry trust root and timestamp policy must also be provisioned by deployment controls.
+
+
+## Monotonic Emergency Stop checkpoint persistence
+
+`SQLiteRuntimeAuditCheckpointStore` stores signed `RuntimeAuditCheckpoint` records in a database separate from the Emergency Stop journal. It enforces sequential checkpoint numbers, previous-checkpoint hash linkage, non-decreasing event counts, and immutable rows. `verify_integrity()` checks the stored sequence and hash linkage. The store is a local monotonicity control only: an attacker able to roll back or replace both SQLite databases can roll both histories back. Production anti-rollback requires an independent remote/WORM/TPM-backed anchor. Checkpoint creation and signature verification are separate operations; callers must verify with the root-authorized audit key registry before accepting or persisting a checkpoint.
