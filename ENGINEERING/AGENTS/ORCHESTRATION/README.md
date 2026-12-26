@@ -1782,3 +1782,29 @@ rather than introducing a second competing signer:
 design gate; it does not claim that Parent–Child delegation, budget accounting,
 or transitive revocation has been implemented. The current passing CI run
 covers the Runtime task-scoped capability gate only.
+
+
+## Delegation grant schema — first implementation increment
+
+`ENGINEERING/CORE/IMPLEMENTATION/agent_delegation_grant.py` now defines an
+immutable, version-1 `AgentDelegationGrant` data contract and a pure
+`validate_child_grant()` attenuation check. It validates canonical grant,
+Principal, Agent, and task identifiers; exact non-wildcard action/resource
+scopes; unique scopes; parent-grant and parent-Agent lineage; Principal/task
+continuity; depth bounds; parent delegation permission; and child issuance/
+expiry containment within the parent grant.
+
+Adversarial unit tests are in
+`ENGINEERING/CORE/IMPLEMENTATION/test_agent_delegation_grant.py`. They cover
+valid attenuation, lineage substitution, Principal/task substitution,
+permission/resource widening, depth overflow, parent delegation denial,
+expiry extension, non-canonical scopes, duplicate scopes, and immutability.
+
+**Security boundary:** this is deliberately a schema/validation primitive,
+not an authorization credential or a complete Delegation Engine. It does not
+sign or verify grants, resolve trusted registered Agent instances, persist
+lineage, revoke descendants, reserve budgets, call SAEL, or obtain human
+approval. Do not issue or execute child grants from this module alone.
+Those functions must be integrated through the existing Runtime-owned
+capability authority and durable stores. CI verification is pending until the
+workflow for the test commit completes.
