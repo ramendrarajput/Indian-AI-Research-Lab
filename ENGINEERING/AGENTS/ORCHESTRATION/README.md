@@ -1688,3 +1688,97 @@ the lower-level authority API.
 This is not parent-child delegation. Capability attenuation, delegation depth,
 per-child budgets, and transitive descendant revocation remain separate
 implementation requirements.
+
+
+## Parent–Child Agent delegation — security design gate
+
+The current Runtime-bound capability path is a **single-Agent, single-task
+execution grant**, not yet a Parent–Child delegation system. The audit of
+`ENGINEERING/CORE/IMPLEMENTATION/agent_capability.py`,
+`agent_capability_service.py`, and the Runtime-bound Orchestrator confirms:
+
+- Capability tokens are HMAC-authenticated and bind the authenticated
+  Principal, canonical Agent ID, action, resource, expiry, and (version 2)
+  exact task ID.
+- The Orchestrator requires a normalized non-empty task ID whenever its
+  Runtime-bound capability service is active. The same token/task scope is
+  checked again at the cooperative authorization checkpoint.
+- Every capability use revalidates the live Runtime session and current
+  Kernel SAEL decision.
+- The token schema has no parent Agent ID, child Agent ID, delegation lineage,
+  delegation depth, inherited budget, or parent-expiry constraint.
+- The capability service has no durable per-delegation revocation record or
+  descendant-revocation traversal. Short token lifetime and live SAEL checks
+  are useful controls, but they are not equivalent to transitive delegation
+  revocation.
+- The separate `ENGINEERING/AGENTS/CORE/agent_identity.py` and
+  `agent_capability.py` files describe Agent identity and abstract abilities;
+  neither is a cryptographic delegation authority. Do not overload abstract
+  capability metadata as an authorization token.
+
+Therefore, **do not treat child-agent creation or delegation as authorized
+merely because a parent Agent possesses an execution token**. Until the
+following contract is implemented and tested, Runtime-bound child creation
+must remain denied by default.
+
+### Required delegation contract
+
+1. **Trusted parent identity:** resolve the parent from the Runtime's
+   registered Agent instance and canonical `AgentIdentity.uid`; never accept
+   parent identity from Agent-controlled task payloads.
+2. **Unique child identity:** child identity must be newly registered by the
+   trusted Agent registry. A child cannot claim an existing Agent ID or
+   replace the registered implementation.
+3. **Cryptographic lineage:** the signed child grant must bind the parent
+   grant ID, parent Agent ID, child Agent ID, Principal, task ID, action set,
+   resource set, issuance time, and expiry. The signing authority remains
+   Runtime/control-plane owned.
+4. **Permission attenuation:** child actions/resources must be strict subsets
+   of the parent's effective grant. Wildcards, normalization tricks, duplicate
+   scopes, and privilege widening must be rejected. The child cannot delegate
+   further unless the parent grant explicitly carries that authority.
+5. **Bounded depth and lifetime:** enforce a configured maximum delegation
+   depth; child expiry must not exceed parent expiry. Validate trusted clock
+   values and reject malformed or non-canonical lineage.
+6. **Resource budgets:** compute, tool calls, wall-clock time, and spend must
+   be bounded by a child budget no greater than the parent's remaining budget.
+   Reservations and consumption need durable, concurrency-safe accounting;
+   a caller-provided counter is not authoritative.
+7. **Durable revocation:** persist grant lineage and revocation state. Revoking
+   a parent must atomically make all descendants unusable at the authorization
+   boundary. A stale cache or disconnected worker must fail closed when it
+   cannot establish current revocation state.
+8. **Live authorization and ethics:** every child creation, delegation, and
+   privileged child action must pass current SAEL policy. Existing deterministic
+   ethical deny rules remain non-overridable; high-impact delegation requires
+   explicit trusted human approval and durable audit.
+9. **Auditable lifecycle:** record grant, attenuation, use, budget reservation/
+   consumption, denial, expiry, approval, and revocation with immutable IDs,
+   parent/child lineage, policy decision, and timestamps. Audit failure must
+   not silently turn a denied operation into an allowed one.
+10. **Fail-safe supervision:** provide a Runtime-level stop/revoke operation
+    that blocks new work and cooperative checkpoints. Document that in-process
+    Python code cannot be forcibly interrupted safely and that external side
+    effects cannot be rolled back merely by revoking a token.
+
+### Implementation order
+
+Build this inside the existing Runtime-owned capability authority/service,
+rather than introducing a second competing signer:
+
+1. Define and strictly validate a versioned delegation-grant schema.
+2. Add attenuation, parent-expiry, and maximum-depth verification with
+   adversarial unit tests.
+3. Add a durable grant/lineage/revocation ledger and atomic descendant
+   revocation tests.
+4. Add concurrency-safe budget reservations and exhaustion tests.
+5. Integrate child registration and grant issuance through trusted Runtime
+   bootstrap, with SAEL and human-approval checks.
+6. Add end-to-end tests for cross-parent replay, child identity substitution,
+   scope widening, depth overflow, expired parent, revoked ancestor,
+   concurrent budget spending, audit-store failure, and emergency stop.
+
+**Verification status:** this section records an architecture audit and a
+design gate; it does not claim that Parent–Child delegation, budget accounting,
+or transitive revocation has been implemented. The current passing CI run
+covers the Runtime task-scoped capability gate only.
