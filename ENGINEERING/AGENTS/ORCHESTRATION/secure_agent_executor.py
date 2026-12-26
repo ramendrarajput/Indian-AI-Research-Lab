@@ -1,0 +1,96 @@
+"""Runtime-owned fail-closed execution boundary for protected Agent actions."""
+from __future__ import annotations
+import hashlib
+import json
+import sqlite3
+from pathlib import Path
+from typing import Any, Callable
+from ENGINEERING.CORE.IMPLEMENTATION.security_manager import AuthorizationRequest, SecurityManager
+from ENGINEERING.CORE.IMPLEMENTATION.agent_budget_ledger import AgentResourceBudget
+from ENGINEERING.AGENTS.ORCHESTRATION.emergency_stop_controller import EmergencyStopController
+
+class SecureExecutionError(PermissionError):
+    """Protected execution was denied or could not be safely completed."""
+
+class SecureAgentExecutor:
+    """Fail-closed execution gate with durable duplicate/replay suppression.
+
+    A journal row left in started after a crash is not replayed because an
+    external side effect may already have happened. Reconciliation requires
+    a provider-specific idempotency check; this class never guesses.
+    """
+    def __init__(self, *, security_manager: SecurityManager, stop_controller: EmergencyStopController, budget_ledger: Any, journal_path: str | Path) -> None:
+        if not isinstance(security_manager, SecurityManager):
+            raise TypeError("trusted SecurityManager required")
+        if not callable(getattr(stop_controller, "assert_running", None)) or not callable(getattr(stop_controller, "consume_budget", None)):
+            raise TypeError("trusted EmergencyStopController required")
+        if not callable(getattr(budget_ledger, "consume", None)):
+            raise TypeError("trusted budget ledger required")
+        self._security, self._stop, self._budget = security_manager, stop_controller, budget_ledger
+        self._journal_path = str(journal_path)
+        Path(self._journal_path).parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS secure_execution_journal (
+                execution_id TEXT PRIMARY KEY, orchestration_id TEXT NOT NULL,
+                principal_id TEXT NOT NULL, action TEXT NOT NULL, resource TEXT NOT NULL,
+                request_digest TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('started','completed','failed','denied','uncertain')),
+                result_digest TEXT, error_code TEXT)""")
+
+    def _connect(self):
+        db = sqlite3.connect(self._journal_path, timeout=15.0)
+        db.execute("PRAGMA busy_timeout=15000")
+        return db
+
+    @staticmethod
+    def _digest(value: Any) -> str:
+        raw = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str).encode("utf-8")
+        return hashlib.sha256(raw).hexdigest()
+
+    def execute(self, *, execution_id: str, context: Any, principal: Any, action: str, resource: str, amount: AgentResourceBudget, operation: Callable[[], Any], approval_reference: str | None = None, request_fingerprint: Any = None) -> Any:
+        if any(not isinstance(v, str) or not v.strip() for v in (execution_id, action, resource)):
+            raise ValueError("execution_id, action and resource are required")
+        if not callable(operation) or not isinstance(amount, AgentResourceBudget):
+            raise TypeError("trusted operation and AgentResourceBudget required")
+        orchestration_id = getattr(context, "orchestration_id", None)
+        principal_id = getattr(principal, "principal_id", None)
+        if not isinstance(orchestration_id, str) or not orchestration_id.strip() or not isinstance(principal_id, str) or not principal_id.strip():
+            raise SecureExecutionError("trusted Runtime context and Principal required")
+        digest = self._digest({"orchestration_id": orchestration_id, "principal_id": principal_id, "action": action, "resource": resource, "amount": amount.to_dict(), "fingerprint": request_fingerprint})
+        # Atomically claim the ID before budget charge or external effects.
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                db.execute("INSERT INTO secure_execution_journal (execution_id,orchestration_id,principal_id,action,resource,request_digest,status) VALUES (?,?,?,?,?,?,?)", (execution_id, orchestration_id, principal_id, action, resource, digest, "started"))
+            except sqlite3.IntegrityError as exc:
+                row = db.execute("SELECT request_digest FROM secure_execution_journal WHERE execution_id=?", (execution_id,)).fetchone()
+                if row and row[0] != digest:
+                    raise SecureExecutionError("execution ID collision: fingerprint mismatch") from exc
+                raise SecureExecutionError("duplicate or previously attempted execution ID; replay denied") from exc
+        try:
+            self._stop.assert_running(orchestration_id=orchestration_id)
+            self._security.require(AuthorizationRequest(principal=principal, action=action, resource=resource, approval_reference=approval_reference))
+            self._stop.consume_budget(orchestration_id=orchestration_id, amount=amount)
+        except Exception as exc:
+            self._finish(execution_id, "denied", error_code=type(exc).__name__)
+            raise SecureExecutionError("STOP, SAEL, or budget gate denied execution") from exc
+        try:
+            result = operation()
+        except BaseException as exc:
+            # The side effect may have happened before the error; never auto-replay.
+            self._finish(execution_id, "uncertain", error_code=type(exc).__name__)
+            raise
+        self._finish(execution_id, "completed", result_digest=self._digest(result))
+        return result
+
+    def _finish(self, execution_id: str, status: str, *, result_digest: str | None = None, error_code: str | None = None) -> None:
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            cur = db.execute("UPDATE secure_execution_journal SET status=?,result_digest=?,error_code=? WHERE execution_id=? AND status='started'", (status, result_digest, error_code, execution_id))
+            if cur.rowcount != 1:
+                raise SecureExecutionError("execution journal transition failed closed")
+
+    def execution_status(self, execution_id: str) -> str | None:
+        with self._connect() as db:
+            row = db.execute("SELECT status FROM secure_execution_journal WHERE execution_id=?", (execution_id,)).fetchone()
+            return row[0] if row else None
