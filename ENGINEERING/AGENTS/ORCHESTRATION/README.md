@@ -1904,3 +1904,26 @@ cross-process Agent identity must add signed workload identity/attestation
 and trusted registry synchronization. The Runtime must pass the same
 trusted registry instance into AgentCapabilityService; without it, delegated
 execution fails closed.
+
+
+### Orchestrator delegated-token propagation
+
+The Orchestrator now accepts an optional `delegation_token` alongside the
+normal capability token and task ID. In delegation-enabled Runtime mode it
+fails closed when the signed delegation token is absent, and passes the same
+token into the capability service at initial execution authorization and at
+each cooperative authorization checkpoint. The service verifies the grant's
+signature, exact Agent/Principal/task/action/resource scope, durable ancestor
+status, and live SAEL policy on each checkpoint.
+
+Sensitive delegation registration now accepts an approval reference and
+forwards it to the SecurityManager's injected ApprovalProvider. Since
+`agent.delegate` is classified as high-impact, registration is denied if a
+trusted provider cannot validate that reference. This does not create an
+approval UI or issue approval credentials; those remain responsibilities of
+the trusted human-approval control plane.
+
+Regression tests:
+`test_orchestrator_authorization.py` covers token propagation through the
+initial gate and execution checkpoints, and denial when the grant is omitted.
+
