@@ -109,7 +109,12 @@ class SQLiteEmergencyStopStore:
                     db.execute("""INSERT INTO pending_budget_revocations
                         (grant_id,requested_by_scope,reason,status)
                         VALUES (?,?,?,'pending')
-                        ON CONFLICT(grant_id) DO NOTHING""",
+                        ON CONFLICT(grant_id) DO UPDATE SET
+                            requested_by_scope=excluded.requested_by_scope,
+                            reason=excluded.reason,
+                            status='pending',
+                            attempts=0,
+                            last_error=''""",
                         (grant_id, scope, reason.strip()))
             # Ensure the newly appended row is valid before commit.
             self._verify(db)
