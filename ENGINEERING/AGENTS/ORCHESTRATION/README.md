@@ -2103,3 +2103,18 @@ deployments need an independently protected signing key and external audit
 checkpoint. Emergency Stop and Budget Ledger are still separate stores, so
 their combined state is recovered through the durable outbox rather than a
 cross-database atomic transaction.
+
+
+## Mandatory Emergency Stop production bootstrap profile
+
+`ProtectedRuntimeBootstrapProvider` accepts
+`require_emergency_stop=True` as an explicit production profile. When enabled,
+construction fails unless both a durable Emergency Stop store and the Agent
+Budget Ledger are supplied. Supplying only one dependency remains invalid.
+Deployments that do not enable this flag retain the prior compatibility
+behavior; therefore production composition must explicitly select this profile.
+
+This gate verifies dependency presence and required interfaces. It does not
+prove that a deployment selected a genuinely durable database, protected its
+filesystem, or supplied independently authenticated audit keys. Those remain
+deployment controls and require operational verification.
