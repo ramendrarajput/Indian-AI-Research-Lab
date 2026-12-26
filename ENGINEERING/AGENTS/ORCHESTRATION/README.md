@@ -1927,3 +1927,27 @@ Regression tests:
 `test_orchestrator_authorization.py` covers token propagation through the
 initial gate and execution checkpoints, and denial when the grant is omitted.
 
+
+
+### Durable Agent resource budget ledger — initial increment
+
+`ENGINEERING/CORE/IMPLEMENTATION/agent_budget_ledger.py` adds an SQLite-backed
+budget ledger for integer compute units, tool calls, API calls, and spend
+microunits. Child allocations reserve capacity atomically from the parent's
+remaining unallocated budget under `BEGIN IMMEDIATE`; parent consumption
+cannot consume capacity already reserved for descendants. Consumption and
+reservations are durable across restart and recorded in an append-only,
+hash-chained audit table. Audit verification is required before reads/writes.
+
+Adversarial tests in `test_agent_budget_ledger.py` cover child allocation,
+exhaustion, parent-reservation protection, concurrent oversubscription,
+restart persistence, invalid values, and append-only audit behavior.
+
+**Integration boundary:** this is an accounting primitive, not a grant
+signature verifier, SAEL decision, approval provider, or emergency-stop
+mechanism. Trusted Runtime code must authenticate the grant and current
+lineage and obtain authorization before calling it. The current increment
+uses caller-supplied integer units; a trusted metering adapter must convert
+actual runtime/provider usage into these units before this ledger can enforce
+real compute, time, API, or monetary consumption. No wall-clock/process
+preemption is claimed.
