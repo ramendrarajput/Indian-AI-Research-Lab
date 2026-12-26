@@ -203,6 +203,30 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
         self.assertEqual(agent.execution_calls, 1)
         self.assertEqual(result.execution, {"status": "executed"})
 
+    def test_runtime_capability_is_bound_to_exact_orchestration_task(self):
+        runtime, manager, principal = self.build_runtime()
+        service = self.bind_capability_service(runtime, principal, manager)
+        agent = RecordingAgent("agent:recording")
+        orchestrator = self.build_orchestrator(runtime, principal)
+        token = service.issue(
+            agent_id=agent.identity.uid,
+            action="agent.execute",
+            resource=self.RESOURCE,
+            task_id="task:alpha",
+        )
+
+        with self.assertRaisesRegex(PermissionError, "capability verification failed"):
+            orchestrator.execute_pipeline(
+                agent, capability_token=token, task_id="task:beta"
+            )
+        self.assertEqual(agent.execution_calls, 0)
+
+        result = orchestrator.execute_pipeline(
+            agent, capability_token=token, task_id="task:alpha"
+        )
+        self.assertEqual(agent.execution_calls, 1)
+        self.assertEqual(result.execution, {"status": "executed"})
+
     def test_runtime_capability_rejects_agent_scope_mismatch(self):
         runtime, manager, principal = self.build_runtime()
         service = self.bind_capability_service(runtime, principal, manager)
