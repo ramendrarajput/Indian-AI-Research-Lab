@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import sqlite3
+from pathlib import Path
 
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_session_registry import RuntimeAuditCheckpoint
 
@@ -46,3 +48,136 @@ def verify_emergency_stop_checkpoint(*, checkpoint: RuntimeAuditCheckpoint,
         payload=checkpoint.canonical_bytes(),
         signature=checkpoint.signature,
     )
+
+
+
+class SQLiteRuntimeAuditCheckpointStore:
+    """Transactional monotonic checkpoint head stored separately from the journal.
+
+    This detects accidental or application-level rollback while the checkpoint
+    database remains intact. It is NOT a defense against an attacker able to
+    roll back both database files or restore their filesystem snapshots; use a
+    remote/WORM/TPM-backed monotonic anchor for that threat model.
+    """
+
+    def __init__(self, *, database: str | Path) -> None:
+        self._database = str(database)
+        Path(self._database).parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS emergency_stop_checkpoints (
+                    sequence_number INTEGER PRIMARY KEY,
+                    checkpoint_hash TEXT NOT NULL UNIQUE,
+                    previous_checkpoint_hash TEXT NOT NULL,
+                    chain_id INTEGER NOT NULL,
+                    chain_hash TEXT NOT NULL,
+                    event_count INTEGER NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    signature BLOB NOT NULL,
+                    signing_key_id TEXT NOT NULL,
+                    signing_key_version INTEGER NOT NULL
+                )
+            """)
+            db.execute("""
+                CREATE TRIGGER IF NOT EXISTS emergency_stop_checkpoints_no_update
+                BEFORE UPDATE ON emergency_stop_checkpoints BEGIN
+                    SELECT RAISE(ABORT, 'audit checkpoints are immutable');
+                END
+            """)
+            db.execute("""
+                CREATE TRIGGER IF NOT EXISTS emergency_stop_checkpoints_no_delete
+                BEFORE DELETE ON emergency_stop_checkpoints BEGIN
+                    SELECT RAISE(ABORT, 'audit checkpoints are immutable');
+                END
+            """)
+
+    def load_latest(self) -> RuntimeAuditCheckpoint | None:
+        with self._connect() as db:
+            row = db.execute("""
+                SELECT sequence_number, previous_checkpoint_hash, chain_id,
+                       chain_hash, event_count, created_at, signature,
+                       signing_key_id, signing_key_version
+                FROM emergency_stop_checkpoints
+                ORDER BY sequence_number DESC LIMIT 1
+            """).fetchone()
+        if row is None:
+            return None
+        checkpoint = RuntimeAuditCheckpoint(
+            sequence_number=row[0], previous_checkpoint_hash=row[1],
+            chain_id=row[2], chain_hash=row[3], event_count=row[4],
+            created_at=row[5], signature=bytes(row[6]),
+            signing_key_id=row[7], signing_key_version=row[8],
+        )
+        checkpoint.canonical_bytes()
+        return checkpoint
+
+    def store_latest(self, checkpoint: RuntimeAuditCheckpoint) -> None:
+        if not isinstance(checkpoint, RuntimeAuditCheckpoint):
+            raise TypeError("checkpoint must be a RuntimeAuditCheckpoint.")
+        checkpoint.canonical_bytes()
+        checkpoint_hash = checkpoint.checkpoint_hash()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("""
+                SELECT sequence_number, checkpoint_hash, event_count
+                FROM emergency_stop_checkpoints
+                ORDER BY sequence_number DESC LIMIT 1
+            """).fetchone()
+            expected_sequence = 1 if row is None else row[0] + 1
+            expected_previous = "0" * 64 if row is None else row[1]
+            previous_count = 0 if row is None else row[2]
+            if checkpoint.sequence_number != expected_sequence:
+                raise ValueError("Checkpoint sequence is not the next monotonic value.")
+            if checkpoint.previous_checkpoint_hash != expected_previous:
+                raise ValueError("Checkpoint does not extend the latest trusted checkpoint.")
+            if checkpoint.event_count < previous_count:
+                raise ValueError("Checkpoint event count cannot move backwards.")
+            db.execute("""
+                INSERT INTO emergency_stop_checkpoints (
+                    sequence_number, checkpoint_hash, previous_checkpoint_hash,
+                    chain_id, chain_hash, event_count, created_at, signature,
+                    signing_key_id, signing_key_version
+                ) VALUES (?,?,?,?,?,?,?,?,?,?)
+            """, (
+                checkpoint.sequence_number, checkpoint_hash,
+                checkpoint.previous_checkpoint_hash, checkpoint.chain_id,
+                checkpoint.chain_hash, checkpoint.event_count, checkpoint.created_at,
+                checkpoint.signature, checkpoint.signing_key_id,
+                checkpoint.signing_key_version,
+            ))
+
+    def verify_integrity(self) -> None:
+        with self._connect() as db:
+            quick = db.execute("PRAGMA quick_check").fetchall()
+            rows = db.execute("""
+                SELECT sequence_number, checkpoint_hash, previous_checkpoint_hash,
+                       chain_id, chain_hash, event_count, created_at, signature,
+                       signing_key_id, signing_key_version
+                FROM emergency_stop_checkpoints ORDER BY sequence_number
+            """).fetchall()
+            triggers = {r[0] for r in db.execute(
+                "SELECT name FROM sqlite_master WHERE type='trigger'"
+            )}
+        if quick != [("ok",)]:
+            raise RuntimeError("Checkpoint store SQLite integrity check failed.")
+        if not {"emergency_stop_checkpoints_no_update",
+                "emergency_stop_checkpoints_no_delete"} <= triggers:
+            raise RuntimeError("Checkpoint store immutability triggers are missing.")
+        previous_hash, previous_count = "0" * 64, 0
+        for expected, row in enumerate(rows, start=1):
+            checkpoint = RuntimeAuditCheckpoint(
+                sequence_number=row[0], previous_checkpoint_hash=row[2],
+                chain_id=row[3], chain_hash=row[4], event_count=row[5],
+                created_at=row[6], signature=bytes(row[7]),
+                signing_key_id=row[8], signing_key_version=row[9],
+            )
+            if (row[0] != expected or row[2] != previous_hash
+                    or row[5] < previous_count
+                    or checkpoint.checkpoint_hash() != row[1]):
+                raise RuntimeError("Checkpoint store sequence or hash chain is invalid.")
+            previous_hash, previous_count = row[1], row[5]
+
+    def _connect(self):
+        db = sqlite3.connect(self._database, timeout=10.0)
+        db.execute("PRAGMA foreign_keys=ON")
+        return db
