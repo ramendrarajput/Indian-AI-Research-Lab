@@ -86,5 +86,37 @@ class EmergencyStopControllerTests(unittest.TestCase):
         self.assertTrue(context.cancellation_requested)
 
 
+    def test_durable_stop_survives_controller_restart_and_blocks_registration(self):
+        import tempfile
+        from pathlib import Path
+        from ENGINEERING.AGENTS.ORCHESTRATION.durable_emergency_stop import SQLiteEmergencyStopStore
+        with tempfile.TemporaryDirectory() as temp:
+            store = SQLiteEmergencyStopStore(database=Path(temp) / "stop.sqlite")
+            store.set_state(scope="*", stopped=True, reason="persisted incident")
+            restarted = EmergencyStopController(
+                authorize_stop=lambda **_: True,
+                authorize_resume=lambda **_: True,
+                durable_store=SQLiteEmergencyStopStore(database=Path(temp) / "stop.sqlite"),
+            )
+            fresh = OrchestrationContext()
+            restarted.register(fresh)
+            self.assertTrue(fresh.cancellation_requested)
+            with self.assertRaises(EmergencyStopError):
+                restarted.assert_running(orchestration_id=fresh.orchestration_id)
+
+    def test_durable_store_failure_fails_closed_at_checkpoint(self):
+        class BrokenStore:
+            def is_stopped(self, **_kwargs):
+                raise OSError("database unavailable")
+            def set_state(self, **_kwargs):
+                raise OSError("database unavailable")
+        controller = EmergencyStopController(
+            authorize_stop=lambda **_: True, authorize_resume=lambda **_: True,
+            durable_store=BrokenStore(),
+        )
+        context = OrchestrationContext()
+        with self.assertRaises(EmergencyStopError):
+            controller.register(context)
+
 if __name__ == "__main__":
     unittest.main()
