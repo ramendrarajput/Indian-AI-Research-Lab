@@ -2154,3 +2154,12 @@ Global STOP now attempts delegation-subtree revocation for every registered inde
 The controller's hierarchy is still process-local: this check does not by itself reconstruct orchestration ancestry after a process restart. Durable STOP records and the delegation registry remain authoritative inputs, and Runtime must rebuild trusted orchestration lineage before allowing work. Cooperative cancellation also does not forcibly terminate detached processes or non-cooperative native execution.
 
 Regression coverage includes global cancellation of multiple independent root contexts and revocation of all corresponding root delegation subtrees.
+
+
+## Restart-safe orchestration lineage (initial implementation)
+
+The existing SQLite Agent Delegation Registry now stores immutable orchestration bindings: orchestration ID, Agent ID, grant ID, parent orchestration ID, and optional budget grant ID. Registration binds an orchestration only after the grant is active and its Agent/Parent grant relationship is checked. An existing orchestration ID cannot be rebound to different identity or authority.
+
+EmergencyStopController.restore_orchestration_bindings(context_factory=...) rebuilds fresh contexts in parent-before-child order. It revalidates each grant against the durable delegation registry before context creation and runs the normal registration/checkpoint path. Missing, cyclic, revoked, or unverifiable lineage fails closed; contexts created during a failed restore attempt are cooperatively cancelled. The factory must preserve each persisted orchestration ID. Restoration does not resume old tasks, restore old cancellation tokens, or authorize execution by itself.
+
+This is an initial durable lineage mechanism, not a complete process supervisor. The orchestration binding table is a trusted Runtime registry input, not a cryptographic credential; grant signatures, live SAEL decisions, session validity, and resource/budget enforcement remain separate mandatory checks. Crash-recovery policy for partially completed external side effects and non-cooperative process termination remains future work. Do not expose this restore API directly to untrusted Agents.
