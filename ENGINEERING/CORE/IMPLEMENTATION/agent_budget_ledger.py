@@ -221,8 +221,8 @@ class SQLiteAgentBudgetLedger:
                 "SELECT * FROM agent_budgets WHERE grant_id=?", (grant_id,)
             ).fetchone()
             for field in _FIELDS:
-                if row["used_" + field] + amounts[field] > row[field]:
-                    raise AgentBudgetError(f"{field} budget exhausted")
+                if row["used_" + field] + row["reserved_" + field] + amounts[field] > row[field]:
+                    raise AgentBudgetError(f"{field} budget exhausted or reserved for descendants")
             for field in _FIELDS:
                 db.execute(
                     f"UPDATE agent_budgets SET used_{field}=used_{field}+? WHERE grant_id=?",
