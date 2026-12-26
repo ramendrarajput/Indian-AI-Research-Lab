@@ -42,13 +42,17 @@ class AgentCapabilityService:
         self._delegation_registry = delegation_registry
         self._agent_registry = agent_registry
 
-    def _authorize_live(self, *, action: str, resource: str) -> None:
+    def _authorize_live(
+        self, *, action: str, resource: str,
+        approval_reference: str | None = None,
+    ) -> None:
         self._session_registry.assert_active(
             session_id=self._session_id,
             principal_id=self._principal.principal_id,
         )
         decision = self._security_manager.authorize(AuthorizationRequest(
             principal=self._principal, action=action, resource=resource,
+            approval_reference=approval_reference,
         ))
         if getattr(decision, "allowed", decision) is not True:
             raise PermissionError("Kernel SAEL denied Agent capability operation")
@@ -81,19 +85,24 @@ class AgentCapabilityService:
         self._agent_registry.assert_registered(agent_id, agent)
         return agent_id
 
-    def register_root_delegation(self, signed_grant: str) -> None:
+    def register_root_delegation(
+        self, signed_grant: str, *, approval_reference: str | None = None,
+    ) -> None:
         """Verify and persist a root grant through the trusted Runtime boundary."""
         if self._delegation_registry is None:
             raise RuntimeError("A durable delegation registry is required")
         grant = self._authority.verify_delegation_grant(signed_grant)
         if grant.principal_id != self._principal.principal_id or grant.depth != 0:
             raise PermissionError("Root delegation grant identity does not match Runtime Principal")
-        self._authorize_live(action="agent.delegate", resource=grant.child_agent_id)
+        self._authorize_live(
+            action="agent.delegate", resource=grant.child_agent_id,
+            approval_reference=approval_reference,
+        )
         self._delegation_registry.register_root(grant)
 
     def register_child_delegation(
         self, *, parent_signed_grant: str, child_signed_grant: str,
-        max_depth: int,
+        max_depth: int, approval_reference: str | None = None,
     ) -> None:
         """Verify parent/child signatures, live parent state, attenuation, and SAEL."""
         if self._delegation_registry is None:
@@ -106,7 +115,10 @@ class AgentCapabilityService:
         if active_parent != parent:
             raise PermissionError("Parent grant does not match durable active lineage")
         validate_child_grant(parent, child, max_depth=max_depth)
-        self._authorize_live(action="agent.delegate", resource=child.child_agent_id)
+        self._authorize_live(
+            action="agent.delegate", resource=child.child_agent_id,
+            approval_reference=approval_reference,
+        )
         self._delegation_registry.register_child(child, max_depth=max_depth)
 
     def verify_delegated_use(
