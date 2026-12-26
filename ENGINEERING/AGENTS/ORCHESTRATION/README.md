@@ -1961,3 +1961,14 @@ that hash-chain tampering is detected even if a database administrator
 bypasses the append-only triggers. The audit hash chain is tamper-evident,
 not a keyed signature or external immutable log; privileged database/file
 access remains in the threat model and requires separate storage hardening.
+
+
+### Budget subtree revocation
+
+The SQLite budget ledger now exposes `revoke_subtree(grant_id=...)`, which
+atomically marks the selected grant and all descendants revoked in one
+transaction and records a hash-chained audit event. Subsequent budget
+consumption and snapshots fail closed because lineage checks reject revoked
+ancestors. This is budget-ledger revocation only: it does not by itself stop
+already-running Python/native code or external processes. Runtime cancellation
+and executor-level termination remain separate integration requirements.
