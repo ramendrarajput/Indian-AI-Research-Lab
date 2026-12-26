@@ -71,6 +71,97 @@ class EmergencyStopControllerTests(unittest.TestCase):
             with self.assertRaises(AgentBudgetError):
                 ledger.snapshot(grant_id="child")
 
+    def test_parent_stop_cancels_registered_descendants_and_revokes_grant_lineage(self):
+        import tempfile
+        from pathlib import Path
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_grant import AgentDelegationGrant
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_registry import SQLiteAgentDelegationRegistry
+
+        with tempfile.TemporaryDirectory() as temp:
+            registry = SQLiteAgentDelegationRegistry(
+                database=Path(temp) / "delegations.sqlite",
+            )
+            root = AgentDelegationGrant(
+                grant_id="grant:root", parent_grant_id=None,
+                principal_id="principal:one", parent_agent_id=None,
+                child_agent_id="agent:root", task_id="task:one",
+                actions=("agent.delegate", "memory.read"),
+                resources=("memory:public",), issued_at=100, expires_at=300,
+                depth=0, can_delegate=True,
+            )
+            child = AgentDelegationGrant(
+                grant_id="grant:child", parent_grant_id="grant:root",
+                principal_id="principal:one", parent_agent_id="agent:root",
+                child_agent_id="agent:child", task_id="task:one",
+                actions=("memory.read",), resources=("memory:public",),
+                issued_at=110, expires_at=250, depth=1, can_delegate=False,
+            )
+            registry.register_root(root)
+            registry.register_child(child, max_depth=2)
+            controller = EmergencyStopController(
+                authorize_stop=lambda **_: True,
+                authorize_resume=lambda **_: True,
+                delegation_registry=registry,
+            )
+            parent_context = OrchestrationContext()
+            child_context = OrchestrationContext()
+            controller.register(
+                parent_context, agent_id="agent:root",
+                delegation_grant_id="grant:root",
+            )
+            controller.register(
+                child_context, agent_id="agent:child",
+                delegation_grant_id="grant:child",
+                parent_orchestration_id=parent_context.orchestration_id,
+            )
+            controller.request_stop(
+                orchestration_id=parent_context.orchestration_id,
+                reason="parent incident",
+            )
+            self.assertTrue(parent_context.cancellation_requested)
+            self.assertTrue(child_context.cancellation_requested)
+            with self.assertRaisesRegex(PermissionError, "revoked"):
+                registry.resolve_active(grant_id="grant:child")
+
+    def test_child_registration_rejects_unrelated_parent_grant(self):
+        import tempfile
+        from pathlib import Path
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_grant import AgentDelegationGrant
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_registry import SQLiteAgentDelegationRegistry
+
+        with tempfile.TemporaryDirectory() as temp:
+            registry = SQLiteAgentDelegationRegistry(database=Path(temp) / "delegations.sqlite")
+            root = AgentDelegationGrant(
+                grant_id="grant:root", parent_grant_id=None,
+                principal_id="principal:one", parent_agent_id=None,
+                child_agent_id="agent:root", task_id="task:one",
+                actions=("agent.delegate",), resources=("memory:public",),
+                issued_at=100, expires_at=300, depth=0, can_delegate=True,
+            )
+            registry.register_root(root)
+            controller = EmergencyStopController(
+                authorize_stop=lambda **_: True, authorize_resume=lambda **_: True,
+                delegation_registry=registry,
+            )
+            parent = OrchestrationContext()
+            unrelated = OrchestrationContext()
+            controller.register(parent, agent_id="agent:root", delegation_grant_id="grant:root")
+            controller.register(unrelated)
+            child = OrchestrationContext()
+            child_grant = AgentDelegationGrant(
+                grant_id="grant:child", parent_grant_id="grant:root",
+                principal_id="principal:one", parent_agent_id="agent:root",
+                child_agent_id="agent:child", task_id="task:one",
+                actions=("memory.read",), resources=("memory:public",),
+                issued_at=110, expires_at=250, depth=1, can_delegate=False,
+            )
+            registry.register_child(child_grant, max_depth=2)
+            with self.assertRaisesRegex(EmergencyStopError, "does not descend"):
+                controller.register(
+                    child, agent_id="agent:child", delegation_grant_id="grant:child",
+                    parent_orchestration_id=unrelated.orchestration_id,
+                )
+
     def test_budget_revocation_failure_does_not_prevent_cancellation(self):
         class BrokenLedger:
             def revoke_subtree(self, **_kwargs):
