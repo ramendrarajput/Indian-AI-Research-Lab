@@ -2066,3 +2066,19 @@ startup before enabling any Agent execution. The reconciler is not yet wired
 into the deployment recovery daemon; until that wiring and CI verification
 are complete, this is an implemented library primitive, not an asserted
 production startup guarantee.
+
+### Protected Runtime bootstrap — mandatory Emergency Stop reconciliation
+
+`ProtectedRuntimeBootstrapProvider` accepts the durable Emergency Stop store
+and Agent Budget Ledger as a paired dependency. Before requesting an
+authentication assertion or creating a new Runtime session, it runs the
+Emergency Stop revocation reconciler. Any failed or still-pending revocation
+blocks bootstrap. A persisted global stop also blocks Runtime bootstrap;
+scoped stops remain enforced at the Orchestration Controller boundary.
+Regression tests assert reconciliation-before-authentication, pending work
+completion, global-stop denial, and paired dependency validation.
+
+Deployment wiring must supply the actual durable store and budget ledger.
+If these optional dependencies are omitted, this provider does not claim
+Emergency Stop startup enforcement; production protected deployments must
+make them mandatory through their trusted factory configuration.
