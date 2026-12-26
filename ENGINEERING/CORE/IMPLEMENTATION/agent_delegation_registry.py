@@ -125,13 +125,9 @@ class SQLiteAgentDelegationRegistry:
                       grant_id: str, parent_grant_id: str | None) -> None:
         previous = cls._verify_audit(db)
         occurred_at = _utc_now()
-        cursor = db.execute(
-            "INSERT INTO agent_delegation_audit "
-            "(event_type,grant_id,parent_grant_id,occurred_at,previous_digest,event_digest) "
-            "VALUES (?,?,?,?,?,?)",
-            (event_type, grant_id, parent_grant_id, occurred_at, previous, ""),
-        )
-        event_id = int(cursor.lastrowid)
+        event_id = int(db.execute(
+            "SELECT COALESCE(MAX(event_id),0)+1 FROM agent_delegation_audit"
+        ).fetchone()[0])
         payload = {
             "event_id": event_id, "event_type": event_type,
             "grant_id": grant_id, "parent_grant_id": parent_grant_id,
@@ -140,8 +136,6 @@ class SQLiteAgentDelegationRegistry:
         digest = hashlib.sha256(json.dumps(
             payload, sort_keys=True, separators=(",", ":")
         ).encode("utf-8")).hexdigest()
-        # Fill digest only at insertion time: table trigger forbids all updates.
-        db.execute("DELETE FROM agent_delegation_audit WHERE event_id=?", (event_id,))
         db.execute(
             "INSERT INTO agent_delegation_audit "
             "(event_id,event_type,grant_id,parent_grant_id,occurred_at,previous_digest,event_digest) "
