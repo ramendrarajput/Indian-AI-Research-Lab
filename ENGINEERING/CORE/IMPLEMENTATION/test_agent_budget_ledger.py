@@ -93,5 +93,21 @@ class AgentBudgetLedgerTests(unittest.TestCase):
                          ["ROOT_REGISTERED", "BUDGET_CONSUMED"])
 
 
+    def test_parent_cannot_spend_capacity_reserved_for_child_after_partial_use(self):
+        self.ledger.allocate_child(parent_grant_id="root", child_grant_id="child",
+                                   budget=self.budget(compute=80))
+        self.ledger.consume(grant_id="root", amount=self.budget(compute=20))
+        with self.assertRaises(AgentBudgetError):
+            self.ledger.consume(grant_id="root", amount=self.budget(compute=1))
+
+    def test_audit_tampering_is_detected_even_if_database_trigger_is_bypassed(self):
+        self.ledger.consume(grant_id="root", amount=self.budget(api=1))
+        with self.ledger._connect() as db:
+            db.execute("DROP TRIGGER agent_budget_audit_no_update")
+            db.execute("UPDATE agent_budget_audit SET amounts_json='{}' WHERE event_id=1")
+        with self.assertRaisesRegex(AgentBudgetError, "audit integrity"):
+            self.ledger.audit_events()
+
+
 if __name__ == "__main__":
     unittest.main()
