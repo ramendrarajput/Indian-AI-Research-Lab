@@ -44,7 +44,7 @@ class SecureAgentExecutor:
 
     @staticmethod
     def _digest(value: Any) -> str:
-        raw = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str).encode("utf-8")
+        raw = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
         return hashlib.sha256(raw).hexdigest()
 
     def execute(self, *, execution_id: str, context: Any, principal: Any, action: str, resource: str, amount: AgentResourceBudget, operation: Callable[[], Any], approval_reference: str | None = None, request_fingerprint: Any = None) -> Any:
@@ -56,7 +56,10 @@ class SecureAgentExecutor:
         principal_id = getattr(principal, "principal_id", None)
         if not isinstance(orchestration_id, str) or not orchestration_id.strip() or not isinstance(principal_id, str) or not principal_id.strip():
             raise SecureExecutionError("trusted Runtime context and Principal required")
-        digest = self._digest({"orchestration_id": orchestration_id, "principal_id": principal_id, "action": action, "resource": resource, "amount": amount.to_dict(), "fingerprint": request_fingerprint})
+        try:
+            digest = self._digest({"orchestration_id": orchestration_id, "principal_id": principal_id, "action": action, "resource": resource, "amount": amount.to_dict(), "fingerprint": request_fingerprint})
+        except (TypeError, ValueError) as exc:
+            raise SecureExecutionError("request fingerprint must contain canonical JSON values") from exc
         # Atomically claim the ID before budget charge or external effects.
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -80,7 +83,14 @@ class SecureAgentExecutor:
             # The side effect may have happened before the error; never auto-replay.
             self._finish(execution_id, "uncertain", error_code=type(exc).__name__)
             raise
-        self._finish(execution_id, "completed", result_digest=self._digest(result))
+        try:
+            result_digest = self._digest(result)
+        except (TypeError, ValueError) as exc:
+            # The operation already ran. A non-canonical result cannot be
+            # safely journaled as completed; preserve the no-replay invariant.
+            self._finish(execution_id, "uncertain", error_code="NonCanonicalResult")
+            raise SecureExecutionError("operation result is not canonically serializable; outcome marked uncertain") from exc
+        self._finish(execution_id, "completed", result_digest=result_digest)
         return result
 
     def _finish(self, execution_id: str, status: str, *, result_digest: str | None = None, error_code: str | None = None) -> None:
