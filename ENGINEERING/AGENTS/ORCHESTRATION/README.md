@@ -1848,3 +1848,34 @@ concurrency-safe compute/tool/spend budgets. It is not yet wired into
 perform signature verification and live authorization before registration,
 and must call `resolve_active()` at the authorization boundary before any
 child-grant use. External workers must not rely on stale cached status.
+
+
+### Runtime signing and enforcement integration — first vertical slice
+
+The Runtime-owned `AgentCapabilityAuthority` now signs delegation grants with
+HMAC-SHA256 using a dedicated domain-separation prefix, separate from ordinary
+capability-token signatures. Verification checks the signature, canonical
+JSON representation, schema, trusted-clock validity, and configured maximum
+grant lifetime.
+
+`AgentCapabilityService` accepts an optional durable delegation registry.
+When configured, `verify_for_use()` fails closed unless the caller supplies a
+signed delegation token and task ID; it then verifies the ordinary scoped
+capability, verifies the delegation signature, resolves the grant and all
+ancestors from durable storage, checks Principal/Agent/task/action/resource
+scope, and rechecks the live Runtime session and SAEL. Root/child registration
+also verifies signed grants and performs a live `agent.delegate` SAEL check.
+
+Integration regression tests are in
+`ENGINEERING/CORE/IMPLEMENTATION/test_agent_delegation_service_integration.py`.
+They cover signed root/child registration, authorized child use, ancestor
+revocation blocking later use, legacy verification bypass denial, and
+tampered grant signatures.
+
+**Remaining security work:** bind each grant's child ID to a newly enrolled
+trusted Agent implementation in the Runtime Agent registry; obtain trusted
+human approval for sensitive delegation; add durable concurrency-safe
+compute/tool/time/spend budgets; integrate emergency stop; and add a full
+Orchestrator end-to-end test. Existing AgentCapabilityService deployments
+without a delegation registry retain their legacy non-delegated behavior.
+This vertical slice does not claim those remaining controls are complete.
