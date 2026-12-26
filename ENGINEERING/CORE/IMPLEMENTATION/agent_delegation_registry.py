@@ -48,6 +48,15 @@ class SQLiteAgentDelegationRegistry:
                 ON agent_delegation_grants(parent_grant_id,status)
             """)
             db.execute("""
+                CREATE TABLE IF NOT EXISTS agent_orchestration_bindings (
+                    orchestration_id TEXT PRIMARY KEY,
+                    agent_id TEXT NOT NULL,
+                    grant_id TEXT NOT NULL REFERENCES agent_delegation_grants(grant_id),
+                    parent_orchestration_id TEXT REFERENCES agent_orchestration_bindings(orchestration_id),
+                    budget_grant_id TEXT
+                )
+            """)
+            db.execute("""
                 CREATE TABLE IF NOT EXISTS agent_delegation_audit (
                     event_id INTEGER PRIMARY KEY AUTOINCREMENT,
                     event_type TEXT NOT NULL,
@@ -249,6 +258,77 @@ class SQLiteAgentDelegationRegistry:
                     )
                     revoked.append(row["grant_id"])
             return tuple(revoked)
+
+    def bind_orchestration(
+        self, *, orchestration_id: str, agent_id: str, grant_id: str,
+        parent_orchestration_id: str | None = None,
+        budget_grant_id: str | None = None,
+    ) -> None:
+        """Durably bind a Runtime orchestration identity to its verified grant lineage."""
+        values = (orchestration_id, agent_id, grant_id)
+        if any(not isinstance(value, str) or not value.strip() for value in values):
+            raise ValueError("orchestration, Agent, and grant identifiers are required")
+        if parent_orchestration_id is not None and (
+            not isinstance(parent_orchestration_id, str) or not parent_orchestration_id.strip()
+        ):
+            raise ValueError("parent_orchestration_id must be canonical")
+        if budget_grant_id is not None and (
+            not isinstance(budget_grant_id, str) or not budget_grant_id.strip()
+        ):
+            raise ValueError("budget_grant_id must be canonical")
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._verify_audit(db)
+            row = db.execute(
+                "SELECT grant_json,status FROM agent_delegation_grants WHERE grant_id=?",
+                (grant_id,),
+            ).fetchone()
+            if row is None or row["status"] != "active":
+                raise PermissionError("cannot bind orchestration to inactive grant")
+            grant = self._grant_from_json(row["grant_json"])
+            if grant.child_agent_id != agent_id:
+                raise PermissionError("orchestration Agent identity does not match grant")
+            if grant.depth == 0:
+                if parent_orchestration_id is not None:
+                    raise PermissionError("root grant cannot bind to a parent orchestration")
+            else:
+                if parent_orchestration_id is None:
+                    raise PermissionError("child grant requires durable parent orchestration binding")
+                parent = db.execute(
+                    "SELECT grant_id FROM agent_orchestration_bindings WHERE orchestration_id=?",
+                    (parent_orchestration_id,),
+                ).fetchone()
+                if parent is None or parent["grant_id"] != grant.parent_grant_id:
+                    raise PermissionError("parent orchestration binding does not match child grant")
+            existing = db.execute(
+                "SELECT agent_id,grant_id,parent_orchestration_id,budget_grant_id "
+                "FROM agent_orchestration_bindings WHERE orchestration_id=?",
+                (orchestration_id,),
+            ).fetchone()
+            expected = (agent_id, grant_id, parent_orchestration_id, budget_grant_id)
+            if existing is not None:
+                actual = tuple(existing[key] for key in (
+                    "agent_id", "grant_id", "parent_orchestration_id", "budget_grant_id"
+                ))
+                if actual != expected:
+                    raise PermissionError("orchestration identity binding cannot be changed")
+                return
+            db.execute(
+                "INSERT INTO agent_orchestration_bindings "
+                "(orchestration_id,agent_id,grant_id,parent_orchestration_id,budget_grant_id) "
+                "VALUES (?,?,?,?,?)",
+                (orchestration_id, agent_id, grant_id, parent_orchestration_id, budget_grant_id),
+            )
+
+    def orchestration_bindings(self) -> tuple[dict[str, str | None], ...]:
+        """Return durable orchestration lineage; callers must revalidate each grant."""
+        with self._connect() as db:
+            self._verify_audit(db)
+            rows = db.execute(
+                "SELECT orchestration_id,agent_id,grant_id,parent_orchestration_id,budget_grant_id "
+                "FROM agent_orchestration_bindings ORDER BY orchestration_id"
+            ).fetchall()
+            return tuple(dict(row) for row in rows)
 
     def audit_events(self) -> list[dict[str, object]]:
         with self._connect() as db:
