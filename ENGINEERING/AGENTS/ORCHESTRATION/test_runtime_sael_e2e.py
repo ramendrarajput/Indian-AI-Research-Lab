@@ -198,8 +198,11 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
             agent_id=agent.identity.uid,
             action="agent.execute",
             resource=self.RESOURCE,
+            task_id="task:required",
         )
-        result = orchestrator.execute_pipeline(agent, capability_token=token)
+        result = orchestrator.execute_pipeline(
+            agent, capability_token=token, task_id="task:required"
+        )
         self.assertEqual(agent.execution_calls, 1)
         self.assertEqual(result.execution, {"status": "executed"})
 
@@ -250,11 +253,14 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
             agent_id="agent:another",
             action="agent.execute",
             resource=self.RESOURCE,
+            task_id="task:mismatch",
         )
         orchestrator = self.build_orchestrator(runtime, principal)
 
         with self.assertRaisesRegex(PermissionError, "capability verification failed"):
-            orchestrator.execute_pipeline(agent, capability_token=token)
+            orchestrator.execute_pipeline(
+                agent, capability_token=token, task_id="task:mismatch"
+            )
         self.assertEqual(agent.execution_calls, 0)
 
     def test_runtime_capability_rechecks_policy_at_use_time(self):
@@ -265,6 +271,7 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
             agent_id=agent.identity.uid,
             action="agent.execute",
             resource=self.RESOURCE,
+            task_id="task:revoked",
         )
         manager.revoke_authority(
             principal_id=self.PRINCIPAL_ID,
@@ -275,10 +282,12 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
         orchestrator = self.build_orchestrator(runtime, principal)
 
         with self.assertRaisesRegex(PermissionError, "capability verification failed"):
-            orchestrator.execute_pipeline(agent, capability_token=token)
+            orchestrator.execute_pipeline(
+                agent, capability_token=token, task_id="task:revoked"
+            )
         self.assertEqual(agent.execution_calls, 0)
 
-    def test_runtime_without_sael_fails_closed_at_binding(self):
+    def test_runtime_without_sael_fails_closed_at_binding):
         principal = Principal(self.PRINCIPAL_ID, frozenset({"agent.execute"}), authenticated=True)
         runtime = RuntimeContext()
         runtime.authenticated_principal = principal
