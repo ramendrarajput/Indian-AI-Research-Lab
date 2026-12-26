@@ -20,7 +20,7 @@ class EmergencyStopController:
     external processes, and resume never resets a cancelled token.
     """
     def __init__(self, *, authorize_stop: Callable[..., Any],
-                 authorize_resume: Callable[..., Any], budget_ledger: Any = None, durable_store: Any = None):
+                 authorize_resume: Callable[..., Any], budget_ledger: Any = None, durable_store: Any = None, delegation_registry: Any = None):
         if not callable(authorize_stop) or not callable(authorize_resume):
             raise TypeError("trusted stop and resume authorization callbacks are required")
         self._authorize_stop = authorize_stop
@@ -31,6 +31,15 @@ class EmergencyStopController:
         if durable_store is not None and not all(callable(getattr(durable_store, name, None)) for name in ("set_state", "is_stopped")):
             raise TypeError("durable_store must provide set_state() and is_stopped()")
         self._durable_store = durable_store
+        if delegation_registry is not None and not callable(getattr(delegation_registry, "resolve_active", None)):
+            raise TypeError("delegation_registry must provide resolve_active()")
+        if delegation_registry is not None and not callable(getattr(delegation_registry, "revoke_subtree", None)):
+            raise TypeError("delegation_registry must provide revoke_subtree()")
+        self._delegation_registry = delegation_registry
+        self._delegation_grants: dict[str, str] = {}
+        self._agent_ids: dict[str, str] = {}
+        self._parents: dict[str, str] = {}
+        self._children: dict[str, set[str]] = {}
         self._budget_grants: dict[str, str] = {}
         self._contexts: dict[str, Any] = {}
         self._stopped: dict[str, str] = {}
@@ -45,7 +54,7 @@ class EmergencyStopController:
         if getattr(decision, "allowed", decision) is not True:
             raise EmergencyStopError(f"{action} authorization denied")
 
-    def register(self, context: Any, *, budget_grant_id: str | None = None) -> None:
+    def register(self, context: Any, *, budget_grant_id: str | None = None,\n                 agent_id: str | None = None, delegation_grant_id: str | None = None,\n                 parent_orchestration_id: str | None = None) -> None:
         key = getattr(context, "orchestration_id", None)
         token = getattr(context, "cancellation_token", None)
         if not isinstance(key, str) or not key.strip():
@@ -54,18 +63,50 @@ class EmergencyStopController:
             raise EmergencyStopError("context has no cooperative cancellation token")
         if budget_grant_id is not None and (not isinstance(budget_grant_id, str) or not budget_grant_id.strip()):
             raise EmergencyStopError("budget_grant_id must be canonical and non-empty")
+        if parent_orchestration_id is not None:
+            if self._delegation_registry is None or not delegation_grant_id or not agent_id:
+                raise EmergencyStopError("child registration requires trusted delegation registry, grant, and Agent identity")
+            grant = self._delegation_registry.resolve_active(grant_id=delegation_grant_id)
+            if grant.child_agent_id != agent_id or grant.depth < 1:
+                raise EmergencyStopError("delegation grant does not bind this child Agent")
+        elif delegation_grant_id is not None:
+            if self._delegation_registry is None or not agent_id:
+                raise EmergencyStopError("root grant registration requires delegation registry and Agent identity")
+            grant = self._delegation_registry.resolve_active(grant_id=delegation_grant_id)
+            if grant.child_agent_id != agent_id or grant.depth != 0:
+                raise EmergencyStopError("root delegation grant does not bind this Agent")
+        else:
+            grant = None
         with self._lock:
             if key in self._contexts and self._contexts[key] is not context:
                 raise EmergencyStopError("orchestration identity collision")
+            if parent_orchestration_id is not None:
+                if parent_orchestration_id not in self._contexts:
+                    raise EmergencyStopError("parent orchestration must be registered first")
+                parent_grant_id = self._delegation_grants.get(parent_orchestration_id)
+                if parent_grant_id is None or grant.parent_grant_id != parent_grant_id:
+                    raise EmergencyStopError("child grant does not descend from the registered parent")
             self._contexts[key] = context
+            if parent_orchestration_id is not None:
+                self._parents[key] = parent_orchestration_id
+                self._children.setdefault(parent_orchestration_id, set()).add(key)
+            if agent_id is not None:
+                self._agent_ids[key] = agent_id
+            if delegation_grant_id is not None:
+                self._delegation_grants[key] = delegation_grant_id
             if budget_grant_id is not None:
                 existing = self._budget_grants.get(key)
                 if existing is not None and existing != budget_grant_id:
                     raise EmergencyStopError("orchestration budget grant cannot be rebound")
                 self._budget_grants[key] = budget_grant_id
+            ancestor_ids = []
+            cursor = key
+            while cursor in self._parents:
+                cursor = self._parents[cursor]
+                ancestor_ids.append(cursor)
             persisted_global = self._durable_store.is_stopped(scope="*") if self._durable_store is not None else False
-            persisted_local = self._durable_store.is_stopped(scope=key) if self._durable_store is not None else False
-            if persisted_global or persisted_local or self._global_reason is not None or key in self._stopped:
+            persisted_local = any(self._durable_store.is_stopped(scope=item) for item in [key, *ancestor_ids]) if self._durable_store is not None else False
+            if persisted_global or persisted_local or self._global_reason is not None or any(item in self._stopped for item in [key, *ancestor_ids]):
                 context.request_cancellation()
 
     def request_stop(self, *, orchestration_id: str, reason: str) -> None:
@@ -78,16 +119,34 @@ class EmergencyStopController:
                         orchestration_id=orchestration_id, reason=reason)
         with self._lock:
             if orchestration_id == "*":
-                targets = list(self._contexts.items())
+                target_ids = set(self._contexts)
             else:
-                targets = [(orchestration_id, self._contexts[orchestration_id])]
-            grant_ids = tuple(sorted({self._budget_grants[key] for key, _ in targets if key in self._budget_grants}))
-        # Persist Stop and all required revocations atomically in one SQLite transaction.
+                target_ids = set()
+                pending = [orchestration_id]
+                while pending:
+                    current = pending.pop()
+                    if current in target_ids:
+                        continue
+                    target_ids.add(current)
+                    pending.extend(self._children.get(current, ()))
+            targets = [(key, self._contexts[key]) for key in sorted(target_ids)]
+            budget_grants = tuple(sorted({self._budget_grants[key] for key, _ in targets if key in self._budget_grants}))
+            delegation_grant = self._delegation_grants.get(orchestration_id)
+        # Persist every descendant stop so a later RESUME of the parent cannot
+        # silently restart cancelled children with stale authority.
         if self._durable_store is not None:
-            self._durable_store.set_state(
-                scope=orchestration_id, stopped=True, reason=reason.strip(),
-                budget_grant_ids=grant_ids,
-            )
+            for key, _context in targets:
+                self._durable_store.set_state(
+                    scope=key, stopped=True, reason=reason.strip(),
+                    budget_grant_ids=(self._budget_grants[key],) if key in self._budget_grants else (),
+                )
+            if orchestration_id == "*":
+                self._durable_store.set_state(scope="*", stopped=True, reason=reason.strip())
+        if self._delegation_registry is not None and delegation_grant is not None:
+            self._delegation_registry.revoke_subtree(grant_id=delegation_grant)
+        for grant_id in budget_grants:
+            if self._budget_ledger is not None:
+                self._budget_ledger.revoke_subtree(grant_id=grant_id)
         with self._lock:
             if orchestration_id == "*":
                 self._global_reason = reason.strip()
@@ -97,12 +156,6 @@ class EmergencyStopController:
             for key, context in targets:
                 context.request_cancellation()
                 self._events.append(EmergencyStopEvent(key, "STOP", reason.strip()))
-                grant_id = self._budget_grants.get(key)
-                if self._budget_ledger is not None and grant_id is not None:
-                    try:
-                        self._budget_ledger.revoke_subtree(grant_id=grant_id)
-                    except Exception as exc:
-                        revocation_errors.append((key, exc))
             if revocation_errors:
                 raise EmergencyStopError("execution cancelled, but one or more budget subtrees could not be revoked") from revocation_errors[0][1]
 
