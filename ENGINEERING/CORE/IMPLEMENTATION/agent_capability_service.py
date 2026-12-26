@@ -18,7 +18,8 @@ class AgentCapabilityService:
     def __init__(self, *, authority: AgentCapabilityAuthority,
                  principal: Principal, security_manager: Any,
                  session_registry: Any, session_id: str,
-                 delegation_registry: Any | None = None) -> None:
+                 delegation_registry: Any | None = None,
+                 agent_registry: Any | None = None) -> None:
         if not isinstance(authority, AgentCapabilityAuthority):
             raise TypeError("authority must be an AgentCapabilityAuthority")
         if not isinstance(principal, Principal) or not principal.authenticated:
@@ -36,7 +37,7 @@ class AgentCapabilityService:
         if delegation_registry is not None and not callable(getattr(delegation_registry, 'resolve_active', None)):
             raise TypeError('delegation_registry must provide resolve_active()')
         self._session_id = session_id
-        self._delegation_registry = delegation_registry
+        if agent_registry is not None and not callable(getattr(agent_registry, 'assert_registered', None)):\n            raise TypeError('agent_registry must provide assert_registered()')\n        self._delegation_registry = delegation_registry\n        self._agent_registry = agent_registry
 
     def _authorize_live(self, *, action: str, resource: str) -> None:
         self._session_registry.assert_active(
@@ -58,6 +59,20 @@ class AgentCapabilityService:
             lifetime_seconds=lifetime_seconds, task_id=task_id,
         )
 
+
+
+    def assert_registered_agent(self, agent: Any) -> str:
+        """Bind execution to the exact object held by the trusted Runtime registry."""
+        if self._delegation_registry is None:
+            raise RuntimeError("Trusted Agent binding is only required for delegated execution")
+        if self._agent_registry is None:
+            raise PermissionError("Trusted Runtime Agent Registry is required for delegated execution")
+        identity = getattr(agent, "identity", None)
+        agent_id = getattr(identity, "uid", None)
+        if not isinstance(agent_id, str) or not agent_id or agent_id != agent_id.strip():
+            raise PermissionError("Delegated Agent has no canonical AgentIdentity.uid")
+        self._agent_registry.assert_registered(agent_id, agent)
+        return agent_id
 
     def register_root_delegation(self, signed_grant: str) -> None:
         """Verify and persist a root grant through the trusted Runtime boundary."""
