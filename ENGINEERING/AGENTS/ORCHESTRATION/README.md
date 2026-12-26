@@ -1999,3 +1999,20 @@ Regression tests verify a pre-execution stop prevents Agent execution and a
 stop requested during Agent execution is detected by the post-execution
 checkpoint. This remains cooperative: an Agent blocked indefinitely inside
 non-cooperative code cannot be forcibly interrupted by this hook.
+
+
+### Emergency Stop ↔ Budget Ledger integration
+
+The EmergencyStopController can optionally receive the SQLite Agent budget
+ledger. Runtime registration may bind an orchestration ID to one immutable
+budget grant ID. An authorized stop first signals cooperative cancellation,
+then requests atomic revocation of the registered grant and all descendants.
+If budget revocation fails, cancellation remains active and the controller
+raises an explicit error rather than claiming full revocation. The Orchestrator
+accepts a Runtime-provided `agent_budget_grant_id` and passes it to controller
+registration.
+
+This is not yet a distributed atomic transaction across cancellation and the
+SQLite ledger. A process crash between the two operations, missing grant
+binding, or ledger outage requires durable reconciliation. Runtime bootstrap
+must ensure the supplied grant ID is trusted and belongs to the orchestration.
