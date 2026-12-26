@@ -101,6 +101,15 @@ class OrchestrationRegistry:
 
         return name in self._agents
 
+
+    def assert_registered(self, name: str, agent: object) -> None:
+        """Require the exact live object enrolled under this Agent identity."""
+        if not isinstance(name, str) or not name or name != name.strip():
+            raise PermissionError("Agent identity must be canonical")
+        registered = self._agents.get(name)
+        if registered is None or registered is not agent:
+            raise PermissionError("Agent instance is not the trusted registered implementation")
+
     # =========================================================================
     # Discovery
     # =========================================================================
