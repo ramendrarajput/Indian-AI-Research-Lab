@@ -49,5 +49,42 @@ class EmergencyStopControllerTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             EmergencyStopController(authorize_stop=None, authorize_resume=lambda **_: True)
 
+    def test_stop_revokes_registered_budget_subtree(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_budget_ledger import (
+            AgentBudgetError, AgentResourceBudget, SQLiteAgentBudgetLedger,
+        )
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as temp:
+            ledger = SQLiteAgentBudgetLedger(database=Path(temp) / "ledger.sqlite")
+            budget = AgentResourceBudget(10, 5, 5, 100)
+            ledger.register_root(grant_id="root", budget=budget)
+            ledger.allocate_child(parent_grant_id="root", child_grant_id="child", budget=budget)
+            controller = EmergencyStopController(
+                authorize_stop=lambda **_: True,
+                authorize_resume=lambda **_: True,
+                budget_ledger=ledger,
+            )
+            context = OrchestrationContext()
+            controller.register(context, budget_grant_id="root")
+            controller.request_stop(orchestration_id=context.orchestration_id, reason="incident")
+            with self.assertRaises(AgentBudgetError):
+                ledger.snapshot(grant_id="child")
+
+    def test_budget_revocation_failure_does_not_prevent_cancellation(self):
+        class BrokenLedger:
+            def revoke_subtree(self, **_kwargs):
+                raise RuntimeError("ledger unavailable")
+        context = OrchestrationContext()
+        controller = EmergencyStopController(
+            authorize_stop=lambda **_: True, authorize_resume=lambda **_: True,
+            budget_ledger=BrokenLedger(),
+        )
+        controller.register(context, budget_grant_id="grant")
+        with self.assertRaises(EmergencyStopError):
+            controller.request_stop(orchestration_id=context.orchestration_id, reason="incident")
+        self.assertTrue(context.cancellation_requested)
+
+
 if __name__ == "__main__":
     unittest.main()
