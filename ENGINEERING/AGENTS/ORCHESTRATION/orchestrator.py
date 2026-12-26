@@ -180,6 +180,11 @@ class Orchestrator:
                 raise PermissionError("Execution denied: Agent has no canonical AgentIdentity.uid.")
             if not isinstance(capability_token, str) or not capability_token:
                 raise PermissionError("Execution denied: Runtime-bound Agent capability is required.")
+            if (not isinstance(task_id, str) or not task_id.strip()
+                    or task_id != task_id.strip()):
+                raise PermissionError(
+                    "Execution denied: canonical task_id is required for Runtime-bound Agent execution."
+                )
             resource = self.capability_resource
             if not isinstance(resource, str) or not resource.strip():
                 raise PermissionError("Execution denied: capability resource is not configured.")
