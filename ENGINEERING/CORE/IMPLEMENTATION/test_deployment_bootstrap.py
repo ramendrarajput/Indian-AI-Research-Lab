@@ -93,5 +93,50 @@ class ProtectedRuntimeBootstrapProviderTests(unittest.TestCase):
             provider()
 
 
+    def test_emergency_stop_reconciliation_runs_before_authentication(self):
+        from ENGINEERING.AGENTS.ORCHESTRATION.durable_emergency_stop import SQLiteEmergencyStopStore
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_budget_ledger import SQLiteAgentBudgetLedger
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            store = SQLiteEmergencyStopStore(database=root / "stop.sqlite")
+            ledger = SQLiteAgentBudgetLedger(database=root / "budget.sqlite")
+            ledger.register_root(grant_id="root", budget=__import__(
+                "ENGINEERING.CORE.IMPLEMENTATION.agent_budget_ledger",
+                fromlist=["AgentResourceBudget"]).AgentResourceBudget(10, 5, 5, 100))
+            store.set_state(scope="orch", stopped=True, reason="test", budget_grant_ids=("root",))
+            calls = []
+            provider = self.build(
+                assertion_supplier=lambda: calls.append("auth") or "assertion",
+                emergency_stop_store=store, agent_budget_ledger=ledger,
+            )
+            with self.assertRaises(PermissionError):
+                provider()
+            self.assertEqual(calls, [])
+            self.assertEqual(store.pending_budget_revocations(), ())
+
+    def test_global_emergency_stop_blocks_bootstrap_after_reconciliation(self):
+        from ENGINEERING.AGENTS.ORCHESTRATION.durable_emergency_stop import SQLiteEmergencyStopStore
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_budget_ledger import SQLiteAgentBudgetLedger
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as temp:
+            store = SQLiteEmergencyStopStore(database=Path(temp) / "stop.sqlite")
+            store.set_state(scope="*", stopped=True, reason="global incident")
+            ledger = SQLiteAgentBudgetLedger(database=Path(temp) / "budget.sqlite")
+            provider = self.build(emergency_stop_store=store, agent_budget_ledger=ledger)
+            with self.assertRaisesRegex(PermissionError, "Global Emergency Stop"):
+                provider()
+
+    def test_stop_dependencies_must_be_supplied_together(self):
+        from ENGINEERING.AGENTS.ORCHESTRATION.durable_emergency_stop import SQLiteEmergencyStopStore
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as temp:
+            store = SQLiteEmergencyStopStore(database=Path(temp) / "stop.sqlite")
+            with self.assertRaises(ValueError):
+                self.build(emergency_stop_store=store)
+
 if __name__ == "__main__":
     unittest.main()
