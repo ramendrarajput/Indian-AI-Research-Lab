@@ -181,6 +181,59 @@ class BootManagerSecurityBootstrapTests(unittest.TestCase):
                 require_emergency_stop=True,
             )
 
+    def test_mandatory_emergency_stop_denies_boot_when_global_stop_is_active(self):
+        from ENGINEERING.AGENTS.ORCHESTRATION.durable_emergency_stop import SQLiteEmergencyStopStore
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_budget_ledger import SQLiteAgentBudgetLedger
+        with tempfile.TemporaryDirectory() as directory:
+            base, _, principal = self._protected_manager(directory)
+            stop_store = SQLiteEmergencyStopStore(database=Path(directory) / "stop.sqlite3")
+            ledger = SQLiteAgentBudgetLedger(database=Path(directory) / "budget.sqlite3")
+            stop_store.set_state(scope="*", stopped=True, reason="test global stop")
+            manager = BootManager(
+                session_registry=base._session_registry,
+                session_lease=base._session_lease,
+                session_signature=base._session_signature,
+                authenticated_principal=principal,
+                capability_authority=base._capability_authority,
+                execution_resource=base._execution_resource,
+                security_manager=base._security_manager,
+                emergency_stop_store=stop_store,
+                agent_budget_ledger=ledger,
+                require_emergency_stop=True,
+            )
+            with self.assertRaisesRegex(PermissionError, "Global Emergency Stop active"):
+                manager.boot()
+            self.assertIsNone(manager.context)
+
+    def test_mandatory_emergency_stop_denies_boot_when_revocation_is_unresolved(self):
+        from ENGINEERING.AGENTS.ORCHESTRATION.durable_emergency_stop import SQLiteEmergencyStopStore
+        class FailingLedger:
+            def revoke_subtree(self, *, grant_id):
+                raise RuntimeError("simulated ledger outage")
+        with tempfile.TemporaryDirectory() as directory:
+            base, _, principal = self._protected_manager(directory)
+            stop_store = SQLiteEmergencyStopStore(database=Path(directory) / "stop.sqlite3")
+            stop_store.set_state(
+                scope="orchestration:test", stopped=True,
+                reason="test pending revocation", budget_grant_ids=("grant:test",),
+            )
+            manager = BootManager(
+                session_registry=base._session_registry,
+                session_lease=base._session_lease,
+                session_signature=base._session_signature,
+                authenticated_principal=principal,
+                capability_authority=base._capability_authority,
+                execution_resource=base._execution_resource,
+                security_manager=base._security_manager,
+                emergency_stop_store=stop_store,
+                agent_budget_ledger=FailingLedger(),
+                require_emergency_stop=True,
+            )
+            with self.assertRaisesRegex(PermissionError, "recovery incomplete"):
+                manager.boot()
+            self.assertEqual(len(stop_store.pending_budget_revocations()), 1)
+            self.assertIsNone(manager.context)
+
     def test_unprotected_manager_cannot_execute_agent(self):
         manager = BootManager()
         with self.assertRaisesRegex(PermissionError, "protected Runtime bootstrap"):
