@@ -113,7 +113,19 @@ class AgentCapabilityService:
 
     def verify_for_use(self, token: str, *, agent_id: str,
                        action: str, resource: str,
-                       task_id: str | None = None) -> AgentCapability:
+                       task_id: str | None = None,
+                       delegation_token: str | None = None) -> AgentCapability:
+        # When a durable delegation registry is configured, no capability may
+        # bypass grant lineage/revocation checks through this legacy entrypoint.
+        if self._delegation_registry is not None:
+            if delegation_token is None:
+                raise PermissionError("A signed active delegation grant is required")
+            if task_id is None:
+                raise PermissionError("Delegated Runtime use requires a task-scoped capability")
+            return self.verify_delegated_use(
+                token, delegation_token=delegation_token, agent_id=agent_id,
+                action=action, resource=resource, task_id=task_id,
+            )
         # Token cryptographic/scope validation precedes the live policy check.
         capability = self._authority.verify(
             token, principal_id=self._principal.principal_id,
