@@ -2046,3 +2046,23 @@ privileged database attacker. Production deployment still needs OS-level
 database protection, externally anchored signatures/backups, and a durable
 reconciliation process for crashes between stop persistence and budget
 revocation.
+
+
+### Durable Emergency Stop transactional outbox and reconciliation
+
+The SQLite Emergency Stop store now records pending budget revocations in the
+same transaction as the durable STOP state and hash-chained STOP event.
+The controller supplies the registered budget grant IDs when persisting a
+stop. A crash after that commit cannot lose the revocation request.
+
+`EmergencyStopReconciler` replays pending outbox rows against the budget
+ledger's idempotent `revoke_subtree()`, marks successful work completed, and
+retains failures with attempt/error details for later retry. Tests cover
+restart replay, subtree revocation, transient ledger failure/retry, and
+atomic stop-plus-outbox persistence.
+
+Operational requirement: invoke reconciliation during trusted Runtime
+startup before enabling any Agent execution. The reconciler is not yet wired
+into the deployment recovery daemon; until that wiring and CI verification
+are complete, this is an implemented library primitive, not an asserted
+production startup guarantee.
