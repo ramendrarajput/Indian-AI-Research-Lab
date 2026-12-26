@@ -2130,3 +2130,8 @@ This is a signed checkpoint primitive, not yet automatic BootManager enforcement
 ## Monotonic Emergency Stop checkpoint persistence
 
 `SQLiteRuntimeAuditCheckpointStore` stores signed `RuntimeAuditCheckpoint` records in a database separate from the Emergency Stop journal. It enforces sequential checkpoint numbers, previous-checkpoint hash linkage, non-decreasing event counts, and immutable rows. `verify_integrity()` checks the stored sequence and hash linkage. The store is a local monotonicity control only: an attacker able to roll back or replace both SQLite databases can roll both histories back. Production anti-rollback requires an independent remote/WORM/TPM-backed anchor. Checkpoint creation and signature verification are separate operations; callers must verify with the root-authorized audit key registry before accepting or persisting a checkpoint.
+
+
+## Verified checkpoint acceptance
+
+`accept_emergency_stop_checkpoint()` is the guarded persistence path: it verifies the checkpoint signature against the root-authorized audit key registry, verifies the local checkpoint-store sequence/hash chain, checks the signed event count and hash against the corresponding prefix of the current verified Emergency Stop journal, and only then persists the checkpoint. Tests cover successful acceptance and rejection when the journal prefix no longer matches. This is not yet wired into BootManager startup and the SQLite checkpoint store is not a remote anti-rollback anchor.
