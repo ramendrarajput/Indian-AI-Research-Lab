@@ -61,6 +61,7 @@ class Orchestrator:
         agent_capability_service: Any = None,
         capability_action: str = "agent.execute",
         capability_resource: str | None = None,
+        emergency_stop_controller: Any = None,
     ) -> None:
         self.state = OrchestrationStateMachine()
         self.context = OrchestrationContext()
@@ -75,6 +76,9 @@ class Orchestrator:
         self.agent_capability_service = agent_capability_service
         self.capability_action = capability_action
         self.capability_resource = capability_resource
+        self.emergency_stop_controller = emergency_stop_controller
+        if emergency_stop_controller is not None:
+            emergency_stop_controller.register(self.context)
 
     @classmethod
     def from_runtime_context(
@@ -131,6 +135,7 @@ class Orchestrator:
             agent_capability_service=getattr(runtime_context, "agent_capability_service", None),
             capability_action="agent.execute",
             capability_resource=resource,
+            emergency_stop_controller=getattr(runtime_context, "emergency_stop_controller", None),
         )
         # Only the SAEL facade registered by trusted Runtime bootstrap is exposed.
         # Never copy the Knowledge Graph backend or SQLite connection into Agent context.
@@ -171,6 +176,9 @@ class Orchestrator:
         task_id: str | None = None, delegation_token: str | None = None,
     ) -> None:
         """Fail closed unless an external policy boundary explicitly allows."""
+        stop_controller = self.emergency_stop_controller
+        if stop_controller is not None:
+            stop_controller.assert_running(orchestration_id=self.context.orchestration_id)
         capability_service = self.agent_capability_service
         capability_scope = None
         if capability_service is not None:
@@ -243,6 +251,11 @@ class Orchestrator:
             )
 
         def authorization_checkpoint():
+            if stop_controller is not None:
+                try:
+                    stop_controller.assert_running(orchestration_id=self.context.orchestration_id)
+                except Exception:
+                    return False
             if capability_service is not None:
                 try:
                     if getattr(capability_service, "delegation_enabled", False):
