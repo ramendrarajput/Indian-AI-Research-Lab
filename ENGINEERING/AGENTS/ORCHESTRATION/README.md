@@ -1879,3 +1879,28 @@ compute/tool/time/spend budgets; integrate emergency stop; and add a full
 Orchestrator end-to-end test. Existing AgentCapabilityService deployments
 without a delegation registry retain their legacy non-delegated behavior.
 This vertical slice does not claim those remaining controls are complete.
+
+
+### Trusted Agent implementation binding
+
+The existing `OrchestrationRegistry` now exposes
+`assert_registered(name, agent)`, which requires both a canonical Agent ID
+and object-identity equality with the exact instance currently enrolled.
+Unregistered Agents, ID-spoofing replacement objects, and unregistered
+post-removal instances are rejected.
+
+When `AgentCapabilityService` is configured with durable delegation and a
+trusted Agent registry, `assert_registered_agent(agent)` resolves
+`agent.identity.uid` and checks the exact object against that registry.
+The Orchestrator invokes this check before delegated execution and again at
+its authorization cancellation checkpoint. This binds delegated execution
+to the Runtime-enrolled object rather than a caller-supplied ID alone.
+
+Tests: `ENGINEERING/AGENTS/ORCHESTRATION/test_orchestration_registry_trust.py`.
+
+This is an in-process object-identity binding, not remote attestation or a
+cryptographic measurement of executable code. A deployment that needs
+cross-process Agent identity must add signed workload identity/attestation
+and trusted registry synchronization. The Runtime must pass the same
+trusted registry instance into AgentCapabilityService; without it, delegated
+execution fails closed.
