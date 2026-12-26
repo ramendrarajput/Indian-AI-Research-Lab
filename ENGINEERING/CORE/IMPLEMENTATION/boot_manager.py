@@ -59,6 +59,8 @@ class BootManager:
         require_checkpoint_freshness: bool = False,
         emergency_stop_store=None,
         agent_budget_ledger=None,
+        emergency_stop_checkpoint_store=None,
+        emergency_stop_key_registry=None,
         require_emergency_stop: bool = False,
         tool_bindings=None,
     ) -> None:
@@ -97,6 +99,12 @@ class BootManager:
                 raise TypeError("agent_budget_ledger must implement revoke_subtree().")
         self._emergency_stop_store = emergency_stop_store
         self._agent_budget_ledger = agent_budget_ledger
+        self._emergency_stop_checkpoint_store = emergency_stop_checkpoint_store
+        self._emergency_stop_key_registry = emergency_stop_key_registry
+        if require_emergency_stop and (emergency_stop_checkpoint_store is None or emergency_stop_key_registry is None):
+            raise ValueError("Protected production BootManager requires signed Emergency Stop checkpoint store and key registry.")
+        if (emergency_stop_checkpoint_store is None) != (emergency_stop_key_registry is None):
+            raise ValueError("Emergency Stop checkpoint store and key registry must be supplied together.")
         self._require_emergency_stop = require_emergency_stop
         self._secure_bootstrap = any(value is not None for value in (
             session_registry, session_lease, session_signature,
@@ -226,6 +234,13 @@ class BootManager:
             raise PermissionError("Protected production boot requires durable Emergency Stop controls.")
         if self._emergency_stop_store is None:
             return
+        if self._require_emergency_stop:
+            from ENGINEERING.AGENTS.ORCHESTRATION.emergency_stop_checkpoint import verify_current_emergency_stop_checkpoint
+            verify_current_emergency_stop_checkpoint(
+                journal_store=self._emergency_stop_store,
+                checkpoint_store=self._emergency_stop_checkpoint_store,
+                key_registry=self._emergency_stop_key_registry,
+            )
         from ENGINEERING.AGENTS.ORCHESTRATION.emergency_stop_reconciler import EmergencyStopReconciler
         result = EmergencyStopReconciler(durable_store=self._emergency_stop_store, budget_ledger=self._agent_budget_ledger).reconcile()
         if result.get("failed") or self._emergency_stop_store.pending_budget_revocations():
