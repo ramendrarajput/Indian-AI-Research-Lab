@@ -282,6 +282,59 @@ class EmergencyStopControllerTests(unittest.TestCase):
                 )
             self.assertEqual(controller._contexts, {})
 
+    def test_child_recovery_denial_rolls_back_parent_context(self):
+        import tempfile
+        from pathlib import Path
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_grant import AgentDelegationGrant
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_registry import SQLiteAgentDelegationRegistry
+
+        with tempfile.TemporaryDirectory() as temp:
+            db_path = Path(temp) / "lineage.sqlite"
+            registry = SQLiteAgentDelegationRegistry(database=db_path)
+            root = AgentDelegationGrant(
+                grant_id="rollback:root", parent_grant_id=None,
+                principal_id="principal:rollback", parent_agent_id=None,
+                child_agent_id="agent:rollback-root", task_id="task:rollback",
+                actions=("agent.delegate", "resource.read"), resources=("resource:rollback",),
+                issued_at=100, expires_at=300, depth=0, can_delegate=True,
+            )
+            child = AgentDelegationGrant(
+                grant_id="rollback:child", parent_grant_id="rollback:root",
+                principal_id="principal:rollback", parent_agent_id="agent:rollback-root",
+                child_agent_id="agent:rollback-child", task_id="task:rollback",
+                actions=("resource.read",), resources=("resource:rollback",),
+                issued_at=110, expires_at=250, depth=1, can_delegate=False,
+            )
+            registry.register_root(root)
+            registry.register_child(child, max_depth=2)
+            registry.bind_orchestration(
+                orchestration_id="rollback:parent", agent_id="agent:rollback-root",
+                grant_id="rollback:root",
+            )
+            registry.bind_orchestration(
+                orchestration_id="rollback:child", agent_id="agent:rollback-child",
+                grant_id="rollback:child", parent_orchestration_id="rollback:parent",
+            )
+            controller = EmergencyStopController(
+                authorize_stop=lambda **_: True, authorize_resume=lambda **_: True,
+                delegation_registry=SQLiteAgentDelegationRegistry(database=db_path),
+            )
+            created = []
+            def factory(*, orchestration_id, agent_id):
+                context = OrchestrationContext(orchestration_id=orchestration_id)
+                created.append(context)
+                return context
+            def authorize(**kwargs):
+                return kwargs["orchestration_id"] == "rollback:parent"
+            with self.assertRaisesRegex(EmergencyStopError, "fresh recovery authorization denied"):
+                controller.restore_orchestration_bindings(
+                    context_factory=factory, authorize_restore=authorize,
+                )
+            self.assertEqual(controller._contexts, {})
+            self.assertEqual(controller._parents, {})
+            self.assertEqual(controller._children, {})
+            self.assertTrue(created[0].cancellation_requested)
+
     def test_running_checkpoint_denies_revoked_ancestor_grant(self):
         import tempfile
         from pathlib import Path
