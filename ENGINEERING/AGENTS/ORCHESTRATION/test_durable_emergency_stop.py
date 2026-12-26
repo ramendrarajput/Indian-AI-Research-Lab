@@ -30,6 +30,19 @@ class DurableEmergencyStopTests(unittest.TestCase):
         with self.assertRaises(sqlite3.DatabaseError):
             with sqlite3.connect(self.path) as db:
                 db.execute("UPDATE emergency_stop_events SET reason='forged' WHERE event_id=1")
+    def test_repeated_stop_requeues_completed_budget_revocation(self):
+        self.store.set_state(scope="orch", stopped=True, reason="first stop",
+                             budget_grant_ids=("root",))
+        self.store.mark_budget_revocation_completed(grant_id="root")
+        self.assertEqual(self.store.pending_budget_revocations(), ())
+        self.store.set_state(scope="orch", stopped=True, reason="second stop",
+                             budget_grant_ids=("root",))
+        pending = self.store.pending_budget_revocations()
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["grant_id"], "root")
+        self.assertEqual(pending[0]["status"], "pending")
+        self.assertEqual(pending[0]["attempts"], 0)
+
     def test_invalid_state_input_fails_closed(self):
         with self.assertRaises(DurableEmergencyStopError):
             self.store.set_state(scope="",stopped=True,reason="x")
