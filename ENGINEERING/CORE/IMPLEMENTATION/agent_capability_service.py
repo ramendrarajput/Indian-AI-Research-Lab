@@ -37,7 +37,10 @@ class AgentCapabilityService:
         if delegation_registry is not None and not callable(getattr(delegation_registry, 'resolve_active', None)):
             raise TypeError('delegation_registry must provide resolve_active()')
         self._session_id = session_id
-        if agent_registry is not None and not callable(getattr(agent_registry, 'assert_registered', None)):\n            raise TypeError('agent_registry must provide assert_registered()')\n        self._delegation_registry = delegation_registry\n        self._agent_registry = agent_registry
+        if agent_registry is not None and not callable(getattr(agent_registry, "assert_registered", None)):
+            raise TypeError("agent_registry must provide assert_registered()")
+        self._delegation_registry = delegation_registry
+        self._agent_registry = agent_registry
 
     def _authorize_live(self, *, action: str, resource: str) -> None:
         self._session_registry.assert_active(
