@@ -54,6 +54,74 @@ class ExecutionAuthorizationTests(unittest.TestCase):
         self.assertEqual(len(calls), 3)
         self.assertIsNotNone(result.execution)
 
+
+    def test_delegation_token_is_forwarded_at_every_execution_checkpoint(self):
+        from types import SimpleNamespace
+
+        class DelegationCapabilityService:
+            delegation_enabled = True
+
+            def __init__(self):
+                self.verified = []
+                self.registered = []
+
+            def assert_registered_agent(self, agent):
+                self.registered.append(agent)
+                return agent.identity.uid
+
+            def verify_for_use(self, token, **scope):
+                self.verified.append((token, dict(scope)))
+                return True
+
+        agent = FakeAgent()
+        agent.identity = SimpleNamespace(uid="agent:child")
+        capability_service = DelegationCapabilityService()
+        orchestrator = Orchestrator(
+            execution_authorizer=lambda **kwargs: True,
+            agent_capability_service=capability_service,
+            capability_action="agent.execute",
+            capability_resource="task:resource",
+        )
+        orchestrator.initialize(observation="test", objective="test")
+        orchestrator.execute_pipeline(
+            agent, capability_token="capability:signed",
+            task_id="task:one", delegation_token="delegation:signed",
+        )
+        self.assertTrue(agent.executed)
+        self.assertEqual(len(capability_service.verified), 3)
+        for token, scope in capability_service.verified:
+            self.assertEqual(token, "capability:signed")
+            self.assertEqual(scope["delegation_token"], "delegation:signed")
+            self.assertEqual(scope["task_id"], "task:one")
+            self.assertEqual(scope["agent_id"], "agent:child")
+        self.assertEqual(len(capability_service.registered), 4)
+
+    def test_delegated_execution_without_grant_fails_before_agent_execute(self):
+        from types import SimpleNamespace
+
+        class DelegationCapabilityService:
+            delegation_enabled = True
+
+            def assert_registered_agent(self, agent):
+                return agent.identity.uid
+
+            def verify_for_use(self, token, **scope):
+                raise AssertionError("must not reach capability verifier without grant")
+
+        agent = FakeAgent()
+        agent.identity = SimpleNamespace(uid="agent:child")
+        orchestrator = Orchestrator(
+            execution_authorizer=lambda **kwargs: True,
+            agent_capability_service=DelegationCapabilityService(),
+            capability_resource="task:resource",
+        )
+        orchestrator.initialize(observation="test", objective="test")
+        with self.assertRaisesRegex(PermissionError, "signed delegation grant is required"):
+            orchestrator.execute_pipeline(
+                agent, capability_token="capability:signed", task_id="task:one"
+            )
+        self.assertFalse(agent.executed)
+
     def test_runtime_factory_requires_authenticated_principal_and_session_registry(self):
         from types import SimpleNamespace
         from ENGINEERING.CORE.IMPLEMENTATION.security_manager import Principal
