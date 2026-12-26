@@ -2082,3 +2082,24 @@ Deployment wiring must supply the actual durable store and budget ledger.
 If these optional dependencies are omitted, this provider does not claim
 Emergency Stop startup enforcement; production protected deployments must
 make them mandatory through their trusted factory configuration.
+
+
+## Durable Emergency Stop journal hardening
+
+The SQLite Emergency Stop journal permits only the single blank-digest to
+final-digest transition required to finalize a newly inserted event. All
+subsequent updates and all deletes are rejected by database triggers. This
+preserves append-only semantics without blocking the journal's own atomic
+event creation.
+
+Repeated STOP operations requeue a previously completed budget revocation
+when the same grant is still in scope. This is intentional: a later STOP is
+a fresh revocation request and must not inherit a stale completed outbox
+status. Reconciliation remains idempotent at the Budget Ledger boundary.
+
+The journal uses an unkeyed hash chain. It detects ordinary record changes,
+but a privileged database writer can still rewrite the chain; production
+deployments need an independently protected signing key and external audit
+checkpoint. Emergency Stop and Budget Ledger are still separate stores, so
+their combined state is recovered through the durable outbox rather than a
+cross-database atomic transaction.
