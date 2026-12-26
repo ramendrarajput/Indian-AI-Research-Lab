@@ -38,6 +38,8 @@ class ProtectedRuntimeBootstrapProvider:
         tsa_key_registry=None,
         timestamp_nonce_replay_store=None,
         require_checkpoint_freshness: bool = False,
+        emergency_stop_store=None,
+        agent_budget_ledger=None,
     ) -> None:
         if not callable(assertion_supplier):
             raise TypeError("assertion_supplier must be callable")
@@ -93,10 +95,32 @@ class ProtectedRuntimeBootstrapProvider:
         self._freshness_components = freshness_components
         self._audit_checkpoint_verifier = audit_checkpoint_verifier
         self._require_checkpoint_freshness = require_checkpoint_freshness
+        if (emergency_stop_store is None) != (agent_budget_ledger is None):
+            raise ValueError("emergency_stop_store and agent_budget_ledger must be supplied together")
+        if emergency_stop_store is not None:
+            required = ("pending_budget_revocations", "mark_budget_revocation_completed",
+                        "mark_budget_revocation_failed", "active_stops")
+            missing = [name for name in required if not callable(getattr(emergency_stop_store, name, None))]
+            if missing:
+                raise TypeError("emergency_stop_store missing: " + ", ".join(missing))
+            if not callable(getattr(agent_budget_ledger, "revoke_subtree", None)):
+                raise TypeError("agent_budget_ledger must implement revoke_subtree()")
+        self._emergency_stop_store = emergency_stop_store
+        self._agent_budget_ledger = agent_budget_ledger
         self._lease_lifetime_seconds = lease_lifetime_seconds
 
     def __call__(self) -> dict:
-        """Return the exact protected BootManager input contract."""
+        """Reconcile durable Emergency Stops before issuing protected boot inputs."""
+        if self._emergency_stop_store is not None:
+            from ENGINEERING.AGENTS.ORCHESTRATION.emergency_stop_reconciler import EmergencyStopReconciler
+            recovery = EmergencyStopReconciler(
+                durable_store=self._emergency_stop_store,
+                budget_ledger=self._agent_budget_ledger,
+            ).reconcile()
+            if recovery.get("failed") or self._emergency_stop_store.pending_budget_revocations():
+                raise PermissionError("Emergency Stop recovery incomplete; Runtime bootstrap denied")
+            if "*" in self._emergency_stop_store.active_stops():
+                raise PermissionError("Global Emergency Stop active; Runtime bootstrap denied")
         session_id = self._session_id_factory()
         if not isinstance(session_id, str) or not session_id.strip() or session_id != session_id.strip():
             raise ValueError("session_id_factory returned an invalid session ID")
