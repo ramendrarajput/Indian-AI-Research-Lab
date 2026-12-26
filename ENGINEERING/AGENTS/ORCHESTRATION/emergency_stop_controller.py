@@ -124,7 +124,10 @@ class EmergencyStopController:
             if persisted_global or persisted_local or self._global_reason is not None or any(item in self._stopped for item in [key, *ancestor_ids]):
                 context.request_cancellation()
 
-    def restore_orchestration_bindings(self, *, context_factory: Callable[..., Any]) -> tuple[str, ...]:
+    def restore_orchestration_bindings(
+        self, *, context_factory: Callable[..., Any],
+        authorize_restore: Callable[..., Any],
+    ) -> tuple[str, ...]:
         """Rebuild registered contexts from durable lineage without resuming old work.
 
         The factory must create a fresh context carrying the persisted orchestration_id.
@@ -132,6 +135,8 @@ class EmergencyStopController:
         """
         if not callable(context_factory):
             raise TypeError("context_factory must be callable")
+        if not callable(authorize_restore):
+            raise TypeError("fresh Runtime authorization callback is required for recovery")
         if self._delegation_registry is None or not callable(
             getattr(self._delegation_registry, "orchestration_bindings", None)
         ):
@@ -146,6 +151,19 @@ class EmergencyStopController:
                     parent_id = item["parent_orchestration_id"]
                     if parent_id is not None and parent_id not in restored:
                         continue
+                    # A still-active historical grant is necessary but not sufficient:
+                    # every restored Agent needs a fresh trusted Runtime decision.
+                    decision = authorize_restore(
+                        action="restore_orchestration",
+                        orchestration_id=orchestration_id,
+                        agent_id=item["agent_id"],
+                        grant_id=item["grant_id"],
+                        reason="runtime restart recovery",
+                    )
+                    if getattr(decision, "allowed", decision) is not True:
+                        raise EmergencyStopError(
+                            "fresh recovery authorization denied; orchestration remains stopped"
+                        )
                     self._delegation_registry.resolve_active(grant_id=item["grant_id"])
                     context = context_factory(
                         orchestration_id=orchestration_id,
