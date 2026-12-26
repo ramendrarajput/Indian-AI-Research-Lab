@@ -128,12 +128,18 @@ def validate_child_grant(
         raise ValueError("max_depth must be a non-negative integer")
     if not parent.can_delegate:
         raise DelegationGrantError("parent grant does not permit further delegation")
+    if child.grant_id == parent.grant_id:
+        raise DelegationGrantError("child grant must have a unique grant ID")
+    if child.child_agent_id == parent.child_agent_id:
+        raise DelegationGrantError("child Agent identity must differ from parent Agent")
     if child.parent_grant_id != parent.grant_id or child.parent_agent_id != parent.child_agent_id:
         raise DelegationGrantError("child grant parent lineage does not match")
     if child.principal_id != parent.principal_id or child.task_id != parent.task_id:
         raise DelegationGrantError("child grant Principal/task binding differs from parent")
     if child.depth != parent.depth + 1 or child.depth > max_depth:
         raise DelegationGrantError("delegation depth is invalid or exceeds configured maximum")
+    if child.can_delegate and child.depth >= max_depth:
+        raise DelegationGrantError("grant at maximum depth cannot delegate further")
     if not set(child.actions).issubset(parent.actions):
         raise DelegationGrantError("child actions exceed parent authority")
     if not set(child.resources).issubset(parent.resources):
