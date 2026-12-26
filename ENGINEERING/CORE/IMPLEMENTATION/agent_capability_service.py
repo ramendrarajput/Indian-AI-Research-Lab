@@ -5,6 +5,7 @@ from typing import Any
 
 from .agent_capability import AgentCapability, AgentCapabilityAuthority, CapabilityError
 from .security_manager import AuthorizationRequest, Principal
+from .agent_delegation_grant import validate_child_grant
 
 
 class AgentCapabilityService:
@@ -16,7 +17,8 @@ class AgentCapabilityService:
 
     def __init__(self, *, authority: AgentCapabilityAuthority,
                  principal: Principal, security_manager: Any,
-                 session_registry: Any, session_id: str) -> None:
+                 session_registry: Any, session_id: str,
+                 delegation_registry: Any | None = None) -> None:
         if not isinstance(authority, AgentCapabilityAuthority):
             raise TypeError("authority must be an AgentCapabilityAuthority")
         if not isinstance(principal, Principal) or not principal.authenticated:
@@ -31,7 +33,10 @@ class AgentCapabilityService:
         self._principal = principal
         self._security_manager = security_manager
         self._session_registry = session_registry
+        if delegation_registry is not None and not callable(getattr(delegation_registry, 'resolve_active', None)):
+            raise TypeError('delegation_registry must provide resolve_active()')
         self._session_id = session_id
+        self._delegation_registry = delegation_registry
 
     def _authorize_live(self, *, action: str, resource: str) -> None:
         self._session_registry.assert_active(
@@ -52,6 +57,59 @@ class AgentCapabilityService:
             agent_id=agent_id, action=action, resource=resource,
             lifetime_seconds=lifetime_seconds, task_id=task_id,
         )
+
+
+    def register_root_delegation(self, signed_grant: str) -> None:
+        """Verify and persist a root grant through the trusted Runtime boundary."""
+        if self._delegation_registry is None:
+            raise RuntimeError("A durable delegation registry is required")
+        grant = self._authority.verify_delegation_grant(signed_grant)
+        if grant.principal_id != self._principal.principal_id or grant.depth != 0:
+            raise PermissionError("Root delegation grant identity does not match Runtime Principal")
+        self._authorize_live(action="agent.delegate", resource=grant.child_agent_id)
+        self._delegation_registry.register_root(grant)
+
+    def register_child_delegation(
+        self, *, parent_signed_grant: str, child_signed_grant: str,
+        max_depth: int,
+    ) -> None:
+        """Verify parent/child signatures, live parent state, attenuation, and SAEL."""
+        if self._delegation_registry is None:
+            raise RuntimeError("A durable delegation registry is required")
+        parent = self._authority.verify_delegation_grant(parent_signed_grant)
+        child = self._authority.verify_delegation_grant(child_signed_grant)
+        if parent.principal_id != self._principal.principal_id:
+            raise PermissionError("Parent grant Principal does not match Runtime Principal")
+        active_parent = self._delegation_registry.resolve_active(grant_id=parent.grant_id)
+        if active_parent != parent:
+            raise PermissionError("Parent grant does not match durable active lineage")
+        validate_child_grant(parent, child, max_depth=max_depth)
+        self._authorize_live(action="agent.delegate", resource=child.child_agent_id)
+        self._delegation_registry.register_child(child, max_depth=max_depth)
+
+    def verify_delegated_use(
+        self, capability_token: str, *, delegation_token: str,
+        agent_id: str, action: str, resource: str, task_id: str,
+    ) -> AgentCapability:
+        """Require an active signed delegation grant in addition to normal capability."""
+        if self._delegation_registry is None:
+            raise RuntimeError("A durable delegation registry is required")
+        capability = self._authority.verify(
+            capability_token, principal_id=self._principal.principal_id,
+            agent_id=agent_id, action=action, resource=resource, task_id=task_id,
+        )
+        grant = self._authority.verify_delegation_grant(delegation_token)
+        active = self._delegation_registry.resolve_active(grant_id=grant.grant_id)
+        if active != grant:
+            raise PermissionError("Delegation grant differs from durable active record")
+        if (grant.principal_id != self._principal.principal_id
+                or grant.child_agent_id != agent_id
+                or grant.task_id != task_id
+                or action not in grant.actions
+                or resource not in grant.resources):
+            raise PermissionError("Delegation grant does not authorize this Agent operation")
+        self._authorize_live(action=action, resource=resource)
+        return capability
 
     def verify_for_use(self, token: str, *, agent_id: str,
                        action: str, resource: str,
