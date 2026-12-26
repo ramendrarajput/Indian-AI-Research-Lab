@@ -30,6 +30,10 @@ class SQLiteEmergencyStopStore:
                 event_id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL,
                 action TEXT NOT NULL CHECK(action IN ('STOP','RESUME')),
                 reason TEXT NOT NULL, previous_digest TEXT NOT NULL, digest TEXT NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS pending_budget_revocations (
+                grant_id TEXT PRIMARY KEY, requested_by_scope TEXT NOT NULL,
+                reason TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('pending','completed')),
+                attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '')""")
             if not existed:
                 for action in ("UPDATE","DELETE"):
                     db.execute(f"""CREATE TRIGGER emergency_stop_events_no_{action.lower()}
@@ -56,11 +60,19 @@ class SQLiteEmergencyStopStore:
             previous=expected
         return previous
 
-    def set_state(self, *, scope: str, stopped: bool, reason: str) -> None:
+    def set_state(self, *, scope: str, stopped: bool, reason: str, budget_grant_ids: tuple[str, ...] = ()) -> None:
         if not isinstance(scope,str) or not scope.strip() or not isinstance(reason,str) or not reason.strip():
             raise DurableEmergencyStopError("scope and reason must be non-empty")
         if type(stopped) is not bool:
             raise DurableEmergencyStopError("stopped must be a boolean")
+        if not isinstance(budget_grant_ids, (tuple, list)) or any(
+            not isinstance(item, str) or not item.strip() for item in budget_grant_ids
+        ):
+            raise DurableEmergencyStopError("budget grant IDs must be non-empty strings")
+        if len(set(budget_grant_ids)) != len(budget_grant_ids):
+            raise DurableEmergencyStopError("duplicate budget grant IDs are not allowed")
+        if budget_grant_ids and not stopped:
+            raise DurableEmergencyStopError("budget revocations can only be queued with STOP")
         action="STOP" if stopped else "RESUME"
         with self._lock, self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -76,8 +88,40 @@ class SQLiteEmergencyStopStore:
                 VALUES(?,?,?,1) ON CONFLICT(scope) DO UPDATE SET
                 stopped=excluded.stopped,reason=excluded.reason,version=emergency_stop_state.version+1""",
                 (scope,int(stopped),reason.strip()))
+            if stopped:
+                for grant_id in budget_grant_ids:
+                    db.execute("""INSERT INTO pending_budget_revocations
+                        (grant_id,requested_by_scope,reason,status)
+                        VALUES (?,?,?,'pending')
+                        ON CONFLICT(grant_id) DO NOTHING""",
+                        (grant_id, scope, reason.strip()))
             # Ensure the newly appended row is valid before commit.
             self._verify(db)
+
+    def pending_budget_revocations(self) -> tuple[dict[str, object], ...]:
+        with self._connect() as db:
+            self._verify(db)
+            return tuple(dict(row) for row in db.execute(
+                "SELECT grant_id,requested_by_scope,reason,status,attempts,last_error "
+                "FROM pending_budget_revocations WHERE status='pending' ORDER BY grant_id"))
+
+    def mark_budget_revocation_completed(self, *, grant_id: str) -> None:
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT status FROM pending_budget_revocations WHERE grant_id=?", (grant_id,)).fetchone()
+            if row is None:
+                raise DurableEmergencyStopError("pending budget revocation not found")
+            db.execute("UPDATE pending_budget_revocations SET status='completed',attempts=attempts+1,last_error='' WHERE grant_id=?", (grant_id,))
+
+    def mark_budget_revocation_failed(self, *, grant_id: str, error: str) -> None:
+        if not isinstance(error, str) or not error.strip():
+            error = "unspecified revocation failure"
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT status FROM pending_budget_revocations WHERE grant_id=?", (grant_id,)).fetchone()
+            if row is None:
+                raise DurableEmergencyStopError("pending budget revocation not found")
+            db.execute("UPDATE pending_budget_revocations SET attempts=attempts+1,last_error=? WHERE grant_id=?", (error[:1000], grant_id))
 
     def is_stopped(self, *, scope: str) -> bool:
         with self._connect() as db:
