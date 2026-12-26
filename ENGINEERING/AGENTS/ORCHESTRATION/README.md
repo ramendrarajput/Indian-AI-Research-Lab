@@ -1672,3 +1672,19 @@ implicitly. A task-scoped token must be presented with its exact canonical
 `task_id`; omitting or changing that identifier is rejected by capability
 verification. Runtime deployments that require per-task isolation should issue
 only task-scoped tokens and require callers to provide task IDs.
+
+
+### Runtime-bound orchestration requires task-scoped capabilities
+
+When an `AgentCapabilityService` is bound to a Runtime Orchestrator,
+`execute_pipeline()` requires a canonical non-empty `task_id`. Capability
+tokens for this execution boundary must be issued with that exact task ID;
+legacy unscoped tokens are not accepted for Runtime-bound pipeline execution.
+The task ID is verified before the agent is invoked and again at cooperative
+authorization checkpoints. This closes the unscoped-token compatibility path
+at the Runtime execution boundary without removing legacy token support from
+the lower-level authority API.
+
+This is not parent-child delegation. Capability attenuation, delegation depth,
+per-child budgets, and transitive descendant revocation remain separate
+implementation requirements.
