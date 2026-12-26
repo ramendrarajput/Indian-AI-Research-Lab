@@ -2016,3 +2016,15 @@ This is not yet a distributed atomic transaction across cancellation and the
 SQLite ledger. A process crash between the two operations, missing grant
 binding, or ledger outage requires durable reconciliation. Runtime bootstrap
 must ensure the supplied grant ID is trusted and belongs to the orchestration.
+
+
+### CI regression follow-up — Emergency Stop checkpoint test
+
+The first integration workflow for commit `48c7a236` failed one assertion in
+the in-flight-stop test: the test Agent override did not set its inherited
+`executed` flag, so the assertion did not measure whether the executor had
+actually been entered. The test fixture now sets that flag when its overridden
+`execute()` begins, then requests Stop; the Orchestrator must detect the Stop
+at its post-execution checkpoint. This corrects the test fixture, not the
+cancellation implementation. The follow-up commit's CI result must be checked
+before treating the regression as resolved.
