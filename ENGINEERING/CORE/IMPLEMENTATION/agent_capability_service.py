@@ -61,6 +61,10 @@ class AgentCapabilityService:
 
 
 
+    @property
+    def delegation_enabled(self) -> bool:
+        return self._delegation_registry is not None
+
     def assert_registered_agent(self, agent: Any) -> str:
         """Bind execution to the exact object held by the trusted Runtime registry."""
         if self._delegation_registry is None:
