@@ -82,6 +82,67 @@ class AgentCapabilityAuthority:
         signature = self._b64(hmac.new(self._secret, encoded.encode("ascii"), hashlib.sha256).digest())
         return encoded + "." + signature
 
+    def sign_delegation_grant(self, grant) -> str:
+        """Sign a canonical delegation grant using this Runtime-owned authority.
+
+        Domain separation prevents a delegation signature from being accepted
+        as an ordinary capability-token signature.
+        """
+        from .agent_delegation_grant import AgentDelegationGrant
+        if not isinstance(grant, AgentDelegationGrant):
+            raise TypeError("grant must be an AgentDelegationGrant")
+        raw = json.dumps(
+            grant.to_dict(), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+        encoded = self._b64(raw)
+        message = b"BRAHMA_AGENT_DELEGATION_V1\\x00" + encoded.encode("ascii")
+        signature = self._b64(hmac.new(self._secret, message, hashlib.sha256).digest())
+        return encoded + "." + signature
+
+    def verify_delegation_grant(self, token: str):
+        """Verify and decode a signed delegation grant; reject non-canonical payloads."""
+        from .agent_delegation_grant import AgentDelegationGrant, DelegationGrantError
+        if not isinstance(token, str) or not _TOKEN_RE.fullmatch(token):
+            raise CapabilityError("Malformed Agent delegation grant")
+        encoded, supplied = token.split(".", 1)
+        message = b"BRAHMA_AGENT_DELEGATION_V1\\x00" + encoded.encode("ascii")
+        expected = self._b64(hmac.new(self._secret, message, hashlib.sha256).digest())
+        if not hmac.compare_digest(supplied, expected):
+            raise CapabilityError("Agent delegation grant signature is invalid")
+        try:
+            raw = self._unb64(encoded)
+            data = json.loads(raw)
+            if not isinstance(data, dict) or data.get("v") != 1:
+                raise ValueError("unsupported grant payload")
+            canonical = json.dumps(
+                data, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+            ).encode("utf-8")
+            if not hmac.compare_digest(raw, canonical):
+                raise ValueError("non-canonical grant payload")
+            grant = AgentDelegationGrant(
+                grant_id=data["grant_id"],
+                parent_grant_id=data["parent_grant_id"],
+                principal_id=data["principal_id"],
+                parent_agent_id=data["parent_agent_id"],
+                child_agent_id=data["child_agent_id"],
+                task_id=data["task_id"],
+                actions=tuple(data["actions"]),
+                resources=tuple(data["resources"]),
+                issued_at=data["issued_at"],
+                expires_at=data["expires_at"],
+                depth=data["depth"],
+                can_delegate=data["can_delegate"],
+                version=data["v"],
+            )
+        except (ValueError, TypeError, KeyError, json.JSONDecodeError, DelegationGrantError) as exc:
+            raise CapabilityError("Agent delegation grant payload is invalid") from exc
+        now = self._clock()
+        if (isinstance(now, bool) or not isinstance(now, int)
+                or grant.issued_at > now or grant.expires_at <= now
+                or grant.expires_at - grant.issued_at > self._max_lifetime):
+            raise CapabilityError("Agent delegation grant is expired or has invalid time bounds")
+        return grant
+
     def verify(self, token: str, *, principal_id: str, agent_id: str,
                action: str, resource: str,
                task_id: str | None = None) -> AgentCapability:
