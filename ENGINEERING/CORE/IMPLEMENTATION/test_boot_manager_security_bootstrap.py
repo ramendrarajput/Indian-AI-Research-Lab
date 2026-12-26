@@ -10,13 +10,33 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from ENGINEERING.AGENTS.ORCHESTRATION.authenticated_revocation import Ed25519SnapshotVerifier
 from ENGINEERING.CORE.IMPLEMENTATION.agent_capability import AgentCapabilityAuthority
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_session_registry import (
-    RuntimeSessionLease, RuntimeSessionRegistry,
+    RuntimeSessionLease, RuntimeSessionRegistry, RuntimeAuditCheckpoint,
 )
 from ENGINEERING.CORE.IMPLEMENTATION.security_manager import Principal, PolicyRule
 
 from ENGINEERING.CORE.IMPLEMENTATION.boot_manager import BootManager
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_builder import RuntimeBuilder
 from ENGINEERING.CORE.IMPLEMENTATION.security_manager import SecurityManager
+
+
+
+
+class _ValidEmptyCheckpointStore:
+    def verify_integrity(self):
+        return None
+
+    def load_latest(self):
+        return RuntimeAuditCheckpoint(
+            chain_id=0, chain_hash="0" * 64, event_count=0,
+            created_at=1_800_000_000, signature=b"test-signature",
+            sequence_number=1, previous_checkpoint_hash="0" * 64,
+            signing_key_id="test-key", signing_key_version=1,
+        )
+
+
+class _TestAuditKeyRegistry:
+    def verify_checkpoint_signature(self, **kwargs):
+        return None
 
 
 class BootManagerSecurityBootstrapTests(unittest.TestCase):
@@ -199,6 +219,8 @@ class BootManagerSecurityBootstrapTests(unittest.TestCase):
                 security_manager=base._security_manager,
                 emergency_stop_store=stop_store,
                 agent_budget_ledger=ledger,
+                emergency_stop_checkpoint_store=_ValidEmptyCheckpointStore(),
+                emergency_stop_key_registry=_TestAuditKeyRegistry(),
                 require_emergency_stop=True,
             )
             with self.assertRaisesRegex(PermissionError, "Global Emergency Stop active"):
@@ -227,12 +249,22 @@ class BootManagerSecurityBootstrapTests(unittest.TestCase):
                 security_manager=base._security_manager,
                 emergency_stop_store=stop_store,
                 agent_budget_ledger=FailingLedger(),
+                emergency_stop_checkpoint_store=_ValidEmptyCheckpointStore(),
+                emergency_stop_key_registry=_TestAuditKeyRegistry(),
                 require_emergency_stop=True,
             )
             with self.assertRaisesRegex(PermissionError, "recovery incomplete"):
                 manager.boot()
             self.assertEqual(len(stop_store.pending_budget_revocations()), 1)
             self.assertIsNone(manager.context)
+
+    def test_mandatory_emergency_stop_rejects_missing_checkpoint_trust(self):
+        with self.assertRaisesRegex(ValueError, "signed Emergency Stop checkpoint"):
+            BootManager(
+                emergency_stop_store=object(),
+                agent_budget_ledger=object(),
+                require_emergency_stop=True,
+            )
 
     def test_unprotected_manager_cannot_execute_agent(self):
         manager = BootManager()
