@@ -193,5 +193,45 @@ class ExecutionAuthorizationTests(unittest.TestCase):
         self.assertFalse(agent.executed)
 
 
+    def test_emergency_stop_blocks_execution_before_agent_execute(self):
+        from ENGINEERING.AGENTS.ORCHESTRATION.emergency_stop_controller import EmergencyStopController
+        agent = FakeAgent()
+        allow = lambda **kwargs: True
+        controller = EmergencyStopController(authorize_stop=allow, authorize_resume=allow)
+        orchestrator = Orchestrator(
+            execution_authorizer=lambda **kwargs: True,
+            emergency_stop_controller=controller,
+        )
+        orchestrator.initialize(observation="test", objective="test")
+        controller.request_stop(
+            orchestration_id=orchestrator.context.orchestration_id,
+            reason="operator emergency stop",
+        )
+        with self.assertRaises(PermissionError):
+            orchestrator.execute_pipeline(agent)
+        self.assertFalse(agent.executed)
+
+    def test_emergency_stop_checkpoint_revocation_cancels_during_execution(self):
+        from ENGINEERING.AGENTS.ORCHESTRATION.emergency_stop_controller import EmergencyStopController
+        allow = lambda **kwargs: True
+        controller = EmergencyStopController(authorize_stop=allow, authorize_resume=allow)
+        orchestrator = Orchestrator(
+            execution_authorizer=lambda **kwargs: True,
+            emergency_stop_controller=controller,
+        )
+        class StoppingAgent(FakeAgent):
+            def execute(self, **kwargs):
+                controller.request_stop(
+                    orchestration_id=orchestrator.context.orchestration_id,
+                    reason="stop during execution",
+                )
+                return {"result": "must be cancelled at post-execution checkpoint"}
+        agent = StoppingAgent()
+        orchestrator.initialize(observation="test", objective="test")
+        with self.assertRaises(InterruptedError):
+            orchestrator.execute_pipeline(agent)
+        self.assertTrue(agent.executed)
+
+
 if __name__ == "__main__":
     unittest.main()
