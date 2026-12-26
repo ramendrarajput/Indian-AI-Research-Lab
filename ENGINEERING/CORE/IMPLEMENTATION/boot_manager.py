@@ -103,6 +103,10 @@ class BootManager:
             authenticated_principal, capability_authority, execution_resource,
             security_manager,
         ))
+        if self._require_emergency_stop and not self._secure_bootstrap:
+            raise ValueError(
+                "Mandatory Emergency Stop production profile requires protected Runtime bootstrap."
+            )
         if self._require_checkpoint_freshness and not self._secure_bootstrap:
             raise ValueError("Checkpoint freshness enforcement requires protected Runtime bootstrap.")
         if self._require_checkpoint_freshness:
