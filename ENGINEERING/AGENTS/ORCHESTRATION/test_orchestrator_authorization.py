@@ -221,6 +221,7 @@ class ExecutionAuthorizationTests(unittest.TestCase):
         )
         class StoppingAgent(FakeAgent):
             def execute(self, **kwargs):
+                self.executed = True
                 controller.request_stop(
                     orchestration_id=orchestrator.context.orchestration_id,
                     reason="stop during execution",
