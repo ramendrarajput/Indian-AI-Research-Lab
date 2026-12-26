@@ -78,6 +78,29 @@ class SecureAgentExecutorTests(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertEqual(self.executor.execution_status("exec:denied"), "denied")
 
+    def test_noncanonical_fingerprint_is_rejected_before_execution(self):
+        calls = []
+        with self.assertRaisesRegex(SecureExecutionError, "canonical JSON"):
+            self.executor.execute(
+                execution_id="exec:opaque-fingerprint",
+                context=self.context,
+                principal=self.principal,
+                action="tool.calculate",
+                resource="calculator:add",
+                amount=AgentResourceBudget(1, 1, 0, 0),
+                operation=lambda: calls.append("ran"),
+                request_fingerprint={"opaque": object()},
+            )
+        self.assertEqual(calls, [])
+        self.assertIsNone(self.executor.execution_status("exec:opaque-fingerprint"))
+
+    def test_noncanonical_result_is_marked_uncertain_and_not_replayed(self):
+        with self.assertRaisesRegex(SecureExecutionError, "marked uncertain"):
+            self.execute("exec:opaque-result", lambda: {"opaque": object()})
+        self.assertEqual(self.executor.execution_status("exec:opaque-result"), "uncertain")
+        with self.assertRaises(SecureExecutionError):
+            self.execute("exec:opaque-result", lambda: 123)
+
     def test_uncertain_operation_is_not_replayed(self):
         calls = []
         def fail_after_possible_side_effect():
