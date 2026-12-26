@@ -1633,3 +1633,20 @@ is not a substitute for delegation-chain validation or parent/child authority
 attenuation.
 
 Task-scoped capability verification additionally rejects non-canonical signed task identifiers and inconsistent version/task-field combinations. This prevents a trusted issuer's malformed payload from silently entering the delegation path; callers must still validate parent-child attenuation, delegation depth, and budgets separately.
+
+
+### Exact task binding at the Orchestrator execution boundary
+
+The Runtime-bound Orchestrator now accepts an optional canonical `task_id`
+for pipeline execution and passes that exact identifier to capability
+verification. When a task-scoped capability is supplied, verification rejects
+a missing or different task ID before the agent executor is invoked. The same
+task scope is rechecked at cooperative authorization checkpoints during
+execution. This prevents a valid capability issued for one task from being
+replayed against another task through the pipeline API.
+
+Callers using task-scoped capabilities must pass the same task ID to
+`execute_pipeline(..., task_id=...)` that was bound at issuance. This change
+does not yet implement parent-to-child capability attenuation or delegation
+depth/budget enforcement; those remain separate requirements and must not be
+inferred from task binding alone.
