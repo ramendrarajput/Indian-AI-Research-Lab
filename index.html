@@ -199,6 +199,13 @@ html.is-off .ap-msg{color:#ff8a80}
 #agclr{margin-left:auto}
 
 #vxToast{position:fixed;left:50%;bottom:76px;transform:translate(-50%,20px);max-width:92vw;background:#0e1233;color:#fff;border:1px solid #f0b43a;border-radius:12px;padding:10px 14px;font:600 13px/1.4 system-ui,sans-serif;z-index:99999;opacity:0;pointer-events:none;transition:.25s}#vxToast.on{opacity:1;transform:translate(-50%,0)}
+
+.ab-plus{flex:none;width:38px;height:38px;border-radius:10px;border:0;background:transparent;color:#6b6f7b;cursor:pointer;display:grid;place-items:center;margin-left:-12px}
+.ab-plus:hover{background:#e4e7ee;color:#31333f}.ab-plus.has{color:#ff4b4b}
+.ab-att{display:flex;margin-top:10px}
+.ab-chip{display:inline-flex;align-items:center;gap:8px;max-width:100%;background:#fff;border:1px solid #d5d9e3;border-radius:10px;padding:6px 8px 6px 10px;font-size:13px;color:#31333f}
+.ab-chip-n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:46vw;font-weight:600}.ab-chip-s{color:#808495;font-size:12px;white-space:nowrap}
+.ab-chip-x{border:0;background:#eef0f5;border-radius:6px;width:22px;height:22px;cursor:pointer;color:#555}.ab-chip-x:hover{background:#ffdcdc;color:#c00}
 .cn-note{margin:12px 4px 0;font:500 13px/1.6 "Spline Sans Mono",monospace;color:#cfd6ff;min-height:4.8em}
 
 .tr-grid{display:grid;grid-template-columns:minmax(230px,.8fr) 1.2fr;gap:12px}
@@ -3406,7 +3413,7 @@ function abWelcome(){
 // ---------- ask / stream ----------
 function abSetBtn(){var b=document.getElementById("abSend"),ta=document.getElementById("abIn");if(!b)return;
  if(AB.busy){b.className="ab-send on stop";b.innerHTML='<svg viewBox="0 0 24 24" width="16" height="16"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>';b.setAttribute("aria-label","Stop")}
- else{var on=ta&&ta.value.trim().length>0;b.className="ab-send"+(on?" on":"");b.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';b.setAttribute("aria-label","Send")}}
+ else{var on=(ta&&ta.value.trim().length>0)||(AB.file&&!AB.file.busy);b.className="ab-send"+(on?" on":"");b.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';b.setAttribute("aria-label","Send")}}
 function abAsk(q,force,label){
  q=String(q||"").trim();if(!q||AB.busy)return;
  var wel=abLogEl().querySelector(".ab-wel");if(wel)wel.parentNode.removeChild(wel);
@@ -3490,7 +3497,8 @@ function abBlk(){
  '<div class="ab-h1">PROJECT BRAHMA</div><div class="ab-cap2">Powered by Indian AI Research Lab</div><hr>'+
  '<div class="ab-row"><div class="ab-cap2 sm">This Lab Is For AI Research And Educational Purposes Only, Not For Business</div><button class="ab-new" id="abNew">＋ '+t("Nayi chat","New chat")+'</button></div>'+
  '<div class="ab-log" id="abLog" role="log" aria-live="polite"></div>'+
- '<div class="ab-in"><textarea id="abIn" rows="1" maxlength="400" placeholder="Ask BRAHMA" aria-label="Ask BRAHMA"></textarea><button class="ab-send" id="abSend" aria-label="Send"></button></div>'+
+ '<div class="ab-att" id="abAtt" style="display:none"></div>'+
+ '<div class="ab-in"><button type="button" class="ab-plus" id="abPlus" aria-label="Attach a file" title="'+t("File jodein (text, CSV, JSON, code, image)","Attach a file (text, CSV, JSON, code, image)")+'"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button><input type="file" id="abFile" hidden><textarea id="abIn" rows="1" maxlength="400" placeholder="Ask BRAHMA" aria-label="Ask BRAHMA"></textarea><button class="ab-send" id="abSend" aria-label="Send"></button></div>'+
  '<div class="ab-fn">'+t("Demo: jawab is site ke BRAHMA knowledge se aate hain (streaming ke saath). Asli Local/Online LLMs BRAHMA app me chalte hain.","Demo: answers come from this site’s BRAHMA knowledge, streamed live. The real Local/Online LLMs run in the BRAHMA app.")+'</div>'+
  '</main></div>'}
 function abInit(){
@@ -3499,7 +3507,7 @@ function abInit(){
  var sel=document.getElementById("abSel"),app=document.getElementById("abApp"),ta=document.getElementById("abIn"),log=abLogEl();
  sel.value=AB.model;app.value="";sel.className=AB.model?"":"ph";abCard();
  var te=document.getElementById("abTerm");te.className="ab-term"+(AB.term?" on":"");if(AB.term)abTermRun(true);
- abRestore();abSetBtn();
+ AB.file=null;abRestore();abSetBtn();attInit();
  sel.addEventListener("change",function(){AB.model=sel.value;sel.className=sel.value?"":"ph";abCard();
   var tx=(abIsHi()?"Model badla: ":"Model switched: ")+abModelTag();AB.msgs.push({r:"s",tx:tx});abSave();
   var w=log.querySelector(".ab-wel");abAddSys(tx);if(w){/* keep welcome */}abScroll(true)});
@@ -3507,7 +3515,7 @@ function abInit(){
   var r=abLab(v),l=null;AB_LABS.forEach(function(x){if(x[0]===v)l=x});
   abAsk(l[2],r,"📂 "+(abIsHi()?"Application: ":"Application: ")+l[1]+" "+l[2]);app.value="";app.className="ph"});
  document.getElementById("abTb").addEventListener("click",abToggleTerm);
- document.getElementById("abNew").addEventListener("click",function(){abClear();AB.busy=false;AB.cur=null;AB.msgs=[];abSave();abRestore();abSetBtn()});
+ document.getElementById("abNew").addEventListener("click",function(){abClear();AB.busy=false;AB.cur=null;AB.msgs=[];AB.file=null;attRender();abSave();abRestore();abSetBtn()});
  ta.addEventListener("input",function(){ta.style.height="auto";ta.style.height=Math.min(ta.scrollHeight,120)+"px";abSetBtn()});
  ta.addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();abSubmit()}});
  document.getElementById("abSend").addEventListener("click",function(){if(AB.busy)abStopNow();else abSubmit()});
@@ -3519,7 +3527,86 @@ function abInit(){
   else if(b.hasAttribute("data-cp")){var m=b.closest(".ab-m"),i=+m.getAttribute("data-i");
    try{navigator.clipboard.writeText(AB.msgs[i].tx.replace(/\*\*/g,"")).then(function(){b.textContent="✓ Copied";abT(function(){b.textContent="⧉ Copy"},1300)},function(){})}catch(x){}}});
 }
-function abSubmit(){var ta=document.getElementById("abIn");if(!ta)return;var v=ta.value;if(!v.trim())return;ta.value="";ta.style.height="auto";abAsk(v);abSetBtn()}
+function abSubmit(){var ta=document.getElementById("abIn");if(!ta)return;var v=ta.value;
+ if(AB.file){var f=AB.file;if(f.busy)return;var q=v.trim();ta.value="";ta.style.height="auto";AB.file=null;attRender();abAsk(q||("📎 "+f.name),attRes(f,q),"📎 "+f.name+(q?"\n"+q:""));abSetBtn();return}if(!v.trim())return;ta.value="";ta.style.height="auto";abAsk(v);abSetBtn()}
+
+// ---------- Ask BRAHMA: "+" attach a file. Read ON the device (FileReader) -> real local analysis; nothing is uploaded, works offline ----------
+var ATT_MAX_TXT=300000,ATT_ACCEPT=".txt,.md,.csv,.tsv,.json,.log,.py,.js,.ts,.html,.css,.xml,.yaml,.yml,.ini,.sql,.c,.cpp,.java,.go,.rs,.sh,.png,.jpg,.jpeg,.webp,.gif,.bmp,.svg,.pdf,.docx,.zip";
+function attFmt(n){return n<1024?n+" B":n<1048576?(n/1024).toFixed(1)+" KB":(n/1048576).toFixed(2)+" MB"}
+function attNum(x){if(!isFinite(x))return String(x);var a=Math.abs(x);return a>=1e6||(a>0&&a<1e-3)?x.toExponential(2):String(+x.toFixed(4))}
+function attSplit(l,d){var o=[],c="",q=false,i,ch;for(i=0;i<l.length;i++){ch=l[i];if(q){if(ch==='"'){if(l[i+1]==='"'){c+='"';i++}else q=false}else c+=ch}else if(ch==='"')q=true;else if(ch===d){o.push(c);c=""}else c+=ch}o.push(c);return o}
+function attIsNum(s){s=String(s).trim().replace(/,/g,"");return s!==""&&/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(s)}
+function attCsv(txt,d,hi){
+ var rows=txt.split(/\r?\n/).filter(function(l){return l.trim()}).map(function(l){return attSplit(l,d)});
+ if(rows.length<1)return"";var head=rows[0],data=rows.slice(1),o=[];
+ o.push("• "+(hi?"Rows: **":"Rows: **")+data.length+"** · "+(hi?"Columns: **":"Columns: **")+head.length+"**");
+ var lines=[];head.slice(0,10).forEach(function(h,j){
+  var vals=data.map(function(r){return (r[j]===undefined?"":String(r[j])).trim()}),ne=vals.filter(function(v){return v!==""}),miss=vals.length-ne.length;
+  var nums=ne.filter(attIsNum).map(function(v){return parseFloat(v.replace(/,/g,""))});
+  var s;
+  if(ne.length&&nums.length>=0.8*ne.length){var mn=Math.min.apply(null,nums),mx=Math.max.apply(null,nums),mean=nums.reduce(function(a,b){return a+b},0)/nums.length;
+   s="`"+(h||"col"+(j+1))+"` — "+(hi?"number":"numeric")+": min "+attNum(mn)+", max "+attNum(mx)+", "+(hi?"average ":"mean ")+attNum(mean)}
+  else{var cnt={};ne.forEach(function(v){cnt[v]=(cnt[v]||0)+1});var ks=Object.keys(cnt).sort(function(a,b){return cnt[b]-cnt[a]});
+   s="`"+(h||"col"+(j+1))+"` — "+(hi?"text/category: ":"text/category: ")+ks.length+(hi?" alag value":" distinct")+(ks.length?(hi?", sabse zyada: ":", most common: ")+"“"+ks[0].slice(0,24)+"”":"")}
+  if(miss)s+=" · "+miss+(hi?" khaali":" missing");lines.push("• "+s)});
+ if(head.length>10)lines.push("• … +"+(head.length-10)+(hi?" aur columns":" more columns"));
+ return o.concat(lines).join("\n")}
+function attJson(txt,hi){var j;try{j=JSON.parse(txt)}catch(e){return "• "+(hi?"JSON poora parse nahi hua (file badi/adhoori ho sakti hai).":"Could not fully parse the JSON (file may be large or incomplete).")}
+ if(Array.isArray(j)){var k=j[0]&&typeof j[0]==="object"?Object.keys(j[0]).slice(0,12).join(", "):"";return "• "+(hi?"Top level: list, ":"Top level: list, ")+"**"+j.length+"** "+(hi?"items":"items")+(k?"\n• "+(hi?"Pehle item ki keys: ":"First item keys: ")+"`"+k+"`":"")}
+ if(j&&typeof j==="object"){var ks=Object.keys(j);return "• Top level: object, **"+ks.length+"** keys: `"+ks.slice(0,14).join(", ")+(ks.length>14?", …":"")+"`"}
+ return "• "+(hi?"Sirf ek simple value hai.":"A single plain value.")}
+function attText(f,txt,trunc){
+ var hi=abIsHi(),ext=(f.name.split(".").pop()||"").toLowerCase(),lines=txt.split(/\r?\n/),words=(txt.match(/\S+/g)||[]).length,o=[];
+ o.push("• "+(hi?"Lines: **":"Lines: **")+lines.length+"** · "+(hi?"Words: **":"Words: **")+words+"** · "+(hi?"Characters: **":"Characters: **")+txt.length+"**"+(trunc?(hi?" (sirf shuru ke 300 KB padhe)":" (first 300 KB read)"):""));
+ var dv=(txt.match(/[\u0900-\u097F]/g)||[]).length;if(dv>txt.length*0.2)o.push("• "+(hi?"Zyada text Devanagari (Hindi) me hai.":"Mostly Devanagari (Hindi) text."));
+ var det="";if(ext==="csv")det=attCsv(txt,",",hi);else if(ext==="tsv")det=attCsv(txt,"\t",hi);else if(ext==="json")det=attJson(txt,hi);
+ else{var fr={};(txt.toLowerCase().match(/[a-z\u0900-\u097F]{4,}/g)||[]).forEach(function(w){fr[w]=(fr[w]||0)+1});var top=Object.keys(fr).sort(function(a,b){return fr[b]-fr[a]}).slice(0,6).filter(function(w){return fr[w]>1});if(top.length)o.push("• "+(hi?"Bar-bar aane wale shabd: ":"Frequent words: ")+top.map(function(w){return "`"+w+"` ("+fr[w]+")"}).join(", "))}
+ if(det)o.push(det);
+ var pv=lines.filter(function(l){return l.trim()}).slice(0,5).map(function(l){return l.length>100?l.slice(0,100)+"…":l}).join("\n");
+ return o.join("\n")+(pv?"\n\n**"+(hi?"Shuruaat":"Preview")+"**\n```\n"+pv.replace(/```/g,"'''")+"\n```":"")}
+function attReadImg(f,cb){
+ var u=URL.createObjectURL(f),im=new Image();
+ im.onload=function(){var w=im.naturalWidth,h=im.naturalHeight,c=document.createElement("canvas");c.width=c.height=32;var x=c.getContext("2d"),r=0,g=0,b=0,n=0,lum=0;
+  try{x.drawImage(im,0,0,32,32);var d=x.getImageData(0,0,32,32).data;for(var i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2];n++}r=Math.round(r/n);g=Math.round(g/n);b=Math.round(b/n);lum=Math.round((0.2126*r+0.7152*g+0.0722*b)/2.55)}catch(e){n=0}
+  cb({w:w,h:h,avg:n?"#"+[r,g,b].map(function(v){return ("0"+v.toString(16)).slice(-2)}).join(""):"",lum:lum,url:u})};
+ im.onerror=function(){URL.revokeObjectURL(u);cb(null)};im.src=u}
+function attBuild(f,info){
+ var hi=abIsHi(),o=["**📎 "+f.name+"** — "+attFmt(f.size)];
+ o.push(hi?"Ye file aapke device par hi padhi gayi — kahin upload nahi hui, isliye internet ke bina bhi chalta hai.":"This file was read on your device only — nothing was uploaded, so it works with no internet.");
+ if(info.kind==="text")o.push(attText(f,info.txt,info.trunc));
+ else if(info.kind==="image"){var m=info.im;o.push(m?"• "+(hi?"Image size: **":"Image size: **")+m.w+" × "+m.h+"** px"+(m.avg?" · "+(hi?"average rang ":"average colour ")+"`"+m.avg+"` · "+(hi?"roshni ":"brightness ")+m.lum+"%":""):"• "+(hi?"Image khul nahi payi.":"Could not open the image."));
+  o.push(hi?"Image ko samajhna (caption/recognition) GenAI Studio ke Image→Text lab me dikhaya hai; yaha sirf file ki jaankari milti hai.":"Understanding the picture (captioning/recognition) is shown in the GenAI Studio Image→Text lab; here you get the file facts only.")}
+ else o.push("• "+(hi?"Is type (":"This type (")+"`"+(f.name.split(".").pop()||"?")+"`"+(hi?") ka text browser demo me nahi padha ja sakta — sirf naam aur size dikha sakta hu. Text/CSV/JSON/code file try kijiye.":") can’t be read as text in the browser demo — only name and size are shown. Try a text, CSV, JSON or code file."));
+ return o.join("\n\n")}
+function attRes(f,q){
+ var hi=abIsHi(),tx=f.an;
+ if(q)tx+="\n\n"+(hi?"**Aapka sawal:** “":"**Your question:** “")+q.replace(/[*`]/g,"")+"”\n"+(hi?"Is demo me file ka local analysis hota hai. File par LLM se sawal-jawab (summary, code review, explain) asli Local BRAHMA se BRAHMA app me hota hai.":"This demo does a local analysis of the file. Answering questions about its content (summary, code review, explain) is done by the real Local BRAHMA inside the BRAHMA app.");
+ return {text:tx,src:[],nx:[],kind:"chat"}}
+function attRender(){
+ var box=document.getElementById("abAtt"),pl=document.getElementById("abPlus");if(!box)return;var f=AB.file;
+ if(pl)pl.className="ab-plus"+(f?" has":"");
+ if(!f){box.innerHTML="";box.style.display="none";return}
+ box.style.display="flex";
+ box.innerHTML='<span class="ab-chip"><span class="ab-chip-i">'+(f.kind==="image"?"🖼":"📄")+'</span><span class="ab-chip-n"></span><span class="ab-chip-s"></span><button type="button" class="ab-chip-x" aria-label="Remove file">✕</button></span>';
+ box.querySelector(".ab-chip-n").textContent=f.name;box.querySelector(".ab-chip-s").textContent=f.busy?(abIsHi()?"padh raha hu…":"reading…"):attFmt(f.size);
+ box.querySelector(".ab-chip-x").addEventListener("click",function(){AB.file=null;attRender();abSetBtn()})}
+function attPick(f){
+ if(!f)return;if(AB.busy)return;
+ var ext=(f.name.split(".").pop()||"").toLowerCase(),isImg=(f.type||"").indexOf("image/")===0&&ext!=="svg";
+ var rec={name:f.name,size:f.size,kind:"other",busy:true,an:""};AB.file=rec;attRender();abSetBtn();
+ function done(info){if(AB.file!==rec)return;rec.kind=info.kind;rec.an=attBuild(f,info);rec.busy=false;attRender();abSetBtn();var ta=document.getElementById("abIn");if(ta)ta.focus()}
+ if(isImg){if(f.size>12*1048576){done({kind:"image",im:null});return}attReadImg(f,function(m){done({kind:"image",im:m});if(m)URL.revokeObjectURL(m.url)});return}
+ if(/^(pdf|docx|zip)$/.test(ext)){done({kind:"other"});return}
+ var blob=f.slice(0,ATT_MAX_TXT),rd=new FileReader();
+ rd.onload=function(){done({kind:"text",txt:String(rd.result||""),trunc:f.size>ATT_MAX_TXT})};
+ rd.onerror=function(){done({kind:"other"})};rd.readAsText(blob)}
+function attInit(){
+ var pl=document.getElementById("abPlus"),fi=document.getElementById("abFile"),inp=document.querySelector(".ab-in");if(!pl||!fi)return;
+ fi.accept=ATT_ACCEPT;
+ pl.addEventListener("click",function(){if(!AB.busy)fi.click()});
+ fi.addEventListener("change",function(){var f=fi.files&&fi.files[0];fi.value="";attPick(f)});
+ ["dragover","drop"].forEach(function(ev){inp.addEventListener(ev,function(e){e.preventDefault();if(ev==="drop"){var f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];attPick(f)}})});
+ attRender()}
 
 // ---------- VOICE INPUT: mic button -> browser speech recognition -> text lands in the input box (Ask BRAHMA + GenAI Studio) ----------
 var VX={rec:null,btn:null};
