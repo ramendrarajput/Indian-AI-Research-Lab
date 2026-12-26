@@ -241,7 +241,7 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
             resource=self.RESOURCE,
             task_id="task:alpha",
         )
-        with self.assertRaisesRegex(PermissionError, "capability verification failed"):
+        with self.assertRaisesRegex(PermissionError, "canonical task_id is required"):
             orchestrator.execute_pipeline(agent, capability_token=token)
         self.assertEqual(agent.execution_calls, 0)
 
