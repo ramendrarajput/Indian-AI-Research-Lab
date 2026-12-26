@@ -166,7 +166,10 @@ class Orchestrator:
     ) -> None:
         self.state.transition_to(state, description)
 
-    def _authorize_execution(self, agent: Any, capability_token: str | None = None) -> None:
+    def _authorize_execution(
+        self, agent: Any, capability_token: str | None = None,
+        task_id: str | None = None,
+    ) -> None:
         """Fail closed unless an external policy boundary explicitly allows."""
         capability_service = self.agent_capability_service
         capability_scope = None
@@ -180,7 +183,10 @@ class Orchestrator:
             resource = self.capability_resource
             if not isinstance(resource, str) or not resource.strip():
                 raise PermissionError("Execution denied: capability resource is not configured.")
-            capability_scope = {"agent_id": agent_id, "action": self.capability_action, "resource": resource}
+            capability_scope = {
+                "agent_id": agent_id, "action": self.capability_action,
+                "resource": resource, "task_id": task_id,
+            }
             try:
                 capability_service.verify_for_use(capability_token, **capability_scope)
             except Exception as exc:
@@ -243,7 +249,10 @@ class Orchestrator:
 
         self.context.set_cancellation_check(authorization_checkpoint)
 
-    def execute_pipeline(self, agent: Any, *, capability_token: str | None = None):
+    def execute_pipeline(
+        self, agent: Any, *, capability_token: str | None = None,
+        task_id: str | None = None,
+    ):
         """Run enabled cognitive stages, gating execution through policy."""
         for step in self.pipeline:
             stage = step.stage
@@ -279,7 +288,9 @@ class Orchestrator:
 
             elif stage.name == "EXECUTION":
                 # Authorize before changing state or invoking any executor.
-                self._authorize_execution(agent, capability_token=capability_token)
+                self._authorize_execution(
+                    agent, capability_token=capability_token, task_id=task_id
+                )
                 self.transition(
                     OrchestrationState.EXECUTING,
                     "Execution authorized; execution started.",
