@@ -1972,3 +1972,18 @@ consumption and snapshots fail closed because lineage checks reject revoked
 ancestors. This is budget-ledger revocation only: it does not by itself stop
 already-running Python/native code or external processes. Runtime cancellation
 and executor-level termination remain separate integration requirements.
+
+
+### Cooperative Emergency Stop Controller — initial increment
+
+`emergency_stop_controller.py` adds a process-local controller that requires
+separate trusted authorization callbacks for stop and resume. It can cancel
+one registered orchestration or all currently registered contexts, denies
+unknown contexts, and records in-memory stop/resume events. Resume deliberately
+does not clear a cancelled token: recovery requires a fresh orchestration
+context and fresh authorization.
+
+This is a cooperative cancellation primitive, not a durable control plane,
+descendant budget revocation bridge, OS process terminator, or guarantee that
+uncooperative/native code stops immediately. Those require Runtime integration,
+durable signed audit, and executor-specific cancellation adapters.
