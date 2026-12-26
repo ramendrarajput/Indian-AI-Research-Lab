@@ -191,11 +191,29 @@ class EmergencyStopController:
                 self.assert_running(orchestration_id=orchestration_id)
             return tuple(restored)
         except Exception as exc:
+            # Roll back the entire in-memory registration transaction. Merely
+            # cancelling contexts leaves stale identities/lineage behind and
+            # can block a clean retry or expose partially restored state.
             with self._lock:
-                for orchestration_id in restored:
-                    context = self._contexts.get(orchestration_id)
+                for orchestration_id in reversed(restored):
+                    context = self._contexts.pop(orchestration_id, None)
                     if context is not None:
-                        context.request_cancellation()
+                        try:
+                            context.request_cancellation()
+                        except Exception:
+                            pass
+                    parent_id = self._parents.pop(orchestration_id, None)
+                    if parent_id is not None:
+                        children = self._children.get(parent_id)
+                        if children is not None:
+                            children.discard(orchestration_id)
+                            if not children:
+                                self._children.pop(parent_id, None)
+                    self._children.pop(orchestration_id, None)
+                    self._agent_ids.pop(orchestration_id, None)
+                    self._delegation_grants.pop(orchestration_id, None)
+                    self._budget_grants.pop(orchestration_id, None)
+                    self._stopped.pop(orchestration_id, None)
             if isinstance(exc, EmergencyStopError):
                 raise
             raise EmergencyStopError(
