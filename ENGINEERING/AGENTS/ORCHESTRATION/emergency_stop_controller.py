@@ -65,6 +65,15 @@ class EmergencyStopController:
             raise EmergencyStopError("context has no cooperative cancellation token")
         if budget_grant_id is not None and (not isinstance(budget_grant_id, str) or not budget_grant_id.strip()):
             raise EmergencyStopError("budget_grant_id must be canonical and non-empty")
+        if budget_grant_id is not None and self._budget_ledger is None:
+            raise EmergencyStopError("budget grant requires a trusted budget ledger")
+        if budget_grant_id is not None:
+            try:
+                self._budget_ledger.snapshot(grant_id=budget_grant_id)
+            except Exception as exc:
+                raise EmergencyStopError(
+                    "budget grant is inactive or unverifiable; registration denied"
+                ) from exc
         if parent_orchestration_id is not None:
             if self._delegation_registry is None or not delegation_grant_id or not agent_id:
                 raise EmergencyStopError("child registration requires trusted delegation registry, grant, and Agent identity")
@@ -322,6 +331,10 @@ class EmergencyStopController:
                 self._delegation_grants[item]
                 for item in lineage if item in self._delegation_grants
             )
+            budget_grant_ids = tuple(
+                self._budget_grants[item]
+                for item in lineage if item in self._budget_grants
+            )
 
         if self._durable_store is not None:
             try:
@@ -342,6 +355,30 @@ class EmergencyStopController:
                     raise EmergencyStopError(
                         "delegation authority is inactive or unverifiable; execution denied"
                     ) from exc
+
+        if budget_grant_ids and self._budget_ledger is None:
+            raise EmergencyStopError("budget ledger unavailable; execution denied")
+        for grant_id in budget_grant_ids:
+            try:
+                self._budget_ledger.snapshot(grant_id=grant_id)
+            except Exception as exc:
+                raise EmergencyStopError(
+                    "budget authority is inactive or unverifiable; execution denied"
+                ) from exc
+
+    def consume_budget(self, *, orchestration_id: str, amount: Any) -> dict[str, int]:
+        """Charge the registered Agent budget only after all execution gates pass."""
+        self.assert_running(orchestration_id=orchestration_id)
+        with self._lock:
+            grant_id = self._budget_grants.get(orchestration_id)
+        if grant_id is None or self._budget_ledger is None:
+            raise EmergencyStopError("no trusted budget grant is bound to this orchestration")
+        try:
+            return self._budget_ledger.consume(grant_id=grant_id, amount=amount)
+        except Exception as exc:
+            raise EmergencyStopError(
+                "budget exhausted or unavailable; execution denied"
+            ) from exc
 
     def resume(self, *, orchestration_id: str, reason: str) -> None:
         if not isinstance(reason, str) or not reason.strip():
