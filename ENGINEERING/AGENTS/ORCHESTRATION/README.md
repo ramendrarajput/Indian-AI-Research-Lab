@@ -2173,3 +2173,10 @@ Restart restoration now requires a trusted `authorize_restore` callback. For eve
 ### Atomic in-memory rollback for failed recovery
 
 A restart recovery attempt is treated as one in-memory registration transaction. If any descendant grant validation, fresh authorization, context creation, or final running checkpoint fails, every context created by that attempt is cooperatively cancelled and its in-memory context, parent/child links, Agent identity, delegation/budget grant maps, and local stop marker are removed in reverse restoration order. This prevents a partially restored Parent from remaining registered after a Child denial and permits a clean retry. Durable orchestration bindings are retained as historical lineage; rollback does not reactivate revoked grants, clear durable STOP state, or resume prior work.
+
+
+## Runtime budget authority at orchestration checkpoints
+
+An orchestration may bind a budget grant only when a trusted budget ledger is configured and `snapshot(grant_id=...)` verifies that grant and its ancestor lineage as active. `assert_running()` now rechecks each registered budget grant in the orchestration ancestry; an unavailable ledger, revoked grant, revoked ancestor, or audit-integrity error denies execution. `consume_budget(orchestration_id, amount)` first passes the full running/STOP/delegation/budget checkpoint and then atomically charges the bound grant through the SQLite ledger. Budget exhaustion or ledger failure is converted to an execution-denial error.
+
+This adds a controller-level budget gate; it does not yet make it impossible for arbitrary code holding a raw tool/provider handle to bypass the controller. Production Runtime must route every billable/tool/API/compute action through one trusted executor adapter that calls `assert_running`, live SAEL authorization, and `consume_budget` immediately before the side effect. Budget grants must be freshly issued for recovery; old budget identifiers must not be rebound as a substitute for a new allocation. Provider-side spend reconciliation and idempotency for uncertain external outcomes remain separate work.
