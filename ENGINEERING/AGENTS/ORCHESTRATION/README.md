@@ -1664,3 +1664,11 @@ This is a task-binding guarantee, not parent-child delegation. It does not
 by itself attenuate permissions, enforce delegation depth or resource budgets,
 or propagate parent revocation to descendants. Those controls remain future
 work and must be implemented through trusted Runtime/SAEL enforcement.
+
+
+Compatibility clarification: capability tokens issued without a task scope remain
+usable only through the legacy unscoped API path and do not acquire a task scope
+implicitly. A task-scoped token must be presented with its exact canonical
+`task_id`; omitting or changing that identifier is rejected by capability
+verification. Runtime deployments that require per-task isolation should issue
+only task-scoped tokens and require callers to provide task IDs.
