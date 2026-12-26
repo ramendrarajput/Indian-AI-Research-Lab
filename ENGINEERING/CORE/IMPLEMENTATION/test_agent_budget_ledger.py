@@ -109,5 +109,21 @@ class AgentBudgetLedgerTests(unittest.TestCase):
             self.ledger.audit_events()
 
 
+    def test_revoke_subtree_blocks_child_and_grandchild(self):
+        self.ledger.allocate_child(parent_grant_id="root", child_grant_id="child",
+                                   budget=self.budget(compute=50))
+        self.ledger.allocate_child(parent_grant_id="child", child_grant_id="grandchild",
+                                   budget=self.budget(compute=20))
+        revoked = self.ledger.revoke_subtree(grant_id="child")
+        self.assertCountEqual(revoked, ["child", "grandchild"])
+        for grant_id in ("child", "grandchild"):
+            with self.assertRaises(AgentBudgetError):
+                self.ledger.consume(grant_id=grant_id, amount=self.budget(compute=1))
+
+    def test_revoking_unknown_grant_fails_closed(self):
+        with self.assertRaises(AgentBudgetError):
+            self.ledger.revoke_subtree(grant_id="missing")
+
+
 if __name__ == "__main__":
     unittest.main()
