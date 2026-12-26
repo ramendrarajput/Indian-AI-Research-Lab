@@ -57,6 +57,9 @@ class BootManager:
         checkpoint_freshness_verifier=None, timestamp_attestation_provider=None,
         tsa_key_registry=None, timestamp_nonce_replay_store=None,
         require_checkpoint_freshness: bool = False,
+        emergency_stop_store=None,
+        agent_budget_ledger=None,
+        require_emergency_stop: bool = False,
         tool_bindings=None,
     ) -> None:
         self.context = None
@@ -78,6 +81,23 @@ class BootManager:
             raise TypeError("require_checkpoint_freshness must be a bool.")
         self._require_checkpoint_freshness = require_checkpoint_freshness
         self._tool_bindings = tool_bindings
+        if not isinstance(require_emergency_stop, bool):
+            raise TypeError("require_emergency_stop must be a bool.")
+        if require_emergency_stop and (emergency_stop_store is None or agent_budget_ledger is None):
+            raise ValueError("Protected production BootManager requires emergency_stop_store and agent_budget_ledger.")
+        if (emergency_stop_store is None) != (agent_budget_ledger is None):
+            raise ValueError("emergency_stop_store and agent_budget_ledger must be supplied together.")
+        if emergency_stop_store is not None:
+            required_stop_methods = ("pending_budget_revocations", "active_stops",
+                "mark_budget_revocation_completed", "mark_budget_revocation_failed")
+            missing = [name for name in required_stop_methods if not callable(getattr(emergency_stop_store, name, None))]
+            if missing:
+                raise TypeError("emergency_stop_store missing: " + ", ".join(missing))
+            if not callable(getattr(agent_budget_ledger, "revoke_subtree", None)):
+                raise TypeError("agent_budget_ledger must implement revoke_subtree().")
+        self._emergency_stop_store = emergency_stop_store
+        self._agent_budget_ledger = agent_budget_ledger
+        self._require_emergency_stop = require_emergency_stop
         self._secure_bootstrap = any(value is not None for value in (
             session_registry, session_lease, session_signature,
             authenticated_principal, capability_authority, execution_resource,
@@ -134,6 +154,7 @@ class BootManager:
         logger.info("=" * 80)
 
         try:
+            self._reconcile_emergency_stop_before_boot()
             # -----------------------------------------------------------------
             # Build Runtime
             # -----------------------------------------------------------------
@@ -193,6 +214,20 @@ class BootManager:
             raise
 
         logger.info("BRAHMA Runtime is now operational.")
+
+
+    def _reconcile_emergency_stop_before_boot(self) -> None:
+        """Fail closed on unresolved or active durable Emergency Stops."""
+        if self._require_emergency_stop and (self._emergency_stop_store is None or self._agent_budget_ledger is None):
+            raise PermissionError("Protected production boot requires durable Emergency Stop controls.")
+        if self._emergency_stop_store is None:
+            return
+        from ENGINEERING.AGENTS.ORCHESTRATION.emergency_stop_reconciler import EmergencyStopReconciler
+        result = EmergencyStopReconciler(durable_store=self._emergency_stop_store, budget_ledger=self._agent_budget_ledger).reconcile()
+        if result.get("failed") or self._emergency_stop_store.pending_budget_revocations():
+            raise PermissionError("Emergency Stop recovery incomplete; Runtime boot denied.")
+        if "*" in self._emergency_stop_store.active_stops():
+            raise PermissionError("Global Emergency Stop active; Runtime boot denied.")
 
     # =========================================================================
 
