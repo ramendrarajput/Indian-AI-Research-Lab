@@ -1,0 +1,90 @@
+"""Runtime-owned operation registry; Agents select capabilities, never callables."""
+from __future__ import annotations
+
+import json
+from threading import RLock
+from typing import Any, Callable, Mapping
+
+from ENGINEERING.CORE.IMPLEMENTATION.agent_budget_ledger import AgentResourceBudget
+from ENGINEERING.AGENTS.ORCHESTRATION.secure_agent_executor import (
+    SecureAgentExecutor, SecureExecutionError,
+)
+
+
+class RuntimeExecutionGateway:
+    """Expose only bootstrap-registered operations through SecureAgentExecutor.
+
+    Construct and register handlers during trusted Runtime bootstrap. Do not
+    expose register_operation or the underlying executor to Agent code.
+    """
+    def __init__(self, *, secure_executor: SecureAgentExecutor) -> None:
+        if not isinstance(secure_executor, SecureAgentExecutor):
+            raise TypeError("trusted SecureAgentExecutor required")
+        self.__executor = secure_executor
+        self.__operations: dict[str, tuple[str, str, AgentResourceBudget, Callable[..., Any]]] = {}
+        self.__lock = RLock()
+        self.__sealed = False
+
+    def register_operation(
+        self, *, operation_id: str, action: str, resource: str,
+        budget: AgentResourceBudget, handler: Callable[..., Any],
+    ) -> None:
+        """Register a fixed trusted handler before the gateway is sealed."""
+        if any(not isinstance(v, str) or not v.strip() for v in (operation_id, action, resource)):
+            raise ValueError("operation_id, action and resource must be non-empty")
+        if not isinstance(budget, AgentResourceBudget) or not callable(handler):
+            raise TypeError("trusted handler and AgentResourceBudget required")
+        with self.__lock:
+            if self.__sealed:
+                raise SecureExecutionError("operation registry is sealed")
+            if operation_id in self.__operations:
+                raise SecureExecutionError("operation ID is already registered")
+            self.__operations[operation_id] = (action, resource, budget, handler)
+
+    def seal(self) -> None:
+        """Make the bootstrap operation catalog immutable for this Runtime."""
+        with self.__lock:
+            if not self.__operations:
+                raise SecureExecutionError("cannot seal an empty operation registry")
+            self.__sealed = True
+
+    @staticmethod
+    def _arguments_digest(arguments: Mapping[str, Any]) -> dict[str, Any]:
+        if not isinstance(arguments, Mapping):
+            raise TypeError("operation arguments must be a mapping")
+        try:
+            # Reject opaque objects: repr()/str() is not a safe replay fingerprint.
+            return json.loads(json.dumps(
+                dict(arguments), sort_keys=True, separators=(",", ":"),
+                ensure_ascii=False, allow_nan=False,
+            ))
+        except (TypeError, ValueError) as exc:
+            raise SecureExecutionError("operation arguments must be canonical JSON values") from exc
+
+    def execute(
+        self, *, operation_id: str, execution_id: str, context: Any,
+        principal: Any, arguments: Mapping[str, Any],
+        approval_reference: str | None = None,
+    ) -> Any:
+        """Execute a registered capability; caller cannot supply a callable."""
+        if not isinstance(operation_id, str) or not operation_id.strip():
+            raise ValueError("operation_id must be non-empty")
+        with self.__lock:
+            if not self.__sealed:
+                raise SecureExecutionError("Runtime operation registry is not sealed")
+            spec = self.__operations.get(operation_id)
+        if spec is None:
+            raise SecureExecutionError("operation is not registered")
+        action, resource, budget, handler = spec
+        safe_arguments = self._arguments_digest(arguments)
+        return self.__executor.execute(
+            execution_id=execution_id,
+            context=context,
+            principal=principal,
+            action=action,
+            resource=resource,
+            amount=budget,
+            operation=lambda: handler(**safe_arguments),
+            approval_reference=approval_reference,
+            request_fingerprint={"operation_id": operation_id, "arguments": safe_arguments},
+        )
