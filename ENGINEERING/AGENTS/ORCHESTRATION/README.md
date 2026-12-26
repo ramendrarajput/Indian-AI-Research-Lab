@@ -1808,3 +1808,15 @@ approval. Do not issue or execute child grants from this module alone.
 Those functions must be integrated through the existing Runtime-owned
 capability authority and durable stores. CI verification is pending until the
 workflow for the test commit completes.
+
+
+### Delegation schema hardening — identity and terminal depth
+
+The schema validator now rejects a child grant that reuses the parent's grant
+ID or Agent ID. A grant at the configured maximum depth cannot itself carry
+further delegation authority. Regression cases cover both identity collisions
+and a terminal-depth grant attempting to delegate again.
+
+These are structural checks only. Trusted Runtime registration must still
+guarantee that a new child Agent ID maps to a newly enrolled implementation;
+the schema cannot prove that fact on its own.
