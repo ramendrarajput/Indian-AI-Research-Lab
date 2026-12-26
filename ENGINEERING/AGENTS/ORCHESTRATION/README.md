@@ -2145,3 +2145,12 @@ When `require_emergency_stop=True`, BootManager now requires an independently co
 ## Hierarchical Emergency Stop propagation
 
 EmergencyStopController can now bind orchestration contexts to the existing SQLiteAgentDelegationRegistry lineage. Child registration requires an active child grant whose parent_grant_id matches the registered parent context's grant and whose child_agent_id matches the registered Agent identity. Parent STOP walks the registered orchestration descendants, marks each context cancelled before external revocation work, persists per-context stop records, revokes the parent delegation subtree, and revokes registered budget subtrees. New child registration checks persisted stop state on its ancestors. This is cooperative cancellation: arbitrary native code or detached external processes require their own execution supervisors and must not be represented as stopped merely because a token was set. A durable-store or revocation failure raises EmergencyStopError after local cancellation; operators must reconcile partial durable state before resuming.
+
+
+## Global STOP and live ancestor authorization checks
+
+Global STOP now attempts delegation-subtree revocation for every registered independent root grant, rather than stopping after a single root. At each orchestration execution checkpoint, the controller checks the local context and every registered ancestor for cancellation/STOP state, checks durable STOP state for each lineage scope, and re-resolves every lineage delegation grant as active. Any missing, revoked, or unverifiable grant fails closed.
+
+The controller's hierarchy is still process-local: this check does not by itself reconstruct orchestration ancestry after a process restart. Durable STOP records and the delegation registry remain authoritative inputs, and Runtime must rebuild trusted orchestration lineage before allowing work. Cooperative cancellation also does not forcibly terminate detached processes or non-cooperative native execution.
+
+Regression coverage includes global cancellation of multiple independent root contexts and revocation of all corresponding root delegation subtrees.
