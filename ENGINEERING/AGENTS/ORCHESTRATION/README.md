@@ -1650,3 +1650,17 @@ Callers using task-scoped capabilities must pass the same task ID to
 does not yet implement parent-to-child capability attenuation or delegation
 depth/budget enforcement; those remain separate requirements and must not be
 inferred from task binding alone.
+
+
+### Mandatory canonical task identity for capability-protected orchestration
+
+When a Runtime-bound Orchestrator has an AgentCapabilityService configured,
+execution now requires a normalized, non-empty `task_id`. That exact task
+identifier is passed to capability verification both before execution and
+at cooperative authorization checkpoints. Task-scoped tokens cannot be
+used with a missing task identity or replayed against another task.
+
+This is a task-binding guarantee, not parent-child delegation. It does not
+by itself attenuate permissions, enforce delegation depth or resource budgets,
+or propagate parent revocation to descendants. Those controls remain future
+work and must be implemented through trusted Runtime/SAEL enforcement.
