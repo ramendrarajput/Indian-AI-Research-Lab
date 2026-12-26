@@ -222,28 +222,6 @@ class Orchestrator:
             )
 
         try:
-            }
-            try:
-                capability_service.verify_for_use(capability_token, **capability_scope)
-            except Exception as exc:
-                raise PermissionError("Execution denied: Agent capability verification failed.") from exc
-
-        authorizer = self.execution_authorizer
-        if authorizer is None:
-            raise PermissionError(
-                "Execution denied: no Security & Authority Enforcement "
-                "authorizer is configured."
-            )
-
-        if self.session_registry is not None:
-            if not self.runtime_session_id or not self.principal_id:
-                raise PermissionError("Execution denied: Runtime session identity is incomplete.")
-            self.session_registry.assert_active(
-                session_id=self.runtime_session_id,
-                principal_id=self.principal_id,
-            )
-
-        try:
             allowed = authorizer(
                 agent=agent,
                 plan=self.context.planning,
