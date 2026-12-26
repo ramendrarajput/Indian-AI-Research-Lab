@@ -62,6 +62,7 @@ class Orchestrator:
         capability_action: str = "agent.execute",
         capability_resource: str | None = None,
         emergency_stop_controller: Any = None,
+        budget_grant_id: str | None = None,
     ) -> None:
         self.state = OrchestrationStateMachine()
         self.context = OrchestrationContext()
@@ -77,8 +78,9 @@ class Orchestrator:
         self.capability_action = capability_action
         self.capability_resource = capability_resource
         self.emergency_stop_controller = emergency_stop_controller
+        self.budget_grant_id = budget_grant_id
         if emergency_stop_controller is not None:
-            emergency_stop_controller.register(self.context)
+            emergency_stop_controller.register(self.context, budget_grant_id=budget_grant_id)
 
     @classmethod
     def from_runtime_context(
@@ -136,6 +138,7 @@ class Orchestrator:
             capability_action="agent.execute",
             capability_resource=resource,
             emergency_stop_controller=getattr(runtime_context, "emergency_stop_controller", None),
+            budget_grant_id=getattr(runtime_context, "agent_budget_grant_id", None),
         )
         # Only the SAEL facade registered by trusted Runtime bootstrap is exposed.
         # Never copy the Knowledge Graph backend or SQLite connection into Agent context.
