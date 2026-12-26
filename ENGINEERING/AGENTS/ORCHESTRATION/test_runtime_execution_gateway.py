@@ -1,0 +1,126 @@
+"""Tests for Runtime's sealed trusted-operation execution gateway."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_context import OrchestrationContext
+from ENGINEERING.AGENTS.ORCHESTRATION.emergency_stop_controller import EmergencyStopController
+from ENGINEERING.AGENTS.ORCHESTRATION.secure_agent_executor import SecureAgentExecutor, SecureExecutionError
+from ENGINEERING.AGENTS.ORCHESTRATION.runtime_execution_gateway import RuntimeExecutionGateway
+from ENGINEERING.CORE.IMPLEMENTATION.agent_budget_ledger import AgentResourceBudget, SQLiteAgentBudgetLedger
+from ENGINEERING.CORE.IMPLEMENTATION.security_manager import Principal, PolicyRule, SecurityManager
+
+
+class RuntimeExecutionGatewayTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        root = Path(self.temp.name)
+        self.ledger = SQLiteAgentBudgetLedger(database=root / "budget.sqlite")
+        self.ledger.register_root(
+            grant_id="budget:root",
+            budget=AgentResourceBudget(100, 100, 100, 100000),
+        )
+        self.context = OrchestrationContext(orchestration_id="orch:gateway-test")
+        self.controller = EmergencyStopController(
+            authorize_stop=lambda **_: True,
+            authorize_resume=lambda **_: True,
+            budget_ledger=self.ledger,
+        )
+        self.controller.register(self.context, budget_grant_id="budget:root")
+        self.security = SecurityManager(rules=[
+            PolicyRule(principal_id="principal:gateway", action="tool.calculate", resource="calculator:add")
+        ])
+        self.security.initialize()
+        self.principal = Principal(
+            principal_id="principal:gateway",
+            permissions=frozenset({"tool.calculate"}),
+            authenticated=True,
+        )
+        executor = SecureAgentExecutor(
+            security_manager=self.security,
+            stop_controller=self.controller,
+            budget_ledger=self.ledger,
+            journal_path=root / "execution.sqlite",
+        )
+        self.gateway = RuntimeExecutionGateway(secure_executor=executor)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_agent_selects_registered_capability_not_callable(self):
+        calls = []
+        self.gateway.register_operation(
+            operation_id="calculator.add",
+            action="tool.calculate",
+            resource="calculator:add",
+            budget=AgentResourceBudget(1, 1, 0, 0),
+            handler=lambda left, right: calls.append(left + right) or left + right,
+        )
+        self.gateway.seal()
+        result = self.gateway.execute(
+            operation_id="calculator.add",
+            execution_id="gateway:1",
+            context=self.context,
+            principal=self.principal,
+            arguments={"left": 2, "right": 3},
+        )
+        self.assertEqual(result, 5)
+        self.assertEqual(calls, [5])
+
+    def test_unregistered_operation_is_denied(self):
+        self.gateway.register_operation(
+            operation_id="calculator.add",
+            action="tool.calculate",
+            resource="calculator:add",
+            budget=AgentResourceBudget(1, 1, 0, 0),
+            handler=lambda left, right: left + right,
+        )
+        self.gateway.seal()
+        with self.assertRaisesRegex(SecureExecutionError, "not registered"):
+            self.gateway.execute(
+                operation_id="filesystem.delete",
+                execution_id="gateway:unknown",
+                context=self.context,
+                principal=self.principal,
+                arguments={},
+            )
+
+    def test_registry_cannot_change_after_seal(self):
+        self.gateway.register_operation(
+            operation_id="calculator.add",
+            action="tool.calculate",
+            resource="calculator:add",
+            budget=AgentResourceBudget(1, 1, 0, 0),
+            handler=lambda left, right: left + right,
+        )
+        self.gateway.seal()
+        with self.assertRaisesRegex(SecureExecutionError, "sealed"):
+            self.gateway.register_operation(
+                operation_id="danger",
+                action="tool.calculate",
+                resource="calculator:add",
+                budget=AgentResourceBudget(1, 1, 0, 0),
+                handler=lambda: "no",
+            )
+
+    def test_non_json_arguments_are_rejected_before_execution(self):
+        self.gateway.register_operation(
+            operation_id="calculator.add",
+            action="tool.calculate",
+            resource="calculator:add",
+            budget=AgentResourceBudget(1, 1, 0, 0),
+            handler=lambda left: left,
+        )
+        self.gateway.seal()
+        with self.assertRaisesRegex(SecureExecutionError, "canonical JSON"):
+            self.gateway.execute(
+                operation_id="calculator.add",
+                execution_id="gateway:opaque",
+                context=self.context,
+                principal=self.principal,
+                arguments={"opaque": object()},
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
