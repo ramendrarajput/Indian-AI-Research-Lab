@@ -136,7 +136,17 @@ class EmergencyStopController:
                 self._budget_grants[key] for key, _ in targets
                 if key in self._budget_grants
             }))
-            delegation_grant = self._delegation_grants.get(orchestration_id)
+            if orchestration_id == "*":
+                # Revoke every independent root grant; revoking only one
+                # arbitrary root would leave other agent trees authorized.
+                delegation_grants = tuple(sorted({
+                    self._delegation_grants[key]
+                    for key in target_ids
+                    if key in self._delegation_grants and key not in self._parents
+                }))
+            else:
+                grant_id = self._delegation_grants.get(orchestration_id)
+                delegation_grants = (grant_id,) if grant_id is not None else ()
             if orchestration_id == "*":
                 self._global_reason = reason.strip()
             else:
@@ -162,11 +172,12 @@ class EmergencyStopController:
                     )
             except Exception as exc:
                 failures.append(("durable stop persistence", exc))
-        if self._delegation_registry is not None and delegation_grant is not None:
-            try:
-                self._delegation_registry.revoke_subtree(grant_id=delegation_grant)
-            except Exception as exc:
-                failures.append(("delegation subtree revocation", exc))
+        if self._delegation_registry is not None:
+            for grant_id in delegation_grants:
+                try:
+                    self._delegation_registry.revoke_subtree(grant_id=grant_id)
+                except Exception as exc:
+                    failures.append((f"delegation subtree revocation {grant_id}", exc))
         if self._budget_ledger is not None:
             for grant_id in budget_grants:
                 try:
@@ -179,22 +190,49 @@ class EmergencyStopController:
             ) from failures[0][1]
 
     def assert_running(self, *, orchestration_id: str) -> None:
-        if self._durable_store is not None:
-            try:
-                if self._durable_store.is_stopped(scope="*") or self._durable_store.is_stopped(scope=orchestration_id):
-                    raise EmergencyStopError("durable emergency stop is active")
-            except EmergencyStopError:
-                raise
-            except Exception as exc:
-                raise EmergencyStopError("durable stop state unavailable; execution denied") from exc
+        """Fail closed if this orchestration or any ancestor has been stopped/revoked."""
         with self._lock:
             context = self._contexts.get(orchestration_id)
             if context is None:
                 raise EmergencyStopError("orchestration is not registered")
-            if self._global_reason is not None or orchestration_id in self._stopped:
-                raise EmergencyStopError("emergency stop is active")
-            if context.cancellation_requested:
-                raise EmergencyStopError("orchestration cancellation is active")
+            lineage = [orchestration_id]
+            cursor = orchestration_id
+            while cursor in self._parents:
+                cursor = self._parents[cursor]
+                lineage.append(cursor)
+            if self._global_reason is not None:
+                raise EmergencyStopError("global emergency stop is active")
+            if any(item in self._stopped for item in lineage):
+                raise EmergencyStopError("emergency stop is active in orchestration ancestry")
+            if any(
+                getattr(self._contexts.get(item), "cancellation_requested", False)
+                for item in lineage
+            ):
+                raise EmergencyStopError("orchestration ancestry cancellation is active")
+            grant_ids = tuple(
+                self._delegation_grants[item]
+                for item in lineage if item in self._delegation_grants
+            )
+
+        if self._durable_store is not None:
+            try:
+                if self._durable_store.is_stopped(scope="*") or any(
+                    self._durable_store.is_stopped(scope=item) for item in lineage
+                ):
+                    raise EmergencyStopError("durable emergency stop is active in orchestration ancestry")
+            except EmergencyStopError:
+                raise
+            except Exception as exc:
+                raise EmergencyStopError("durable stop state unavailable; execution denied") from exc
+
+        if self._delegation_registry is not None:
+            for grant_id in grant_ids:
+                try:
+                    self._delegation_registry.resolve_active(grant_id=grant_id)
+                except Exception as exc:
+                    raise EmergencyStopError(
+                        "delegation authority is inactive or unverifiable; execution denied"
+                    ) from exc
 
     def resume(self, *, orchestration_id: str, reason: str) -> None:
         if not isinstance(reason, str) or not reason.strip():
