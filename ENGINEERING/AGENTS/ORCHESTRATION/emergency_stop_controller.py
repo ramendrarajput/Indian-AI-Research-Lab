@@ -130,34 +130,51 @@ class EmergencyStopController:
                     target_ids.add(current)
                     pending.extend(self._children.get(current, ()))
             targets = [(key, self._contexts[key]) for key in sorted(target_ids)]
-            budget_grants = tuple(sorted({self._budget_grants[key] for key, _ in targets if key in self._budget_grants}))
+            budget_grants = tuple(sorted({
+                self._budget_grants[key] for key, _ in targets
+                if key in self._budget_grants
+            }))
             delegation_grant = self._delegation_grants.get(orchestration_id)
-        # Persist every descendant stop so a later RESUME of the parent cannot
-        # silently restart cancelled children with stale authority.
-        if self._durable_store is not None:
-            for key, _context in targets:
-                self._durable_store.set_state(
-                    scope=key, stopped=True, reason=reason.strip(),
-                    budget_grant_ids=(self._budget_grants[key],) if key in self._budget_grants else (),
-                )
-            if orchestration_id == "*":
-                self._durable_store.set_state(scope="*", stopped=True, reason=reason.strip())
-        if self._delegation_registry is not None and delegation_grant is not None:
-            self._delegation_registry.revoke_subtree(grant_id=delegation_grant)
-        for grant_id in budget_grants:
-            if self._budget_ledger is not None:
-                self._budget_ledger.revoke_subtree(grant_id=grant_id)
-        with self._lock:
             if orchestration_id == "*":
                 self._global_reason = reason.strip()
             else:
                 self._stopped[orchestration_id] = reason.strip()
-            revocation_errors = []
+            # Cancel locally before external revocation calls; failure must not
+            # leave cooperative child tasks running.
             for key, context in targets:
                 context.request_cancellation()
                 self._events.append(EmergencyStopEvent(key, "STOP", reason.strip()))
-            if revocation_errors:
-                raise EmergencyStopError("execution cancelled, but one or more budget subtrees could not be revoked") from revocation_errors[0][1]
+
+        failures = []
+        if self._durable_store is not None:
+            try:
+                for key, _context in targets:
+                    self._durable_store.set_state(
+                        scope=key, stopped=True, reason=reason.strip(),
+                        budget_grant_ids=(self._budget_grants[key],)
+                        if key in self._budget_grants else (),
+                    )
+                if orchestration_id == "*":
+                    self._durable_store.set_state(
+                        scope="*", stopped=True, reason=reason.strip(),
+                    )
+            except Exception as exc:
+                failures.append(("durable stop persistence", exc))
+        if self._delegation_registry is not None and delegation_grant is not None:
+            try:
+                self._delegation_registry.revoke_subtree(grant_id=delegation_grant)
+            except Exception as exc:
+                failures.append(("delegation subtree revocation", exc))
+        if self._budget_ledger is not None:
+            for grant_id in budget_grants:
+                try:
+                    self._budget_ledger.revoke_subtree(grant_id=grant_id)
+                except Exception as exc:
+                    failures.append((f"budget subtree revocation {grant_id}", exc))
+        if failures:
+            raise EmergencyStopError(
+                "execution was cancelled, but one or more durable revocation steps failed"
+            ) from failures[0][1]
 
     def assert_running(self, *, orchestration_id: str) -> None:
         if self._durable_store is not None:
