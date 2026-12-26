@@ -197,6 +197,8 @@ html.is-off #offPill,#offPill.ok{display:flex}
 html.is-off .ap-msg{color:#ff8a80}
 #offUpd{position:fixed;right:14px;bottom:14px;z-index:61;background:#0e1233;color:#fff;border:1px solid #f5b21a;border-radius:12px;padding:10px 14px;font:600 13px system-ui;box-shadow:0 10px 30px #0006}#offUpd button{margin-left:8px;background:#f5b21a;color:#0e1233;border:0;border-radius:999px;padding:4px 12px;font:700 12px system-ui;cursor:pointer}
 #agclr{margin-left:auto}
+
+#vxToast{position:fixed;left:50%;bottom:76px;transform:translate(-50%,20px);max-width:92vw;background:#0e1233;color:#fff;border:1px solid #f0b43a;border-radius:12px;padding:10px 14px;font:600 13px/1.4 system-ui,sans-serif;z-index:99999;opacity:0;pointer-events:none;transition:.25s}#vxToast.on{opacity:1;transform:translate(-50%,0)}
 .cn-note{margin:12px 4px 0;font:500 13px/1.6 "Spline Sans Mono",monospace;color:#cfd6ff;min-height:4.8em}
 
 .tr-grid{display:grid;grid-template-columns:minmax(230px,.8fr) 1.2fr;gap:12px}
@@ -3527,6 +3529,7 @@ function vxErr(e){
  if(e==="not-allowed"||e==="service-not-allowed")return t("Microphone ki permission nahi mili — browser me mic allow kijiye (address bar ke paas lock icon).","Microphone permission was denied — allow the mic in your browser (lock icon near the address bar).");
  if(e==="no-speech")return t("Awaaz nahi suni — mic dabakar dobara boliye.","No speech heard — press the mic and speak again.");
  if(e==="audio-capture")return t("Microphone nahi mila — koi mic jodiye.","No microphone found — connect one.");
+ if(e==="nopack")return t("Offline voice ke liye pehle ek baar internet par mic dabaiye — speech pack download ho jayega, uske baad bina net ke bolkar likh sakenge. Abhi type kijiye.","Offline voice needs its speech pack first: press the mic once while online and it downloads; after that dictation works with no internet. For now, type.");
  if((e==="network"||e==="language-not-supported")&&typeof OFF!=="undefined"&&OFF.on)return t("Offline me voice ke liye phone/laptop par us bhasha ka speech pack (on-device) chahiye — nahi mile to type kijiye, baaki sab offline chalta hai.","Voice offline needs an on-device speech pack for that language on your phone/computer — if it is missing, just type; everything else works offline.");
  if(e==="network")return t("Voice recognition ko internet chahiye (browser ki speech service) — connection check kijiye.","Voice recognition needs internet (the browser speech service) — check your connection.");
  if(e==="unsupported")return t("Is browser me voice input nahi chalta — Chrome, Edge ya Safari use kijiye.","Voice input does not work in this browser — use Chrome, Edge or Safari.");
@@ -3537,16 +3540,40 @@ function vxToggle(o){
  if(VX.rec&&VX.btn===o.btn){vxStop();return}
  if(VX.rec){try{VX.rec.abort()}catch(x){}}
  if(!vxSupported()){o.onState("error",vxErr("unsupported"));return}
- var SR=window.SpeechRecognition||window.webkitSpeechRecognition,r=new SR(),fin="",err="",got=false;
- r.lang=o.lang;if(typeof OFF!=="undefined"&&OFF.on&&"processLocally" in r){try{r.processLocally=true}catch(x){}}r.interimResults=true;r.continuous=false;r.maxAlternatives=1;
- r.onstart=function(){VX.rec=r;VX.btn=o.btn;o.btn.classList.add("rec");o.onState("listening","")};
- r.onresult=function(e){var it="",i;for(i=e.resultIndex;i<e.results.length;i++){var tr=e.results[i][0].transcript;if(e.results[i].isFinal)fin+=tr;else it+=tr}got=true;o.onInterim((fin+it).trim())};
- r.onerror=function(e){err=e.error||"error"};
- r.onend=function(){if(VX.rec===r){VX.rec=null;VX.btn=null}o.btn.classList.remove("rec");
-  if(err){o.onState("error",vxErr(err))}
-  else if(!fin.trim()&&!got){o.onState("error",vxErr("no-speech"))}
-  else{o.onState("idle","");o.onFinal((fin||"").trim())}};
- try{r.start()}catch(x){o.onState("error",vxErr(String(x&&x.message||x)))}}
+ var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ vxPack(o.lang).then(function(p){
+  var local=false,offl=typeof OFF!=="undefined"&&OFF.on;
+  if(p.st==="available")local=true;   // on-device pack present: private, works with zero internet
+  else if(offl&&(p.st==="downloadable"||p.st==="downloading"||p.st==="unavailable")){o.onState("error",vxErr("nopack"));return}
+  else if(!offl&&p.st==="downloadable")vxInstall(p.lang);   // online now: fetch the offline pack once, in the background
+  var r=new SR(),fin="",err="",got=false;
+  r.lang=local?p.lang:o.lang;
+  if(local){try{r.processLocally=true}catch(x){}}
+  else if(offl&&"processLocally" in r){try{r.processLocally=true}catch(x){}}
+  r.interimResults=true;r.continuous=false;r.maxAlternatives=1;
+  r.onstart=function(){VX.rec=r;VX.btn=o.btn;o.btn.classList.add("rec");o.onState("listening","")};
+  r.onresult=function(e){var it="",i;for(i=e.resultIndex;i<e.results.length;i++){var tr=e.results[i][0].transcript;if(e.results[i].isFinal)fin+=tr;else it+=tr}got=true;o.onInterim((fin+it).trim())};
+  r.onerror=function(e){err=e.error||"error"};
+  r.onend=function(){if(VX.rec===r){VX.rec=null;VX.btn=null}o.btn.classList.remove("rec");
+   if(err){o.onState("error",vxErr(err))}
+   else if(!fin.trim()&&!got){o.onState("error",vxErr("no-speech"))}
+   else{o.onState("idle","");o.onFinal((fin||"").trim())}};
+  try{r.start()}catch(x){o.onState("error",vxErr(String(x&&x.message||x)))}})}
+// ---- on-device speech pack (Chrome/Edge: SpeechRecognition.available/install with processLocally) ----
+function vxPack(lang){
+ var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR||typeof SR.available!=="function")return Promise.resolve({st:"unknown",lang:lang});
+ var cand=[lang];if(lang==="en-IN")cand.push("en-US");var i=0;
+ function next(){if(i>=cand.length)return {st:"unavailable",lang:lang};var l=cand[i++];
+  var pr;try{pr=SR.available({langs:[l],processLocally:true})}catch(x){return next()}
+  return Promise.resolve(pr).then(function(s){return (s==="available"||s==="downloadable"||s==="downloading")?{st:s,lang:l}:next()},function(){return next()})}
+ return Promise.resolve().then(next)}
+function vxInstall(lang){
+ var SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR||typeof SR.install!=="function"||VX.inst)return;VX.inst=1;
+ vxToast(t("📥 Offline voice pack download ho raha hai (ek baar) — iske baad bina net ke bhi bolkar likh sakenge.","📥 Downloading the offline voice pack (one time) — afterwards you can dictate with no internet."));
+ var pr;try{pr=SR.install({langs:[lang],processLocally:true})}catch(x){VX.inst=0;return}
+ Promise.resolve(pr).then(function(ok){VX.inst=0;vxToast(ok?t("✅ Offline voice taiyaar — ab net ke bina bhi mic chalega.","✅ Offline voice ready — the mic now works without internet."):t("Offline voice pack install nahi ho paya — baad me dobara koshish karenge.","Could not install the offline voice pack — will retry later."))},function(){VX.inst=0})}
+function vxToast(m){var d=document.getElementById("vxToast");if(!d){d=document.createElement("div");d.id="vxToast";document.body.appendChild(d)}d.textContent=m;d.className="on";clearTimeout(vxToast.t);vxToast.t=setTimeout(function(){d.className=""},6000)}
 function vxMsg(el,kind,msg){if(!el)return;el.className=el.className.replace(/\s*\b(err|rec)\b/g,"")+(kind==="error"?" err":kind==="listening"?" rec":"");el.textContent=msg||""}
 
 // ---- fuzzy match: spoken/typed text -> closest listed prompt ----

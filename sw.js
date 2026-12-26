@@ -5,7 +5,7 @@
    - Google Fonts: stale-while-revalidate (cached after the first online visit)
    - archive.org / YouTube / counters / comments: never cached (live streaming needs internet)
    Bump VERSION whenever you want every device to drop its old cache. */
-const VERSION = 'brahma-v2';
+const VERSION = 'brahma-v3';
 const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Tiro+Devanagari+Hindi&family=Hind:wght@400;500;600&family=Spline+Sans+Mono:wght@500&display=swap';
 const CORE = ['./', './index.html', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png'];
