@@ -170,6 +170,17 @@ class BootManagerSecurityBootstrapTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Protected Runtime bootstrap requires"):
             BootManager(security_manager=SecurityManager())
 
+    def test_mandatory_emergency_stop_profile_rejects_missing_dependencies(self):
+        with self.assertRaisesRegex(ValueError, "Protected production BootManager"):
+            BootManager(require_emergency_stop=True)
+
+    def test_mandatory_emergency_stop_profile_rejects_incomplete_pair(self):
+        with self.assertRaisesRegex(ValueError, "must be supplied together"):
+            BootManager(
+                emergency_stop_store=object(),
+                require_emergency_stop=True,
+            )
+
     def test_unprotected_manager_cannot_execute_agent(self):
         manager = BootManager()
         with self.assertRaisesRegex(PermissionError, "protected Runtime bootstrap"):
