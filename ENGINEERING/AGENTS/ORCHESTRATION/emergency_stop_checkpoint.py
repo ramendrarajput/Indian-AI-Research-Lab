@@ -181,3 +181,29 @@ class SQLiteRuntimeAuditCheckpointStore:
         db = sqlite3.connect(self._database, timeout=10.0)
         db.execute("PRAGMA foreign_keys=ON")
         return db
+
+
+def accept_emergency_stop_checkpoint(
+    *, checkpoint: RuntimeAuditCheckpoint, journal_store,
+    key_registry, checkpoint_store: "SQLiteRuntimeAuditCheckpointStore",
+) -> None:
+    """Verify signature and journal-prefix consistency before persisting a checkpoint.
+
+    The checkpoint database must be independently protected from the journal.
+    This function does not claim protection if an attacker can roll back both
+    local databases; a remote monotonic anchor is required for that threat.
+    """
+    verify_emergency_stop_checkpoint(
+        checkpoint=checkpoint, key_registry=key_registry,
+    )
+    checkpoint_store.verify_integrity()
+    events = journal_store.events()
+    if checkpoint.event_count > len(events):
+        raise ValueError("Checkpoint is ahead of the available Emergency Stop journal.")
+    expected_hash = (
+        events[checkpoint.event_count - 1]["digest"]
+        if checkpoint.event_count else "0" * 64
+    )
+    if checkpoint.chain_hash != expected_hash:
+        raise ValueError("Checkpoint does not match the Emergency Stop journal prefix.")
+    checkpoint_store.store_latest(checkpoint)
