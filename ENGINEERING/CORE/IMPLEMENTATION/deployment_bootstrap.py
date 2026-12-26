@@ -40,6 +40,7 @@ class ProtectedRuntimeBootstrapProvider:
         require_checkpoint_freshness: bool = False,
         emergency_stop_store=None,
         agent_budget_ledger=None,
+        require_emergency_stop: bool = False,
     ) -> None:
         if not callable(assertion_supplier):
             raise TypeError("assertion_supplier must be callable")
@@ -95,6 +96,15 @@ class ProtectedRuntimeBootstrapProvider:
         self._freshness_components = freshness_components
         self._audit_checkpoint_verifier = audit_checkpoint_verifier
         self._require_checkpoint_freshness = require_checkpoint_freshness
+        if not isinstance(require_emergency_stop, bool):
+            raise TypeError("require_emergency_stop must be a bool")
+        if require_emergency_stop and (
+            emergency_stop_store is None or agent_budget_ledger is None
+        ):
+            raise ValueError(
+                "Protected production bootstrap requires emergency_stop_store "
+                "and agent_budget_ledger"
+            )
         if (emergency_stop_store is None) != (agent_budget_ledger is None):
             raise ValueError("emergency_stop_store and agent_budget_ledger must be supplied together")
         if emergency_stop_store is not None:
@@ -107,6 +117,7 @@ class ProtectedRuntimeBootstrapProvider:
                 raise TypeError("agent_budget_ledger must implement revoke_subtree()")
         self._emergency_stop_store = emergency_stop_store
         self._agent_budget_ledger = agent_budget_ledger
+        self._require_emergency_stop = require_emergency_stop
         self._lease_lifetime_seconds = lease_lifetime_seconds
 
     def __call__(self) -> dict:
