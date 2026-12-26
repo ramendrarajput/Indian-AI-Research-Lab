@@ -169,7 +169,7 @@ class EmergencyStopControllerTests(unittest.TestCase):
                 grant_id="restore:root", parent_grant_id=None,
                 principal_id="principal:restore", parent_agent_id=None,
                 child_agent_id="agent:restore-root", task_id="task:restore",
-                actions=("agent.delegate",), resources=("resource:restore",),
+                actions=("agent.delegate", "resource.read"), resources=("resource:restore",),
                 issued_at=100, expires_at=300, depth=0, can_delegate=True,
             )
             child = AgentDelegationGrant(
@@ -256,7 +256,7 @@ class EmergencyStopControllerTests(unittest.TestCase):
                 grant_id="checkpoint:root", parent_grant_id=None,
                 principal_id="principal:checkpoint", parent_agent_id=None,
                 child_agent_id="agent:checkpoint-root", task_id="task:checkpoint",
-                actions=("agent.delegate",), resources=("resource:checkpoint",),
+                actions=("agent.delegate", "resource.read"), resources=("resource:checkpoint",),
                 issued_at=100, expires_at=300, depth=0, can_delegate=True,
             )
             child = AgentDelegationGrant(
