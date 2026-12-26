@@ -1820,3 +1820,31 @@ and a terminal-depth grant attempting to delegate again.
 These are structural checks only. Trusted Runtime registration must still
 guarantee that a new child Agent ID maps to a newly enrolled implementation;
 the schema cannot prove that fact on its own.
+
+
+### Durable delegation lineage and subtree revocation — initial implementation
+
+The new `ENGINEERING/CORE/IMPLEMENTATION/agent_delegation_registry.py`
+adds `SQLiteAgentDelegationRegistry`. It persists root/child grant lineage,
+checks that a parent is active before registering a child, applies the
+existing pure attenuation validator inside a SQLite write transaction, and
+resolves a grant only when the grant and every ancestor remain active.
+`revoke_subtree()` atomically marks a selected grant and all descendants
+revoked. Grant registration and revocation append hash-chained audit events;
+audit verification runs before registry reads and writes, and database
+triggers reject audit updates/deletes.
+
+Tests are in
+`ENGINEERING/CORE/IMPLEMENTATION/test_agent_delegation_registry.py`, covering
+restart persistence, permission widening, inactive parents, child/grandchild
+revocation, root revocation, audit append-only behavior, and tamper fail-closed
+behavior.
+
+**Important integration boundary:** the registry accepts validated grant
+objects but does not verify cryptographic signatures, authenticate registered
+Agent implementations, call SAEL, enforce human approval, or provide
+concurrency-safe compute/tool/spend budgets. It is not yet wired into
+`AgentCapabilityService` or Orchestrator execution. Runtime integration must
+perform signature verification and live authorization before registration,
+and must call `resolve_active()` at the authorization boundary before any
+child-grant use. External workers must not rely on stale cached status.
