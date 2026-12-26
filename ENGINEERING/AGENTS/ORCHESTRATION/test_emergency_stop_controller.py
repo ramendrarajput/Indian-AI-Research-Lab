@@ -157,6 +157,133 @@ class EmergencyStopControllerTests(unittest.TestCase):
         self.assertTrue(first.cancellation_requested)
         self.assertTrue(second.cancellation_requested)
 
+    def test_durable_lineage_restores_fresh_contexts_after_restart(self):
+        import tempfile
+        from pathlib import Path
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_grant import AgentDelegationGrant
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_registry import SQLiteAgentDelegationRegistry
+
+        with tempfile.TemporaryDirectory() as temp:
+            registry = SQLiteAgentDelegationRegistry(database=Path(temp) / "lineage.sqlite")
+            root = AgentDelegationGrant(
+                grant_id="restore:root", parent_grant_id=None,
+                principal_id="principal:restore", parent_agent_id=None,
+                child_agent_id="agent:restore-root", task_id="task:restore",
+                actions=("agent.delegate",), resources=("resource:restore",),
+                issued_at=100, expires_at=300, depth=0, can_delegate=True,
+            )
+            child = AgentDelegationGrant(
+                grant_id="restore:child", parent_grant_id="restore:root",
+                principal_id="principal:restore", parent_agent_id="agent:restore-root",
+                child_agent_id="agent:restore-child", task_id="task:restore",
+                actions=("resource.read",), resources=("resource:restore",),
+                issued_at=110, expires_at=250, depth=1, can_delegate=False,
+            )
+            registry.register_root(root)
+            registry.register_child(child, max_depth=2)
+            first = OrchestrationContext(orchestration_id="orchestration:root")
+            second = OrchestrationContext(orchestration_id="orchestration:child")
+            registry.bind_orchestration(
+                orchestration_id=first.orchestration_id,
+                agent_id="agent:restore-root", grant_id="restore:root",
+            )
+            registry.bind_orchestration(
+                orchestration_id=second.orchestration_id,
+                agent_id="agent:restore-child", grant_id="restore:child",
+                parent_orchestration_id=first.orchestration_id,
+            )
+            restarted = EmergencyStopController(
+                authorize_stop=lambda **_: True,
+                authorize_resume=lambda **_: True,
+                delegation_registry=SQLiteAgentDelegationRegistry(
+                    database=Path(temp) / "lineage.sqlite"
+                ),
+            )
+            created = []
+            def factory(*, orchestration_id, agent_id):
+                context = OrchestrationContext(orchestration_id=orchestration_id)
+                created.append((orchestration_id, agent_id, context))
+                return context
+            restored = restarted.restore_orchestration_bindings(context_factory=factory)
+            self.assertEqual(set(restored), {"orchestration:root", "orchestration:child"})
+            self.assertEqual(len(created), 2)
+            for orchestration_id in restored:
+                restarted.assert_running(orchestration_id=orchestration_id)
+
+    def test_restore_fails_closed_when_a_persisted_grant_is_revoked(self):
+        import tempfile
+        from pathlib import Path
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_grant import AgentDelegationGrant
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_registry import SQLiteAgentDelegationRegistry
+
+        with tempfile.TemporaryDirectory() as temp:
+            registry = SQLiteAgentDelegationRegistry(database=Path(temp) / "lineage.sqlite")
+            root = AgentDelegationGrant(
+                grant_id="revoked:root", parent_grant_id=None,
+                principal_id="principal:restore", parent_agent_id=None,
+                child_agent_id="agent:revoked-root", task_id="task:restore",
+                actions=("agent.delegate",), resources=("resource:restore",),
+                issued_at=100, expires_at=300, depth=0, can_delegate=True,
+            )
+            registry.register_root(root)
+            registry.bind_orchestration(
+                orchestration_id="orchestration:revoked",
+                agent_id="agent:revoked-root", grant_id="revoked:root",
+            )
+            registry.revoke_subtree(grant_id="revoked:root")
+            controller = EmergencyStopController(
+                authorize_stop=lambda **_: True,
+                authorize_resume=lambda **_: True,
+                delegation_registry=registry,
+            )
+            with self.assertRaises(EmergencyStopError):
+                controller.restore_orchestration_bindings(
+                    context_factory=lambda **kwargs: OrchestrationContext(
+                        orchestration_id=kwargs["orchestration_id"]
+                    )
+                )
+            self.assertEqual(controller._contexts, {})
+
+    def test_running_checkpoint_denies_revoked_ancestor_grant(self):
+        import tempfile
+        from pathlib import Path
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_grant import AgentDelegationGrant
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_registry import SQLiteAgentDelegationRegistry
+
+        with tempfile.TemporaryDirectory() as temp:
+            registry = SQLiteAgentDelegationRegistry(database=Path(temp) / "lineage.sqlite")
+            root = AgentDelegationGrant(
+                grant_id="checkpoint:root", parent_grant_id=None,
+                principal_id="principal:checkpoint", parent_agent_id=None,
+                child_agent_id="agent:checkpoint-root", task_id="task:checkpoint",
+                actions=("agent.delegate",), resources=("resource:checkpoint",),
+                issued_at=100, expires_at=300, depth=0, can_delegate=True,
+            )
+            child = AgentDelegationGrant(
+                grant_id="checkpoint:child", parent_grant_id="checkpoint:root",
+                principal_id="principal:checkpoint", parent_agent_id="agent:checkpoint-root",
+                child_agent_id="agent:checkpoint-child", task_id="task:checkpoint",
+                actions=("resource.read",), resources=("resource:checkpoint",),
+                issued_at=110, expires_at=250, depth=1, can_delegate=False,
+            )
+            registry.register_root(root)
+            registry.register_child(child, max_depth=2)
+            parent = OrchestrationContext(orchestration_id="checkpoint:parent")
+            child_context = OrchestrationContext(orchestration_id="checkpoint:child")
+            controller = EmergencyStopController(
+                authorize_stop=lambda **_: True, authorize_resume=lambda **_: True,
+                delegation_registry=registry,
+            )
+            controller.register(parent, agent_id="agent:checkpoint-root", delegation_grant_id="checkpoint:root")
+            controller.register(
+                child_context, agent_id="agent:checkpoint-child",
+                delegation_grant_id="checkpoint:child",
+                parent_orchestration_id=parent.orchestration_id,
+            )
+            registry.revoke_subtree(grant_id="checkpoint:root")
+            with self.assertRaisesRegex(EmergencyStopError, "delegation authority"):
+                controller.assert_running(orchestration_id=child_context.orchestration_id)
+
     def test_child_registration_rejects_unrelated_parent_grant(self):
         import tempfile
         from pathlib import Path
