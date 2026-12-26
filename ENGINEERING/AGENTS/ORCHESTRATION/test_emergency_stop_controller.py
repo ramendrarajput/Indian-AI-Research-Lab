@@ -123,6 +123,40 @@ class EmergencyStopControllerTests(unittest.TestCase):
             with self.assertRaisesRegex(PermissionError, "revoked"):
                 registry.resolve_active(grant_id="grant:child")
 
+    def test_global_stop_revokes_all_independent_delegation_roots(self):
+        from types import SimpleNamespace
+
+        class Registry:
+            def __init__(self):
+                self.active = {"root:a", "root:b"}
+                self.revoked = []
+            def resolve_active(self, *, grant_id):
+                if grant_id not in self.active:
+                    raise PermissionError("revoked")
+                return SimpleNamespace(
+                    grant_id=grant_id,
+                    parent_grant_id=None,
+                    child_agent_id="agent:" + grant_id,
+                    depth=0,
+                )
+            def revoke_subtree(self, *, grant_id):
+                self.revoked.append(grant_id)
+                self.active.discard(grant_id)
+
+        registry = Registry()
+        controller = EmergencyStopController(
+            authorize_stop=lambda **_: True,
+            authorize_resume=lambda **_: True,
+            delegation_registry=registry,
+        )
+        first, second = OrchestrationContext(), OrchestrationContext()
+        controller.register(first, agent_id="agent:root:a", delegation_grant_id="root:a")
+        controller.register(second, agent_id="agent:root:b", delegation_grant_id="root:b")
+        controller.request_stop(orchestration_id="*", reason="global incident")
+        self.assertEqual(set(registry.revoked), {"root:a", "root:b"})
+        self.assertTrue(first.cancellation_requested)
+        self.assertTrue(second.cancellation_requested)
+
     def test_child_registration_rejects_unrelated_parent_grant(self):
         import tempfile
         from pathlib import Path
