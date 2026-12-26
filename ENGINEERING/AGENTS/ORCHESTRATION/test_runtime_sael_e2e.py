@@ -227,6 +227,21 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
         self.assertEqual(agent.execution_calls, 1)
         self.assertEqual(result.execution, {"status": "executed"})
 
+    def test_runtime_capability_rejects_missing_task_identity(self):
+        runtime, manager, principal = self.build_runtime()
+        service = self.bind_capability_service(runtime, principal, manager)
+        agent = RecordingAgent("agent:recording")
+        orchestrator = self.build_orchestrator(runtime, principal)
+        token = service.issue(
+            agent_id=agent.identity.uid,
+            action="agent.execute",
+            resource=self.RESOURCE,
+            task_id="task:alpha",
+        )
+        with self.assertRaisesRegex(PermissionError, "canonical task_id is required"):
+            orchestrator.execute_pipeline(agent, capability_token=token)
+        self.assertEqual(agent.execution_calls, 0)
+
     def test_runtime_capability_rejects_agent_scope_mismatch(self):
         runtime, manager, principal = self.build_runtime()
         service = self.bind_capability_service(runtime, principal, manager)
