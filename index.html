@@ -206,6 +206,8 @@ html.is-off .ap-msg{color:#ff8a80}
 .ab-chip{display:inline-flex;align-items:center;gap:8px;max-width:100%;background:#fff;border:1px solid #d5d9e3;border-radius:10px;padding:6px 8px 6px 10px;font-size:13px;color:#31333f}
 .ab-chip-n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:46vw;font-weight:600}.ab-chip-s{color:#808495;font-size:12px;white-space:nowrap}
 .ab-chip-x{border:0;background:#eef0f5;border-radius:6px;width:22px;height:22px;cursor:pointer;color:#555}.ab-chip-x:hover{background:#ffdcdc;color:#c00}
+
+.ab-dl{display:block;margin:8px auto 0;border:1px solid #d5d9e3;background:#fff;color:#31333f;border-radius:999px;padding:6px 14px;font:600 12.5px system-ui,sans-serif;cursor:pointer}.ab-dl:hover{border-color:#ff4b4b;color:#ff4b4b}.ab-dl.ok{border-color:#21c36b;color:#17884b;cursor:default}
 .cn-note{margin:12px 4px 0;font:500 13px/1.6 "Spline Sans Mono",monospace;color:#cfd6ff;min-height:4.8em}
 
 .tr-grid{display:grid;grid-template-columns:minmax(230px,.8fr) 1.2fr;gap:12px}
@@ -3260,10 +3262,10 @@ abE("founder","founder:2|ramendra:2|rajput:2|संस्थापक:2|फा�
 abE("org","lab kis liye:3|lab for:3|indian ai research lab:3|educational:2|commercial:2|disclaimer:2|not for business:3|research purposes:2|संस्था:1|institute:1","BRAHMA Lab kis liye hai?","What is the BRAHMA lab for?",["home"],["license","founder","what"],
  ["**Indian AI Research Lab** wo research lab hai jiske under Project BRAHMA banta hai. BRAHMA app par saaf likha hai:","","> *This Lab Is For AI Research And Educational Purposes Only, Not For Business.*","","Yaani ye project research aur education ke liye hai. Code **MIT License** ke saath open hai, isliye aap ise padh, chala aur usse seekh sakte hain."],
  ["**Indian AI Research Lab** is the research lab under which Project BRAHMA is built. The BRAHMA app states it clearly:","","> *This Lab Is For AI Research And Educational Purposes Only, Not For Business.*","","So the project is meant for research and education. The code is open under the **MIT License**, so you can read it, run it and learn from it."]);
-abE("pipeline","पाइपलाइन:2|cognitive:2|pipeline:2|universal cognitive pipeline:3|observation:.6|reasoning:.6|planning:.6|execution:.6|reflection:.6|stages:1|cycle:1|kaise sochta:2|how does it think:3|how does brahma think:3","BRAHMA kaise sochta hai?","How does BRAHMA think?",["engineering"],["runtime","labs","what"],
+abE("pipeline","पाइपलाइन:2|cognitive:2|pipeline:2|universal cognitive pipeline:3|observation:.6|reasoning:.6|planning:.6|execution:.6|reflection:.6|stages:1|cycle:1|kaise sochta:2|how does it think:3|how does brahma think:3|kaise kaam:2|kaam kaise:2|kaam karta:1.5|how does it work:2|how it works:2|how does brahma work:3|working:1.5","BRAHMA kaise sochta hai?","How does BRAHMA think?",["engineering"],["runtime","labs","what"],
  ["**Universal Cognitive Pipeline** — poori intelligence Project BRAHMA me isi ek cycle ko follow karti hai (human cognition, scientific research, software engineering aur biological evolution se prerit):","","1. **Observation** — data ya sawaal se jaankari lena","2. **Reasoning**","3. **Planning**","4. **Execution**","5. **Reflection**","6. **Learning**","7. **Memory**","","Har laboratory isi pipeline ko share karti hai."],
  ["**Universal Cognitive Pipeline** — all intelligence in Project BRAHMA follows this one cycle (inspired by human cognition, scientific research, software engineering and biological evolution):","","1. **Observation** — taking in information from data or a question","2. **Reasoning**","3. **Planning**","4. **Execution**","5. **Reflection**","6. **Learning**","7. **Memory**","","Every laboratory shares this same pipeline."]);
-abE("runtime","रनटाइम:1|runtime:1|kernel:1.5|philosophy:1.5|one intelligence:3|many laboratories:3|infinite possibilities:3|universal runtime:3|cognitive runtime:3|universal agent:1.5|shared:.5","BRAHMA ka runtime kaise kaam karta hai?","How does the BRAHMA runtime work?",["engineering"],["pipeline","modules","labs"],
+abE("runtime","रनटाइम:1|runtime:1|kernel:1.5|philosophy:1.5|one intelligence:3|many laboratories:3|infinite possibilities:3|universal runtime:3|cognitive runtime:3|universal agent:1.5|shared:.5|kahan chalta:2|kaha chalta:2|kahan chalata:2|where does it run:2|where does brahma run:3","BRAHMA ka runtime kaise kaam karta hai?","How does the BRAHMA runtime work?",["engineering"],["pipeline","modules","labs"],
  ["Runtime ek hi principle par chalta hai: **One Intelligence. Many Laboratories. Infinite Possibilities.**","","Har laboratory same memory, same reasoning engine, same planning mechanism aur same runtime kernel share karti hai. Sirf scientific knowledge badalti hai — cognitive architecture universal rehta hai.","","Runtime folder (`ENGINEERING/RUNTIME/`) me kernel, agent, planning, reflection, learning aur memory hain."],
  ["The runtime runs on a single principle: **One Intelligence. Many Laboratories. Infinite Possibilities.**","","Every laboratory shares the same memory, the same reasoning engine, the same planning mechanism and the same runtime kernel. Only the scientific knowledge changes — the cognitive architecture stays universal.","","The runtime folder (`ENGINEERING/RUNTIME/`) holds the kernel, agent, planning, reflection, learning and memory."]);
 abE("labs","labs:2|laboratories:2|laboratory:2|lab:1.5|ai lab:2|quantum:1|physics:1|biology:1|robotics:1|finance lab:2|10 labs:2|scientific:1|लैब:2|लैब्स:2|लैबोरेट्री:2|प्रयोगशाला:2|प्रयोगशालाएं:2","BRAHMA ke 10 labs kaun se hain?","Which are the 10 BRAHMA labs?",["engineering"],["pipeline","modules","runtime"],
@@ -3308,12 +3310,19 @@ abE("ui","terminal:1.5|interface:1|ui:1|layout:1|laid out:1.5|sidebar:1.5|applic
 abE("lifecycle","lifecycle:2|evolution:1.5|repository evolution:3|research engineering:2|stage:.5","Har idea ka lifecycle kya hai?","What is the lifecycle of an idea?",["research"],["docs","pipeline","status"],
  ["Har idea ek fixed lifecycle se guzarta hai — **Repository Evolution**:","","**Research → Engineering → BRAHMA Runtime → Scientific Laboratories → Applications → Public Systems → Archive**","","Knowledge kabhi koi stage skip nahi karti aur kuch bhi discard nahi hota. Research hamesha engineering se pehle aati hai."],
  ["Every idea passes through one fixed lifecycle — **Repository Evolution**:","","**Research → Engineering → BRAHMA Runtime → Scientific Laboratories → Applications → Public Systems → Archive**","","Knowledge never skips a stage and nothing is discarded. Research always comes before engineering."]);
-abE("what","परिचय:2|parichay:2|overview:2|full form:2|fullform:2|kya hai:1|what is:1|क्या है:1|about:1|introduction:2|intro:1|explain:1|samjhao:1|batao:1|matlab:2|meaning:2|universal intelligence:2|chatbot:1|kya karta:2|what does:1|maksad:2|lakshya:2|goal:1|purpose:1","Project BRAHMA kya hai?","What is Project BRAHMA?",["home"],["labs","models","founder"],
+abE("what","kaun hai:1|kaun he:1|kon hai:1|kaun h:1|कौन है:1|कौन हैं:1|who is:1|who s:1|kaun si cheez:1|kaisa hai:1|परिचय:2|parichay:2|overview:2|full form:2|fullform:2|kya hai:1|what is:1|क्या है:1|about:1|introduction:2|intro:1|explain:1|samjhao:1|batao:1|matlab:2|meaning:2|universal intelligence:2|chatbot:1|kya karta:2|what does:1|maksad:2|lakshya:2|goal:1|purpose:1","Project BRAHMA kya hai?","What is Project BRAHMA?",["home"],["labs","models","founder"],
  ["**Project BRAHMA** (*Bharat Research Architecture for Holistic Multidisciplinary Advancement*) ek chatbot nahi, ek **Universal Intelligence Architecture** hai — research, engineering aur alag-alag scientific fields ek hi cognitive runtime par.","","Iske peeche ka sawaal hai: *\"How should intelligence itself be architected?\"* Yahan intelligence koi product feature nahi, ek scientific discipline ki tarah engineer ki jaati hai.","","- **10** Scientific Laboratories","- **8** Engineering Modules","- Version **v0.1**, **MIT** open license","","Ise **Indian AI Research Lab** ke under **Ramendra Singh Rajput** bana rahe hain."],
  ["**Project BRAHMA** (*Bharat Research Architecture for Holistic Multidisciplinary Advancement*) is not a chatbot — it is a **Universal Intelligence Architecture**: research, engineering and many scientific fields on one cognitive runtime.","","The question behind every module is: *\"How should intelligence itself be architected?\"* Here intelligence is engineered as a scientific discipline, not a product feature.","","- **10** Scientific Laboratories","- **8** Engineering Modules","- Version **v0.1**, **MIT** open license","","It is being built under the **Indian AI Research Lab** by **Ramendra Singh Rajput**."]);
 function abById(id){for(var i=0;i<AB_KB.length;i++)if(AB_KB[i].id===id)return AB_KB[i];return null}
 function abIsHi(){return LANG==="hi"}
-function abNorm(q){return " "+String(q).toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu," ").trim()+" "}
+function abBrandTok(w){
+ if(/[\u0900-\u097F]/.test(w)){var c=w.replace(/[^\u0915-\u0939]/g,"");return c==="बरहम"||c==="बरमह"||c==="बहरम"}   // ब्रह्मा, ब्रम्हा, ब्रह्म, ब्रहमा ...
+ return /^(brahma+h?|braahma|brahm|brahmaa|brahamaa?|bramha+|bramah|brama|brahmah|brhma|bhrama|brahmma)$/.test(w)}
+function abNorm(q){
+ var s=String(q).normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}\u200c\u200d]+/gu," ").replace(/[\u200c\u200d]/g,"").trim();
+ s=s.replace(/ā/g,"a").replace(/ḥ/g,"h");
+ var w=s.split(" ").map(function(x){return abBrandTok(x)?"brahma":x}).join(" ");
+ return " "+w+" "}
 function abClean(q){return String(q).replace(/[*`\[\]()<>_#>]/g,"").replace(/\s+/g," ").trim().slice(0,70)}
 function abOos(q){
  var c=abClean(q),hi=abIsHi();
@@ -3335,6 +3344,7 @@ function abRoute(q){
  var best=null,bs=0;
  AB_KB.forEach(function(e){var s=0;e.k.forEach(function(k){if(n.indexOf(" "+k[0]+" ")>=0)s+=k[1]});if(s>0&&br)s+=1;if(s>bs){bs=s;best=e}});
  if(best&&bs>=2)return {text:abIsHi()?best.hi:best.en,src:best.src,nx:best.nx,kind:best.id==="greet"||best.id==="thanks"?"chat":"kb",id:best.id,score:bs};
+ if(br&&n.trim()==="brahma"){var w=abById("what");if(w)return {text:abIsHi()?w.hi:w.en,src:w.src,nx:w.nx,kind:"kb",id:"what",score:2}}
  if(br)return {text:abFb(),src:["docs"],nx:["what","labs","models"],kind:"fb",score:bs};
  return {text:abOos(q),src:[],nx:["what","models","install"],kind:"oos",score:bs}}
 
@@ -3616,7 +3626,8 @@ function vxErr(e){
  if(e==="not-allowed"||e==="service-not-allowed")return t("Microphone ki permission nahi mili — browser me mic allow kijiye (address bar ke paas lock icon).","Microphone permission was denied — allow the mic in your browser (lock icon near the address bar).");
  if(e==="no-speech")return t("Awaaz nahi suni — mic dabakar dobara boliye.","No speech heard — press the mic and speak again.");
  if(e==="audio-capture")return t("Microphone nahi mila — koi mic jodiye.","No microphone found — connect one.");
- if(e==="nopack")return t("Offline voice ke liye pehle ek baar internet par mic dabaiye — speech pack download ho jayega, uske baad bina net ke bolkar likh sakenge. Abhi type kijiye.","Offline voice needs its speech pack first: press the mic once while online and it downloads; after that dictation works with no internet. For now, type.");
+ if(e==="nopack")return t("Offline voice abhi taiyaar nahi hai. Internet par aakar Ask BRAHMA ke neeche \"📥 Offline voice download\" dabaiye (ek baar, ≈80 MB) — uske baad bina net ke bolkar likh sakenge. Abhi type kijiye.","Offline voice is not set up yet. While online, press \"📥 Download offline voice\" under the Ask BRAHMA box (one time, ≈80 MB) — then dictation works with no internet. For now, type.");
+ if(e==="asr-fail")return t("Offline voice me awaaz transcribe nahi ho payi — dobara boliye ya type kijiye.","Offline voice could not transcribe that — speak again or type.");
  if((e==="network"||e==="language-not-supported")&&typeof OFF!=="undefined"&&OFF.on)return t("Offline me voice ke liye phone/laptop par us bhasha ka speech pack (on-device) chahiye — nahi mile to type kijiye, baaki sab offline chalta hai.","Voice offline needs an on-device speech pack for that language on your phone/computer — if it is missing, just type; everything else works offline.");
  if(e==="network")return t("Voice recognition ko internet chahiye (browser ki speech service) — connection check kijiye.","Voice recognition needs internet (the browser speech service) — check your connection.");
  if(e==="unsupported")return t("Is browser me voice input nahi chalta — Chrome, Edge ya Safari use kijiye.","Voice input does not work in this browser — use Chrome, Edge or Safari.");
@@ -3631,7 +3642,8 @@ function vxToggle(o){
  vxPack(o.lang).then(function(p){
   var local=false,offl=typeof OFF!=="undefined"&&OFF.on;
   if(p.st==="available")local=true;   // on-device pack present: private, works with zero internet
-  else if(offl&&(p.st==="downloadable"||p.st==="downloading"||p.st==="unavailable")){o.onState("error",vxErr("nopack"));return}
+  else if(offl&&vxaReady()){vxaStart(o);return}                  // Whisper in the page: zero internet
+  else if(offl){o.onState("error",vxErr("nopack"));return}
   else if(!offl&&p.st==="downloadable")vxInstall(p.lang);   // online now: fetch the offline pack once, in the background
   var r=new SR(),fin="",err="",got=false;
   r.lang=local?p.lang:o.lang;
@@ -3642,6 +3654,7 @@ function vxToggle(o){
   r.onresult=function(e){var it="",i;for(i=e.resultIndex;i<e.results.length;i++){var tr=e.results[i][0].transcript;if(e.results[i].isFinal)fin+=tr;else it+=tr}got=true;o.onInterim((fin+it).trim())};
   r.onerror=function(e){err=e.error||"error"};
   r.onend=function(){if(VX.rec===r){VX.rec=null;VX.btn=null}o.btn.classList.remove("rec");
+   if(err&&vxaReady()&&(err==="network"||err==="language-not-supported"||err==="service-not-allowed")&&o.btn&&!o.__fb){o.__fb=1;vxaStart(o);return}
    if(err){o.onState("error",vxErr(err))}
    else if(!fin.trim()&&!got){o.onState("error",vxErr("no-speech"))}
    else{o.onState("idle","");o.onFinal((fin||"").trim())}};
@@ -3660,7 +3673,7 @@ function vxInstall(lang){
  vxToast(t("📥 Offline voice pack download ho raha hai (ek baar) — iske baad bina net ke bhi bolkar likh sakenge.","📥 Downloading the offline voice pack (one time) — afterwards you can dictate with no internet."));
  var pr;try{pr=SR.install({langs:[lang],processLocally:true})}catch(x){VX.inst=0;return}
  Promise.resolve(pr).then(function(ok){VX.inst=0;vxToast(ok?t("✅ Offline voice taiyaar — ab net ke bina bhi mic chalega.","✅ Offline voice ready — the mic now works without internet."):t("Offline voice pack install nahi ho paya — baad me dobara koshish karenge.","Could not install the offline voice pack — will retry later."))},function(){VX.inst=0})}
-function vxToast(m){var d=document.getElementById("vxToast");if(!d){d=document.createElement("div");d.id="vxToast";document.body.appendChild(d)}d.textContent=m;d.className="on";clearTimeout(vxToast.t);vxToast.t=setTimeout(function(){d.className=""},6000)}
+function vxToast(m,ms){var d=document.getElementById("vxToast");if(!d){d=document.createElement("div");d.id="vxToast";document.body.appendChild(d)}d.textContent=m;d.className=m?"on":"";clearTimeout(vxToast.t);vxToast.t=setTimeout(function(){d.className=""},ms||6000)}
 function vxMsg(el,kind,msg){if(!el)return;el.className=el.className.replace(/\s*\b(err|rec)\b/g,"")+(kind==="error"?" err":kind==="listening"?" rec":"");el.textContent=msg||""}
 
 // ---- fuzzy match: spoken/typed text -> closest listed prompt ----
@@ -3678,6 +3691,7 @@ function vxAb(){
  var b=document.createElement("button");b.type="button";b.id="abMic";b.className="ab-mic"+(vxSupported()?"":" off");b.innerHTML=VX_ICON;
  b.setAttribute("aria-label",t("Bolkar likhein (voice input)","Dictate (voice input)"));b.title=t("Bolkar likhein","Speak to type");
  send.parentNode.insertBefore(b,send);
+ vxaMount();
  var vm=document.createElement("div");vm.id="abVm";vm.className="ab-vm";document.querySelector(".ab-in").insertAdjacentElement("afterend",vm);
  var base="";
  b.addEventListener("click",function(){
@@ -3737,6 +3751,71 @@ function vxAg(){
   onFinal:function(x){inp.value=x;vxMsg(vm,"idle",t("✓ Goal sun liya — agent ko input de diya: “","✓ Goal heard — passed to the agent: “")+x+"”");agRun()},
   onState:function(k,m){if(k==="listening")vxMsg(vm,"listening","🎙 "+t("Sun raha hu — apna goal boliye…","Listening — say your goal…"));else if(k==="error")vxMsg(vm,"error",m)}})})}
 function vxInit(){vxStop();vxAb();vxGn();vxAg()}
+
+// ---------- OFFLINE VOICE ENGINE: Whisper running inside the page (transformers.js, ONNX/WASM). Downloaded ONCE while online, then works with zero internet ----------
+var VXA={pipe:null,loading:null,KEY:"brahma_asr_ready",MODEL:"Xenova/whisper-base",LIB:"https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2",MB:80};
+function vxaReady(){try{return localStorage.getItem(VXA.KEY)===VXA.MODEL}catch(e){return false}}
+function vxaLoad(onP){
+ if(VXA.pipe)return Promise.resolve(VXA.pipe);
+ if(VXA.loading)return VXA.loading;
+ var prog=onP||function(){},p;
+ if(typeof window.VX_ASR_LOADER==="function")p=Promise.resolve(window.VX_ASR_LOADER(prog));   // test hook
+ else p=import(VXA.LIB).then(function(m){
+  m.env.allowLocalModels=false;m.env.useBrowserCache=true;
+  try{m.env.backends.onnx.wasm.numThreads=1}catch(e){}
+  return m.pipeline("automatic-speech-recognition",VXA.MODEL,{progress_callback:prog})});
+ VXA.loading=p.then(function(x){VXA.pipe=x;VXA.loading=null;try{localStorage.setItem(VXA.KEY,VXA.MODEL)}catch(e){}return x},function(e){VXA.loading=null;throw e});
+ return VXA.loading}
+// download from the Ask BRAHMA button (online only)
+function vxaInstall(){
+ var offl=typeof OFF!=="undefined"&&OFF.on;
+ if(offl){vxToast(t("Offline voice download ke liye internet chahiye — online hokar dabaiye.","Downloading the offline voice model needs internet — press this while online."),6000);return}
+ if(VXA.loading){return}
+ var files={};
+ vxToast(t("📥 Offline voice model download ho raha hai (≈"+VXA.MB+" MB, sirf ek baar)… screen khuli rakhiye.","📥 Downloading the offline voice model (≈"+VXA.MB+" MB, one time)… keep this screen open."),60000);
+ vxaLoad(function(d){
+  if(d&&d.status==="progress"&&d.file){files[d.file]=d;var tot=0,n=0;for(var k in files){tot+=files[k].progress||0;n++}
+   vxToast(t("📥 Offline voice download: ","📥 Offline voice download: ")+Math.round(tot/Math.max(n,1))+"%",60000)}})
+ .then(function(){vxToast(t("✅ Offline voice taiyaar — ab bina internet ke bhi mic se bolkar likh sakte hain.","✅ Offline voice ready — you can now dictate with no internet."),7000);vxaBtn()})
+ .catch(function(e){vxToast(t("Offline voice download nahi ho paya — internet check karke dobara dabaiye.","Offline voice download failed — check your connection and try again."),7000)})}
+function vxaBtn(){
+ var b=document.getElementById("vxDl");if(!b)return;
+ var rd=vxaReady();b.className="ab-dl"+(rd?" ok":"");
+ b.textContent=rd?t("✅ Offline voice taiyaar","✅ Offline voice ready"):t("📥 Offline voice download (≈"+VXA.MB+" MB)","📥 Download offline voice (≈"+VXA.MB+" MB)");
+ b.disabled=!!rd}
+function vxaMount(){
+ if(document.getElementById("vxDl"))return;var fn=document.querySelector(".ab-fn");if(!fn)return;
+ var b=document.createElement("button");b.type="button";b.id="vxDl";fn.parentNode.insertBefore(b,fn);
+ b.addEventListener("click",vxaInstall);vxaBtn()}
+// ---- record -> 16 kHz mono float32 ----
+function vxaDecode(blob){
+ return blob.arrayBuffer().then(function(ab){
+  var AC=window.AudioContext||window.webkitAudioContext,ctx=new AC();
+  return new Promise(function(ok,no){var pr=ctx.decodeAudioData(ab,ok,no);if(pr&&pr.then)pr.then(ok,no)}).then(function(buf){
+   try{ctx.close()}catch(e){}
+   var n=Math.max(1,Math.ceil(buf.duration*16000)),oc=new OfflineAudioContext(1,n,16000),s=oc.createBufferSource();
+   s.buffer=buf;s.connect(oc.destination);s.start(0);return oc.startRendering()}).then(function(r){return r.getChannelData(0)})})}
+function vxaStart(o){
+ if(!navigator.mediaDevices||!window.MediaRecorder){o.onState("error",vxErr("unsupported"));return}
+ var lang=/^hi/.test(o.lang)?"hindi":"english";
+ navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){
+  var rec=new MediaRecorder(stream),chunks=[],stopped=false,aborted=false,timer;
+  function release(){try{stream.getTracks().forEach(function(t){t.stop()})}catch(e){}}
+  var handle={stop:function(){if(!stopped){stopped=true;clearTimeout(timer);try{rec.stop()}catch(e){}}},abort:function(){aborted=true;handle.stop()}};
+  rec.ondataavailable=function(e){if(e.data&&e.data.size)chunks.push(e.data)};
+  rec.onstart=function(){VX.rec=handle;VX.btn=o.btn;o.btn.classList.add("rec");o.onState("listening","")};
+  rec.onstop=function(){release();if(VX.rec===handle){VX.rec=null;VX.btn=null}o.btn.classList.remove("rec");
+   if(aborted)return;
+   if(!chunks.length){o.onState("error",vxErr("no-speech"));return}
+   vxToast(t("⏳ Awaaz samajh raha hu (device par, offline)…","⏳ Transcribing on your device (offline)…"),60000);
+   vxaDecode(new Blob(chunks,{type:rec.mimeType||"audio/webm"})).then(function(audio){
+    return vxaLoad().then(function(pipe){return pipe(audio,{language:lang,task:"transcribe",chunk_length_s:30,stride_length_s:5})})})
+   .then(function(out){var tx=String(out&&out.text||"").trim();vxToast("",1);
+    if(!tx){o.onState("error",vxErr("no-speech"));return}
+    o.onInterim(tx);o.onState("idle","");o.onFinal(tx)})
+   .catch(function(e){vxToast("",1);o.onState("error",vxErr("asr-fail"))})};
+  rec.start();timer=setTimeout(handle.stop,25000)
+ },function(){o.onState("error",vxErr("not-allowed"))})}
 
 // ---------- OFFLINE: service worker, red offline banner, media/online-only messages, Ask BRAHMA online lock ----------
 var OFF={on:(typeof navigator.onLine==="boolean"&&!navigator.onLine),iv:0,inst:null,okT:0,reg:false};

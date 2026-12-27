@@ -5,7 +5,8 @@
    - Google Fonts: stale-while-revalidate (cached after the first online visit)
    - archive.org / YouTube / counters / comments: never cached (live streaming needs internet)
    Bump VERSION whenever you want every device to drop its old cache. */
-const VERSION = 'brahma-v4';
+const VERSION = 'brahma-v5';
+const ASR_CACHE = 'brahma-asr';   // offline-voice engine files (kept across VERSION bumps)
 const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Tiro+Devanagari+Hindi&family=Hind:wght@400;500;600&family=Spline+Sans+Mono:wght@500&display=swap';
 const CORE = ['./', './index.html', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png'];
@@ -23,7 +24,7 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)));
+    await Promise.all(keys.filter(k => /^brahma-v\d+$/.test(k) && k !== VERSION).map(k => caches.delete(k)));
     await self.clients.claim();
   })());
 });
@@ -78,6 +79,15 @@ async function staleWhileRevalidate(req) {
   return hit || (await net) || Response.error();
 }
 
+async function asrLib(req) {
+  const c = await caches.open(ASR_CACHE);
+  const hit = await c.match(req);
+  if (hit) return hit;                                       // immutable, versioned URLs: cache-first
+  const res = await fetch(req);
+  if (res && (res.ok || res.type === 'opaque')) c.put(req, res.clone());
+  return res;
+}
+
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
@@ -90,6 +100,7 @@ self.addEventListener('fetch', e => {
     e.respondWith(cacheFirst(req).catch(() => Response.error()));
     return;
   }
+  if (url.hostname === 'cdn.jsdelivr.net') { e.respondWith(asrLib(req)); return; }   // transformers.js + ONNX wasm for offline voice
   if (FONT_HOSTS.includes(url.hostname)) { e.respondWith(staleWhileRevalidate(req)); return; }
   // everything else (archive.org, youtube, countapi, giscus ...) goes straight to the network
 });
