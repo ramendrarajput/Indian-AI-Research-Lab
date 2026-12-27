@@ -2202,3 +2202,10 @@ Focused tests: python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_runti
 SecureAgentExecutor no longer uses Python str()/repr()-style fallback serialization for request or result digests. Fingerprints must be strict canonical JSON values (NaN/Infinity and opaque objects rejected). A non-canonical request is rejected before the execution ID is claimed or any side effect occurs. If an invoked operation returns a non-canonical result, its journal status is set to uncertain and the execution ID remains non-replayable, because the side effect has already occurred but its result cannot be safely fingerprinted.
 
 CI audit note: the previously inspected workflow job summaries for runs 2498 and 2499 did not list the two newly added focused test modules by name. Their overall workflow success must not be treated as proof those tests executed. Add explicit workflow steps for test_secure_agent_executor.py and test_runtime_execution_gateway.py, then verify the named steps and results in a subsequent run.
+## Secure Executor budget-ledger identity binding
+
+Security review found that SecureAgentExecutor previously checked only that its supplied budget ledger exposed expected methods. EmergencyStopController.consume_budget() actually charges the controller's own ledger, so passing a different ledger to SecureAgentExecutor could make the constructor appear valid while the executor's declared ledger and the charged ledger diverged.
+
+EmergencyStopController now exposes is_bound_to_budget_ledger(), an identity check for trusted bootstrap wiring. SecureAgentExecutor requires the exact same ledger instance to be bound to the controller and requires the expected consume()/snapshot() interface. A regression test proves that a separately initialized ledger is rejected at construction.
+
+This is an in-process dependency-wiring invariant; it does not establish isolation against hostile code already executing inside the Python process. Runtime bootstrap still must keep the controller, ledger and executor handles private to trusted infrastructure.
