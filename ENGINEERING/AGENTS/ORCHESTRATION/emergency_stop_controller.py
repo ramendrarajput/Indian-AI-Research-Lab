@@ -54,6 +54,10 @@ class EmergencyStopController:
         if getattr(decision, "allowed", decision) is not True:
             raise EmergencyStopError(f"{action} authorization denied")
 
+    def is_bound_to_budget_ledger(self, ledger: Any) -> bool:
+        """Return whether this controller uses the exact trusted ledger instance."""
+        return ledger is not None and self._budget_ledger is ledger
+
     def register(self, context: Any, *, budget_grant_id: str | None = None,
                  agent_id: str | None = None, delegation_grant_id: str | None = None,
                  parent_orchestration_id: str | None = None) -> None:
