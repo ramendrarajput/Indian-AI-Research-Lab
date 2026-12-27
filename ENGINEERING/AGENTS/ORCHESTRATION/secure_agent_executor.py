@@ -45,6 +45,17 @@ class SecureAgentExecutor:
         """Verify RuntimeBuilder supplied the exact Kernel SecurityManager."""
         return security_manager is self._security
 
+    def is_bound_to_runtime_dependencies(
+        self, *, security_manager: Any, stop_controller: Any, budget_ledger: Any,
+    ) -> bool:
+        """Verify all three protected dependencies are the exact bootstrap objects."""
+        return (
+            security_manager is self._security
+            and stop_controller is self._stop
+            and budget_ledger is self._budget
+            and self._stop.is_bound_to_budget_ledger(self._budget)
+        )
+
     def _connect(self):
         db = sqlite3.connect(self._journal_path, timeout=15.0)
         db.execute("PRAGMA busy_timeout=15000")
