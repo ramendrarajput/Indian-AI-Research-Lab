@@ -24,8 +24,12 @@ class SecureAgentExecutor:
             raise TypeError("trusted SecurityManager required")
         if not callable(getattr(stop_controller, "assert_running", None)) or not callable(getattr(stop_controller, "consume_budget", None)):
             raise TypeError("trusted EmergencyStopController required")
-        if not callable(getattr(budget_ledger, "consume", None)):
-            raise TypeError("trusted budget ledger required")
+        if not callable(getattr(budget_ledger, "consume", None)) or not callable(getattr(budget_ledger, "snapshot", None)):
+            raise TypeError("trusted budget ledger with consume() and snapshot() required")
+        if not callable(getattr(stop_controller, "is_bound_to_budget_ledger", None)):
+            raise TypeError("EmergencyStopController must expose trusted budget binding verification")
+        if not stop_controller.is_bound_to_budget_ledger(budget_ledger):
+            raise SecureExecutionError("executor budget ledger must be the exact ledger bound to EmergencyStopController")
         self._security, self._stop, self._budget = security_manager, stop_controller, budget_ledger
         self._journal_path = str(journal_path)
         Path(self._journal_path).parent.mkdir(parents=True, exist_ok=True)
