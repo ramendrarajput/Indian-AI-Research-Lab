@@ -57,6 +57,22 @@ class SecureAgentExecutorTests(unittest.TestCase):
             request_fingerprint={"left": 2, "right": 3},
         )
 
+    def test_executor_rejects_budget_ledger_not_bound_to_stop_controller(self):
+        other_ledger = SQLiteAgentBudgetLedger(
+            database=Path(self.temp.name) / "other-budget.sqlite"
+        )
+        other_ledger.register_root(
+            grant_id="budget:other",
+            budget=AgentResourceBudget(100, 100, 100, 100000),
+        )
+        with self.assertRaisesRegex(SecureExecutionError, "exact ledger"):
+            SecureAgentExecutor(
+                security_manager=self.security,
+                stop_controller=self.controller,
+                budget_ledger=other_ledger,
+                journal_path=Path(self.temp.name) / "mismatched.sqlite",
+            )
+
     def test_authorized_operation_executes_and_is_journaled(self):
         calls = []
         result = self.execute("exec:1", lambda: calls.append("ran") or 5)
