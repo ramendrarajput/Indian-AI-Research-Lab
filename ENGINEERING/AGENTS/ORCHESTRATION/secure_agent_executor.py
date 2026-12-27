@@ -41,6 +41,10 @@ class SecureAgentExecutor:
                 status TEXT NOT NULL CHECK(status IN ('started','completed','failed','denied','uncertain')),
                 result_digest TEXT, error_code TEXT)""")
 
+    def is_bound_to_security_manager(self, security_manager: Any) -> bool:
+        """Verify RuntimeBuilder supplied the exact Kernel SecurityManager."""
+        return security_manager is self._security
+
     def _connect(self):
         db = sqlite3.connect(self._journal_path, timeout=15.0)
         db.execute("PRAGMA busy_timeout=15000")
