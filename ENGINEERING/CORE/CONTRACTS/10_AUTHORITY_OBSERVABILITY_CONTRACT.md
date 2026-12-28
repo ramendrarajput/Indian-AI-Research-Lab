@@ -105,3 +105,22 @@ The implementation test suite checks the version 1 envelope, timezone-aware
 timestamp, status enum, read-only marker, and absence of prohibited secret
 field names. Runtime integration and CI execution remain separate validation
 requirements.
+
+
+## 9. Read API adapter boundary
+
+The framework-neutral `AuthorityDashboardReadAPI` is a read-only facade,
+not an HTTP server. A transport adapter (for example, a future FastAPI route)
+MUST authenticate the caller and provide a policy-backed `authorize_read`
+callback on every request. Missing, false, or failing authorization MUST
+deny the request. The facade validates schema version 1 and the read-only
+marker, returns detached JSON-compatible data, supports a per-Agent report,
+and provides strict JSON export. It MUST NOT expose mutation, resume, grant,
+or revoke operations.
+
+Per-Agent reports preserve the distinction between an unobserved Agent
+(`UNKNOWN`) and an observed but inactive or unconfigured Agent
+(`DEGRADED`). The report is diagnostic evidence, not a live execution
+authorization decision. HTTP authentication, authorization policy storage,
+rate limiting, transport security, and deployment are responsibilities of
+the future transport adapter and remain outside this module.
