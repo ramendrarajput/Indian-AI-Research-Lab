@@ -139,6 +139,32 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
         self.assertEqual(calls, [10])
         self.assertEqual(self.gateway.execution_status("gateway:replay"), "completed")
 
+    def test_uncertain_execution_is_not_replayed(self):
+        calls = []
+        self.gateway.register_operation(
+            operation_id="calculator.add",
+            action="tool.calculate",
+            resource="calculator:add",
+            budget=AgentResourceBudget(1, 1, 0, 0),
+            handler=lambda left, right: calls.append(left + right) or (_ for _ in ()).throw(
+                RuntimeError("provider response lost")
+            ),
+        )
+        self.gateway.seal()
+        kwargs = dict(
+            operation_id="calculator.add",
+            execution_id="gateway:uncertain",
+            context=self.context,
+            principal=self.principal,
+            arguments={"left": 4, "right": 6},
+        )
+        with self.assertRaisesRegex(RuntimeError, "provider response lost"):
+            self.gateway.execute(**kwargs)
+        self.assertEqual(self.gateway.execution_status("gateway:uncertain"), "uncertain")
+        with self.assertRaises(SecureExecutionError):
+            self.gateway.execute(**kwargs)
+        self.assertEqual(calls, [10])
+
     def test_execution_id_collision_with_changed_arguments_is_denied(self):
         calls = []
         self.gateway.register_operation(
