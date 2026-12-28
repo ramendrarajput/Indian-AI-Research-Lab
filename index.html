@@ -146,6 +146,8 @@ nav a.ext{color:var(--mute);text-decoration:none;flex:none}
 .ab-tx ul,.ab-tx ol{margin:4px 0 10px 22px;padding:0}.ab-tx li{margin:3px 0}
 .ab-tx b{font-weight:700}
 .ab-tx a{color:#ff4b4b}
+.aoa-ln{margin:3px 0;font-size:13.5px;line-height:1.45;color:#5b5f6e}.aoa-ln .ab-dots{display:inline-flex;vertical-align:middle;margin-right:4px}
+.aoa-tg{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13.5px;font-weight:600;color:#31333f;cursor:pointer}.aoa-hint{margin-top:4px;font-size:12px;line-height:1.4;color:#808495}
 .ab-tx code{background:#eef0f4;padding:1px 6px;border-radius:5px;font:500 .88em "Spline Sans Mono",monospace}
 .ab-tx pre{background:#0e1117;color:#e6edf3;border-radius:8px;padding:12px 14px;overflow:auto;margin:6px 0 10px;font:500 12.5px/1.6 "Spline Sans Mono",monospace}
 .ab-tx pre code{background:none;padding:0;color:inherit;font:inherit}
@@ -3431,6 +3433,7 @@ function abAsk(q,force,label){
  AB.msgs.push({r:"u",tx:label||q});abAddUser(label||q);abSave();
  var res=force||abRouteAny(q);
  var i=AB.msgs.length;
+ if(AB.model==="online"&&!force&&aoaUsable()&&(res.kind==="oos"||res.kind==="fb")){aoaStart(q,res,i);return}
  AB.msgs.push({r:"a",tx:res.text,md:abModelTag(),src:res.src,nx:res.nx,kind:res.kind,via:res.via});abSave();
  var node=abAddAsst(i),st=node.querySelector(".ab-st"),tx=node.querySelector(".ab-tx");
  AB.busy=true;AB.stop=false;AB.cur={node:node,i:i,out:""};abSetBtn();abScroll(true);
@@ -3470,7 +3473,7 @@ function abStopNow(){
  if(!AB.busy)return;
  if(AB.cur&&AB.cur.node.querySelector(".ab-tx.ab-live")){AB.stop=true;return}
  // still in the "thinking" phase
- abClear();var c=AB.cur,m=AB.msgs[c.i];m.tx="*"+(abIsHi()?"(jawab roka gaya)":"(answer stopped)")+"*";m.nx=[];
+ abClear();var c=AB.cur,m=AB.msgs[c.i];c.dead=true;m.tx="*"+(abIsHi()?"(jawab roka gaya)":"(answer stopped)")+"*";m.nx=[];
  c.node.querySelector(".ab-st").style.display="none";c.node.querySelector(".ab-tx").innerHTML=abMd(m.tx);abFoot(c.node,c.i,false);
  AB.busy=false;AB.cur=null;abSetBtn()}
 
@@ -3478,7 +3481,7 @@ function abStopNow(){
 function abCard(){
  var el=document.getElementById("abCard");if(!el)return;var hi=abIsHi();
  var d=AB.model==="local"?["#21c36b","Local BRAHMA",hi?"Offline · aapke system par · private":"Offline · on your machine · private"]:
-  AB.model==="online"?["#3b8cff","Online BRAHMA",(hi?"Online · internet par chalta hai · internet chahiye":"Online · runs over the internet · needs internet")+aboStat()]:
+  AB.model==="online"?["#3b8cff","Online BRAHMA",(hi?"Online · internet par chalta hai · internet chahiye":"Online · runs over the internet · needs internet")+aboStat()+(AOA.on?" · 🌐 web agent":"")]:
   ["#9aa0b4",hi?"Model chuna nahi":"No model selected",hi?"BRAHMA khud route karega (auto)":"BRAHMA will route automatically (auto)"];
  el.innerHTML='<span class="ab-dot" style="background:'+d[0]+'"></span><div><b>'+d[1]+'</b><span>'+d[2]+'</span></div>'}
 var AB_TERM=["# simulated boot log — illustrative","$ streamlit run app.py","[kernel]   universal runtime ........ initialised","[config]   models ................... local ⇄ online router","[memory]   ChromaDB ................. connected","[labs]     10 laboratories .......... loaded (AI Lab: active)","[pipeline] Observation → Reasoning → Planning → Execution → Reflection → Learning → Memory","✔ First Successful Cognitive Boot","  Local URL: http://localhost:8501"];
@@ -3497,7 +3500,9 @@ function abBlk(){
  return '<div class="ab" id="abRoot">'+
  '<aside class="ab-sb"><div><label class="ab-lb" for="abSel">Train or Select BRAHMA LLMs</label>'+
  '<select id="abSel" class="ph"><option value="">Choose an option</option><option value="local">Local BRAHMA</option><option value="online">Online BRAHMA</option></select>'+
- '<div class="ab-card" id="abCard"></div></div><hr>'+
+ '<div class="ab-card" id="abCard"></div>'+
+ '<label class="aoa-tg"><input type="checkbox" id="aoaTg"'+(AOA.on?" checked":"")+'> 🌐 Web agent</label>'+
+ '<div class="aoa-hint">'+t("Online BRAHMA ke paas jawab na ho to agents web par khojte hain (BRAHMA ki GitHub repo + Wikipedia). Sawal ke khoj-shabd in sites ko jaate hain.","When Online BRAHMA has no answer, agents search online (BRAHMA's GitHub repo + Wikipedia). The search words are sent to those sites.")+'</div></div><hr>'+
  '<div><div class="ab-pt">Project BRAHMA</div><div class="ab-cap">Founder: Ramendra Singh Rajput</div></div><hr>'+
  '<div><label class="ab-lb" for="abApp">BRAHMA Applications</label>'+
  '<select id="abApp" class="ph"><option value="">Choose an option</option>'+AB_LABS.map(function(l){return '<option value="'+l[0]+'">'+l[1]+' '+l[2]+'</option>'}).join("")+'</select></div>'+
@@ -3811,6 +3816,130 @@ function vxAg(){
   onFinal:function(x){inp.value=x;vxMsg(vm,"idle",t("✓ Goal sun liya — agent ko input de diya: “","✓ Goal heard — passed to the agent: “")+x+"”");agRun()},
   onState:function(k,m){if(k==="listening")vxMsg(vm,"listening","🎙 "+t("Sun raha hu — apna goal boliye…","Listening — say your goal…"));else if(k==="error")vxMsg(vm,"error",m)}})})}
 function vxInit(){vxStop();vxAb();vxGn();vxAg()}
+
+// ---------- ONLINE BRAHMA · WEB AGENT: when the model has no answer, agents search online (BRAHMA's own GitHub repo + Wikipedia, optional own search proxy), check relevance, retry, and answer with sources ----------
+var AOA={on:(function(){try{return localStorage.getItem("brahma_webagent")!=="0"}catch(e){return true}})()};
+document.addEventListener("change",function(e){var x=e.target;if(x&&x.id==="aoaTg"){AOA.on=!!x.checked;try{localStorage.setItem("brahma_webagent",AOA.on?"1":"0")}catch(_){}abCard()}});
+var AOA_STOP=("kya hai hain ka ki ke ko me mein se par pe aur ya kaise kaun kab kahan kyun kyu kitna kitni kitne batao bataiye bataye samjhao samjhaiye mujhe mere meri tum aap hum ye yeh wo woh hota hoti hote karta karti karte kare kiya karna kar do de dena chahiye tell about what is are was were the a an of in on to for and or how why who when where does do did please explain give can you i my with from by this that it be as at me us its into their there then than so if not no yes also just ab abhi bhi to toh na nahi nhi mat tha thi the jo jaise liye lie wala wali wale sakta sakte sakti hoga hogi honge explain describe define meaning matlab details detail information info jankari kuch thoda sab saari poora pura karo karein kijiye kijiye show find search क्या है हैं का की के को में से पर और या कैसे कौन कब कहाँ क्यों बताओ बताइए मुझे यह वह होता करता करते करें".split(" ")).reduce(function(o,w){o[w]=1;return o},{});
+function aoaBrand(q){var n=abNorm(q);return n.indexOf(" brahma ")>=0||n.indexOf(" indian ai research lab ")>=0}
+function aoaTerms(q,dropBrand){
+ var seen={},out=[];abNorm(q).trim().split(" ").forEach(function(w){
+  if(!w||AOA_STOP[w]||w.length<2||seen[w]||(dropBrand&&w==="brahma"))return;seen[w]=1;out.push(w)});
+ return out.slice(0,8)}
+function aoaMatch(tok,term){return tok===term||(term.length>=5&&tok.length>=5&&tok.slice(0,5)===term.slice(0,5)&&Math.abs(tok.length-term.length)<=3)}
+function aoaToks(s){return (String(s).toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu)||[])}
+function aoaCover(text,terms){if(!terms.length)return 0;var tk=aoaToks(text),h=0;terms.forEach(function(t){for(var i=0;i<tk.length;i++)if(aoaMatch(tk[i],t)){h++;break}});return h/terms.length}
+function aoaFetch(url,ms){
+ return new Promise(function(ok,no){var ac=typeof AbortController!=="undefined"?new AbortController():null,tm=setTimeout(function(){if(ac)ac.abort();no(new Error("timeout"))},ms||9000);
+  fetch(url,ac?{signal:ac.signal}:{}).then(function(r){clearTimeout(tm);if(!r.ok)throw new Error("HTTP "+r.status);ok(r)},function(e){clearTimeout(tm);no(e)})})}
+// ---- tool 1: Wikipedia (CORS-enabled public API) ----
+function aoaWiki(lang,terms){
+ var u="https://"+lang+".wikipedia.org/w/api.php?action=query&generator=search&gsrsearch="+encodeURIComponent(terms.join(" "))+"&gsrlimit=4&prop=extracts%7Cinfo&exintro=1&explaintext=1&exlimit=4&inprop=url&format=json&origin=*";
+ return aoaFetch(u).then(function(r){return r.json()}).then(function(j){
+  var ps=j&&j.query&&j.query.pages?Object.keys(j.query.pages).map(function(k){return j.query.pages[k]}):[];
+  ps.sort(function(a,b){return (a.index||9)-(b.index||9)});
+  return ps.filter(function(p){return p.extract}).map(function(p){return {title:p.title,url:p.fullurl||("https://"+lang+".wikipedia.org/wiki/"+encodeURIComponent(p.title.replace(/ /g,"_"))),text:p.extract.slice(0,1500),site:"Wikipedia ("+lang+")",kind:"wiki"}})})}
+// ---- tool 2: BRAHMA's own GitHub repo docs (tree API + raw files, BM25 over chunks) ----
+function aoaRepoInfo(){var m=/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)\//.exec(aboUrl());return m?{o:m[1],r:m[2],b:m[3]}:null}
+var AOA_TREE=null,AOA_RAW={};
+function aoaTree(info){
+ if(AOA_TREE)return Promise.resolve(AOA_TREE);
+ try{var c=sessionStorage.getItem("brahma_repo_tree");if(c){AOA_TREE=JSON.parse(c);return Promise.resolve(AOA_TREE)}}catch(e){}
+ return aoaFetch("https://api.github.com/repos/"+info.o+"/"+info.r+"/git/trees/"+info.b+"?recursive=1").then(function(r){return r.json()}).then(function(j){
+  var f=(j.tree||[]).filter(function(x){return x.type==="blob"&&/\.(md|txt|rst)$/i.test(x.path)&&(x.size||0)<250000&&!/node_modules|\.git\//.test(x.path)}).map(function(x){return x.path});
+  AOA_TREE=f;try{sessionStorage.setItem("brahma_repo_tree",JSON.stringify(f))}catch(e){}return f})}
+function aoaChunks(path,text){
+ var out=[],head="",buf="";
+ function push(){var pl=buf.replace(/^#{1,6}\s.*$/gm,"").replace(/!\[[^\]]*\]\([^)]*\)/g,"").replace(/\[([^\]]+)\]\([^)]*\)/g,"$1").replace(/[`*_>|]/g,"").replace(/^\s*[-•]\s+/gm,"").replace(/\s+/g," ").trim();if(pl.length>40)out.push({path:path,head:head,text:buf.trim(),plain:pl});buf=""}
+ text.split(/\n/).forEach(function(L){var h=/^#{1,4}\s+(.*)/.exec(L);if(h){push();head=h[1].trim();buf=L+"\n";return}
+  buf+=L+"\n";if(buf.length>700&&!L.trim())push()});
+ push();return out}
+function aoaRepo(terms){
+ var info=aoaRepoInfo();if(!info)return Promise.reject(new Error("no repo"));
+ return aoaTree(info).then(function(files){
+  var sc=files.map(function(p){var lp=p.toLowerCase(),s=0;terms.forEach(function(t){if(lp.indexOf(t)>=0)s+=2});if(/readme/i.test(p))s+=1.5;if(/^docs?\//i.test(p)||/research|architecture|design/i.test(p))s+=.5;s-=p.split("/").length*.05;return [s,p]});
+  sc.sort(function(a,b){return b[0]-a[0]});var pick=sc.slice(0,7).map(function(x){return x[1]});
+  return Promise.all(pick.map(function(p){
+   if(AOA_RAW[p])return AOA_RAW[p];
+   return aoaFetch("https://raw.githubusercontent.com/"+info.o+"/"+info.r+"/"+info.b+"/"+p.split("/").map(encodeURIComponent).join("/")).then(function(r){return r.text()}).then(function(tx){return (AOA_RAW[p]=aoaChunks(p,tx))},function(){return []})}))})
+ .then(function(lists){
+  var ch=[].concat.apply([],lists);if(!ch.length)return [];
+  var N=ch.length,avg=ch.reduce(function(a,c){return a+c.text.length},0)/N||1,df={};
+  ch.forEach(function(c){c.tk=aoaToks(c.head+" "+c.text);terms.forEach(function(t){if(c.tk.some(function(k){return aoaMatch(k,t)}))df[t]=(df[t]||0)+1})});
+  ch.forEach(function(c){var s=0;terms.forEach(function(t){var tf=0;c.tk.forEach(function(k){if(aoaMatch(k,t))tf++});if(!tf)return;var idf=Math.log(1+(N-(df[t]||0)+.5)/((df[t]||0)+.5));s+=idf*(tf*2.5)/(tf+1.5*(.25+.75*c.text.length/avg))});c.score=s});
+  ch.sort(function(a,b){return b.score-a.score});
+  return ch.filter(function(c){return c.score>0}).slice(0,4).map(function(c){return {title:c.path+(c.head?" › "+c.head:""),url:"https://github.com/"+info.o+"/"+info.r+"/blob/"+info.b+"/"+c.path.split("/").map(encodeURIComponent).join("/"),text:c.plain.slice(0,1500),site:"GitHub · "+info.r,kind:"repo"}})})}
+// ---- tool 3 (optional): your own search proxy, e.g. a Cloudflare Worker in front of Brave/Serper; set window.BRAHMA_SEARCH_URL ----
+function aoaProxy(terms){
+ var base=window.BRAHMA_SEARCH_URL;if(!base)return Promise.resolve([]);
+ return aoaFetch(base+(base.indexOf("?")<0?"?":"&")+"q="+encodeURIComponent(terms.join(" "))).then(function(r){return r.json()}).then(function(j){
+  return (j.results||[]).slice(0,5).map(function(x){var h="";try{h=new URL(x.url).hostname}catch(e){}return {title:x.title||h,url:x.url,text:x.snippet||x.text||"",site:h||"web",kind:"web"}}).filter(function(x){return /^https:\/\//.test(x.url)&&x.text})})}
+// ---- writer: extractive, quotes real sentences, never invents ----
+function aoaSents(text){return (String(text).replace(/\s+/g," ").match(/[^.!?।]+[.!?।]+(?=\s|$)|[^.!?।]+$/g)||[]).map(function(s){return s.trim()}).filter(function(s){return s.length>25})}
+function aoaPickSentences(pass,terms){
+ var cand=[];pass.forEach(function(p,pi){aoaSents(p.text).forEach(function(s,si){
+  var sc=aoaCover(s,terms)*3+(si===0?(p.kind==="wiki"?1.2:.4):0)+(pi===0?.6:0)-(s.length>320?.8:0);cand.push({s:s.length>340?s.slice(0,337)+"…":s,pi:pi,si:si,sc:sc})})});
+ cand.sort(function(a,b){return b.sc-a.sc});var take=[],per={};
+ cand.forEach(function(c){if(take.length>=4||(per[c.pi]||0)>=3)return;if(take.some(function(x){return x.s===c.s}))return;per[c.pi]=(per[c.pi]||0)+1;take.push(c)});
+ take.sort(function(a,b){return a.pi-b.pi||a.si-b.si});return take}
+function aoaCompose(q,pass,terms,trail){
+ var hi=abIsHi(),take=aoaPickSentences(pass,terms),used=[],map={};
+ take.forEach(function(c){if(map[c.pi]===undefined){map[c.pi]=used.length+1;used.push(pass[c.pi])}});
+ var lines=["**🌐 "+t("Web se mila jawab","Answer found online")+"**",""];
+ take.forEach(function(c){lines.push("- "+c.s.replace(/[\[\]]/g,"")+" ["+map[c.pi]+"]")});
+ lines.push("","**"+t("Online resources","Online resources")+"**");
+ used.forEach(function(p,i){lines.push((i+1)+". ["+p.title.replace(/[\[\]]/g,"")+" — "+p.site+"]("+p.url.replace(/\(/g,"%28").replace(/\)/g,"%29")+")")});
+ lines.push("","- 🔎 ["+t("Google par aur khojein","Search more on Google")+"](https://www.google.com/search?q="+encodeURIComponent(q)+") · [DuckDuckGo](https://duckduckgo.com/?q="+encodeURIComponent(q)+")");
+ lines.push("","*"+t("Ye jawab BRAHMA ne khud nahi likha — agent ne in sources se seedhe vakya nikale hain. Zaroori baat source par khud verify kijiye.","BRAHMA did not write this itself — the agent extracted these sentences straight from the sources. Verify anything important at the source.")+"*");
+ lines.push("*Agent: "+trail.join(" → ")+"*");
+ return lines.join("\n")}
+function aoaNone(q,res,why,trail){
+ var lines=["**🌐 "+t("Web agent","Web agent")+"** — "+why,"","- 🔎 ["+t("Google par khojein","Search on Google")+"](https://www.google.com/search?q="+encodeURIComponent(q)+") · [DuckDuckGo](https://duckduckgo.com/?q="+encodeURIComponent(q)+") · [Wikipedia](https://en.wikipedia.org/w/index.php?search="+encodeURIComponent(q)+")","","---","",res.text,"","*Agent: "+trail.join(" → ")+"*"];
+ return lines.join("\n")}
+function aoaUsable(){return AOA.on&&typeof OFF!=="undefined"&&!OFF.on}
+// ---- the agent loop: Planner -> Researcher -> Critic (retry once) -> Writer ----
+function aoaStart(q,res,i){
+ AB.msgs.push({r:"a",tx:"…",md:abModelTag(),src:[],nx:[],kind:"web",via:(res.via?res.via+" · ":"")+"🌐 web agent"});abSave();
+ var node=abAddAsst(i),st=node.querySelector(".ab-st");
+ AB.busy=true;AB.stop=false;AB.cur={node:node,i:i,out:""};abSetBtn();abScroll(true);
+ var c=AB.cur;st.style.display="block";st.innerHTML="";
+ function alive(){return AB.cur===c&&!c.dead&&document.body.contains(node)}
+ function step(ic,tx){var d=document.createElement("div");d.className="aoa-ln";d.innerHTML='<span class="ab-dots"><i></i><i></i><i></i></span> '+ic+" "+esc(tx);st.appendChild(d);abScroll(false);
+  return {ok:function(x){d.innerHTML="✓ "+ic+" "+esc(x||tx)},warn:function(x){d.innerHTML="⚠ "+ic+" "+esc(x||tx)}}}
+ function finish(text,nx){if(!alive()){if(AB.cur===c){AB.busy=false;AB.cur=null}return}
+  var m=AB.msgs[i];m.tx=text;m.nx=nx||[];abSave();abBegin(node,text)}
+ var brand=aoaBrand(q),dev=/[\u0900-\u097F]/.test(q),trail=["Planner"],netErr=0;
+ var terms=aoaTerms(q,brand),tools=[];
+ if(brand)tools.push("repo");else{tools.push("wiki:"+(dev?"hi":"en"));if(dev)tools.push("wiki:en")}
+ if(window.BRAHMA_SEARCH_URL)tools.push("proxy");
+ var sp=step("🧭","Planner: "+t("model ke paas jawab nahi — web par khojunga. Khoj-shabd: ","model has no answer — I will search online. Search terms: ")+(terms.join(", ")||q)+" · "+t("tools: ","tools: ")+tools.map(function(x){return x==="repo"?"GitHub repo":x==="proxy"?"search proxy":"Wikipedia "+x.split(":")[1]}).join(", "));sp.ok();
+ if(!terms.length){finish(aoaNone(q,res,t("sawal me khoj ke layak shabd nahi mile.","no searchable words found in the question."),trail),[]);return}
+ function runTool(tl,tms){return (tl==="repo"?aoaRepo(tms):tl==="proxy"?aoaProxy(tms):aoaWiki(tl.split(":")[1],tms)).catch(function(e){netErr++;return []})}
+ function attempt(n,tms){
+  if(!alive())return;
+  trail.push("Researcher"+(n>1?"#"+n:""));
+  var all=[],k=0;
+  (function next(){
+   if(!alive())return;
+   if(k>=tools.length)return critic(n,tms,all);
+   var tl=tools[k++],name=tl==="repo"?"GitHub repo":tl==="proxy"?"search proxy":"Wikipedia "+tl.split(":")[1],s=step("🔎","Researcher: "+name+" — "+tms.join(" "));
+   runTool(tl,tms).then(function(ps){if(!alive())return;ps.length?s.ok("Researcher: "+name+" — "+ps.length+" "+t("result mile","results")):s.warn("Researcher: "+name+" — "+t("kuch nahi mila","no results"));all=all.concat(ps);
+    // BRAHMA questions: repo first; only fall through to the next tool if repo gave nothing
+    if(tl==="repo"&&ps.length&&brand)k=tools.length;next()})})()}
+ function critic(n,tms,all){
+  var s=step("🧪","Critic: "+t("relevance jaanch raha hu…","checking relevance…"));
+  var need=tms.length<=1?1:.5,good=all.filter(function(p){p.cov=aoaCover(p.title+" "+p.text,tms);return p.cov>=(p.kind==="repo"?Math.min(need,.34):need)});
+  good.sort(function(a,b){return b.cov-a.cov});
+  setTimeout(function(){if(!alive())return;
+   if(good.length){s.ok("Critic: "+good.length+" "+t("relevant source (coverage ","relevant sources (coverage ")+Math.round(good[0].cov*100)+"%)");trail.push("Critic");writer(good.slice(0,3),tms)}
+   else if(n<2&&tms.length>2){var br=tms.slice().sort(function(a,b){return b.length-a.length}).slice(0,Math.max(2,Math.ceil(tms.length/2)));s.warn("Critic: "+t("jawab kamzor — kam shabdon se dobara khojta hu: ","weak — retrying with fewer words: ")+br.join(" "));trail.push("Critic↻");attempt(2,br)}
+   else{s.warn("Critic: "+t("koi bharosemand source nahi","no reliable source"));trail.push("Critic✗");
+    finish(aoaNone(q,res,netErr&&!all.length?t("internet/API tak pahunch nahi paya.","could not reach the online sources."):t("is sawal ke liye koi bharosemand online source nahi mila.","no reliable online source was found for this question."),trail),brand?["what","labs","models"]:[])}
+  },280)}
+ function writer(pass,tms){
+  var s=step("✍","Writer: "+t("sources se vakya chun raha hu…","picking sentences from the sources…"));
+  setTimeout(function(){if(!alive())return;s.ok("Writer: "+t("jawab taiyaar","answer ready"));trail.push("Writer");finish(aoaCompose(q,pass,tms,trail),brand?["what","labs","models"]:[])},260)}
+ setTimeout(function(){attempt(1,terms)},300)}
 
 // ---------- OFFLINE VOICE ENGINE: Whisper running inside the page (transformers.js, ONNX/WASM). Downloaded ONCE while online, then works with zero internet ----------
 var VXA={pipe:null,loading:null,KEY:"brahma_asr_ready",MODEL:"Xenova/whisper-base",LIB:"https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2",MB:80};
