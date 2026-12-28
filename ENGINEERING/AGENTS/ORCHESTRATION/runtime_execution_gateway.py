@@ -67,6 +67,12 @@ class RuntimeExecutionGateway:
                 raise SecureExecutionError("cannot seal an empty operation registry")
             self.__sealed = True
 
+    def execution_status(self, execution_id: str) -> str | None:
+        """Read durable execution state without exposing the SecureAgentExecutor."""
+        if not isinstance(execution_id, str) or not execution_id.strip():
+            raise ValueError("execution_id must be non-empty")
+        return self.__executor.execution_status(execution_id)
+
     @staticmethod
     def _arguments_digest(arguments: Mapping[str, Any]) -> dict[str, Any]:
         if not isinstance(arguments, Mapping):
