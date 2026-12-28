@@ -119,6 +119,25 @@ class AuthorityMonitor:
                     delegation_enabled=evidence.get("delegation_enabled"),
                     delegation_audit_verified=evidence.get("delegation_audit_verified"),
                 )
+                audit_reader = getattr(capability, "delegation_audit_snapshot", None)
+                if callable(audit_reader):
+                    try:
+                        audit = audit_reader()
+                        components["delegation_audit"] = self._component(
+                            "HEALTHY" if audit.get("verified") is True else "UNKNOWN",
+                            verified=audit.get("verified"),
+                            head_digest=audit.get("head_digest"),
+                            event_count=audit.get("event_count"),
+                            events=audit.get("events"),
+                        )
+                    except Exception as exc:
+                        components["delegation_audit"] = self._component(
+                            "UNHEALTHY", reason=type(exc).__name__
+                        )
+                else:
+                    components["delegation_audit"] = self._component(
+                        "UNKNOWN", reason="delegation_audit_reader_unavailable"
+                    )
                 bindings_reader = getattr(capability, "delegation_bindings_snapshot", None)
                 if callable(bindings_reader):
                     try:
