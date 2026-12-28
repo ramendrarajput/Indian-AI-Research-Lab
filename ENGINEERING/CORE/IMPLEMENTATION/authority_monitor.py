@@ -199,10 +199,15 @@ class AuthorityMonitor:
                     item["status"] == "INACTIVE_OR_UNVERIFIABLE"
                     for item in agent_budgets
                 )
+                unconfigured_budgets = sum(
+                    item["status"] == "NOT_CONFIGURED"
+                    for item in agent_budgets
+                )
                 components["agent_budgets"] = self._component(
-                    "DEGRADED" if bad_budgets else "HEALTHY",
+                    "DEGRADED" if bad_budgets or unconfigured_budgets else "HEALTHY",
                     agent_count=len(agent_budgets),
                     unverifiable_count=bad_budgets,
+                    unconfigured_count=unconfigured_budgets,
                     agents=agent_budgets,
                 )
                 components["budget_ledger"] = self._component(
