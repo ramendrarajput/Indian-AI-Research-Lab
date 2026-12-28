@@ -18,7 +18,8 @@ Security:
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
+from uuid import uuid4
 
 from .orchestration_state import (
     OrchestrationState,
@@ -63,6 +64,8 @@ class Orchestrator:
         capability_resource: str | None = None,
         emergency_stop_controller: Any = None,
         budget_grant_id: str | None = None,
+        runtime_execution_gateway: Any = None,
+        execution_principal: Principal | None = None,
     ) -> None:
         self.state = OrchestrationStateMachine()
         self.context = OrchestrationContext()
@@ -79,6 +82,8 @@ class Orchestrator:
         self.capability_resource = capability_resource
         self.emergency_stop_controller = emergency_stop_controller
         self.budget_grant_id = budget_grant_id
+        self.runtime_execution_gateway = runtime_execution_gateway
+        self.execution_principal = execution_principal
         if emergency_stop_controller is not None:
             emergency_stop_controller.register(self.context, budget_grant_id=budget_grant_id)
 
@@ -139,6 +144,8 @@ class Orchestrator:
             capability_resource=resource,
             emergency_stop_controller=getattr(runtime_context, "emergency_stop_controller", None),
             budget_grant_id=getattr(runtime_context, "agent_budget_grant_id", None),
+            runtime_execution_gateway=getattr(runtime_context, "runtime_execution_gateway", None),
+            execution_principal=principal,
         )
         # Only the SAEL facade registered by trusted Runtime bootstrap is exposed.
         # Never copy the Knowledge Graph backend or SQLite connection into Agent context.
@@ -331,10 +338,36 @@ class Orchestrator:
                 # Re-check immediately before entering the executor. Agents can
                 # call context.raise_if_cancelled() at additional safe points.
                 self.context.raise_if_cancelled()
-                self.context.execution = agent.execute(
-                    plan=self.context.planning,
-                    context=self.context,
-                )
+                gateway = self.runtime_execution_gateway
+                if gateway is not None:
+                    plan = self.context.planning
+                    if not isinstance(plan, Mapping):
+                        raise PermissionError(
+                            "Gateway execution requires a structured plan mapping."
+                        )
+                    operation_id = plan.get("operation_id")
+                    arguments = plan.get("arguments")
+                    if (not isinstance(operation_id, str) or not operation_id.strip()
+                            or not isinstance(arguments, Mapping)):
+                        raise PermissionError(
+                            "Gateway execution plan requires operation_id and JSON arguments."
+                        )
+                    if self.execution_principal is None:
+                        raise PermissionError(
+                            "Gateway execution requires the trusted Runtime Principal."
+                        )
+                    self.context.execution = gateway.execute(
+                        operation_id=operation_id,
+                        execution_id=str(uuid4()),
+                        context=self.context,
+                        principal=self.execution_principal,
+                        arguments=arguments,
+                    )
+                else:
+                    self.context.execution = agent.execute(
+                        plan=self.context.planning,
+                        context=self.context,
+                    )
                 self.context.raise_if_cancelled()
 
             elif stage.name == "REFLECTION":
