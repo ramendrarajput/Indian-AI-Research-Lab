@@ -330,6 +330,44 @@ class EmergencyStopControllerTests(unittest.TestCase):
                 )
             self.assertEqual(controller._contexts, {})
 
+    def test_context_factory_identity_mismatch_cancels_unregistered_context(self):
+        import tempfile
+        from pathlib import Path
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_grant import AgentDelegationGrant
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_registry import SQLiteAgentDelegationRegistry
+
+        with tempfile.TemporaryDirectory() as temp:
+            registry = SQLiteAgentDelegationRegistry(database=Path(temp) / "lineage.sqlite")
+            root = AgentDelegationGrant(
+                grant_id="identity:root", parent_grant_id=None,
+                principal_id="principal:identity", parent_agent_id=None,
+                child_agent_id="agent:identity-root", task_id="task:identity",
+                actions=("agent.delegate",), resources=("resource:identity",),
+                issued_at=100, expires_at=300, depth=0, can_delegate=True,
+            )
+            registry.register_root(root)
+            registry.bind_orchestration(
+                orchestration_id="identity:persisted",
+                agent_id="agent:identity-root", grant_id="identity:root",
+            )
+            controller = EmergencyStopController(
+                authorize_stop=lambda **_: True, authorize_resume=lambda **_: True,
+                delegation_registry=SQLiteAgentDelegationRegistry(
+                    database=Path(temp) / "lineage.sqlite"
+                ),
+            )
+            created = []
+            def wrong_factory(**_kwargs):
+                context = OrchestrationContext(orchestration_id="identity:wrong")
+                created.append(context)
+                return context
+            with self.assertRaisesRegex(EmergencyStopError, "did not preserve persisted"):
+                controller.restore_orchestration_bindings(
+                    context_factory=wrong_factory, authorize_restore=lambda **_: True,
+                )
+            self.assertEqual(controller._contexts, {})
+            self.assertTrue(created[0].cancellation_requested)
+
     def test_child_recovery_denial_rolls_back_parent_context(self):
         import tempfile
         from pathlib import Path
