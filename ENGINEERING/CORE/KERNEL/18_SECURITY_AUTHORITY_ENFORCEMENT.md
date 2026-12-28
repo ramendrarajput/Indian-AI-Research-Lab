@@ -565,3 +565,19 @@ The capability service's `health_snapshot()` checks its active session,
 expected Runtime session and Principal identity, SecurityManager health, and
 delegation audit chain when configured. It does not expose capability signing
 material or tokens.
+
+
+### Authority Monitor exact dependency identity checks
+
+The Runtime Authority Monitor must verify object identity, not merely the
+presence of similarly named services. The Agent Capability Service exposes
+`is_bound_to_security_manager()` so the monitor can compare the exact
+SecurityManager instance injected into RuntimeContext. The Emergency Stop
+Controller's `is_bound_to_budget_ledger()` similarly verifies the exact
+budget ledger used for stop-time budget enforcement.
+
+Missing identity-check interfaces or mismatches must never be reported as
+`HEALTHY`. A valid audit chain does not prove that a controller enforces
+the same ledger, and a live capability session does not prove that it uses the
+same Kernel SecurityManager instance. These are separate trust bindings and
+are surfaced independently in the monitor snapshot.
