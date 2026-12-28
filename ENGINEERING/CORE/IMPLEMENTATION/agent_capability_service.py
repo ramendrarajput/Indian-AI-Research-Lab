@@ -57,6 +57,40 @@ class AgentCapabilityService:
         if getattr(decision, "allowed", decision) is not True:
             raise PermissionError("Kernel SAEL denied Agent capability operation")
 
+    def health_snapshot(
+        self, *, expected_session_id: str | None = None,
+        expected_principal_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Return non-secret, read-only evidence about live capability dependencies."""
+        if expected_session_id is not None and expected_session_id != self._session_id:
+            raise PermissionError("capability service is bound to a different Runtime session")
+        if (expected_principal_id is not None
+                and expected_principal_id != self._principal.principal_id):
+            raise PermissionError("capability service is bound to a different Runtime Principal")
+
+        self._session_registry.assert_active(
+            session_id=self._session_id,
+            principal_id=self._principal.principal_id,
+        )
+        security_health = self._security_manager.health()
+        if security_health not in {"healthy", "emergency_stopped"}:
+            raise RuntimeError("Kernel SecurityManager is unavailable")
+
+        delegation_audit_head = None
+        if self._delegation_registry is not None:
+            # audit_head verifies the append-only chain before returning its digest.
+            delegation_audit_head = self._delegation_registry.audit_head()
+
+        return {
+            "session_active": True,
+            "session_matches_runtime": expected_session_id is None or expected_session_id == self._session_id,
+            "principal_matches_runtime": expected_principal_id is None or expected_principal_id == self._principal.principal_id,
+            "security_manager_health": security_health,
+            "delegation_enabled": self._delegation_registry is not None,
+            "delegation_audit_verified": self._delegation_registry is not None,
+            "delegation_audit_head": delegation_audit_head,
+        }
+
     def issue(self, *, agent_id: str, action: str, resource: str,
               lifetime_seconds: int = 60, task_id: str | None = None) -> str:
         self._authorize_live(action=action, resource=resource)
