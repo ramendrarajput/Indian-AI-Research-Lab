@@ -202,6 +202,62 @@ class AuthorityDashboardReadAPITests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.api.get_revocation_impact(operator="operator", grant_id=" ")
 
+    def test_audit_timeline_returns_verified_events_newest_first(self):
+        self.snapshot["components"]["delegation_audit"] = {
+            "status": "HEALTHY",
+            "verified": True,
+            "head_digest": "f" * 64,
+            "event_count": 2,
+            "events": [
+                {
+                    "event_id": 1, "event_type": "GRANT_REGISTERED",
+                    "grant_id": "grant-a", "parent_grant_id": None,
+                    "occurred_at": "2026-12-28T10:00:00+00:00",
+                    "previous_digest": "0" * 64, "event_digest": "a" * 64,
+                },
+                {
+                    "event_id": 2, "event_type": "GRANT_REVOKED",
+                    "grant_id": "grant-a", "parent_grant_id": None,
+                    "occurred_at": "2026-12-28T11:00:00+00:00",
+                    "previous_digest": "a" * 64, "event_digest": "f" * 64,
+                },
+            ],
+        }
+        result = self.api.get_audit_timeline(operator="operator", grant_id="grant-a")
+        self.assertEqual(result["audit_status"], "VERIFIED")
+        self.assertEqual([item["event_id"] for item in result["events"]], [2, 1])
+        self.assertTrue(result["read_only"])
+
+    def test_audit_timeline_fails_closed_when_integrity_is_unverified(self):
+        self.snapshot["components"]["delegation_audit"] = {
+            "status": "UNHEALTHY", "verified": False,
+            "reason": "PermissionError",
+        }
+        result = self.api.get_audit_timeline(operator="operator")
+        self.assertEqual(result["audit_status"], "UNKNOWN")
+        self.assertEqual(result["events"], [])
+        self.assertIsNone(result["head_digest"])
+
+    def test_audit_timeline_filters_grant_and_limits_results(self):
+        self.snapshot["components"]["delegation_audit"] = {
+            "status": "HEALTHY", "verified": True,
+            "head_digest": "f" * 64, "event_count": 3,
+            "events": [
+                {"event_id": 1, "event_type": "GRANT_REGISTERED", "grant_id": "g1", "parent_grant_id": None},
+                {"event_id": 2, "event_type": "GRANT_REGISTERED", "grant_id": "g2", "parent_grant_id": "g1"},
+                {"event_id": 3, "event_type": "GRANT_REVOKED", "grant_id": "g3", "parent_grant_id": "g2"},
+            ],
+        }
+        result = self.api.get_audit_timeline(operator="operator", grant_id="g1", limit=1)
+        self.assertEqual(result["returned_count"], 1)
+        self.assertEqual(result["events"][0]["event_id"], 2)
+
+    def test_audit_timeline_rejects_invalid_filter_and_limit(self):
+        with self.assertRaises(ValueError):
+            self.api.get_audit_timeline(operator="operator", grant_id=" ")
+        with self.assertRaises(ValueError):
+            self.api.get_audit_timeline(operator="operator", limit=0)
+
 
 if __name__ == "__main__":
     unittest.main()
