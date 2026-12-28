@@ -67,6 +67,55 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
         self.assertEqual(result, 5)
         self.assertEqual(calls, [5])
 
+    def test_exhausted_budget_denies_operation_before_handler(self):
+        calls = []
+        self.gateway.register_operation(
+            operation_id="calculator.add",
+            action="tool.calculate",
+            resource="calculator:add",
+            budget=AgentResourceBudget(1, 1, 0, 0),
+            handler=lambda left, right: calls.append(left + right) or left + right,
+        )
+        self.gateway.seal()
+        self.ledger.consume(
+            grant_id="budget:root",
+            amount=AgentResourceBudget(0, 100, 0, 0),
+        )
+        with self.assertRaises(SecureExecutionError):
+            self.gateway.execute(
+                operation_id="calculator.add",
+                execution_id="gateway:budget-exhausted",
+                context=self.context,
+                principal=self.principal,
+                arguments={"left": 2, "right": 3},
+            )
+        self.assertEqual(calls, [])
+
+    def test_emergency_stop_denies_operation_before_handler(self):
+        calls = []
+        self.gateway.register_operation(
+            operation_id="calculator.add",
+            action="tool.calculate",
+            resource="calculator:add",
+            budget=AgentResourceBudget(1, 1, 0, 0),
+            handler=lambda left, right: calls.append(left + right) or left + right,
+        )
+        self.gateway.seal()
+        self.controller.request_stop(
+            orchestration_id=self.context.orchestration_id,
+            reason="operator emergency stop test",
+        )
+        with self.assertRaises(SecureExecutionError):
+            self.gateway.execute(
+                operation_id="calculator.add",
+                execution_id="gateway:stopped",
+                context=self.context,
+                principal=self.principal,
+                arguments={"left": 2, "right": 3},
+            )
+        self.assertTrue(self.context.cancellation_requested)
+        self.assertEqual(calls, [])
+
     def test_unregistered_operation_is_denied(self):
         self.gateway.register_operation(
             operation_id="calculator.add",
