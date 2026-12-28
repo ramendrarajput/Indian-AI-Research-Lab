@@ -321,7 +321,7 @@ class EmergencyStopControllerTests(unittest.TestCase):
                     database=Path(temp) / "lineage.sqlite"
                 ),
             )
-            with self.assertRaisesRegex(EmergencyStopError, "fresh recovery authorization denied"):
+            with self.assertRaisesRegex(EmergencyStopError, "durable orchestration restore failed closed"):
                 controller.restore_orchestration_bindings(
                     context_factory=lambda **kwargs: OrchestrationContext(
                         orchestration_id=kwargs["orchestration_id"]
