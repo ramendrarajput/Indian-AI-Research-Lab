@@ -55,6 +55,53 @@ class ExecutionAuthorizationTests(unittest.TestCase):
         self.assertIsNotNone(result.execution)
 
 
+    def test_runtime_gateway_dispatches_structured_plan_without_agent_execute(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.security_manager import Principal
+
+        class PlannedAgent(FakeAgent):
+            def plan(self, **kwargs):
+                return {"operation_id": "calculator.add", "arguments": {"left": 2, "right": 3}}
+
+        class Gateway:
+            def __init__(self):
+                self.calls = []
+            def execute(self, **kwargs):
+                self.calls.append(kwargs)
+                return 5
+
+        agent = PlannedAgent()
+        gateway = Gateway()
+        principal = Principal("principal:runtime", frozenset({"tool.calculate"}), authenticated=True)
+        orchestrator = Orchestrator(
+            execution_authorizer=lambda **kwargs: True,
+            runtime_execution_gateway=gateway,
+            execution_principal=principal,
+        )
+        orchestrator.initialize(observation="test", objective="calculate")
+        result = orchestrator.execute_pipeline(agent)
+        self.assertEqual(result.execution, 5)
+        self.assertFalse(agent.executed)
+        self.assertEqual(len(gateway.calls), 1)
+        self.assertEqual(gateway.calls[0]["operation_id"], "calculator.add")
+        self.assertEqual(gateway.calls[0]["arguments"], {"left": 2, "right": 3})
+        self.assertIs(gateway.calls[0]["principal"], principal)
+
+    def test_runtime_gateway_rejects_unstructured_agent_plan(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.security_manager import Principal
+        class Gateway:
+            def execute(self, **kwargs):
+                raise AssertionError("gateway must not receive malformed plans")
+        agent = FakeAgent()
+        orchestrator = Orchestrator(
+            execution_authorizer=lambda **kwargs: True,
+            runtime_execution_gateway=Gateway(),
+            execution_principal=Principal("principal:runtime", frozenset(), authenticated=True),
+        )
+        orchestrator.initialize(observation="test", objective="test")
+        with self.assertRaisesRegex(PermissionError, "structured plan mapping"):
+            orchestrator.execute_pipeline(agent)
+        self.assertFalse(agent.executed)
+
     def test_delegation_token_is_forwarded_at_every_execution_checkpoint(self):
         from types import SimpleNamespace
 
