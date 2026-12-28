@@ -115,3 +115,87 @@ class DelegationAuditAnchor:
         ):
             raise AuditAnchorConflictError("external checkpoint compare-and-set failed")
         return {"status": "PUBLISHED", **candidate}
+
+
+
+class PostgreSQLAuditCheckpointStore:
+    """Independent PostgreSQL CAS store for delegation audit checkpoints.
+
+    The table is provisioned out-of-band using
+    migrations/001_create_delegation_audit_checkpoints.sql. The connection
+    factory must connect to a separately administered trust domain.
+    """
+
+    def __init__(self, *, connection_factory, table_name: str = "brahma_delegation_audit_checkpoints") -> None:
+        if not callable(connection_factory):
+            raise TypeError("connection_factory must be callable")
+        if not isinstance(table_name, str) or not table_name.isidentifier():
+            raise ValueError("table_name must be a simple SQL identifier")
+        self._connect = connection_factory
+        self._table = table_name
+
+    @staticmethod
+    def _validated(checkpoint: Mapping[str, Any]) -> dict[str, Any]:
+        return DelegationAuditAnchor._validate_checkpoint(checkpoint)
+
+    def read_checkpoint(self) -> dict[str, Any] | None:
+        connection = self._connect()
+        try:
+            cursor = connection.cursor()
+            cursor.execute(
+                f"SELECT checkpoint_json FROM {self._table} WHERE singleton=1"
+            )
+            row = cursor.fetchone()
+            connection.commit()
+            if row is None:
+                return None
+            value = row[0]
+            result = json.loads(value) if isinstance(value, str) else dict(value)
+            return self._validated(result)
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def compare_and_set(
+        self, *, expected_head_digest: str | None,
+        checkpoint: Mapping[str, Any],
+    ) -> bool:
+        candidate = self._validated(checkpoint)
+        encoded = json.dumps(candidate, sort_keys=True, separators=(",", ":"))
+        connection = self._connect()
+        try:
+            cursor = connection.cursor()
+            if expected_head_digest is None:
+                cursor.execute(
+                    f"INSERT INTO {self._table} "
+                    "(singleton,format_version,event_count,last_event_id,head_digest,checkpoint_json) "
+                    "VALUES (1,%s,%s,%s,%s,%s) ON CONFLICT (singleton) DO NOTHING "
+                    "RETURNING singleton",
+                    (candidate["format_version"], candidate["event_count"],
+                     candidate["last_event_id"], candidate["head_digest"], encoded),
+                )
+            else:
+                if (not isinstance(expected_head_digest, str)
+                        or len(expected_head_digest) != 64
+                        or any(ch not in "0123456789abcdef" for ch in expected_head_digest)):
+                    raise ValueError("expected_head_digest is invalid")
+                cursor.execute(
+                    f"UPDATE {self._table} SET format_version=%s,event_count=%s,"
+                    "last_event_id=%s,head_digest=%s,checkpoint_json=%s "
+                    "WHERE singleton=1 AND head_digest=%s "
+                    "AND event_count < %s AND head_digest <> %s "
+                    "RETURNING singleton",
+                    (candidate["format_version"], candidate["event_count"],
+                     candidate["last_event_id"], candidate["head_digest"], encoded,
+                     expected_head_digest, candidate["event_count"], candidate["head_digest"]),
+                )
+            accepted = cursor.fetchone() is not None
+            connection.commit()
+            return accepted
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
