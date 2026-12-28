@@ -581,3 +581,30 @@ Missing identity-check interfaces or mismatches must never be reported as
 the same ledger, and a live capability session does not prove that it uses the
 same Kernel SecurityManager instance. These are separate trust bindings and
 are surfaced independently in the monitor snapshot.
+
+
+## 54. Per-Agent authority and budget observability
+
+The read-only Runtime Authority Monitor now exposes per-orchestration Agent
+authority evidence through `AgentCapabilityService.delegation_bindings_snapshot()`.
+The method obtains durable orchestration bindings only after registry audit
+verification and re-resolves each grant through `resolve_active()`, which
+checks grant status, expiry, and the complete ancestor chain. The snapshot
+contains identifiers needed to correlate Runtime orchestration, Agent, grant,
+and budget, plus bounded metadata such as task, expiry, depth, action/resource
+counts, and delegation ability. It does not expose signed grant tokens or
+capability secrets. Failed grant resolution is labelled
+`INACTIVE_OR_UNVERIFIABLE`, never active.
+
+For each bound budget grant, the monitor calls the existing ledger
+`snapshot()` interface. It reports limit, used, reserved, and calculated
+remaining amounts. Remaining is calculated as limit minus used minus reserved.
+A failed ledger verification is reported as `INACTIVE_OR_UNVERIFIABLE`.
+An orchestration with no budget grant is explicitly labelled
+`NOT_CONFIGURED`; deployments that require every Agent to have a budget
+must enforce that invariant at orchestration registration, not infer it from
+monitoring.
+
+The per-Agent view is observational only. It does not renew grants, extend
+expiry, allocate budget, or modify revocation state. All execution paths must
+continue to revalidate authority at the live SAEL and execution boundary.
