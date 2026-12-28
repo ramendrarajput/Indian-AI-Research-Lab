@@ -418,6 +418,49 @@ class EmergencyStopController:
                 self._stopped.pop(orchestration_id, None)
             self._events.append(EmergencyStopEvent(orchestration_id, "RESUME", reason.strip()))
 
+    def status_snapshot(self) -> dict[str, Any]:
+        """Return a read-only, fail-closed snapshot of registered stop state.
+
+        Durable stop state is queried for the global scope and every currently
+        registered orchestration. A storage error raises EmergencyStopError;
+        callers must report the state as UNKNOWN rather than infer HEALTHY.
+        """
+        with self._lock:
+            orchestration_ids = tuple(sorted(self._contexts))
+            local_stopped = tuple(sorted(self._stopped))
+            local_global_reason = self._global_reason
+            cancelled = tuple(sorted(
+                key for key, context in self._contexts.items()
+                if getattr(context, "cancellation_requested", False)
+            ))
+
+        durable_global = False
+        durable_scopes: dict[str, bool] = {}
+        if self._durable_store is not None:
+            try:
+                durable_global = bool(self._durable_store.is_stopped(scope="*"))
+                durable_scopes = {
+                    key: bool(self._durable_store.is_stopped(scope=key))
+                    for key in orchestration_ids
+                }
+            except Exception as exc:
+                raise EmergencyStopError(
+                    "durable stop state unavailable; status is unknown"
+                ) from exc
+
+        stopped = set(local_stopped)
+        stopped.update(key for key, active in durable_scopes.items() if active)
+        return {
+            "global_stop_active": local_global_reason is not None or durable_global,
+            "global_stop_reason": local_global_reason,
+            "registered_orchestrations": orchestration_ids,
+            "stopped_orchestrations": tuple(sorted(stopped)),
+            "cancelled_orchestrations": cancelled,
+            "durable_store_configured": self._durable_store is not None,
+            "durable_global_stop_active": durable_global,
+            "durable_orchestration_stop_states": dict(durable_scopes),
+        }
+
     def events(self) -> tuple[EmergencyStopEvent, ...]:
         with self._lock:
             return tuple(self._events)
