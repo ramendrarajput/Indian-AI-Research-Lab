@@ -543,3 +543,25 @@ cancel, revoke, authorize, or otherwise mutate execution state.
 This snapshot is point-in-time evidence only. A later execution decision must
 still pass the normal `assert_running(orchestration_id=...)` checkpoint,
 which revalidates stop state and authority lineage immediately before use.
+
+
+## 53. Read-only Runtime Authority Monitor
+
+`ENGINEERING/CORE/IMPLEMENTATION/authority_monitor.py` aggregates existing
+Runtime-bound security dependencies into a point-in-time, read-only snapshot.
+It reports the SecurityManager health, Emergency Stop state, capability
+service/session binding, delegation audit verification, budget-ledger audit
+integrity, and exact execution-gateway dependency binding.
+
+The monitor does not issue capabilities, authorize actions, change budgets,
+revoke grants, stop or resume orchestrations, or invoke execution operations.
+Missing interfaces are reported as `UNKNOWN`; failed integrity checks or
+verified dependency mismatches are reported as `UNHEALTHY`. Emergency
+stop remains an explicit `EMERGENCY_STOPPED` state. A snapshot is
+observational evidence only; every protected action must still pass the
+normal live SAEL and execution checkpoints.
+
+The capability service's `health_snapshot()` checks its active session,
+expected Runtime session and Principal identity, SecurityManager health, and
+delegation audit chain when configured. It does not expose capability signing
+material or tokens.
