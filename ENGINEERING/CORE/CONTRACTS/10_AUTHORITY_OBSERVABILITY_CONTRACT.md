@@ -134,3 +134,18 @@ verified ACTIVE. If both record sets are empty, the Agent is `UNKNOWN`.
 If either side is missing, either side contains duplicates, or either
 authority/budget status is not ACTIVE, the report is `DEGRADED`. A partial
 or ambiguous observation MUST NOT be promoted to a healthy Agent report.
+
+
+## 11. Read-only delegation tree projection
+
+The Dashboard Read API exposes a delegation forest derived only from the
+sanitized orchestration bindings already present in the Authority Monitor
+snapshot. It does not query private registry state or create new authority.
+The projection includes Agent/orchestration identity, grant identifier,
+delegation status, parent relationship, depth, and expiry metadata.
+
+Missing parent references, duplicate orchestration identifiers, and cycles
+MUST be surfaced as degraded/ambiguous evidence; the API MUST NOT silently
+repair, drop, or re-parent those records. Tree output is an observational
+projection, not proof of execution authorization. Every request remains
+subject to the read authorization callback.
