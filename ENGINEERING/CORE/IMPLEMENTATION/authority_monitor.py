@@ -93,11 +93,18 @@ class AuthorityMonitor:
                     expected_session_id=session_id,
                     expected_principal_id=principal_id,
                 )
+                binding_check = getattr(capability, "is_bound_to_security_manager", None)
+                exact_security_binding = (
+                    callable(binding_check) and bool(binding_check(manager))
+                )
                 healthy = (
-                    evidence.get("session_active") is True
+                    exact_security_binding
+                    and evidence.get("session_active") is True
                     and evidence.get("session_matches_runtime") is True
                     and evidence.get("principal_matches_runtime") is True
                     and evidence.get("security_manager_health") == "healthy"
+                    and evidence.get("delegation_enabled") is True
+                    and evidence.get("delegation_audit_verified") is True
                 )
                 components["agent_capability_service"] = self._component(
                     "HEALTHY" if healthy else "DEGRADED",
@@ -105,6 +112,7 @@ class AuthorityMonitor:
                     session_matches_runtime=evidence.get("session_matches_runtime"),
                     principal_matches_runtime=evidence.get("principal_matches_runtime"),
                     security_manager_health=evidence.get("security_manager_health"),
+                    exact_security_manager_binding=exact_security_binding,
                     delegation_enabled=evidence.get("delegation_enabled"),
                     delegation_audit_verified=evidence.get("delegation_audit_verified"),
                 )
@@ -114,6 +122,15 @@ class AuthorityMonitor:
                 )
 
         ledger = getattr(context, "agent_budget_ledger", None)
+        budget_binding_check = (
+            getattr(stop_controller, "is_bound_to_budget_ledger", None)
+            if stop_controller is not None else None
+        )
+        exact_budget_binding = (
+            ledger is not None
+            and callable(budget_binding_check)
+            and bool(budget_binding_check(ledger))
+        )
         if ledger is None or not callable(getattr(ledger, "audit_events", None)):
             components["budget_ledger"] = self._component(
                 "UNKNOWN", reason="audit_verification_interface_unavailable"
@@ -122,7 +139,10 @@ class AuthorityMonitor:
             try:
                 events = ledger.audit_events()
                 components["budget_ledger"] = self._component(
-                    "HEALTHY", audit_chain_verified=True, audit_event_count=len(events)
+                    "HEALTHY" if exact_budget_binding else "DEGRADED",
+                    audit_chain_verified=True,
+                    audit_event_count=len(events),
+                    exact_stop_controller_binding=exact_budget_binding,
                 )
             except Exception as exc:
                 components["budget_ledger"] = self._component(
