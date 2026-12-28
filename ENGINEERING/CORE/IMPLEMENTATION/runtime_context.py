@@ -68,6 +68,8 @@ class RuntimeContext:
     agent_capability_service: Any = None
     # Sealed Runtime-owned operation gateway; never exposed as an Agent handler registry.
     runtime_execution_gateway: Any = None
+    emergency_stop_controller: Any = None
+    agent_budget_ledger: Any = None
     storage_manager: Any = None
 
     state: dict[str, Any] = field(default_factory=dict)
@@ -362,22 +364,28 @@ class RuntimeContext:
             raise RuntimeError("Runtime Tool Access Gateway has not been bound.")
         return gateway.bind_agent(agent_id=agent_id)
 
-    def bind_runtime_execution_gateway(self, *, gateway: Any) -> Any:
-        """Bind a sealed operation gateway to this Runtime's exact Kernel security manager.
-
-        Gateway construction and operation registration belong to trusted
-        deployment composition. RuntimeContext accepts only a sealed gateway
-        whose executor is bound to this exact SecurityManager.
-        """
+    def bind_runtime_execution_gateway(
+        self, *, gateway: Any, stop_controller: Any, budget_ledger: Any,
+    ) -> Any:
+        """Bind only a sealed gateway sharing all exact Runtime security dependencies."""
         if self.security_manager is None or self.security_manager.health() != "healthy":
             raise RuntimeError("Kernel SecurityManager must be healthy before execution gateway binding.")
         if not callable(getattr(gateway, "is_sealed", None)) or not gateway.is_sealed():
             raise PermissionError("Runtime execution gateway must be sealed before binding.")
-        if not callable(getattr(gateway, "is_bound_to_security_manager", None)):
-            raise TypeError("Runtime execution gateway must expose security binding verification.")
-        if not gateway.is_bound_to_security_manager(self.security_manager):
-            raise PermissionError("Runtime execution gateway is not bound to the exact Kernel SecurityManager.")
+        verifier = getattr(gateway, "is_bound_to_runtime_dependencies", None)
+        if not callable(verifier):
+            raise TypeError("Runtime execution gateway must expose full dependency identity verification.")
+        if not verifier(
+            security_manager=self.security_manager,
+            stop_controller=stop_controller,
+            budget_ledger=budget_ledger,
+        ):
+            raise PermissionError("Runtime execution gateway is not bound to the exact Runtime security dependencies.")
+        self.emergency_stop_controller = stop_controller
+        self.agent_budget_ledger = budget_ledger
         self.runtime_execution_gateway = gateway
+        self.register("emergency_stop_controller", stop_controller)
+        self.register("agent_budget_ledger", budget_ledger)
         self.register("runtime_execution_gateway", gateway)
         return gateway
 
