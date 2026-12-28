@@ -618,3 +618,13 @@ retained unchanged in the snapshot, so the operator can see both the active
 stop and any additional diagnostic uncertainty. This prevents an unavailable
 telemetry dependency from obscuring the most important immediate fact:
 execution is stopped. The monitor remains read-only and never resumes work.
+
+
+## 56. Budget status is subordinate to delegation authority
+
+The Authority Monitor must not report an Agent budget as operationally ACTIVE
+unless that Agent's delegation grant is independently verified ACTIVE. A
+revoked, expired, missing, or otherwise unverifiable delegation marks the
+corresponding budget observation INACTIVE_OR_UNVERIFIABLE without treating
+remaining budget capacity as usable authority. Budget accounting evidence may
+still be retained in the ledger, but it cannot override delegation revocation.
