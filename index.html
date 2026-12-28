@@ -3391,7 +3391,7 @@ function abAddUser(tx){var d=document.createElement("div");d.className="ab-m u";
 function abAddSys(tx){var d=document.createElement("div");d.className="ab-sys";d.textContent=tx;abLogEl().appendChild(d);return d}
 function abAddAsst(i){var d=document.createElement("div");d.className="ab-m a";d.setAttribute("data-i",i);
  d.innerHTML='<div class="ab-av">ॐ</div><div class="ab-bd"><div class="ab-tag"></div><div class="ab-st"></div><div class="ab-tx"></div><div class="ab-ft"></div></div>';
- d.querySelector(".ab-tag").textContent=(AB.msgs[i].md||"BRAHMA")+(AB.msgs[i].md==="BRAHMA"?" · auto":" · "+t("demo mode","demo mode"));
+ d.querySelector(".ab-tag").textContent=(AB.msgs[i].md||"BRAHMA")+(AB.msgs[i].md==="BRAHMA"?" · auto":AB.msgs[i].via?" · "+AB.msgs[i].via:" · "+t("demo mode","demo mode"));
  abLogEl().appendChild(d);return d}
 function abFoot(node,i,withNext){
  var m=AB.msgs[i],h="",ft=node.querySelector(".ab-ft");
@@ -3426,11 +3426,12 @@ function abSetBtn(){var b=document.getElementById("abSend"),ta=document.getEleme
  else{var on=(ta&&ta.value.trim().length>0)||(AB.file&&!AB.file.busy);b.className="ab-send"+(on?" on":"");b.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';b.setAttribute("aria-label","Send")}}
 function abAsk(q,force,label){
  q=String(q||"").trim();if(!q||AB.busy)return;
+ if(AB.model==="online"&&!force&&aboCanTry()){aboWait(q,force,label);return}
  var wel=abLogEl().querySelector(".ab-wel");if(wel)wel.parentNode.removeChild(wel);
  AB.msgs.push({r:"u",tx:label||q});abAddUser(label||q);abSave();
- var res=force||abRoute(q);
+ var res=force||abRouteAny(q);
  var i=AB.msgs.length;
- AB.msgs.push({r:"a",tx:res.text,md:abModelTag(),src:res.src,nx:res.nx,kind:res.kind});abSave();
+ AB.msgs.push({r:"a",tx:res.text,md:abModelTag(),src:res.src,nx:res.nx,kind:res.kind,via:res.via});abSave();
  var node=abAddAsst(i),st=node.querySelector(".ab-st"),tx=node.querySelector(".ab-tx");
  AB.busy=true;AB.stop=false;AB.cur={node:node,i:i,out:""};abSetBtn();abScroll(true);
  var k=AB.model==="online"?.6:1,hi=abIsHi();
@@ -3477,7 +3478,7 @@ function abStopNow(){
 function abCard(){
  var el=document.getElementById("abCard");if(!el)return;var hi=abIsHi();
  var d=AB.model==="local"?["#21c36b","Local BRAHMA",hi?"Offline · aapke system par · private":"Offline · on your machine · private"]:
-  AB.model==="online"?["#3b8cff","Online BRAHMA",hi?"Online · internet par chalta hai · internet chahiye":"Online · runs over the internet · needs internet"]:
+  AB.model==="online"?["#3b8cff","Online BRAHMA",(hi?"Online · internet par chalta hai · internet chahiye":"Online · runs over the internet · needs internet")+aboStat()]:
   ["#9aa0b4",hi?"Model chuna nahi":"No model selected",hi?"BRAHMA khud route karega (auto)":"BRAHMA will route automatically (auto)"];
  el.innerHTML='<span class="ab-dot" style="background:'+d[0]+'"></span><div><b>'+d[1]+'</b><span>'+d[2]+'</span></div>'}
 var AB_TERM=["# simulated boot log — illustrative","$ streamlit run app.py","[kernel]   universal runtime ........ initialised","[config]   models ................... local ⇄ online router","[memory]   ChromaDB ................. connected","[labs]     10 laboratories .......... loaded (AI Lab: active)","[pipeline] Observation → Reasoning → Planning → Execution → Reflection → Learning → Memory","✔ First Successful Cognitive Boot","  Local URL: http://localhost:8501"];
@@ -3517,10 +3518,10 @@ function abInit(){
  var sel=document.getElementById("abSel"),app=document.getElementById("abApp"),ta=document.getElementById("abIn"),log=abLogEl();
  sel.value=AB.model;app.value="";sel.className=AB.model?"":"ph";abCard();
  var te=document.getElementById("abTerm");te.className="ab-term"+(AB.term?" on":"");if(AB.term)abTermRun(true);
- AB.file=null;abRestore();abSetBtn();attInit();
+ AB.file=null;abRestore();abSetBtn();attInit();if(AB.model==="online"&&typeof OFF!=="undefined"&&!OFF.on)aboLoad().catch(function(){});
  sel.addEventListener("change",function(){AB.model=sel.value;sel.className=sel.value?"":"ph";abCard();
   var tx=(abIsHi()?"Model badla: ":"Model switched: ")+abModelTag();AB.msgs.push({r:"s",tx:tx});abSave();
-  var w=log.querySelector(".ab-wel");abAddSys(tx);if(w){/* keep welcome */}abScroll(true)});
+  var w=log.querySelector(".ab-wel");abAddSys(tx);if(w){/* keep welcome */}abScroll(true);aboPre()});
  app.addEventListener("change",function(){var v=app.value;app.className=v?"":"ph";if(!v||AB.busy){app.value="";app.className="ph";return}
   var r=abLab(v),l=null;AB_LABS.forEach(function(x){if(x[0]===v)l=x});
   abAsk(l[2],r,"📂 "+(abIsHi()?"Application: ":"Application: ")+l[1]+" "+l[2]);app.value="";app.className="ph"});
@@ -3539,6 +3540,65 @@ function abInit(){
 }
 function abSubmit(){var ta=document.getElementById("abIn");if(!ta)return;var v=ta.value;
  if(AB.file){var f=AB.file;if(f.busy)return;var q=v.trim();ta.value="";ta.style.height="auto";AB.file=null;attRender();abAsk(q||("📎 "+f.name),attRes(f,q),"📎 "+f.name+(q?"\n"+q:""));abSetBtn();return}if(!v.trim())return;ta.value="";ta.style.height="auto";abAsk(v);abSetBtn()}
+
+// ---------- "Online BRAHMA": a small trained model (hashed n-gram classifier + answer bank) that the app downloads from GitHub and runs in the browser ----------
+var ABO={URL:"https://raw.githubusercontent.com/ramendrarajput/Indian-AI-Research-Lab/main/models/brahma-online/brahma-online-v1.json",m:null,loading:null,fail:0,KEY:"brahma_online_model_v1",CONF:0.55};
+function aboUrl(){try{return window.BRAHMA_ONLINE_URL||localStorage.getItem("brahma_online_url")||ABO.URL}catch(e){return ABO.URL}}
+function aboFnv(s){var b=new TextEncoder().encode(s),h=2166136261>>>0,i;for(i=0;i<b.length;i++){h^=b[i];h=Math.imul(h,16777619)>>>0}return h>>>0}
+function aboParse(txt){
+ var m=JSON.parse(txt);if(!m||m.format!=="brahma-online/1")throw new Error("bad model format");
+ var bin=atob(m.E),n=bin.length,E=new Int8Array(n),i;for(i=0;i<n;i++){var v=bin.charCodeAt(i);E[i]=v>127?v-256:v}
+ m._E=E;return m}
+function aboFeats(q,B){
+ var ws=abNorm(q).trim().split(" ").filter(Boolean),out=[],i,j;
+ for(i=0;i<ws.length;i++){var w=ws[i];out.push(aboFnv("w:"+w)%B);var g=Array.from("<"+w+">");
+  for(j=0;j<g.length-2;j++)out.push(aboFnv("c:"+g[j]+g[j+1]+g[j+2])%B);
+  if(i+1<ws.length)out.push(aboFnv("b:"+w+" "+ws[i+1])%B)}
+ return out}
+function aboPredict(m,q){
+ var f=aboFeats(q,m.buckets);if(!f.length)f=[0];
+ var D=m.dim,C=m.labels.length,H=new Float64Array(D),i,d,c;
+ f.forEach(function(id){var o=id*D;for(d=0;d<D;d++)H[d]+=m._E[o+d]});
+ var z=new Float64Array(C),mx=-1e9;
+ for(c=0;c<C;c++){var s=m.b[c];for(d=0;d<D;d++)s+=H[d]*m.scale/f.length*m.W[d][c];z[c]=s;if(s>mx)mx=s}
+ var sum=0;for(c=0;c<C;c++){z[c]=Math.exp(z[c]-mx);sum+=z[c]}
+ var best=0;for(c=0;c<C;c++){z[c]/=sum;if(z[c]>z[best])best=c}
+ return {label:m.labels[best],p:z[best],probs:z}}
+function aboRoute(q){
+ var m=ABO.m,r=aboPredict(m,q),n=abNorm(q),br=n.indexOf(" brahma ")>=0||n.indexOf(" indian ai research lab ")>=0,hi=abIsHi();
+ var via=t("GitHub model v","GitHub model v")+m.version+" · "+Math.round(r.p*100)+"% "+t("match","match");
+ function oos(){return {text:abOos(q),src:[],nx:["what","models","install"],kind:"oos",score:r.p,via:via}}
+ function fb(){return {text:abFb(),src:["docs"],nx:["what","labs","models"],kind:"fb",score:r.p,via:via}}
+ if(r.label==="oos")return br?fb():oos();
+ if(r.p<ABO.CONF)return br?fb():oos();
+ if(!br&&r.label!=="greet"&&r.label!=="thanks"&&r.p<0.9)return oos();   // no BRAHMA mention and not very sure -> treat as outside BRAHMA
+ var a=m.answers[r.label];if(!a)return br?fb():oos();
+ return {text:hi?a.hi:a.en,src:a.src||[],nx:a.nx||[],kind:(r.label==="greet"||r.label==="thanks")?"chat":"kb",id:r.label,score:r.p,via:via}}
+function aboLoad(){
+ if(ABO.m)return Promise.resolve(ABO.m);if(ABO.loading)return ABO.loading;
+ ABO.loading=fetch(aboUrl(),{cache:"no-cache"}).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.text()}).then(function(txt){var m=aboParse(txt);try{localStorage.setItem(ABO.KEY,txt)}catch(e){}return m})
+ .catch(function(e){var c=null;try{c=localStorage.getItem(ABO.KEY)}catch(x){}if(c){var m=aboParse(c);m.cached=true;return m}throw e})
+ .then(function(m){ABO.m=m;ABO.loading=null;ABO.fail=0;abCard();return m},function(e){ABO.loading=null;ABO.fail=Date.now();abCard();throw e});
+ return ABO.loading}
+function aboCanTry(){return !ABO.m&&!(ABO.fail&&Date.now()-ABO.fail<60000)}
+function aboStat(){
+ var hi=abIsHi();
+ if(ABO.m)return " · "+t("GitHub model v","GitHub model v")+ABO.m.version+(ABO.m.cached?t(" (saved copy)"," (saved copy)"):" ✓");
+ if(ABO.loading)return " · "+t("model GitHub se aa raha hai…","fetching the model from GitHub…");
+ if(ABO.fail)return " · ⚠ "+t("GitHub model nahi mila — built-in knowledge","GitHub model unavailable — using built-in knowledge");
+ return ""}
+// preload when "Online BRAHMA" is chosen
+function aboPre(){
+ if(AB.model!=="online"||ABO.m||ABO.loading||!aboCanTry())return;
+ var ln=abAddSys(t("⬇ Online BRAHMA ka model GitHub se la raha hu…","⬇ Fetching the Online BRAHMA model from GitHub…"));abScroll(true);abCard();
+ aboLoad().then(function(m){ln.textContent=t("✓ Online BRAHMA model taiyaar — v","✓ Online BRAHMA model ready — v")+m.version+" · "+m.params.toLocaleString()+" parameters · "+t("test accuracy ","test accuracy ")+Math.round((m.fresh_acc||m.heldout_acc)*100)+"%"+(m.cached?t(" (saved copy)"," (saved copy)"):"")},
+  function(){ln.textContent=t("⚠ GitHub se model nahi mil paya (file abhi upload nahi hui ya internet nahi) — built-in knowledge se jawab dunga.","⚠ Could not fetch the model from GitHub (not uploaded yet, or no internet) — answering from built-in knowledge.")})}
+function abRouteAny(q){return (AB.model==="online"&&ABO.m)?aboRoute(q):abRoute(q)}
+// first question after choosing Online, before the model arrived: wait for it, then ask
+function aboWait(q,force,label){
+ AB.busy=true;abSetBtn();var ln=abAddSys(t("⬇ Online BRAHMA ka model GitHub se la raha hu…","⬇ Fetching the Online BRAHMA model from GitHub…"));abScroll(true);
+ function go(msg){if(msg)ln.textContent=msg;else if(ln.parentNode)ln.parentNode.removeChild(ln);AB.busy=false;abSetBtn();abAsk(q,force,label)}
+ aboLoad().then(function(){go("")},function(){go(t("⚠ GitHub se model nahi mil paya — built-in knowledge se jawab de raha hu.","⚠ Could not fetch the model from GitHub — answering from built-in knowledge."))})}
 
 // ---------- Ask BRAHMA: "+" attach a file. Read ON the device (FileReader) -> real local analysis; nothing is uploaded, works offline ----------
 var ATT_MAX_TXT=300000,ATT_ACCEPT=".txt,.md,.csv,.tsv,.json,.log,.py,.js,.ts,.html,.css,.xml,.yaml,.yml,.ini,.sql,.c,.cpp,.java,.go,.rs,.sh,.png,.jpg,.jpeg,.webp,.gif,.bmp,.svg,.pdf,.docx,.zip";
