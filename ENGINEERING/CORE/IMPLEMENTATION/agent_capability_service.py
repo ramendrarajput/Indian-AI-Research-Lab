@@ -95,6 +95,51 @@ class AgentCapabilityService:
             "delegation_audit_head": delegation_audit_head,
         }
 
+    def delegation_bindings_snapshot(self) -> tuple[dict[str, Any], ...]:
+        """Return sanitized per-orchestration delegation evidence.
+
+        The registry verifies its audit chain before returning bindings. Each
+        grant is independently re-resolved so revoked, expired, or unverifiable
+        ancestry is never represented as active.
+        """
+        if self._delegation_registry is None:
+            raise RuntimeError("durable delegation registry is unavailable")
+        bindings = self._delegation_registry.orchestration_bindings()
+        result: list[dict[str, Any]] = []
+        for binding in bindings:
+            item = {
+                "orchestration_id": binding["orchestration_id"],
+                "agent_id": binding["agent_id"],
+                "grant_id": binding["grant_id"],
+                "parent_orchestration_id": binding["parent_orchestration_id"],
+                "budget_grant_id": binding["budget_grant_id"],
+                "delegation_status": "INACTIVE_OR_UNVERIFIABLE",
+                "task_id": None,
+                "expires_at": None,
+                "depth": None,
+                "action_count": None,
+                "resource_count": None,
+                "can_delegate": None,
+            }
+            try:
+                grant = self._delegation_registry.resolve_active(
+                    grant_id=binding["grant_id"]
+                )
+                item.update({
+                    "delegation_status": "ACTIVE",
+                    "task_id": grant.task_id,
+                    "expires_at": grant.expires_at,
+                    "depth": grant.depth,
+                    "action_count": len(grant.actions),
+                    "resource_count": len(grant.resources),
+                    "can_delegate": grant.can_delegate,
+                })
+            except Exception:
+                # Do not disclose exception text or misrepresent failed checks.
+                pass
+            result.append(item)
+        return tuple(result)
+
     def issue(self, *, agent_id: str, action: str, resource: str,
               lifetime_seconds: int = 60, task_id: str | None = None) -> str:
         self._authorize_live(action=action, resource=resource)
