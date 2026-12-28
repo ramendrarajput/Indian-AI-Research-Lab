@@ -549,8 +549,6 @@ class EmergencyStopControllerTests(unittest.TestCase):
         with self.assertRaises(EmergencyStopError):
             controller.register(context)
 
-if __name__ == "__main__":
-    unittest.main()
 
 
     def test_status_snapshot_reports_local_and_global_stop_state(self):
@@ -585,3 +583,6 @@ if __name__ == "__main__":
         controller.register(context)
         with self.assertRaisesRegex(EmergencyStopError, "status is unknown"):
             controller.status_snapshot()
+
+if __name__ == "__main__":
+    unittest.main()
