@@ -156,6 +156,14 @@ class SQLiteAgentDelegationRegistryTests(unittest.TestCase):
             with self.assertRaisesRegex(sqlite3.IntegrityError, "append-only"):
                 db.execute("DELETE FROM agent_delegation_audit WHERE event_id=1")
 
+    def test_audit_head_is_stable_and_changes_after_revocation(self):
+        before = self.registry.audit_head()
+        self.assertEqual(before, self.registry.audit_head())
+        self.registry.revoke_subtree(grant_id="grant:root")
+        after = self.registry.audit_head()
+        self.assertNotEqual(before, after)
+        self.assertEqual(after, self.registry.audit_head())
+
     def test_audit_tampering_fails_closed(self):
         with self.registry._connect() as db:
             db.execute("DROP TRIGGER agent_delegation_audit_no_update")
