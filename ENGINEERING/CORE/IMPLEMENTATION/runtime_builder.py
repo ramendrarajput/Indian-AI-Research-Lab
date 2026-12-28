@@ -31,6 +31,9 @@ class RuntimeBuilder:
         tsa_key_registry=None, timestamp_nonce_replay_store=None,
         trust_root_chain=None, require_trust_root_chain: bool = False,
         require_checkpoint_freshness: bool = False,
+        runtime_execution_gateway=None,
+        emergency_stop_controller=None,
+        agent_budget_ledger=None,
     ) -> RuntimeContext:
         """Build Runtime services and optionally bind a shared authority journal.
 
@@ -41,7 +44,26 @@ class RuntimeBuilder:
         Set require_checkpoint_freshness=True in production deployments that
         require TSA-backed checkpoint freshness. The default remains False
         only for explicit compatibility with legacy/test integrations.
+
+        A Runtime execution gateway is accepted only with the exact stop
+        controller and budget ledger that its SecureAgentExecutor uses.
         """
+        if runtime_execution_gateway is not None:
+            if emergency_stop_controller is None or agent_budget_ledger is None:
+                raise ValueError(
+                    "Runtime execution gateway requires EmergencyStopController and Agent Budget Ledger."
+                )
+            checker = getattr(emergency_stop_controller, "is_bound_to_budget_ledger", None)
+            if not callable(checker) or not checker(agent_budget_ledger):
+                raise ValueError(
+                    "EmergencyStopController is not bound to the exact supplied Agent Budget Ledger."
+                )
+            sealed = getattr(runtime_execution_gateway, "is_sealed", None)
+            dependencies = getattr(runtime_execution_gateway, "is_bound_to_runtime_dependencies", None)
+            if not callable(sealed) or not sealed():
+                raise PermissionError("Runtime execution gateway must be sealed before Runtime construction.")
+            if not callable(dependencies):
+                raise TypeError("Runtime execution gateway must expose full dependency identity verification.")
         if require_trust_root_chain:
             self._verify_trust_root_dependencies(
                 trust_root_chain=trust_root_chain,
@@ -74,6 +96,10 @@ class RuntimeBuilder:
                     + ", ".join(missing)
                 )
         context = RuntimeContext()
+        if runtime_execution_gateway is not None:
+            context.runtime_execution_gateway = runtime_execution_gateway
+            context.emergency_stop_controller = emergency_stop_controller
+            context.agent_budget_ledger = agent_budget_ledger
         context.trust_root_chain = trust_root_chain
         context.audit_key_registry = audit_key_registry
         context.tsa_key_registry = tsa_key_registry
