@@ -79,6 +79,14 @@ jobs:
         run: |
           python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_orchestrator_authorization
 
+      - name: Run protected Agent execution boundary tests
+        run: |
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_secure_agent_executor
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_runtime_execution_gateway
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_emergency_stop_controller
+          python -m unittest -v ENGINEERING.AGENTS.ORCHESTRATION.test_durable_emergency_stop
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_agent_budget_ledger
+
       - name: Run Runtime Tool Access Gateway tests
         run: |
           python -m pytest -q ENGINEERING/CORE/IMPLEMENTATION/test_tool_access_gateway.py
