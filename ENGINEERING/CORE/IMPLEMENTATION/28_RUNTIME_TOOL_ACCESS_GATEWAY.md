@@ -62,3 +62,8 @@ Gateway binding now requires the sealed gateway to verify exact object identity 
 ### RuntimeBuilder dependency wiring
 
 `RuntimeBuilder` now receives the deployment-constructed sealed operation gateway, its EmergencyStopController, and its Agent Budget Ledger as one dependency group. It rejects partial or mismatched configuration before constructing the Runtime. BootManager passes that same group into RuntimeBuilder; after StartupSequence initializes the Kernel SecurityManager, RuntimeContext performs the final exact-identity check and publishes the protected binding. This keeps operation registration outside Agent control and prevents silently constructing a Runtime with incomplete gateway dependencies.
+
+
+### Protected Agent execution dispatch
+
+`BootManager.execute_agent()` now denies protected execution unless the Runtime's sealed `RuntimeExecutionGateway` is bound to both RuntimeContext and its Orchestrator. In the gateway-enabled Orchestrator path, the Agent supplies only a structured plan containing an `operation_id` and JSON `arguments`; it never supplies a callable. The trusted gateway resolves the operation ID to its bootstrap-registered handler and forwards it to `SecureAgentExecutor`. The Runtime Principal and orchestration context are supplied by trusted bootstrap. Malformed plans fail closed. The legacy direct `agent.execute()` path remains available only to standalone/non-Runtime Orchestrator use; protected BootManager execution cannot reach it without the gateway.
