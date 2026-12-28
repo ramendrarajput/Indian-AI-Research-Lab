@@ -98,21 +98,20 @@ class BootManagerSecurityBootstrapTests(unittest.TestCase):
             security_manager=policy,
         ), registry, principal
 
-    def test_signed_bootstrap_executes_agent_and_revokes_session_on_shutdown(self):
+    def test_signed_bootstrap_without_execution_gateway_denies_agent_execution(self):
         with tempfile.TemporaryDirectory() as directory:
             manager, registry, principal = self._protected_manager(directory)
             manager.boot()
             agent = _TestAgent("agent:trusted")
-            result = manager.execute_agent(
-                agent=agent, observation={"input": "hello"}, objective="respond",
-            )
-            self.assertEqual(result.execution, {"ok": True})
-            self.assertEqual(agent.execution_calls, 1)
+            with self.assertRaisesRegex(PermissionError, "execution gateway is not bound"):
+                manager.execute_agent(
+                    agent=agent, observation={"input": "hello"}, objective="respond",
+                )
+            self.assertEqual(agent.execution_calls, 0)
             session_id = manager.context.metadata.session_id
             self.assertTrue(registry.is_active(
                 session_id=session_id, principal_id=principal.principal_id,
             ))
-
             manager.shutdown()
             self.assertFalse(registry.is_active(
                 session_id=session_id, principal_id=principal.principal_id,
