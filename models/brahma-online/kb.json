@@ -1,0 +1,1627 @@
+[
+ {
+  "id": "greet",
+  "k": [
+   [
+    "hello",
+    2
+   ],
+   [
+    "hey",
+    2
+   ],
+   [
+    "hii",
+    2
+   ],
+   [
+    "namaste",
+    2
+   ],
+   [
+    "namaskar",
+    2
+   ],
+   [
+    "नमस्ते",
+    2
+   ],
+   [
+    "good morning",
+    2
+   ],
+   [
+    "good evening",
+    2
+   ]
+  ],
+  "qh": "",
+  "qe": "",
+  "src": [],
+  "nx": [
+   "what",
+   "labs",
+   "models"
+  ],
+  "hi": "Namaste! 🙏 Mai **BRAHMA** hu. Project BRAHMA ke baare me kuch bhi poochhiye — architecture, labs, models, founder ya install. Baaki sawalo ke liye mai aapko Project BRAHMA use karne ka rasta bataunga.",
+  "en": "Hello! 🙏 I am **BRAHMA**. Ask me anything about Project BRAHMA — architecture, labs, models, founder or install. For everything else I will show you how to use Project BRAHMA itself."
+ },
+ {
+  "id": "thanks",
+  "k": [
+   [
+    "thanks",
+    2
+   ],
+   [
+    "thank you",
+    2
+   ],
+   [
+    "shukriya",
+    2
+   ],
+   [
+    "dhanyavad",
+    2
+   ],
+   [
+    "dhanyawad",
+    2
+   ],
+   [
+    "धन्यवाद",
+    2
+   ],
+   [
+    "शुक्रिया",
+    2
+   ]
+  ],
+  "qh": "",
+  "qe": "",
+  "src": [],
+  "nx": [
+   "what",
+   "labs",
+   "install"
+  ],
+  "hi": "Aapka swagat hai! 🙏 Aur kuch jaanna ho to poochhte rahiye.",
+  "en": "You are welcome! 🙏 Ask away if you want to know more."
+ },
+ {
+  "id": "founder",
+  "k": [
+   [
+    "founder",
+    2
+   ],
+   [
+    "ramendra",
+    2
+   ],
+   [
+    "rajput",
+    2
+   ],
+   [
+    "संस्थापक",
+    2
+   ],
+   [
+    "फाउंडर",
+    2
+   ],
+   [
+    "रामेंद्र",
+    2
+   ],
+   [
+    "किसने बनाया",
+    1.5
+   ],
+   [
+    "creator",
+    2
+   ],
+   [
+    "patwari",
+    2
+   ],
+   [
+    "gadarwara",
+    2
+   ],
+   [
+    "who made",
+    2
+   ],
+   [
+    "who created",
+    2
+   ],
+   [
+    "who built",
+    2
+   ],
+   [
+    "kisne banaya",
+    1.5
+   ],
+   [
+    "kisne banayi",
+    1.5
+   ],
+   [
+    "motto",
+    1
+   ],
+   [
+    "mission",
+    1
+   ]
+  ],
+  "qh": "Founder kaun hain?",
+  "qe": "Who is the founder?",
+  "src": [
+   "founder"
+  ],
+  "nx": [
+   "org",
+   "what",
+   "links"
+  ],
+  "hi": "**Ramendra Singh Rajput** — Government Patwari, MCA, Independent Researcher. Wo **Indian AI Research Lab** ke Founder aur **Project BRAHMA** ke Creator hain.\n\nProject BRAHMA Madhya Pradesh ke chhote shehar **Gadarwara** se independently ban raha hai — bina corporate team, bina institutional funding aur bina dedicated research laboratory ke.\n\n**Mission:** ek open scientific ecosystem banana jo har discipline me intelligence ko aage badhaye — sirf AI banana nahi, *Intelligence ko khud samajhna*.\n\n**Motto:** *Research creates Knowledge. Engineering creates Intelligence. Intelligence creates Civilization.*",
+  "en": "**Ramendra Singh Rajput** — Government Patwari, MCA, Independent Researcher. He is the Founder of **Indian AI Research Lab** and the Creator of **Project BRAHMA**.\n\nProject BRAHMA is being built independently from **Gadarwara**, a small town in Madhya Pradesh — with no corporate team, no institutional funding and no dedicated research laboratory.\n\n**Mission:** to build an open scientific ecosystem that advances intelligence in every discipline — not only building AI, but *understanding Intelligence itself*.\n\n**Motto:** *Research creates Knowledge. Engineering creates Intelligence. Intelligence creates Civilization.*"
+ },
+ {
+  "id": "org",
+  "k": [
+   [
+    "lab kis liye",
+    3
+   ],
+   [
+    "lab for",
+    3
+   ],
+   [
+    "indian ai research lab",
+    3
+   ],
+   [
+    "educational",
+    2
+   ],
+   [
+    "commercial",
+    2
+   ],
+   [
+    "disclaimer",
+    2
+   ],
+   [
+    "not for business",
+    3
+   ],
+   [
+    "research purposes",
+    2
+   ],
+   [
+    "संस्था",
+    1
+   ],
+   [
+    "institute",
+    1
+   ]
+  ],
+  "qh": "BRAHMA Lab kis liye hai?",
+  "qe": "What is the BRAHMA lab for?",
+  "src": [
+   "home"
+  ],
+  "nx": [
+   "license",
+   "founder",
+   "what"
+  ],
+  "hi": "**Indian AI Research Lab** wo research lab hai jiske under Project BRAHMA banta hai. BRAHMA app par saaf likha hai:\n\n> *This Lab Is For AI Research And Educational Purposes Only, Not For Business.*\n\nYaani ye project research aur education ke liye hai. Code **MIT License** ke saath open hai, isliye aap ise padh, chala aur usse seekh sakte hain.",
+  "en": "**Indian AI Research Lab** is the research lab under which Project BRAHMA is built. The BRAHMA app states it clearly:\n\n> *This Lab Is For AI Research And Educational Purposes Only, Not For Business.*\n\nSo the project is meant for research and education. The code is open under the **MIT License**, so you can read it, run it and learn from it."
+ },
+ {
+  "id": "pipeline",
+  "k": [
+   [
+    "पाइपलाइन",
+    2
+   ],
+   [
+    "cognitive",
+    2
+   ],
+   [
+    "pipeline",
+    2
+   ],
+   [
+    "universal cognitive pipeline",
+    3
+   ],
+   [
+    "observation",
+    0.6
+   ],
+   [
+    "reasoning",
+    0.6
+   ],
+   [
+    "planning",
+    0.6
+   ],
+   [
+    "execution",
+    0.6
+   ],
+   [
+    "reflection",
+    0.6
+   ],
+   [
+    "stages",
+    1
+   ],
+   [
+    "cycle",
+    1
+   ],
+   [
+    "kaise sochta",
+    2
+   ],
+   [
+    "how does it think",
+    3
+   ],
+   [
+    "how does brahma think",
+    3
+   ],
+   [
+    "kaise kaam",
+    2
+   ],
+   [
+    "kaam kaise",
+    2
+   ],
+   [
+    "kaam karta",
+    1.5
+   ],
+   [
+    "how does it work",
+    2
+   ],
+   [
+    "how it works",
+    2
+   ],
+   [
+    "how does brahma work",
+    3
+   ],
+   [
+    "working",
+    1.5
+   ]
+  ],
+  "qh": "BRAHMA kaise sochta hai?",
+  "qe": "How does BRAHMA think?",
+  "src": [
+   "engineering"
+  ],
+  "nx": [
+   "runtime",
+   "labs",
+   "what"
+  ],
+  "hi": "**Universal Cognitive Pipeline** — poori intelligence Project BRAHMA me isi ek cycle ko follow karti hai (human cognition, scientific research, software engineering aur biological evolution se prerit):\n\n1. **Observation** — data ya sawaal se jaankari lena\n2. **Reasoning**\n3. **Planning**\n4. **Execution**\n5. **Reflection**\n6. **Learning**\n7. **Memory**\n\nHar laboratory isi pipeline ko share karti hai.",
+  "en": "**Universal Cognitive Pipeline** — all intelligence in Project BRAHMA follows this one cycle (inspired by human cognition, scientific research, software engineering and biological evolution):\n\n1. **Observation** — taking in information from data or a question\n2. **Reasoning**\n3. **Planning**\n4. **Execution**\n5. **Reflection**\n6. **Learning**\n7. **Memory**\n\nEvery laboratory shares this same pipeline."
+ },
+ {
+  "id": "runtime",
+  "k": [
+   [
+    "रनटाइम",
+    1
+   ],
+   [
+    "runtime",
+    1
+   ],
+   [
+    "kernel",
+    1.5
+   ],
+   [
+    "philosophy",
+    1.5
+   ],
+   [
+    "one intelligence",
+    3
+   ],
+   [
+    "many laboratories",
+    3
+   ],
+   [
+    "infinite possibilities",
+    3
+   ],
+   [
+    "universal runtime",
+    3
+   ],
+   [
+    "cognitive runtime",
+    3
+   ],
+   [
+    "universal agent",
+    1.5
+   ],
+   [
+    "shared",
+    0.5
+   ],
+   [
+    "kahan chalta",
+    2
+   ],
+   [
+    "kaha chalta",
+    2
+   ],
+   [
+    "kahan chalata",
+    2
+   ],
+   [
+    "where does it run",
+    2
+   ],
+   [
+    "where does brahma run",
+    3
+   ]
+  ],
+  "qh": "BRAHMA ka runtime kaise kaam karta hai?",
+  "qe": "How does the BRAHMA runtime work?",
+  "src": [
+   "engineering"
+  ],
+  "nx": [
+   "pipeline",
+   "modules",
+   "labs"
+  ],
+  "hi": "Runtime ek hi principle par chalta hai: **One Intelligence. Many Laboratories. Infinite Possibilities.**\n\nHar laboratory same memory, same reasoning engine, same planning mechanism aur same runtime kernel share karti hai. Sirf scientific knowledge badalti hai — cognitive architecture universal rehta hai.\n\nRuntime folder (`ENGINEERING/RUNTIME/`) me kernel, agent, planning, reflection, learning aur memory hain.",
+  "en": "The runtime runs on a single principle: **One Intelligence. Many Laboratories. Infinite Possibilities.**\n\nEvery laboratory shares the same memory, the same reasoning engine, the same planning mechanism and the same runtime kernel. Only the scientific knowledge changes — the cognitive architecture stays universal.\n\nThe runtime folder (`ENGINEERING/RUNTIME/`) holds the kernel, agent, planning, reflection, learning and memory."
+ },
+ {
+  "id": "labs",
+  "k": [
+   [
+    "labs",
+    2
+   ],
+   [
+    "laboratories",
+    2
+   ],
+   [
+    "laboratory",
+    2
+   ],
+   [
+    "lab",
+    1.5
+   ],
+   [
+    "ai lab",
+    2
+   ],
+   [
+    "quantum",
+    1
+   ],
+   [
+    "physics",
+    1
+   ],
+   [
+    "biology",
+    1
+   ],
+   [
+    "robotics",
+    1
+   ],
+   [
+    "finance lab",
+    2
+   ],
+   [
+    "10 labs",
+    2
+   ],
+   [
+    "scientific",
+    1
+   ],
+   [
+    "लैब",
+    2
+   ],
+   [
+    "लैब्स",
+    2
+   ],
+   [
+    "लैबोरेट्री",
+    2
+   ],
+   [
+    "प्रयोगशाला",
+    2
+   ],
+   [
+    "प्रयोगशालाएं",
+    2
+   ]
+  ],
+  "qh": "BRAHMA ke 10 labs kaun se hain?",
+  "qe": "Which are the 10 BRAHMA labs?",
+  "src": [
+   "engineering"
+  ],
+  "nx": [
+   "pipeline",
+   "modules",
+   "runtime"
+  ],
+  "hi": "BRAHMA me **10 Scientific Laboratories** hain. Har lab independent hai par shared runtime use karta hai:\n\n- 🧠 **AI Lab** — LLMs, ML, deep learning, agentic AI, multi-agent, knowledge systems *(Active)*\n- ⚛ **Quantum Lab** — Quantum computing, algorithms, information theory, simulation *(Foundation)*\n- ⚙ **Physics Lab** — Mechanics, electromagnetism, thermodynamics, relativity, simulation *(Foundation)*\n- 🧬 **Biology Lab** — Computational biology, bioinformatics, systems biology, artificial life *(Foundation)*\n- 🧩 **Cognitive Science Lab** — Learning, memory, decision making, reasoning, consciousness *(Foundation)*\n- 📐 **Mathematics Lab** — Calculus, linear algebra, optimization, number theory *(Foundation)*\n- 🤖 **Robotics Lab** — Autonomous robots, motion planning, embedded AI *(Foundation)*\n- 💰 **Finance Lab** — Financial intelligence, trading, economic modeling, risk *(Foundation)*\n- 📚 **Knowledge Lab** — Knowledge graphs, semantic search, ontology, long-term memory *(Foundation)*\n- 🔬 **Research Lab** — Experiments, simulations, publications, discovery *(Foundation)*\n\nHar lab me sirf teen permanent files hain: `manifest.py`, `lab.py` aur `README.md`. Sidebar ke **BRAHMA Applications** se kisi lab ko chun kar uski detail dekh sakte hain.",
+  "en": "BRAHMA has **10 Scientific Laboratories**. Each lab is independent but uses the shared runtime:\n\n- 🧠 **AI Lab** — LLMs, ML, deep learning, agentic AI, multi-agent, knowledge systems *(Active)*\n- ⚛ **Quantum Lab** — Quantum computing, algorithms, information theory, simulation *(Foundation)*\n- ⚙ **Physics Lab** — Mechanics, electromagnetism, thermodynamics, relativity, simulation *(Foundation)*\n- 🧬 **Biology Lab** — Computational biology, bioinformatics, systems biology, artificial life *(Foundation)*\n- 🧩 **Cognitive Science Lab** — Learning, memory, decision making, reasoning, consciousness *(Foundation)*\n- 📐 **Mathematics Lab** — Calculus, linear algebra, optimization, number theory *(Foundation)*\n- 🤖 **Robotics Lab** — Autonomous robots, motion planning, embedded AI *(Foundation)*\n- 💰 **Finance Lab** — Financial intelligence, trading, economic modeling, risk *(Foundation)*\n- 📚 **Knowledge Lab** — Knowledge graphs, semantic search, ontology, long-term memory *(Foundation)*\n- 🔬 **Research Lab** — Experiments, simulations, publications, discovery *(Foundation)*\n\nEvery lab has just three permanent files: `manifest.py`, `lab.py` and `README.md`. Pick a lab in the sidebar under **BRAHMA Applications** to see its details."
+ },
+ {
+  "id": "modules",
+  "k": [
+   [
+    "modules",
+    1.5
+   ],
+   [
+    "module",
+    1.5
+   ],
+   [
+    "core",
+    1
+   ],
+   [
+    "config",
+    1
+   ],
+   [
+    "prompts",
+    1
+   ],
+   [
+    "services",
+    1
+   ],
+   [
+    "engineering modules",
+    3
+   ],
+   [
+    "8 modules",
+    3
+   ],
+   [
+    "repository structure",
+    3
+   ],
+   [
+    "folders",
+    1
+   ],
+   [
+    "folder",
+    1
+   ],
+   [
+    "structure",
+    1
+   ],
+   [
+    "architecture",
+    1.5
+   ],
+   [
+    "मॉड्यूल",
+    2
+   ]
+  ],
+  "qh": "Engineering ke 8 modules kaun se hain?",
+  "qe": "What are the 8 engineering modules?",
+  "src": [
+   "engineering"
+  ],
+  "nx": [
+   "runtime",
+   "labs",
+   "memory"
+  ],
+  "hi": "Engineering layer me **8 modules** hain — har ek ki ek tay zimmedari:\n\n- **CORE** — AI abstraction, runtime execution, memory, knowledge systems, vector stores, embeddings, agents\n- **CONFIG** — runtime settings, model selection, branding, paths, environment\n- **PROMPTS** — reusable prompt architectures: agents, system instructions, templates, RAG, reasoning\n- **SERVICES** — speech, external APIs, Wikipedia, cloud\n- **TOOLS** — diagnostics, environment validation, development helpers\n- **UI** — Streamlit interface; UI sirf intelligence dikhata hai, rakhta nahi\n- **LABS** — scientific laboratories\n- **RUNTIME** — kernel, agent, planning, reflection, learning, memory\n\nYe reusable infrastructure hai, application-specific code nahi.",
+  "en": "The engineering layer has **8 modules**, each with one fixed responsibility:\n\n- **CORE** — AI abstraction, runtime execution, memory, knowledge systems, vector stores, embeddings, agents\n- **CONFIG** — runtime settings, model selection, branding, paths, environment\n- **PROMPTS** — reusable prompt architectures: agents, system instructions, templates, RAG, reasoning\n- **SERVICES** — speech, external APIs, Wikipedia, cloud\n- **TOOLS** — diagnostics, environment validation, development helpers\n- **UI** — the Streamlit interface; the UI only shows intelligence, it does not hold it\n- **LABS** — scientific laboratories\n- **RUNTIME** — kernel, agent, planning, reflection, learning, memory\n\nThis is reusable infrastructure, not application-specific code."
+ },
+ {
+  "id": "models",
+  "k": [
+   [
+    "local",
+    1
+   ],
+   [
+    "online",
+    1
+   ],
+   [
+    "wrapper",
+    2
+   ],
+   [
+    "apne models",
+    2
+   ],
+   [
+    "own models",
+    2
+   ],
+   [
+    "replace",
+    1
+   ],
+   [
+    "llm",
+    1
+   ],
+   [
+    "llms",
+    1
+   ],
+   [
+    "model",
+    1
+   ],
+   [
+    "models",
+    1
+   ],
+   [
+    "router",
+    1
+   ],
+   [
+    "routing",
+    1
+   ],
+   [
+    "offline",
+    1
+   ],
+   [
+    "fark",
+    0.5
+   ],
+   [
+    "difference",
+    0.5
+   ],
+   [
+    "local brahma",
+    3
+   ],
+   [
+    "online brahma",
+    3
+   ],
+   [
+    "लोकल",
+    1
+   ],
+   [
+    "ऑनलाइन",
+    1
+   ],
+   [
+    "ऑफलाइन",
+    1
+   ],
+   [
+    "मॉडल",
+    1
+   ]
+  ],
+  "qh": "Local aur Online BRAHMA me kya fark hai?",
+  "qe": "Local vs Online BRAHMA — what is the difference?",
+  "src": [
+   "engineering"
+  ],
+  "nx": [
+   "memory",
+   "install",
+   "ui"
+  ],
+  "hi": "BRAHMA ke **2 models** hain, aur BRAHMA unke beech route karta hai:\n\n- **Local BRAHMA** — aapke apne system par offline chalne wala model. Data bahar nahi jaata aur internet ki zaroorat nahi.\n- **Online BRAHMA** — internet par chalne wala model.\n\nBRAHMA in dono ke upar ek **wrapper** hai: shuru me ye bahari engines use karta hai, aur future me dono **BRAHMA ke apne models** se replace honge — tab bhi aapko wahi Local BRAHMA aur Online BRAHMA milenge.\n\nApp ke sidebar me **Train or Select BRAHMA LLMs** se in dono me se ek chunte hain. Dono ke peeche wahi BRAHMA core, wahi memory aur wahi runtime hai.\n\n*Note: is page ke demo me Local/Online sirf label aur streaming-speed badalte hain; asli models BRAHMA app me chalte hain.*",
+  "en": "BRAHMA has **2 models**, and BRAHMA routes between them:\n\n- **Local BRAHMA** — a model that runs offline on your own machine. Your data stays with you and no internet is needed.\n- **Online BRAHMA** — a model that runs over the internet.\n\nBRAHMA is a **wrapper** over both: it starts on external engines, and in the future both will be replaced by **BRAHMA own models** — you will still get the same Local BRAHMA and Online BRAHMA.\n\nIn the app sidebar you pick one of them under **Train or Select BRAHMA LLMs**. Both sit on the same BRAHMA core, the same memory and the same runtime.\n\n*Note: in this page demo, Local/Online only change the label and the streaming speed; the real models run in the BRAHMA app.*"
+ },
+ {
+  "id": "memory",
+  "k": [
+   [
+    "मेमोरी",
+    1
+   ],
+   [
+    "रैग",
+    1.5
+   ],
+   [
+    "क्रोमाडीबी",
+    2
+   ],
+   [
+    "chromadb",
+    2
+   ],
+   [
+    "chroma",
+    2
+   ],
+   [
+    "rag",
+    1.5
+   ],
+   [
+    "vector",
+    1
+   ],
+   [
+    "embedding",
+    1
+   ],
+   [
+    "embeddings",
+    1
+   ],
+   [
+    "retrieval",
+    1
+   ],
+   [
+    "memory",
+    1
+   ],
+   [
+    "yaad",
+    1
+   ],
+   [
+    "knowledge base",
+    1
+   ],
+   [
+    "vector store",
+    2
+   ],
+   [
+    "vector database",
+    2
+   ]
+  ],
+  "qh": "BRAHMA ki memory aur RAG kaise kaam karte hain?",
+  "qe": "How do BRAHMA memory and RAG work?",
+  "src": [
+   "engineering"
+  ],
+  "nx": [
+   "models",
+   "modules",
+   "pipeline"
+  ],
+  "hi": "BRAHMA ka core **RAG** (retrieval augmented generation) par based hai: sawal aane par pehle apni memory se relevant documents nikalta hai, phir unke aadhar par jawab banata hai — isse jawab real data par tikte hain aur hallucination kam hota hai.\n\nMemory **ChromaDB** (vector store) me rehti hai, aur core Local BRAHMA aur Online BRAHMA ke beech route karta hai.",
+  "en": "BRAHMA core is built on **RAG** (retrieval augmented generation): when a question arrives it first pulls relevant documents from its memory and then builds the answer from them — so answers stay grounded in real data and hallucination drops.\n\nMemory lives in **ChromaDB** (a vector store), and the core routes between Local BRAHMA and Online BRAHMA."
+ },
+ {
+  "id": "install",
+  "k": [
+   [
+    "install",
+    1
+   ],
+   [
+    "installation",
+    1
+   ],
+   [
+    "setup",
+    1
+   ],
+   [
+    "set up",
+    1
+   ],
+   [
+    "clone",
+    1.5
+   ],
+   [
+    "pip",
+    1.5
+   ],
+   [
+    "requirements",
+    2
+   ],
+   [
+    "dependencies",
+    2
+   ],
+   [
+    "python 3 12",
+    2
+   ],
+   [
+    "streamlit",
+    1.5
+   ],
+   [
+    "venv",
+    2
+   ],
+   [
+    "how to run",
+    1.5
+   ],
+   [
+    "chalana",
+    1
+   ],
+   [
+    "chalaye",
+    1
+   ],
+   [
+    "chalau",
+    1
+   ],
+   [
+    "download",
+    1
+   ],
+   [
+    "github",
+    1.5
+   ],
+   [
+    "source code",
+    1.5
+   ],
+   [
+    "repo",
+    1
+   ],
+   [
+    "repository",
+    1
+   ],
+   [
+    "इंस्टॉल",
+    2
+   ],
+   [
+    "इंस्टॉलेशन",
+    2
+   ],
+   [
+    "चलाएं",
+    1
+   ]
+  ],
+  "qh": "BRAHMA ko kaise install aur chalaye?",
+  "qe": "How do I install and run BRAHMA?",
+  "src": [
+   "requirements"
+  ],
+  "nx": [
+   "models",
+   "modules",
+   "license"
+  ],
+  "hi": "BRAHMA local me chalane ke liye **Python 3.12** chahiye:\n\n```\ngit clone https://github.com/ramendrarajput/Indian-AI-Research-Lab.git\ncd Indian-AI-Research-Lab\npython -m venv venv\nvenv\\Scripts\\activate        # Windows\nsource venv/bin/activate     # Linux / macOS\npip install -r requirements.txt\nstreamlit run app.py\n```\n\n`app.py` chalne par runtime pehle poora engineering framework initialize karta hai, uske baad UI khulti hai. Code: [GitHub](https://github.com/ramendrarajput/Indian-AI-Research-Lab).",
+  "en": "To run BRAHMA locally you need **Python 3.12**:\n\n```\ngit clone https://github.com/ramendrarajput/Indian-AI-Research-Lab.git\ncd Indian-AI-Research-Lab\npython -m venv venv\nvenv\\Scripts\\activate        # Windows\nsource venv/bin/activate     # Linux / macOS\npip install -r requirements.txt\nstreamlit run app.py\n```\n\nWhen `app.py` starts, the runtime first initialises the whole engineering framework and only then launches the UI. Code: [GitHub](https://github.com/ramendrarajput/Indian-AI-Research-Lab)."
+ },
+ {
+  "id": "docs",
+  "k": [
+   [
+    "रोडमैप",
+    1.5
+   ],
+   [
+    "डॉक्स",
+    1.5
+   ],
+   [
+    "docs",
+    1.5
+   ],
+   [
+    "documentation",
+    1.5
+   ],
+   [
+    "roadmap",
+    1.5
+   ],
+   [
+    "constitution",
+    2
+   ],
+   [
+    "decision log",
+    3
+   ],
+   [
+    "vision",
+    1
+   ],
+   [
+    "rule book",
+    3
+   ],
+   [
+    "changelog",
+    2
+   ],
+   [
+    "master architecture",
+    3
+   ],
+   [
+    "readme",
+    1.5
+   ],
+   [
+    "document",
+    1
+   ],
+   [
+    "documents",
+    1
+   ]
+  ],
+  "qh": "BRAHMA ka roadmap aur docs kya hain?",
+  "qe": "What are the BRAHMA roadmap and docs?",
+  "src": [
+   "docs"
+  ],
+  "nx": [
+   "milestone",
+   "status",
+   "lifecycle"
+  ],
+  "hi": "BRAHMA me documentation hi **constitutional source of truth** hai — har architectural faisla implementation se pehle record hota hai. `docs/` me: **Vision, Constitution, Master Architecture, Decision Log, Roadmap, Rule Book, Changelog**.\n\n**Long-term roadmap** (software releases ke around nahi, architectural evolution ke around):\n\n1. Universal Runtime\n2. Universal Agent\n3. Scientific Laboratories\n4. Cross-Laboratory Intelligence\n5. Artificial Scientists\n6. Distributed Intelligence\n7. Universal Intelligence\n8. Artificial Scientific Civilization",
+  "en": "In BRAHMA the documentation itself is the **constitutional source of truth** — every architectural decision is recorded before implementation. Inside `docs/`: **Vision, Constitution, Master Architecture, Decision Log, Roadmap, Rule Book, Changelog**.\n\n**Long-term roadmap** (designed around architectural evolution, not software releases):\n\n1. Universal Runtime\n2. Universal Agent\n3. Scientific Laboratories\n4. Cross-Laboratory Intelligence\n5. Artificial Scientists\n6. Distributed Intelligence\n7. Universal Intelligence\n8. Artificial Scientific Civilization"
+ },
+ {
+  "id": "milestone",
+  "k": [
+   [
+    "milestone",
+    2
+   ],
+   [
+    "first successful cognitive boot",
+    4
+   ],
+   [
+    "cognitive boot",
+    3
+   ],
+   [
+    "guru purnima",
+    3
+   ],
+   [
+    "gurupurnima",
+    3
+   ],
+   [
+    "30 july",
+    3
+   ],
+   [
+    "historic",
+    2
+   ],
+   [
+    "itihas",
+    1
+   ],
+   [
+    "history",
+    1
+   ]
+  ],
+  "qh": "Pehla Cognitive Boot kab hua?",
+  "qe": "When was the first cognitive boot?",
+  "src": [
+   "archive"
+  ],
+  "nx": [
+   "docs",
+   "runtime",
+   "status"
+  ],
+  "hi": "🪔 **First Successful Cognitive Boot** — **30 July 2026, Guru Purnima**.\n\nPehli baar Universal Runtime ne repository root se safaltapoorvak execute kiya aur saabit kiya ki architectural foundation ek true Universal Intelligence System ke evolution ko support karne layak thi.\n\nBahar se ye ek Streamlit application ka execution lagta tha, par architecturally har engineering layer — repository organization se runtime execution tak — ek coherent cognitive system ki tarah chali.",
+  "en": "🪔 **First Successful Cognitive Boot** — **30 July 2026, Guru Purnima**.\n\nFor the first time the Universal Runtime executed successfully from the repository root, proving the architectural foundation could support the evolution of a true Universal Intelligence System.\n\nFrom outside it looked like a Streamlit app running, but architecturally every engineering layer — from repository organisation to runtime execution — worked as one coherent cognitive system."
+ },
+ {
+  "id": "status",
+  "k": [
+   [
+    "स्थिति",
+    1.5
+   ],
+   [
+    "रिलीज",
+    1.5
+   ],
+   [
+    "status",
+    1
+   ],
+   [
+    "release",
+    1.5
+   ],
+   [
+    "releases",
+    1.5
+   ],
+   [
+    "version",
+    1
+   ],
+   [
+    "v0 1",
+    2
+   ],
+   [
+    "stable",
+    1
+   ],
+   [
+    "published",
+    1.5
+   ],
+   [
+    "package",
+    1
+   ],
+   [
+    "contributors",
+    1.5
+   ],
+   [
+    "public",
+    1
+   ],
+   [
+    "sthiti",
+    1.5
+   ],
+   [
+    "production",
+    1.5
+   ],
+   [
+    "launch",
+    1.5
+   ],
+   [
+    "api",
+    1
+   ],
+   [
+    "apis",
+    1
+   ],
+   [
+    "sdk",
+    1
+   ],
+   [
+    "sdks",
+    1
+   ]
+  ],
+  "qh": "BRAHMA ki sthiti aur release status?",
+  "qe": "BRAHMA current status and releases?",
+  "src": [
+   "public"
+  ],
+  "nx": [
+   "docs",
+   "milestone",
+   "license"
+  ],
+  "hi": "Project BRAHMA abhi **Version 0.1** par hai. Repository par abhi koi published release, package ya contributor list nahi hai.\n\n**PUBLIC/** layer (stable releases, APIs, SDKs, documentation) tab bharegi jab Universal Runtime aur Laboratories stable ho jayein. Abhi 10 labs me se **AI Lab Active** hai, baaki 9 **Foundation** stage par.",
+  "en": "Project BRAHMA is currently at **Version 0.1**. The repository has no published release, package or contributor list yet.\n\nThe **PUBLIC/** layer (stable releases, APIs, SDKs, documentation) will fill in once the Universal Runtime and the Laboratories are stable. Of the 10 labs, **AI Lab is Active** and the other 9 are at the **Foundation** stage."
+ },
+ {
+  "id": "license",
+  "k": [
+   [
+    "लाइसेंस",
+    2
+   ],
+   [
+    "ओपन सोर्स",
+    2
+   ],
+   [
+    "license",
+    2
+   ],
+   [
+    "licence",
+    2
+   ],
+   [
+    "mit",
+    2
+   ],
+   [
+    "open source",
+    2
+   ],
+   [
+    "opensource",
+    2
+   ],
+   [
+    "contribute",
+    2
+   ],
+   [
+    "contributing",
+    2
+   ],
+   [
+    "contribution",
+    2
+   ],
+   [
+    "fork",
+    1.5
+   ],
+   [
+    "pull request",
+    2
+   ],
+   [
+    "code of conduct",
+    3
+   ],
+   [
+    "योगदान",
+    2
+   ],
+   [
+    "free",
+    0.5
+   ]
+  ],
+  "qh": "License kya hai aur contribute kaise karein?",
+  "qe": "What is the license and how do I contribute?",
+  "src": [
+   "docs"
+  ],
+  "nx": [
+   "install",
+   "status",
+   "links"
+  ],
+  "hi": "Project BRAHMA **MIT License** ke saath open hai.\n\n**Contribute karne ka tareeka** (`CONTRIBUTING.md`): **Fork → Branch → Develop → Commit → Pull Request**. Community ke niyam `CODE_OF_CONDUCT.md` me hain.\n\nRepository: [GitHub](https://github.com/ramendrarajput/Indian-AI-Research-Lab)",
+  "en": "Project BRAHMA is open under the **MIT License**.\n\n**How to contribute** (`CONTRIBUTING.md`): **Fork → Branch → Develop → Commit → Pull Request**. Community rules are in `CODE_OF_CONDUCT.md`.\n\nRepository: [GitHub](https://github.com/ramendrarajput/Indian-AI-Research-Lab)"
+ },
+ {
+  "id": "links",
+  "k": [
+   [
+    "social",
+    1.5
+   ],
+   [
+    "youtube",
+    1.5
+   ],
+   [
+    "linkedin",
+    2
+   ],
+   [
+    "instagram",
+    2
+   ],
+   [
+    "telegram",
+    2
+   ],
+   [
+    "contact",
+    2
+   ],
+   [
+    "connect",
+    1
+   ],
+   [
+    "follow",
+    1
+   ],
+   [
+    "channel",
+    1.5
+   ],
+   [
+    "sampark",
+    2
+   ],
+   [
+    "link",
+    1
+   ],
+   [
+    "links",
+    1
+   ],
+   [
+    "jud sakte",
+    2
+   ],
+   [
+    "kahan jud",
+    3
+   ]
+  ],
+  "qh": "BRAHMA se kahan jud sakte hain?",
+  "qe": "Where can I follow BRAHMA?",
+  "src": [
+   "founder"
+  ],
+  "nx": [
+   "founder",
+   "media",
+   "install"
+  ],
+  "hi": "BRAHMA ke updates, demos aur code in jagah milte hain:\n\n- [GitHub](https://github.com/ramendrarajput/Indian-AI-Research-Lab)\n- YouTube aur LinkedIn (page ke upar ke links)\n- Instagram aur Telegram — *jaldi aa rahe hain*",
+  "en": "You can find BRAHMA updates, demos and code here:\n\n- [GitHub](https://github.com/ramendrarajput/Indian-AI-Research-Lab)\n- YouTube and LinkedIn (links at the top of the page)\n- Instagram and Telegram — *coming soon*"
+ },
+ {
+  "id": "media",
+  "k": [
+   [
+    "पॉडकास्ट",
+    2
+   ],
+   [
+    "डॉक्यूमेंट्री",
+    2
+   ],
+   [
+    "podcast",
+    2
+   ],
+   [
+    "documentary",
+    2
+   ],
+   [
+    "audio",
+    1
+   ],
+   [
+    "video",
+    1
+   ],
+   [
+    "episodes",
+    1.5
+   ],
+   [
+    "episode",
+    1.5
+   ],
+   [
+    "ep01",
+    2
+   ],
+   [
+    "archive org",
+    2
+   ],
+   [
+    "sunna",
+    1
+   ],
+   [
+    "dekhna",
+    1
+   ]
+  ],
+  "qh": "Audio/Video Documentary aur Podcast kahan hain?",
+  "qe": "Where are the documentary and podcast?",
+  "src": [
+   "home"
+  ],
+  "nx": [
+   "demos",
+   "founder",
+   "what"
+  ],
+  "hi": "Is home page par BRAHMA ki **Audio Documentary**, **Video Documentary** aur **Podcast** series ke alag sections hain — wahin se seedha sun aur dekh sakte hain. Header ke buttons (🎧 🎬 🎙) bhi unhi sections par le jaate hain.",
+  "en": "The home page has separate sections for the BRAHMA **Audio Documentary**, **Video Documentary** and **Podcast** series — you can listen and watch right there. The header buttons (🎧 🎬 🎙) also jump to those sections."
+ },
+ {
+  "id": "demos",
+  "k": [
+   [
+    "डेमो",
+    1.5
+   ],
+   [
+    "live demos",
+    3
+   ],
+   [
+    "live demo",
+    3
+   ],
+   [
+    "demo",
+    1.5
+   ],
+   [
+    "demos",
+    1.5
+   ],
+   [
+    "website",
+    1.5
+   ],
+   [
+    "site",
+    1
+   ],
+   [
+    "live intelligence",
+    3
+   ],
+   [
+    "cnn",
+    1.5
+   ],
+   [
+    "neural",
+    1
+   ],
+   [
+    "agentic",
+    1
+   ],
+   [
+    "genai",
+    1.5
+   ],
+   [
+    "studio",
+    1
+   ],
+   [
+    "playground",
+    2
+   ],
+   [
+    "interactive",
+    1.5
+   ],
+   [
+    "sections",
+    1.5
+   ],
+   [
+    "section",
+    1.5
+   ],
+   [
+    "features",
+    1.5
+   ]
+  ],
+  "qh": "Is page par kaun se live demos hain?",
+  "qe": "What live demos are on this page?",
+  "src": [
+   "home"
+  ],
+  "nx": [
+   "models",
+   "labs",
+   "media"
+  ],
+  "hi": "Is page par kai **live, in-browser demos** hain (sab aapke browser me chalte hain):\n\n- 🧠 **Live Intelligence** — neural network, training loss aur code ka animation\n- 🧪 **Train it yourself** — dataset, loss aur optimizer chun kar asli neural network train karein\n- 🔢 **CNN Lab** — ek asli CNN character ko slow-motion me padhta hai\n- ⚔️ **Compare Lab** — CNN vs MLP, shift/rotate/noise ke saath\n- 🤖 **Agentic AI Lab** — agent ka poora loop step by step\n- ✨ **GenAI Studio** — text, voice, image, video aur ulti dishayein\n\nYe BRAHMA ke concepts samjhane ke liye educational demos hain.",
+  "en": "This page has several **live, in-browser demos** (all running in your browser):\n\n- 🧠 **Live Intelligence** — animated neural network, training loss and code\n- 🧪 **Train it yourself** — pick a dataset, loss and optimizer and train a real neural network\n- 🔢 **CNN Lab** — a real CNN reads a character in slow motion\n- ⚔️ **Compare Lab** — CNN vs MLP under shift, rotation and noise\n- 🤖 **Agentic AI Lab** — the whole agent loop, step by step\n- ✨ **GenAI Studio** — text, voice, image, video and the reverse directions\n\nThese are educational demos that explain BRAHMA concepts."
+ },
+ {
+  "id": "ui",
+  "k": [
+   [
+    "terminal",
+    1.5
+   ],
+   [
+    "interface",
+    1
+   ],
+   [
+    "ui",
+    1
+   ],
+   [
+    "layout",
+    1
+   ],
+   [
+    "laid out",
+    1.5
+   ],
+   [
+    "sidebar",
+    1.5
+   ],
+   [
+    "applications",
+    1.5
+   ],
+   [
+    "dropdown",
+    1.5
+   ],
+   [
+    "ask brahma",
+    3
+   ]
+  ],
+  "qh": "BRAHMA app ka UI kaisa hai?",
+  "qe": "How is the BRAHMA app UI laid out?",
+  "src": [
+   "engineering"
+  ],
+  "nx": [
+   "models",
+   "labs",
+   "install"
+  ],
+  "hi": "BRAHMA ka app **Streamlit** par bana hai. UI sirf intelligence dikhata hai, rakhta nahi.\n\n- **Sidebar → Train or Select BRAHMA LLMs** — Local ya Online BRAHMA chuniye\n- **Sidebar → BRAHMA Applications** — applications/labs ki list\n- **PROJECT BRAHMA TERMINAL** button — upar ka terminal button (is demo me boot log dikhata hai)\n- **Ask BRAHMA** — niche ka chat box, jahan sawal poochte hain\n\nYe page isi layout ka demo hai.",
+  "en": "The BRAHMA app is built on **Streamlit**. The UI only shows intelligence, it does not hold it.\n\n- **Sidebar → Train or Select BRAHMA LLMs** — choose Local or Online BRAHMA\n- **Sidebar → BRAHMA Applications** — the list of applications/labs\n- **PROJECT BRAHMA TERMINAL** button — the terminal button on top (in this demo it prints a boot log)\n- **Ask BRAHMA** — the chat box at the bottom where you ask questions\n\nThis page is a demo of that layout."
+ },
+ {
+  "id": "lifecycle",
+  "k": [
+   [
+    "lifecycle",
+    2
+   ],
+   [
+    "evolution",
+    1.5
+   ],
+   [
+    "repository evolution",
+    3
+   ],
+   [
+    "research engineering",
+    2
+   ],
+   [
+    "stage",
+    0.5
+   ]
+  ],
+  "qh": "Har idea ka lifecycle kya hai?",
+  "qe": "What is the lifecycle of an idea?",
+  "src": [
+   "research"
+  ],
+  "nx": [
+   "docs",
+   "pipeline",
+   "status"
+  ],
+  "hi": "Har idea ek fixed lifecycle se guzarta hai — **Repository Evolution**:\n\n**Research → Engineering → BRAHMA Runtime → Scientific Laboratories → Applications → Public Systems → Archive**\n\nKnowledge kabhi koi stage skip nahi karti aur kuch bhi discard nahi hota. Research hamesha engineering se pehle aati hai.",
+  "en": "Every idea passes through one fixed lifecycle — **Repository Evolution**:\n\n**Research → Engineering → BRAHMA Runtime → Scientific Laboratories → Applications → Public Systems → Archive**\n\nKnowledge never skips a stage and nothing is discarded. Research always comes before engineering."
+ },
+ {
+  "id": "what",
+  "k": [
+   [
+    "kaun hai",
+    1
+   ],
+   [
+    "kaun he",
+    1
+   ],
+   [
+    "kon hai",
+    1
+   ],
+   [
+    "kaun h",
+    1
+   ],
+   [
+    "कौन है",
+    1
+   ],
+   [
+    "कौन हैं",
+    1
+   ],
+   [
+    "who is",
+    1
+   ],
+   [
+    "who s",
+    1
+   ],
+   [
+    "kaun si cheez",
+    1
+   ],
+   [
+    "kaisa hai",
+    1
+   ],
+   [
+    "परिचय",
+    2
+   ],
+   [
+    "parichay",
+    2
+   ],
+   [
+    "overview",
+    2
+   ],
+   [
+    "full form",
+    2
+   ],
+   [
+    "fullform",
+    2
+   ],
+   [
+    "kya hai",
+    1
+   ],
+   [
+    "what is",
+    1
+   ],
+   [
+    "क्या है",
+    1
+   ],
+   [
+    "about",
+    1
+   ],
+   [
+    "introduction",
+    2
+   ],
+   [
+    "intro",
+    1
+   ],
+   [
+    "explain",
+    1
+   ],
+   [
+    "samjhao",
+    1
+   ],
+   [
+    "batao",
+    1
+   ],
+   [
+    "matlab",
+    2
+   ],
+   [
+    "meaning",
+    2
+   ],
+   [
+    "universal intelligence",
+    2
+   ],
+   [
+    "chatbot",
+    1
+   ],
+   [
+    "kya karta",
+    2
+   ],
+   [
+    "what does",
+    1
+   ],
+   [
+    "maksad",
+    2
+   ],
+   [
+    "lakshya",
+    2
+   ],
+   [
+    "goal",
+    1
+   ],
+   [
+    "purpose",
+    1
+   ]
+  ],
+  "qh": "Project BRAHMA kya hai?",
+  "qe": "What is Project BRAHMA?",
+  "src": [
+   "home"
+  ],
+  "nx": [
+   "labs",
+   "models",
+   "founder"
+  ],
+  "hi": "**Project BRAHMA** (*Bharat Research Architecture for Holistic Multidisciplinary Advancement*) ek chatbot nahi, ek **Universal Intelligence Architecture** hai — research, engineering aur alag-alag scientific fields ek hi cognitive runtime par.\n\nIske peeche ka sawaal hai: *\"How should intelligence itself be architected?\"* Yahan intelligence koi product feature nahi, ek scientific discipline ki tarah engineer ki jaati hai.\n\n- **10** Scientific Laboratories\n- **8** Engineering Modules\n- Version **v0.1**, **MIT** open license\n\nIse **Indian AI Research Lab** ke under **Ramendra Singh Rajput** bana rahe hain.",
+  "en": "**Project BRAHMA** (*Bharat Research Architecture for Holistic Multidisciplinary Advancement*) is not a chatbot — it is a **Universal Intelligence Architecture**: research, engineering and many scientific fields on one cognitive runtime.\n\nThe question behind every module is: *\"How should intelligence itself be architected?\"* Here intelligence is engineered as a scientific discipline, not a product feature.\n\n- **10** Scientific Laboratories\n- **8** Engineering Modules\n- Version **v0.1**, **MIT** open license\n\nIt is being built under the **Indian AI Research Lab** by **Ramendra Singh Rajput**."
+ }
+]
