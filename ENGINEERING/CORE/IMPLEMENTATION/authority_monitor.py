@@ -57,8 +57,10 @@ class AuthorityMonitor:
         else:
             try:
                 stop = stop_controller.status_snapshot()
-                active = bool(stop.get("global_stop_active")) or bool(
-                    stop.get("stopped_orchestrations")
+                active = (
+                    bool(stop.get("global_stop_active"))
+                    or bool(stop.get("stopped_orchestrations"))
+                    or bool(stop.get("cancelled_orchestrations"))
                 )
                 durable_configured = bool(stop.get("durable_store_configured"))
                 stop_status = (
@@ -70,6 +72,7 @@ class AuthorityMonitor:
                     stop_status,
                     global_stop_active=bool(stop.get("global_stop_active")),
                     stopped_orchestrations=stop.get("stopped_orchestrations", ()),
+                    cancelled_orchestrations=stop.get("cancelled_orchestrations", ()),
                     registered_orchestrations=stop.get("registered_orchestrations", ()),
                     durable_store_configured=durable_configured,
                 )
