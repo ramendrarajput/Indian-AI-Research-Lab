@@ -82,6 +82,33 @@ class AuthorityDashboardReadAPITests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.api.export_json(operator="operator", indent=99)
 
+    def test_budget_record_without_authority_record_is_degraded(self):
+        self.snapshot["components"]["agent_authority"]["agents"] = []
+        result = self.api.get_agent_report(operator="operator", agent_id="agent-a")
+        self.assertEqual(result["agent_status"], "DEGRADED")
+        self.assertEqual(result["authority_records"], [])
+        self.assertEqual(len(result["budget_records"]), 1)
+
+    def test_authority_record_without_budget_record_is_degraded(self):
+        self.snapshot["components"]["agent_budgets"]["agents"] = []
+        result = self.api.get_agent_report(operator="operator", agent_id="agent-a")
+        self.assertEqual(result["agent_status"], "DEGRADED")
+        self.assertEqual(len(result["authority_records"]), 1)
+        self.assertEqual(result["budget_records"], [])
+
+    def test_duplicate_authority_records_are_ambiguous_and_degraded(self):
+        duplicate = dict(self.snapshot["components"]["agent_authority"]["agents"][0])
+        self.snapshot["components"]["agent_authority"]["agents"].append(duplicate)
+        result = self.api.get_agent_report(operator="operator", agent_id="agent-a")
+        self.assertEqual(result["agent_status"], "DEGRADED")
+
+    def test_authorization_callback_exception_denies_read(self):
+        def broken_authorizer(operator):
+            raise RuntimeError("policy backend unavailable")
+        api = AuthorityDashboardReadAPI(self.monitor, authorize_read=broken_authorizer)
+        with self.assertRaises(PermissionError):
+            api.get_snapshot(operator="operator")
+
 
 if __name__ == "__main__":
     unittest.main()
