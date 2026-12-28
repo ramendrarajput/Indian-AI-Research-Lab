@@ -103,6 +103,10 @@ jobs:
         run: |
           python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_authority_dashboard_api
 
+      - name: Run external delegation audit checkpoint tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_audit_checkpoint
+
       - name: Run durable Authority Revocation tests
         run: |
           python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_authority_revocation
