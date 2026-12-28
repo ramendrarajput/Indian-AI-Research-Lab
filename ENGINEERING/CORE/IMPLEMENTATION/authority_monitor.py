@@ -250,12 +250,15 @@ class AuthorityMonitor:
                 )
 
         states = [item["status"] for item in components.values()]
-        if "UNHEALTHY" in states:
+        # A confirmed stop is the highest-priority operational signal. Keep
+        # component-level UNKNOWN/UNHEALTHY evidence in the snapshot, but do
+        # not let it hide the fact that execution is currently stopped.
+        if "EMERGENCY_STOPPED" in states:
+            overall = "EMERGENCY_STOPPED"
+        elif "UNHEALTHY" in states:
             overall = "UNHEALTHY"
         elif "UNKNOWN" in states:
             overall = "UNKNOWN"
-        elif "EMERGENCY_STOPPED" in states:
-            overall = "EMERGENCY_STOPPED"
         elif "DEGRADED" in states:
             overall = "DEGRADED"
         else:
