@@ -97,3 +97,8 @@ The restore path distinguishes an explicit fresh-authorization denial from a dur
 ### Child delegation requires a live complete ancestor lineage
 
 `register_child()` now resolves the full persisted parent-to-root chain inside its write transaction. Every ancestor must exist, be active, and be within its `issued_at`/`expires_at` window before a child grant can be persisted. This prevents an active-looking intermediate parent from delegating after an older ancestor has expired or been revoked. A deterministic expired-root delegation test covers this case. Existing `EmergencyStopController.assert_running()` already revalidates each bound grant through the registry on execution checkpoints, so a revoked ancestor denies a registered descendant at its next checkpoint; this is cooperative cancellation, not forcible termination of arbitrary external work.
+
+
+### Recovery rollback covers unregistered factory contexts
+
+Recovery now tracks every context returned by the trusted context factory, including a context whose orchestration identity is invalid or whose registration fails before it is added to the controller. On any restore failure, all factory-created contexts receive cooperative cancellation, then every partial in-memory registration and parent/child link is rolled back. A regression test supplies a factory returning the wrong persisted identity and verifies the context is cancelled and no context remains registered.
