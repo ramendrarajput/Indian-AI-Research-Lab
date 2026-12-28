@@ -161,6 +161,47 @@ class AuthorityDashboardReadAPITests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.api.get_delegation_tree(operator="intruder")
 
+    def test_revocation_impact_includes_descendant_orchestrations_and_budgets(self):
+        self.snapshot["components"]["agent_authority"]["agents"] = [
+            {
+                "orchestration_id": "root", "agent_id": "agent-root",
+                "grant_id": "grant-root", "parent_orchestration_id": None,
+                "budget_grant_id": "budget-root", "delegation_status": "ACTIVE",
+            },
+            {
+                "orchestration_id": "child", "agent_id": "agent-child",
+                "grant_id": "grant-child", "parent_orchestration_id": "root",
+                "budget_grant_id": "budget-child", "delegation_status": "ACTIVE",
+            },
+            {
+                "orchestration_id": "grandchild", "agent_id": "agent-grandchild",
+                "grant_id": "grant-grandchild", "parent_orchestration_id": "child",
+                "budget_grant_id": "budget-grandchild", "delegation_status": "ACTIVE",
+            },
+        ]
+        result = self.api.get_revocation_impact(operator="operator", grant_id="grant-root")
+        self.assertEqual(result["impact_status"], "HEALTHY")
+        self.assertEqual(result["affected_count"], 3)
+        self.assertEqual(result["affected_agent_ids"], ["agent-child", "agent-grandchild", "agent-root"])
+        self.assertEqual(result["affected_budget_grant_ids"], [
+            "budget-child", "budget-grandchild", "budget-root"
+        ])
+        self.assertFalse(result["mutation_performed"])
+
+    def test_revocation_impact_of_unknown_grant_is_unknown(self):
+        result = self.api.get_revocation_impact(operator="operator", grant_id="missing")
+        self.assertEqual(result["target_grant_status"], "UNKNOWN")
+        self.assertEqual(result["impact_status"], "DEGRADED")
+        self.assertEqual(result["affected_count"], 0)
+
+    def test_revocation_impact_requires_authorization(self):
+        with self.assertRaises(PermissionError):
+            self.api.get_revocation_impact(operator="intruder", grant_id="grant-a")
+
+    def test_revocation_impact_rejects_blank_grant_id(self):
+        with self.assertRaises(ValueError):
+            self.api.get_revocation_impact(operator="operator", grant_id=" ")
+
 
 if __name__ == "__main__":
     unittest.main()
