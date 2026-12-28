@@ -25,6 +25,15 @@ class RuntimeExecutionGateway:
         self.__lock = RLock()
         self.__sealed = False
 
+    def is_sealed(self) -> bool:
+        """Expose registry state without exposing its handlers."""
+        with self.__lock:
+            return self.__sealed
+
+    def is_bound_to_security_manager(self, security_manager: Any) -> bool:
+        """Verify the gateway's executor uses the exact Runtime Kernel manager."""
+        return self.__executor.is_bound_to_security_manager(security_manager)
+
     def register_operation(
         self, *, operation_id: str, action: str, resource: str,
         budget: AgentResourceBudget, handler: Callable[..., Any],
