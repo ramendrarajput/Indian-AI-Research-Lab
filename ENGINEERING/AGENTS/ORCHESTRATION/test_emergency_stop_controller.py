@@ -427,7 +427,7 @@ class EmergencyStopControllerTests(unittest.TestCase):
                 grant_id="grant:root", parent_grant_id=None,
                 principal_id="principal:one", parent_agent_id=None,
                 child_agent_id="agent:root", task_id="task:one",
-                actions=("agent.delegate",), resources=("memory:public",),
+                actions=("agent.delegate", "memory.read"), resources=("memory:public",),
                 issued_at=100, expires_at=300, depth=0, can_delegate=True,
             )
             registry.register_root(root)
@@ -456,6 +456,8 @@ class EmergencyStopControllerTests(unittest.TestCase):
 
     def test_budget_revocation_failure_does_not_prevent_cancellation(self):
         class BrokenLedger:
+            def snapshot(self, **_kwargs):
+                return {"status": "active"}
             def revoke_subtree(self, **_kwargs):
                 raise RuntimeError("ledger unavailable")
         context = OrchestrationContext()
