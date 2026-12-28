@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -215,11 +216,11 @@ class SQLiteAgentDelegationRegistry:
             ).fetchall()
             if not row or any(item["status"] != "active" for item in row):
                 raise PermissionError("delegation grant or an ancestor is revoked or missing")
-            grant_row = db.execute(
-                "SELECT grant_json FROM agent_delegation_grants WHERE grant_id=?",
-                (grant_id,),
-            ).fetchone()
-            return self._grant_from_json(grant_row["grant_json"])
+            now = int(time.time())
+            grants = [self._grant_from_json(item["grant_json"]) for item in row]
+            if any(grant.issued_at > now or now >= grant.expires_at for grant in grants):
+                raise PermissionError("delegation grant or an ancestor is expired or not yet valid")
+            return next(grant for grant in grants if grant.grant_id == grant_id)
 
     def revoke_subtree(self, *, grant_id: str) -> tuple[str, ...]:
         """Atomically revoke a grant and every descendant, with one audit event each."""
