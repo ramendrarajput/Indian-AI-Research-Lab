@@ -178,13 +178,25 @@ class SQLiteAgentDelegationRegistry:
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             self._verify_audit(db)
-            row = db.execute(
-                "SELECT grant_json,status FROM agent_delegation_grants WHERE grant_id=?",
+            lineage = db.execute(
+                """WITH RECURSIVE lineage(grant_id,parent_grant_id,status,grant_json) AS (
+                       SELECT grant_id,parent_grant_id,status,grant_json
+                       FROM agent_delegation_grants WHERE grant_id=?
+                       UNION ALL
+                       SELECT parent.grant_id,parent.parent_grant_id,parent.status,parent.grant_json
+                       FROM agent_delegation_grants parent
+                       JOIN lineage child ON child.parent_grant_id=parent.grant_id
+                   )
+                   SELECT grant_id,status,grant_json FROM lineage""",
                 (grant.parent_grant_id,),
-            ).fetchone()
-            if row is None or row["status"] != "active":
-                raise PermissionError("parent grant is missing or revoked")
-            parent = self._grant_from_json(row["grant_json"])
+            ).fetchall()
+            if not lineage or any(item["status"] != "active" for item in lineage):
+                raise PermissionError("parent grant lineage is missing or revoked")
+            now = int(time.time())
+            ancestors = [self._grant_from_json(item["grant_json"]) for item in lineage]
+            if any(item.issued_at > now or now >= item.expires_at for item in ancestors):
+                raise PermissionError("parent grant lineage is expired or not yet valid")
+            parent = next(item for item in ancestors if item.grant_id == grant.parent_grant_id)
             validate_child_grant(parent, grant, max_depth=max_depth)
             db.execute(
                 "INSERT INTO agent_delegation_grants VALUES (?,?,?,?,?,?,?,?,?,?,?)",
