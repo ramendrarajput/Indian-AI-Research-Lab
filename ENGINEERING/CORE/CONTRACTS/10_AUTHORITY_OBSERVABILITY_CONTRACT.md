@@ -124,3 +124,13 @@ Per-Agent reports preserve the distinction between an unobserved Agent
 authorization decision. HTTP authentication, authorization policy storage,
 rate limiting, transport security, and deployment are responsibilities of
 the future transport adapter and remain outside this module.
+
+
+## 10. Per-Agent report completeness rule
+
+A per-Agent report may be `HEALTHY` only when exactly one authority record
+and exactly one budget record exist for the requested Agent, and both are
+verified ACTIVE. If both record sets are empty, the Agent is `UNKNOWN`.
+If either side is missing, either side contains duplicates, or either
+authority/budget status is not ACTIVE, the report is `DEGRADED`. A partial
+or ambiguous observation MUST NOT be promoted to a healthy Agent report.
