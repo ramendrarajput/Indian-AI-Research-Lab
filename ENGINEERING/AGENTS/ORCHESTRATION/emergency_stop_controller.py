@@ -171,6 +171,7 @@ class EmergencyStopController:
         bindings = self._delegation_registry.orchestration_bindings()
         pending = {item["orchestration_id"]: item for item in bindings}
         restored: list[str] = []
+        created_contexts: list[Any] = []
         try:
             while pending:
                 progressed = False
@@ -196,6 +197,7 @@ class EmergencyStopController:
                         orchestration_id=orchestration_id,
                         agent_id=item["agent_id"],
                     )
+                    created_contexts.append(context)
                     if getattr(context, "orchestration_id", None) != orchestration_id:
                         raise EmergencyStopError(
                             "context_factory did not preserve persisted orchestration identity"
@@ -221,14 +223,14 @@ class EmergencyStopController:
             # Roll back the entire in-memory registration transaction. Merely
             # cancelling contexts leaves stale identities/lineage behind and
             # can block a clean retry or expose partially restored state.
+            for context in created_contexts:
+                try:
+                    context.request_cancellation()
+                except Exception:
+                    pass
             with self._lock:
                 for orchestration_id in reversed(restored):
-                    context = self._contexts.pop(orchestration_id, None)
-                    if context is not None:
-                        try:
-                            context.request_cancellation()
-                        except Exception:
-                            pass
+                    self._contexts.pop(orchestration_id, None)
                     parent_id = self._parents.pop(orchestration_id, None)
                     if parent_id is not None:
                         children = self._children.get(parent_id)
