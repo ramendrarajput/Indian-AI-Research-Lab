@@ -119,6 +119,34 @@ class AuthorityMonitor:
                     delegation_enabled=evidence.get("delegation_enabled"),
                     delegation_audit_verified=evidence.get("delegation_audit_verified"),
                 )
+                bindings_reader = getattr(capability, "delegation_bindings_snapshot", None)
+                if callable(bindings_reader):
+                    try:
+                        agent_bindings = bindings_reader()
+                        components["agent_authority"] = self._component(
+                            "HEALTHY" if all(
+                                item.get("delegation_status") == "ACTIVE"
+                                for item in agent_bindings
+                            ) else "DEGRADED",
+                            agent_count=len(agent_bindings),
+                            active_count=sum(
+                                item.get("delegation_status") == "ACTIVE"
+                                for item in agent_bindings
+                            ),
+                            inactive_or_unverifiable_count=sum(
+                                item.get("delegation_status") != "ACTIVE"
+                                for item in agent_bindings
+                            ),
+                            agents=agent_bindings,
+                        )
+                    except Exception as exc:
+                        components["agent_authority"] = self._component(
+                            "UNKNOWN", reason=type(exc).__name__
+                        )
+                else:
+                    components["agent_authority"] = self._component(
+                        "UNKNOWN", reason="delegation_bindings_snapshot_unavailable"
+                    )
             except Exception as exc:
                 components["agent_capability_service"] = self._component(
                     "UNHEALTHY", reason=type(exc).__name__
@@ -141,6 +169,42 @@ class AuthorityMonitor:
         else:
             try:
                 events = ledger.audit_events()
+                agent_budgets = []
+                budget_bindings = components.get("agent_authority", {}).get("agents", ())
+                for agent in budget_bindings:
+                    grant_id = agent.get("budget_grant_id")
+                    budget_item = {
+                        "orchestration_id": agent.get("orchestration_id"),
+                        "agent_id": agent.get("agent_id"),
+                        "budget_grant_id": grant_id,
+                        "status": "NOT_CONFIGURED" if not grant_id else "UNKNOWN",
+                    }
+                    if grant_id:
+                        try:
+                            budget = ledger.snapshot(grant_id=grant_id)
+                            budget_item.update({
+                                "status": "ACTIVE",
+                                "limit": budget["limit"],
+                                "used": budget["used"],
+                                "reserved": budget["reserved"],
+                                "remaining": {
+                                    key: budget["limit"][key] - budget["used"][key] - budget["reserved"][key]
+                                    for key in budget["limit"]
+                                },
+                            })
+                        except Exception:
+                            budget_item["status"] = "INACTIVE_OR_UNVERIFIABLE"
+                    agent_budgets.append(budget_item)
+                bad_budgets = sum(
+                    item["status"] == "INACTIVE_OR_UNVERIFIABLE"
+                    for item in agent_budgets
+                )
+                components["agent_budgets"] = self._component(
+                    "DEGRADED" if bad_budgets else "HEALTHY",
+                    agent_count=len(agent_budgets),
+                    unverifiable_count=bad_budgets,
+                    agents=agent_budgets,
+                )
                 components["budget_ledger"] = self._component(
                     "HEALTHY" if exact_budget_binding else "DEGRADED",
                     audit_chain_verified=True,
