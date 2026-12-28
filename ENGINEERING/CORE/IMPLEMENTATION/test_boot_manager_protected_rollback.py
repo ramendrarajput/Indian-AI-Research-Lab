@@ -145,27 +145,10 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 self.manager.execute_agent(agent=agent, observation={}, objective="scope mismatch")
 
-    def test_protected_agent_dispatch_uses_runtime_capability_then_shutdown_revokes(self):
+    def test_protected_agent_dispatch_without_runtime_gateway_is_denied(self):
         agent = type("Agent", (), {
-            "identity": type("Identity", (), {"uid": "agent:protected-test"})()
+            "identity": type("Identity", (), {"uid": "agent:gateway-required"})()
         })()
-        dispatch_results = []
-
-        class OrchestratorStub:
-            def initialize(self, *, observation, objective):
-                self.observation = observation
-                self.objective = objective
-
-            def execute_pipeline(self, received_agent, *, capability_token=None):
-                self.asserted_agent = received_agent
-                context.agent_capability_service.verify_for_use(
-                    capability_token,
-                    agent_id=received_agent.identity.uid,
-                    action="agent.execute",
-                    resource="brahma:runtime:primary",
-                )
-                dispatch_results.append((received_agent, bool(capability_token)))
-                return {"executed": True}
 
         with (
             patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.StartupSequence") as startup,
@@ -173,14 +156,19 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
             patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.ShutdownSequence"),
         ):
             startup.return_value.execute.side_effect = lambda: RealStartupSequence(self.manager.context).execute()
-            factory.side_effect = lambda runtime_context, **kwargs: OrchestratorStub()
+            factory.return_value = type("OrchestratorStub", (), {
+                "initialize": lambda self, **kwargs: None,
+                "execute_pipeline": lambda self, *args, **kwargs: self.fail(
+                    "Protected dispatch must not reach Orchestrator without RuntimeExecutionGateway."
+                ),
+            })()
             self.manager.boot()
             context = self.manager.context
-            result = self.manager.execute_agent(
-                agent=agent, observation={"input": "safe"}, objective="test objective"
-            )
-            self.assertEqual(result, {"executed": True})
-            self.assertEqual(dispatch_results, [(agent, True)])
+            self.assertIsNone(context.runtime_execution_gateway)
+            with self.assertRaisesRegex(PermissionError, "execution gateway is not bound"):
+                self.manager.execute_agent(
+                    agent=agent, observation={"input": "safe"}, objective="must be denied"
+                )
             self.assertTrue(self.registry.is_active(
                 session_id=self.lease.session_id,
                 principal_id=self.principal.principal_id,
@@ -191,13 +179,6 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
             session_id=self.lease.session_id,
             principal_id=self.principal.principal_id,
         ))
-        with self.assertRaises(PermissionError):
-            context.agent_capability_service.issue(
-                agent_id=agent.identity.uid,
-                action="agent.execute",
-                resource="brahma:runtime:primary",
-            )
-
 
     def test_successful_protected_boot_then_shutdown_revokes_session(self):
         with (
