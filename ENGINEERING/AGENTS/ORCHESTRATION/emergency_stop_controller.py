@@ -244,7 +244,7 @@ class EmergencyStopController:
             if isinstance(exc, EmergencyStopError):
                 raise
             raise EmergencyStopError(
-                "durable orchestration restore failed closed; no restored work may resume"
+                f"durable orchestration restore failed closed; no restored work may resume: {exc}"
             ) from exc
 
     def request_stop(self, *, orchestration_id: str, reason: str) -> None:
