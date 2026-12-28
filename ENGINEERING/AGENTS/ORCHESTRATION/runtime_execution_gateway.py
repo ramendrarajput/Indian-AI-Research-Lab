@@ -34,6 +34,16 @@ class RuntimeExecutionGateway:
         """Verify the gateway's executor uses the exact Runtime Kernel manager."""
         return self.__executor.is_bound_to_security_manager(security_manager)
 
+    def is_bound_to_runtime_dependencies(
+        self, *, security_manager: Any, stop_controller: Any, budget_ledger: Any,
+    ) -> bool:
+        """Verify exact Runtime dependency identity without exposing private handles."""
+        return self.__executor.is_bound_to_runtime_dependencies(
+            security_manager=security_manager,
+            stop_controller=stop_controller,
+            budget_ledger=budget_ledger,
+        )
+
     def register_operation(
         self, *, operation_id: str, action: str, resource: str,
         budget: AgentResourceBudget, handler: Callable[..., Any],
