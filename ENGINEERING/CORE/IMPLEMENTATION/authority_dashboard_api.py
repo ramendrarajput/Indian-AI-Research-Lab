@@ -63,9 +63,14 @@ class AuthorityDashboardReadAPI:
         ]
         if not authority_matches and not budget_matches:
             agent_status = "UNKNOWN"
-        elif any(item.get("delegation_status") != "ACTIVE" for item in authority_matches):
+        elif len(authority_matches) != 1 or len(budget_matches) != 1:
+            # A healthy per-Agent view requires exactly one independently
+            # verified authority record and one budget record. Partial or
+            # ambiguous observations must never be promoted to HEALTHY.
             agent_status = "DEGRADED"
-        elif any(item.get("status") != "ACTIVE" for item in budget_matches):
+        elif authority_matches[0].get("delegation_status") != "ACTIVE":
+            agent_status = "DEGRADED"
+        elif budget_matches[0].get("status") != "ACTIVE":
             agent_status = "DEGRADED"
         else:
             agent_status = "HEALTHY"
