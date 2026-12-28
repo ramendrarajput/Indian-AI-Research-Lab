@@ -57,3 +57,8 @@ This increment establishes typed Runtime ownership and fail-closed bootstrap bin
 ### Full dependency identity requirement
 
 Gateway binding now requires the sealed gateway to verify exact object identity for all three enforcement dependencies: the Runtime Kernel `SecurityManager`, the injected `EmergencyStopController`, and the injected `Agent Budget Ledger`. BootManager rejects gateway configuration unless the controller itself confirms it is bound to the exact supplied ledger. RuntimeContext repeats the full identity check before publishing any of these references. This prevents a sealed gateway backed by a different stop controller or budget ledger from being accepted as part of this Runtime.
+
+
+### RuntimeBuilder dependency wiring
+
+`RuntimeBuilder` now receives the deployment-constructed sealed operation gateway, its EmergencyStopController, and its Agent Budget Ledger as one dependency group. It rejects partial or mismatched configuration before constructing the Runtime. BootManager passes that same group into RuntimeBuilder; after StartupSequence initializes the Kernel SecurityManager, RuntimeContext performs the final exact-identity check and publishes the protected binding. This keeps operation registration outside Agent control and prevents silently constructing a Runtime with incomplete gateway dependencies.
