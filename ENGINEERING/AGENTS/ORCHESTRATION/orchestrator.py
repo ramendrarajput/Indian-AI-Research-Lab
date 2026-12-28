@@ -350,7 +350,7 @@ class Orchestrator:
                     if (not isinstance(operation_id, str) or not operation_id.strip()
                             or not isinstance(arguments, Mapping)):
                         raise PermissionError(
-                            "Gateway execution plan requires operation_id and JSON arguments."
+                            "Gateway execution requires a structured plan mapping with operation_id and JSON arguments."
                         )
                     if self.execution_principal is None:
                         raise PermissionError(
