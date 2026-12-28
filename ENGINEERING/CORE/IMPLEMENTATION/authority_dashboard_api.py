@@ -182,6 +182,102 @@ class AuthorityDashboardReadAPI:
             "read_only": True,
         }
 
+
+    def get_revocation_impact(self, *, operator: Any, grant_id: str) -> dict[str, Any]:
+        """Estimate affected observed descendants without performing revocation.
+
+        This is a projection of the current snapshot, not a registry mutation
+        or guarantee about future execution state.
+        """
+        if not isinstance(grant_id, str) or not grant_id.strip():
+            raise ValueError("grant_id must be a non-empty string")
+        snapshot = self._read_snapshot(operator)
+        authority = snapshot["components"].get("agent_authority", {})
+        raw_agents = authority.get("agents", [])
+        if not isinstance(raw_agents, list):
+            raise ValueError("Agent authority records must be a list")
+        records = [dict(item) for item in raw_agents if isinstance(item, Mapping)]
+        target_records = [item for item in records if item.get("grant_id") == grant_id]
+        if not target_records:
+            target_status = "UNKNOWN"
+            affected = []
+            graph_status = "UNKNOWN" if authority.get("status") == "UNKNOWN" else "DEGRADED"
+        else:
+            target_status = (
+                "ACTIVE" if all(item.get("delegation_status") == "ACTIVE"
+                                for item in target_records)
+                else "INACTIVE_OR_UNVERIFIABLE"
+            )
+            by_orchestration: dict[str, dict[str, Any]] = {}
+            duplicate_ids: set[str] = set()
+            for item in records:
+                oid = item.get("orchestration_id")
+                if not isinstance(oid, str) or not oid.strip():
+                    continue
+                if oid in by_orchestration:
+                    duplicate_ids.add(oid)
+                else:
+                    by_orchestration[oid] = item
+            target_oids = {
+                item.get("orchestration_id") for item in target_records
+                if isinstance(item.get("orchestration_id"), str)
+            }
+            children: dict[str, list[str]] = {}
+            for oid, item in by_orchestration.items():
+                parent = item.get("parent_orchestration_id")
+                if isinstance(parent, str):
+                    children.setdefault(parent, []).append(oid)
+            affected_oids: set[str] = set(target_oids)
+            pending = list(target_oids)
+            while pending:
+                parent = pending.pop()
+                for child in children.get(parent, []):
+                    if child not in affected_oids:
+                        affected_oids.add(child)
+                        pending.append(child)
+            affected = [
+                by_orchestration[oid] for oid in sorted(affected_oids)
+                if oid in by_orchestration
+            ]
+            graph_status = "DEGRADED" if duplicate_ids else "HEALTHY"
+            # A descendant with a missing parent or ambiguous duplicate identity
+            # makes the observed impact incomplete.
+            if any(
+                item.get("parent_orchestration_id") is not None
+                and item.get("parent_orchestration_id") not in by_orchestration
+                for item in affected
+            ):
+                graph_status = "DEGRADED"
+            if any(item.get("orchestration_id") in duplicate_ids for item in affected):
+                graph_status = "DEGRADED"
+
+        budget_ids = sorted({
+            item.get("budget_grant_id") for item in affected
+            if isinstance(item.get("budget_grant_id"), str)
+            and item.get("budget_grant_id").strip()
+        })
+        return {
+            "schema_version": snapshot["schema_version"],
+            "runtime_session_id": snapshot["runtime_session_id"],
+            "observed_at": snapshot["observed_at"],
+            "overall_status": snapshot["overall_status"],
+            "requested_grant_id": grant_id,
+            "target_grant_status": target_status,
+            "impact_status": graph_status,
+            "affected_orchestration_ids": sorted({
+                item["orchestration_id"] for item in affected
+                if isinstance(item.get("orchestration_id"), str)
+            }),
+            "affected_agent_ids": sorted({
+                item["agent_id"] for item in affected
+                if isinstance(item.get("agent_id"), str)
+            }),
+            "affected_budget_grant_ids": budget_ids,
+            "affected_count": len(affected),
+            "mutation_performed": False,
+            "read_only": True,
+        }
+
     def export_json(self, *, operator: Any, indent: int = 2) -> str:
         """Export the authorized snapshot as strict JSON."""
         if not isinstance(indent, int) or isinstance(indent, bool) or not 0 <= indent <= 8:
