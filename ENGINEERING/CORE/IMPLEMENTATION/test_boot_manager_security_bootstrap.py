@@ -292,18 +292,27 @@ class BootManagerSecurityBootstrapTests(unittest.TestCase):
         self.assertEqual(context.security_manager.health(), "unavailable")
 
 
-    def test_protected_boot_binds_only_sealed_gateway_to_kernel_security_manager(self):
+    def test_protected_boot_binds_gateway_to_exact_runtime_security_dependencies(self):
+        from ENGINEERING.AGENTS.ORCHESTRATION.emergency_stop_controller import EmergencyStopController
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_budget_ledger import SQLiteAgentBudgetLedger
         class Gateway:
-            def __init__(self, security):
-                self.security = security
+            def __init__(self, security, stop, ledger):
+                self.security, self.stop, self.ledger = security, stop, ledger
             def is_sealed(self):
                 return True
-            def is_bound_to_security_manager(self, security):
-                return security is self.security
+            def is_bound_to_runtime_dependencies(self, *, security_manager, stop_controller, budget_ledger):
+                return (security_manager is self.security
+                        and stop_controller is self.stop and budget_ledger is self.ledger)
 
         with tempfile.TemporaryDirectory() as directory:
             base, _, principal = self._protected_manager(directory)
-            gateway = Gateway(base._security_manager)
+            ledger = SQLiteAgentBudgetLedger(database=Path(directory) / "budget.sqlite3")
+            stop = EmergencyStopController(
+                authorize_stop=lambda **_: True,
+                authorize_resume=lambda **_: True,
+                budget_ledger=ledger,
+            )
+            gateway = Gateway(base._security_manager, stop, ledger)
             manager = BootManager(
                 session_registry=base._session_registry,
                 session_lease=base._session_lease,
@@ -312,22 +321,49 @@ class BootManagerSecurityBootstrapTests(unittest.TestCase):
                 capability_authority=base._capability_authority,
                 execution_resource=base._execution_resource,
                 security_manager=base._security_manager,
+                agent_budget_ledger=ledger,
+                emergency_stop_controller=stop,
                 runtime_execution_gateway=gateway,
             )
             manager.boot()
             self.assertIs(manager.context.runtime_execution_gateway, gateway)
+            self.assertIs(manager.context.emergency_stop_controller, stop)
+            self.assertIs(manager.context.agent_budget_ledger, ledger)
             self.assertIs(manager.context.resolve("runtime_execution_gateway"), gateway)
             manager.shutdown()
 
+    def test_protected_boot_rejects_gateway_without_exact_stop_and_budget_dependencies(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base, _, principal = self._protected_manager(directory)
+            with self.assertRaisesRegex(ValueError, "requires the exact EmergencyStopController"):
+                BootManager(
+                    session_registry=base._session_registry,
+                    session_lease=base._session_lease,
+                    session_signature=base._session_signature,
+                    authenticated_principal=principal,
+                    capability_authority=base._capability_authority,
+                    execution_resource=base._execution_resource,
+                    security_manager=base._security_manager,
+                    runtime_execution_gateway=object(),
+                )
+
     def test_protected_boot_rejects_unsealed_execution_gateway(self):
+        from ENGINEERING.AGENTS.ORCHESTRATION.emergency_stop_controller import EmergencyStopController
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_budget_ledger import SQLiteAgentBudgetLedger
         class UnsealedGateway:
             def is_sealed(self):
                 return False
-            def is_bound_to_security_manager(self, security):
+            def is_bound_to_runtime_dependencies(self, **_kwargs):
                 return True
 
         with tempfile.TemporaryDirectory() as directory:
             base, registry, principal = self._protected_manager(directory)
+            ledger = SQLiteAgentBudgetLedger(database=Path(directory) / "budget.sqlite3")
+            stop = EmergencyStopController(
+                authorize_stop=lambda **_: True,
+                authorize_resume=lambda **_: True,
+                budget_ledger=ledger,
+            )
             manager = BootManager(
                 session_registry=base._session_registry,
                 session_lease=base._session_lease,
@@ -336,6 +372,8 @@ class BootManagerSecurityBootstrapTests(unittest.TestCase):
                 capability_authority=base._capability_authority,
                 execution_resource=base._execution_resource,
                 security_manager=base._security_manager,
+                agent_budget_ledger=ledger,
+                emergency_stop_controller=stop,
                 runtime_execution_gateway=UnsealedGateway(),
             )
             with self.assertRaisesRegex(PermissionError, "must be sealed"):
