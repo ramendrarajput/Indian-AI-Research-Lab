@@ -52,3 +52,8 @@ This is an in-process integrity measure, not a security sandbox. Python object-c
 Protected BootManager now accepts a deployment-constructed `runtime_execution_gateway` and binds it to RuntimeContext only after StartupSequence has made the exact Kernel SecurityManager healthy. Binding is denied unless the operation registry is sealed and the gateway confirms it uses that exact SecurityManager. The gateway and its handlers are never constructed from Agent-controlled input.
 
 This increment establishes typed Runtime ownership and fail-closed bootstrap binding. It does not yet route every Agent operation through the gateway; that remains a separate integration milestone. The gateway's own constructor already verifies that its SecureAgentExecutor is bound to the exact EmergencyStopController and budget ledger.
+
+
+### Full dependency identity requirement
+
+Gateway binding now requires the sealed gateway to verify exact object identity for all three enforcement dependencies: the Runtime Kernel `SecurityManager`, the injected `EmergencyStopController`, and the injected `Agent Budget Ledger`. BootManager rejects gateway configuration unless the controller itself confirms it is bound to the exact supplied ledger. RuntimeContext repeats the full identity check before publishing any of these references. This prevents a sealed gateway backed by a different stop controller or budget ledger from being accepted as part of this Runtime.
