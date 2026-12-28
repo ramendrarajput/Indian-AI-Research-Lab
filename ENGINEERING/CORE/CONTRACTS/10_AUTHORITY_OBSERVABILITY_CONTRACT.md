@@ -167,3 +167,22 @@ operation remains a separate privileged control-plane workflow that must
 revalidate the live grant lineage and obtain required authorization at the
 time of action. An impact report is never an authorization token or a
 promise that every affected runtime has been stopped.
+
+
+## 13. Verified delegation audit timeline
+
+The Runtime Authority Monitor may expose a sanitized delegation audit
+snapshot only through the trusted Agent Capability Service. The service
+obtains events from the durable delegation registry, whose `audit_events()`
+verifies the append-only hash chain before returning rows. The snapshot
+includes event ID/type, grant and parent grant identifiers, event timestamp,
+previous digest, event digest, verified chain head, and event count. It MUST
+NOT expose signed grant payloads, credentials, or secret key material.
+
+The Dashboard `get_audit_timeline` operation requires read authorization,
+returns events newest-first, supports optional grant filtering and a bounded
+limit, and reports `UNKNOWN` with no events when integrity cannot be
+verified. A displayed timeline is evidence only; it does not perform
+revocation or establish live execution authorization. Hash-chain verification
+does not by itself provide external tamper-proof anchoring against an
+attacker able to rewrite the entire database and recompute the chain.
