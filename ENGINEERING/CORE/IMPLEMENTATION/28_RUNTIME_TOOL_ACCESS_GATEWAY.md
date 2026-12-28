@@ -82,3 +82,8 @@ The durable delegation registry now checks the validity window of every grant in
 ### Delegation lineage expiry query correction
 
 The recursive lineage query now returns each ancestor's serialized grant record as well as its status. This is required for `resolve_active()` to validate every ancestor's `issued_at` and `expires_at`; without the serialized field the expiry check would fail at runtime. Recovery regression coverage now asserts the fail-closed restore boundary when durable lineage validation fails.
+
+
+### Recovery authorization denial test expectation
+
+The restore path distinguishes an explicit fresh-authorization denial from a durable restore/recovery failure. The regression test now asserts the authorization-denial message for the former; it continues to verify that no Runtime context is created and the orchestration remains stopped.
