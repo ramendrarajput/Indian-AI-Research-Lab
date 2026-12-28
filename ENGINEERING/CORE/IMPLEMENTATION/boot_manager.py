@@ -64,6 +64,7 @@ class BootManager:
         require_emergency_stop: bool = False,
         tool_bindings=None,
         runtime_execution_gateway=None,
+        emergency_stop_controller=None,
     ) -> None:
         self.context = None
         self._session_registry = session_registry
@@ -85,6 +86,17 @@ class BootManager:
         self._require_checkpoint_freshness = require_checkpoint_freshness
         self._tool_bindings = tool_bindings
         self._runtime_execution_gateway = runtime_execution_gateway
+        self._emergency_stop_controller = emergency_stop_controller
+        if runtime_execution_gateway is not None:
+            if emergency_stop_controller is None or agent_budget_ledger is None:
+                raise ValueError(
+                    "Runtime execution gateway requires the exact EmergencyStopController and Budget Ledger."
+                )
+            checker = getattr(emergency_stop_controller, "is_bound_to_budget_ledger", None)
+            if not callable(checker) or not checker(agent_budget_ledger):
+                raise ValueError(
+                    "Runtime execution gateway controller must be bound to the supplied exact Budget Ledger."
+                )
         if not isinstance(require_emergency_stop, bool):
             raise TypeError("require_emergency_stop must be a bool.")
         if require_emergency_stop and (emergency_stop_store is None or agent_budget_ledger is None):
@@ -205,7 +217,9 @@ class BootManager:
                 )
                 if self._runtime_execution_gateway is not None:
                     self.context.bind_runtime_execution_gateway(
-                        gateway=self._runtime_execution_gateway
+                        gateway=self._runtime_execution_gateway,
+                        stop_controller=self._emergency_stop_controller,
+                        budget_ledger=self._agent_budget_ledger,
                     )
                 if self._tool_bindings is not None:
                     self.context.bind_tool_access_gateway(bindings=self._tool_bindings)
