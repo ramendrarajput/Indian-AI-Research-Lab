@@ -1,0 +1,169 @@
+"""Read-only Runtime Authority Monitor.
+
+The monitor reports observable evidence only. It never grants, revokes,
+resumes, or authorizes execution.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+
+class AuthorityMonitor:
+    """Aggregate existing Runtime security interfaces into a fail-closed snapshot."""
+
+    def __init__(self, context: Any) -> None:
+        if context is None:
+            raise TypeError("RuntimeContext is required")
+        self._context = context
+
+    @staticmethod
+    def _component(status: str, **details: Any) -> dict[str, Any]:
+        return {"status": status, **details}
+
+    def snapshot(self) -> dict[str, Any]:
+        context = self._context
+        metadata = getattr(context, "metadata", None)
+        session_id = getattr(metadata, "session_id", None)
+        principal = getattr(context, "authenticated_principal", None)
+        principal_id = getattr(principal, "principal_id", None)
+
+        components: dict[str, dict[str, Any]] = {}
+
+        manager = getattr(context, "security_manager", None)
+        if manager is None or not callable(getattr(manager, "health", None)):
+            components["security_manager"] = self._component("UNKNOWN", reason="not_bound")
+        else:
+            try:
+                health = manager.health()
+                status = {
+                    "healthy": "HEALTHY",
+                    "emergency_stopped": "EMERGENCY_STOPPED",
+                    "unavailable": "UNHEALTHY",
+                }.get(health, "UNKNOWN")
+                components["security_manager"] = self._component(status, health=health)
+            except Exception as exc:
+                components["security_manager"] = self._component(
+                    "UNKNOWN", reason=type(exc).__name__
+                )
+
+        stop_controller = getattr(context, "emergency_stop_controller", None)
+        if stop_controller is None or not callable(
+            getattr(stop_controller, "status_snapshot", None)
+        ):
+            components["emergency_stop"] = self._component(
+                "UNKNOWN", reason="read_only_status_api_unavailable"
+            )
+        else:
+            try:
+                stop = stop_controller.status_snapshot()
+                active = bool(stop.get("global_stop_active")) or bool(
+                    stop.get("stopped_orchestrations")
+                )
+                components["emergency_stop"] = self._component(
+                    "EMERGENCY_STOPPED" if active else "HEALTHY",
+                    global_stop_active=bool(stop.get("global_stop_active")),
+                    stopped_orchestrations=stop.get("stopped_orchestrations", ()),
+                    registered_orchestrations=stop.get("registered_orchestrations", ()),
+                    durable_store_configured=bool(stop.get("durable_store_configured")),
+                )
+            except Exception as exc:
+                components["emergency_stop"] = self._component(
+                    "UNKNOWN", reason=type(exc).__name__
+                )
+
+        capability = getattr(context, "agent_capability_service", None)
+        if capability is None or not callable(getattr(capability, "health_snapshot", None)):
+            components["agent_capability_service"] = self._component(
+                "UNKNOWN", reason="health_interface_unavailable"
+            )
+        else:
+            try:
+                evidence = capability.health_snapshot(
+                    expected_session_id=session_id,
+                    expected_principal_id=principal_id,
+                )
+                healthy = (
+                    evidence.get("session_active") is True
+                    and evidence.get("session_matches_runtime") is True
+                    and evidence.get("principal_matches_runtime") is True
+                    and evidence.get("security_manager_health") == "healthy"
+                )
+                components["agent_capability_service"] = self._component(
+                    "HEALTHY" if healthy else "DEGRADED",
+                    session_active=evidence.get("session_active"),
+                    session_matches_runtime=evidence.get("session_matches_runtime"),
+                    principal_matches_runtime=evidence.get("principal_matches_runtime"),
+                    security_manager_health=evidence.get("security_manager_health"),
+                    delegation_enabled=evidence.get("delegation_enabled"),
+                    delegation_audit_verified=evidence.get("delegation_audit_verified"),
+                )
+            except Exception as exc:
+                components["agent_capability_service"] = self._component(
+                    "UNHEALTHY", reason=type(exc).__name__
+                )
+
+        ledger = getattr(context, "agent_budget_ledger", None)
+        if ledger is None or not callable(getattr(ledger, "audit_events", None)):
+            components["budget_ledger"] = self._component(
+                "UNKNOWN", reason="audit_verification_interface_unavailable"
+            )
+        else:
+            try:
+                events = ledger.audit_events()
+                components["budget_ledger"] = self._component(
+                    "HEALTHY", audit_chain_verified=True, audit_event_count=len(events)
+                )
+            except Exception as exc:
+                components["budget_ledger"] = self._component(
+                    "UNHEALTHY", audit_chain_verified=False, reason=type(exc).__name__
+                )
+
+        gateway = getattr(context, "runtime_execution_gateway", None)
+        if gateway is None:
+            components["execution_gateway"] = self._component("UNKNOWN", reason="not_bound")
+        else:
+            try:
+                sealed = bool(gateway.is_sealed())
+                binding_check = getattr(gateway, "is_bound_to_runtime_dependencies", None)
+                if callable(binding_check) and all(
+                    item is not None for item in (manager, stop_controller, ledger)
+                ):
+                    bound = bool(binding_check(
+                        security_manager=manager,
+                        stop_controller=stop_controller,
+                        budget_ledger=ledger,
+                    ))
+                    status = "HEALTHY" if sealed and bound else "UNHEALTHY"
+                    components["execution_gateway"] = self._component(
+                        status, sealed=sealed, exact_runtime_bindings=bound
+                    )
+                else:
+                    components["execution_gateway"] = self._component(
+                        "UNKNOWN", sealed=sealed, reason="dependency_binding_unverifiable"
+                    )
+            except Exception as exc:
+                components["execution_gateway"] = self._component(
+                    "UNKNOWN", reason=type(exc).__name__
+                )
+
+        states = [item["status"] for item in components.values()]
+        if "UNHEALTHY" in states:
+            overall = "UNHEALTHY"
+        elif "UNKNOWN" in states:
+            overall = "UNKNOWN"
+        elif "EMERGENCY_STOPPED" in states:
+            overall = "EMERGENCY_STOPPED"
+        elif "DEGRADED" in states:
+            overall = "DEGRADED"
+        else:
+            overall = "HEALTHY"
+
+        return {
+            "schema_version": 1,
+            "runtime_session_id": session_id,
+            "observed_at": datetime.now(timezone.utc).isoformat(),
+            "overall_status": overall,
+            "read_only": True,
+            "components": components,
+        }
