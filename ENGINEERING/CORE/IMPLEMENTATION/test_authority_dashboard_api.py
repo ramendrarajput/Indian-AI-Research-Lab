@@ -109,6 +109,58 @@ class AuthorityDashboardReadAPITests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             api.get_snapshot(operator="operator")
 
+    def test_delegation_tree_builds_parent_child_hierarchy(self):
+        self.snapshot["components"]["agent_authority"]["agents"] = [
+            {
+                "orchestration_id": "root",
+                "agent_id": "agent-root",
+                "grant_id": "grant-root",
+                "parent_orchestration_id": None,
+                "delegation_status": "ACTIVE",
+                "depth": 0,
+                "expires_at": 2000000000,
+            },
+            {
+                "orchestration_id": "child",
+                "agent_id": "agent-child",
+                "grant_id": "grant-child",
+                "parent_orchestration_id": "root",
+                "delegation_status": "ACTIVE",
+                "depth": 1,
+                "expires_at": 2000000000,
+            },
+        ]
+        result = self.api.get_delegation_tree(operator="operator")
+        self.assertEqual(result["tree_status"], "HEALTHY")
+        self.assertEqual(result["roots"][0]["orchestration_id"], "root")
+        self.assertEqual(result["roots"][0]["children"][0]["orchestration_id"], "child")
+
+    def test_delegation_tree_reports_orphaned_parent(self):
+        self.snapshot["components"]["agent_authority"]["agents"] = [{
+            "orchestration_id": "child",
+            "agent_id": "agent-child",
+            "grant_id": "grant-child",
+            "parent_orchestration_id": "missing-parent",
+            "delegation_status": "ACTIVE",
+        }]
+        result = self.api.get_delegation_tree(operator="operator")
+        self.assertEqual(result["tree_status"], "DEGRADED")
+        self.assertEqual(result["orphaned_or_ambiguous_orchestrations"], ["child"])
+        self.assertEqual(result["roots"], [])
+
+    def test_delegation_tree_detects_cycle(self):
+        self.snapshot["components"]["agent_authority"]["agents"] = [
+            {"orchestration_id": "a", "agent_id": "agent-a", "parent_orchestration_id": "b"},
+            {"orchestration_id": "b", "agent_id": "agent-b", "parent_orchestration_id": "a"},
+        ]
+        result = self.api.get_delegation_tree(operator="operator")
+        self.assertEqual(result["tree_status"], "DEGRADED")
+        self.assertEqual(result["cycle_orchestration_ids"], ["a", "b"])
+
+    def test_delegation_tree_requires_read_authorization(self):
+        with self.assertRaises(PermissionError):
+            self.api.get_delegation_tree(operator="intruder")
+
 
 if __name__ == "__main__":
     unittest.main()
