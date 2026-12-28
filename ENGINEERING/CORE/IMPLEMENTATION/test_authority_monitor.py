@@ -219,6 +219,27 @@ class AuthorityMonitorTests(unittest.TestCase):
             "UNKNOWN",
         )
 
+    def test_inactive_delegation_never_exposes_active_budget(self):
+        self.capability.delegation_bindings_snapshot = lambda: ({
+            "orchestration_id": "orch-1",
+            "agent_id": "agent-alpha",
+            "grant_id": "grant-alpha",
+            "parent_orchestration_id": None,
+            "budget_grant_id": "budget-alpha",
+            "delegation_status": "INACTIVE_OR_UNVERIFIABLE",
+            "task_id": None,
+            "expires_at": None,
+            "depth": None,
+            "action_count": None,
+            "resource_count": None,
+            "can_delegate": None,
+        },)
+        result = AuthorityMonitor(self.context).snapshot()
+        item = result["components"]["agent_budgets"]["agents"][0]
+        self.assertEqual(item["status"], "INACTIVE_OR_UNVERIFIABLE")
+        self.assertEqual(item["delegation_status"], "INACTIVE_OR_UNVERIFIABLE")
+        self.assertEqual(result["components"]["agent_budgets"]["unverifiable_count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
