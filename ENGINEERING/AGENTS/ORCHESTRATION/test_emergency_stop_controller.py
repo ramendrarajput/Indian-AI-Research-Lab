@@ -551,3 +551,37 @@ class EmergencyStopControllerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_status_snapshot_reports_local_and_global_stop_state(self):
+        snapshot = self.controller.status_snapshot()
+        self.assertFalse(snapshot["global_stop_active"])
+        self.assertEqual(
+            snapshot["registered_orchestrations"],
+            (self.context.orchestration_id,),
+        )
+        self.assertEqual(snapshot["stopped_orchestrations"], ())
+
+        self.controller.request_stop(orchestration_id="*", reason="operator incident")
+        snapshot = self.controller.status_snapshot()
+        self.assertTrue(snapshot["global_stop_active"])
+        self.assertEqual(snapshot["global_stop_reason"], "operator incident")
+        self.assertIn(
+            self.context.orchestration_id,
+            snapshot["cancelled_orchestrations"],
+        )
+
+    def test_status_snapshot_fails_closed_when_durable_store_is_unavailable(self):
+        class UnavailableStopStore:
+            def is_stopped(self, *, scope):
+                raise OSError("database unavailable")
+
+        controller = EmergencyStopController(
+            authorize_stop=lambda **_: True,
+            authorize_resume=lambda **_: True,
+            durable_store=UnavailableStopStore(),
+        )
+        context = OrchestrationContext()
+        controller.register(context)
+        with self.assertRaisesRegex(EmergencyStopError, "status is unknown"):
+            controller.status_snapshot()
