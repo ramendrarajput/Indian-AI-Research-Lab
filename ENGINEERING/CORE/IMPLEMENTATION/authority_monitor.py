@@ -173,13 +173,20 @@ class AuthorityMonitor:
                 budget_bindings = components.get("agent_authority", {}).get("agents", ())
                 for agent in budget_bindings:
                     grant_id = agent.get("budget_grant_id")
+                    delegation_status = agent.get("delegation_status")
                     budget_item = {
                         "orchestration_id": agent.get("orchestration_id"),
                         "agent_id": agent.get("agent_id"),
                         "budget_grant_id": grant_id,
+                        "delegation_status": delegation_status,
                         "status": "NOT_CONFIGURED" if not grant_id else "UNKNOWN",
                     }
-                    if grant_id:
+                    # A valid budget record does not restore revoked or
+                    # unverifiable delegation authority. Never present budget
+                    # capacity as operational when the Agent grant is inactive.
+                    if delegation_status != "ACTIVE":
+                        budget_item["status"] = "INACTIVE_OR_UNVERIFIABLE"
+                    elif grant_id:
                         try:
                             budget = ledger.snapshot(grant_id=grant_id)
                             budget_item.update({
