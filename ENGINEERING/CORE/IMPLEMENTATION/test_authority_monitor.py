@@ -240,6 +240,55 @@ class AuthorityMonitorTests(unittest.TestCase):
         self.assertEqual(item["delegation_status"], "INACTIVE_OR_UNVERIFIABLE")
         self.assertEqual(result["components"]["agent_budgets"]["unverifiable_count"], 1)
 
+    def test_snapshot_v1_contract_is_versioned_timestamped_and_secret_free(self):
+        from datetime import datetime
+
+        result = AuthorityMonitor(self.context).snapshot()
+        self.assertEqual(result["schema_version"], 1)
+        self.assertTrue(result["read_only"])
+        parsed = datetime.fromisoformat(result["observed_at"])
+        self.assertIsNotNone(parsed.tzinfo)
+        self.assertEqual(
+            set(result),
+            {
+                "schema_version",
+                "runtime_session_id",
+                "observed_at",
+                "overall_status",
+                "read_only",
+                "components",
+            },
+        )
+        forbidden = {
+            "token",
+            "secret",
+            "private_key",
+            "signing_key",
+            "credential",
+            "authorization_header",
+        }
+
+        def assert_no_secret_fields(value):
+            if isinstance(value, dict):
+                for key, nested in value.items():
+                    self.assertNotIn(key.lower(), forbidden)
+                    assert_no_secret_fields(nested)
+            elif isinstance(value, (list, tuple)):
+                for nested in value:
+                    assert_no_secret_fields(nested)
+
+        assert_no_secret_fields(result)
+        self.assertIn(
+            result["overall_status"],
+            {
+                "HEALTHY",
+                "DEGRADED",
+                "UNHEALTHY",
+                "UNKNOWN",
+                "EMERGENCY_STOPPED",
+            },
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
