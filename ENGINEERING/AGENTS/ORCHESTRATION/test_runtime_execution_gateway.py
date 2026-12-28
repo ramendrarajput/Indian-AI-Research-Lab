@@ -116,6 +116,52 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
         self.assertTrue(self.context.cancellation_requested)
         self.assertEqual(calls, [])
 
+    def test_duplicate_execution_id_never_reinvokes_handler(self):
+        calls = []
+        self.gateway.register_operation(
+            operation_id="calculator.add",
+            action="tool.calculate",
+            resource="calculator:add",
+            budget=AgentResourceBudget(1, 1, 0, 0),
+            handler=lambda left, right: calls.append(left + right) or left + right,
+        )
+        self.gateway.seal()
+        kwargs = dict(
+            operation_id="calculator.add",
+            execution_id="gateway:replay",
+            context=self.context,
+            principal=self.principal,
+            arguments={"left": 4, "right": 6},
+        )
+        self.assertEqual(self.gateway.execute(**kwargs), 10)
+        with self.assertRaisesRegex(SecureExecutionError, "duplicate or previously attempted"):
+            self.gateway.execute(**kwargs)
+        self.assertEqual(calls, [10])
+        self.assertEqual(self.gateway._RuntimeExecutionGateway__executor.execution_status(
+            "gateway:replay"
+        ), "completed")
+
+    def test_execution_id_collision_with_changed_arguments_is_denied(self):
+        calls = []
+        self.gateway.register_operation(
+            operation_id="calculator.add",
+            action="tool.calculate",
+            resource="calculator:add",
+            budget=AgentResourceBudget(1, 1, 0, 0),
+            handler=lambda left, right: calls.append(left + right) or left + right,
+        )
+        self.gateway.seal()
+        base = dict(
+            operation_id="calculator.add",
+            execution_id="gateway:collision",
+            context=self.context,
+            principal=self.principal,
+        )
+        self.gateway.execute(**base, arguments={"left": 1, "right": 2})
+        with self.assertRaisesRegex(SecureExecutionError, "execution ID collision"):
+            self.gateway.execute(**base, arguments={"left": 9, "right": 9})
+        self.assertEqual(calls, [3])
+
     def test_unregistered_operation_is_denied(self):
         self.gateway.register_operation(
             operation_id="calculator.add",
