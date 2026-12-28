@@ -87,3 +87,8 @@ The recursive lineage query now returns each ancestor's serialized grant record 
 ### Recovery authorization denial test expectation
 
 The restore path distinguishes an explicit fresh-authorization denial from a durable restore/recovery failure. The regression test now asserts the authorization-denial message for the former; it continues to verify that no Runtime context is created and the orchestration remains stopped.
+
+
+### Full-lineage validation before Runtime orchestration binding
+
+`bind_orchestration()` now validates the complete delegation chain in the same SQLite transaction used to establish the immutable orchestration identity binding. Every ancestor must exist, remain active, and be within its issued/expiry validity window. This closes a gap where a child grant could otherwise be newly bound after an ancestor was revoked or expired. Regression tests cover revoked-root and expired-root binding denial.
