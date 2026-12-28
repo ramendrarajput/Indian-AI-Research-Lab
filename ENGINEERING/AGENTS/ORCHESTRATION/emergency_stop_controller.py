@@ -101,6 +101,30 @@ class EmergencyStopController:
                 parent_grant_id = self._delegation_grants.get(parent_orchestration_id)
                 if parent_grant_id is None or grant.parent_grant_id != parent_grant_id:
                     raise EmergencyStopError("child grant does not descend from the registered parent")
+            existing = self._budget_grants.get(key)
+            if budget_grant_id is not None and existing is not None and existing != budget_grant_id:
+                raise EmergencyStopError("orchestration budget grant cannot be rebound")
+            ancestor_ids = []
+            cursor = parent_orchestration_id
+            while cursor is not None:
+                ancestor_ids.append(cursor)
+                cursor = self._parents.get(cursor)
+            try:
+                persisted_global = (
+                    self._durable_store.is_stopped(scope="*")
+                    if self._durable_store is not None else False
+                )
+                persisted_local = (
+                    any(
+                        self._durable_store.is_stopped(scope=item)
+                        for item in [key, *ancestor_ids]
+                    )
+                    if self._durable_store is not None else False
+                )
+            except Exception as exc:
+                raise EmergencyStopError(
+                    "durable stop state unavailable; registration denied"
+                ) from exc
             bind = getattr(self._delegation_registry, "bind_orchestration", None)
             if grant is not None and callable(bind):
                 try:
@@ -123,17 +147,7 @@ class EmergencyStopController:
             if delegation_grant_id is not None:
                 self._delegation_grants[key] = delegation_grant_id
             if budget_grant_id is not None:
-                existing = self._budget_grants.get(key)
-                if existing is not None and existing != budget_grant_id:
-                    raise EmergencyStopError("orchestration budget grant cannot be rebound")
                 self._budget_grants[key] = budget_grant_id
-            ancestor_ids = []
-            cursor = key
-            while cursor in self._parents:
-                cursor = self._parents[cursor]
-                ancestor_ids.append(cursor)
-            persisted_global = self._durable_store.is_stopped(scope="*") if self._durable_store is not None else False
-            persisted_local = any(self._durable_store.is_stopped(scope=item) for item in [key, *ancestor_ids]) if self._durable_store is not None else False
             if persisted_global or persisted_local or self._global_reason is not None or any(item in self._stopped for item in [key, *ancestor_ids]):
                 context.request_cancellation()
 
