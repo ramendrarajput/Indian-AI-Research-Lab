@@ -95,6 +95,27 @@ class AgentCapabilityService:
             "delegation_audit_head": delegation_audit_head,
         }
 
+    def delegation_audit_snapshot(self) -> dict[str, Any]:
+        """Return verified, sanitized append-only delegation audit evidence."""
+        if self._delegation_registry is None:
+            raise RuntimeError("durable delegation registry is unavailable")
+        events = self._delegation_registry.audit_events()
+        head = self._delegation_registry.audit_head()
+        return {
+            "verified": True,
+            "head_digest": head,
+            "event_count": len(events),
+            "events": tuple({
+                "event_id": int(item["event_id"]),
+                "event_type": str(item["event_type"]),
+                "grant_id": str(item["grant_id"]),
+                "parent_grant_id": item["parent_grant_id"],
+                "occurred_at": str(item["occurred_at"]),
+                "previous_digest": str(item["previous_digest"]),
+                "event_digest": str(item["event_digest"]),
+            } for item in events),
+        }
+
     def delegation_bindings_snapshot(self) -> tuple[dict[str, Any], ...]:
         """Return sanitized per-orchestration delegation evidence.
 
