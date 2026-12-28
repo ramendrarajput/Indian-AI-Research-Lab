@@ -170,6 +170,35 @@ class AuthorityMonitorTests(unittest.TestCase):
             "INACTIVE_OR_UNVERIFIABLE",
         )
 
+    def test_agent_without_budget_is_reported_as_not_configured_and_degraded(self):
+        self.capability.delegation_bindings_snapshot = lambda: ({
+            "orchestration_id": "orch-1",
+            "agent_id": "agent-alpha",
+            "grant_id": "grant-alpha",
+            "parent_orchestration_id": None,
+            "budget_grant_id": None,
+            "delegation_status": "ACTIVE",
+            "task_id": "task-alpha",
+            "expires_at": 2000000000,
+            "depth": 0,
+            "action_count": 2,
+            "resource_count": 1,
+            "can_delegate": False,
+        },)
+        result = AuthorityMonitor(self.context).snapshot()
+        self.assertEqual(
+            result["components"]["agent_budgets"]["status"],
+            "DEGRADED",
+        )
+        self.assertEqual(
+            result["components"]["agent_budgets"]["unconfigured_count"],
+            1,
+        )
+        self.assertEqual(
+            result["components"]["agent_budgets"]["agents"][0]["status"],
+            "NOT_CONFIGURED",
+        )
+
     def test_gateway_binding_mismatch_is_unhealthy(self):
         self.gateway.is_bound_to_runtime_dependencies = lambda **kwargs: False
         result = AuthorityMonitor(self.context).snapshot()
