@@ -43,3 +43,12 @@ The focused tests verify Agent identity binding, exact action/resource capabilit
 Tool invocation payloads are now copied and recursively frozen before a trusted handler receives them. Accepted values are JSON-like scalars, finite numbers, string-keyed mappings, lists, and tuples. Nesting beyond 32 levels, non-string object keys, non-finite numbers, and arbitrary Python objects are rejected before dispatch. This prevents a handler from mutating caller-owned nested structures through the gateway contract.
 
 This is an in-process integrity measure, not a security sandbox. Python object-capability boundaries still depend on not exposing the gateway, capability service, or privileged backend handles to untrusted Agent code. Do not treat name-mangled attributes or frozen wrappers as process isolation.
+
+
+## Sealed Runtime execution gateway bootstrap
+
+`RuntimeExecutionGateway` is distinct from the per-tool `ToolAccessGateway`. It dispatches only pre-registered operation IDs through `SecureAgentExecutor`, which applies the Emergency Stop, Kernel SAEL, budget, and durable replay gates.
+
+Protected BootManager now accepts a deployment-constructed `runtime_execution_gateway` and binds it to RuntimeContext only after StartupSequence has made the exact Kernel SecurityManager healthy. Binding is denied unless the operation registry is sealed and the gateway confirms it uses that exact SecurityManager. The gateway and its handlers are never constructed from Agent-controlled input.
+
+This increment establishes typed Runtime ownership and fail-closed bootstrap binding. It does not yet route every Agent operation through the gateway; that remains a separate integration milestone. The gateway's own constructor already verifies that its SecureAgentExecutor is bound to the exact EmergencyStopController and budget ledger.
