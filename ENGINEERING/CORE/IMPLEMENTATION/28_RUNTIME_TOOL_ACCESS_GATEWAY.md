@@ -77,3 +77,8 @@ The real Runtime execution gateway suite verifies that a registered handler is n
 ### Delegation expiry and audit verification
 
 The durable delegation registry now checks the validity window of every grant in a resolved lineage using the UTC Unix clock. An expired child or expired ancestor invalidates descendant resolution even if the descendant's own expiry has not elapsed. The registry also exposes a read-only verified audit-head digest so trusted Runtime monitoring can checkpoint the append-only hash chain without direct database access. Deterministic tests cover expired child grants, expired ancestors, and audit-head changes after revocation.
+
+
+### Delegation lineage expiry query correction
+
+The recursive lineage query now returns each ancestor's serialized grant record as well as its status. This is required for `resolve_active()` to validate every ancestor's `issued_at` and `expires_at`; without the serialized field the expiry check would fail at runtime. Recovery regression coverage now asserts the fail-closed restore boundary when durable lineage validation fails.
