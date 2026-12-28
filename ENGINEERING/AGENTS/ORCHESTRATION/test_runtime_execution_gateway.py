@@ -137,9 +137,7 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
         with self.assertRaisesRegex(SecureExecutionError, "duplicate or previously attempted"):
             self.gateway.execute(**kwargs)
         self.assertEqual(calls, [10])
-        self.assertEqual(self.gateway._RuntimeExecutionGateway__executor.execution_status(
-            "gateway:replay"
-        ), "completed")
+        self.assertEqual(self.gateway.execution_status("gateway:replay"), "completed")
 
     def test_execution_id_collision_with_changed_arguments_is_denied(self):
         calls = []
