@@ -137,6 +137,49 @@ class SQLiteAgentDelegationRegistryTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.registry.resolve_active(grant_id="grant:grandchild")
 
+    def test_orchestration_binding_rejects_revoked_ancestor(self):
+        child = make_grant(
+            "grant:binding-child", "agent:binding-child", parent=self.root,
+            actions=("memory.read",), resources=("memory:public",),
+            issued_at=110, expires_at=180, depth=1,
+        )
+        self.registry.register_child(child, max_depth=3)
+        self.registry.bind_orchestration(
+            orchestration_id="orch:root", agent_id="agent:root",
+            grant_id="grant:root",
+        )
+        self.registry.revoke_subtree(grant_id="grant:root")
+        with self.assertRaisesRegex(PermissionError, "inactive grant lineage"):
+            self.registry.bind_orchestration(
+                orchestration_id="orch:child", agent_id="agent:binding-child",
+                grant_id="grant:binding-child", parent_orchestration_id="orch:root",
+            )
+
+    def test_orchestration_binding_rejects_expired_ancestor(self):
+        expiring_root = make_grant(
+            "grant:binding-expiring-root", "agent:binding-expiring-root",
+            issued_at=100, expires_at=160,
+        )
+        self.registry.register_root(expiring_root)
+        child = make_grant(
+            "grant:binding-expiring-child", "agent:binding-expiring-child",
+            parent=expiring_root, actions=("memory.read",),
+            resources=("memory:public",), issued_at=110, expires_at=180, depth=1,
+        )
+        self.registry.register_child(child, max_depth=3)
+        self.registry.bind_orchestration(
+            orchestration_id="orch:expiring-root", agent_id="agent:binding-expiring-root",
+            grant_id="grant:binding-expiring-root",
+        )
+        with patch("ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_registry.time.time", return_value=161):
+            with self.assertRaisesRegex(PermissionError, "expired"):
+                self.registry.bind_orchestration(
+                    orchestration_id="orch:expiring-child",
+                    agent_id="agent:binding-expiring-child",
+                    grant_id="grant:binding-expiring-child",
+                    parent_orchestration_id="orch:expiring-root",
+                )
+
     def test_audit_events_are_hash_chained_and_append_only(self):
         self.assertEqual([e["event_type"] for e in self.registry.audit_events()],
                          ["GRANT_REGISTERED"])
