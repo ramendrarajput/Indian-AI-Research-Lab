@@ -57,6 +57,10 @@ class AgentCapabilityService:
         if getattr(decision, "allowed", decision) is not True:
             raise PermissionError("Kernel SAEL denied Agent capability operation")
 
+    def is_bound_to_security_manager(self, security_manager: Any) -> bool:
+        """Check exact identity of the Runtime Kernel SecurityManager."""
+        return security_manager is not None and self._security_manager is security_manager
+
     def health_snapshot(
         self, *, expected_session_id: str | None = None,
         expected_principal_id: str | None = None,
