@@ -285,13 +285,25 @@ class SQLiteAgentDelegationRegistry:
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             self._verify_audit(db)
-            row = db.execute(
-                "SELECT grant_json,status FROM agent_delegation_grants WHERE grant_id=?",
+            lineage = db.execute(
+                """WITH RECURSIVE lineage(grant_id,parent_grant_id,status,grant_json) AS (
+                       SELECT grant_id,parent_grant_id,status,grant_json
+                       FROM agent_delegation_grants WHERE grant_id=?
+                       UNION ALL
+                       SELECT parent.grant_id,parent.parent_grant_id,parent.status,parent.grant_json
+                       FROM agent_delegation_grants parent
+                       JOIN lineage child ON child.parent_grant_id=parent.grant_id
+                   )
+                   SELECT grant_id,status,grant_json FROM lineage""",
                 (grant_id,),
-            ).fetchone()
-            if row is None or row["status"] != "active":
-                raise PermissionError("cannot bind orchestration to inactive grant")
-            grant = self._grant_from_json(row["grant_json"])
+            ).fetchall()
+            now = int(time.time())
+            if not lineage or any(item["status"] != "active" for item in lineage):
+                raise PermissionError("cannot bind orchestration to inactive grant lineage")
+            lineage_grants = [self._grant_from_json(item["grant_json"]) for item in lineage]
+            if any(item.issued_at > now or now >= item.expires_at for item in lineage_grants):
+                raise PermissionError("cannot bind orchestration to expired or not-yet-valid grant lineage")
+            grant = next(item for item in lineage_grants if item.grant_id == grant_id)
             if grant.child_agent_id != agent_id:
                 raise PermissionError("orchestration Agent identity does not match grant")
             if grant.depth == 0:
