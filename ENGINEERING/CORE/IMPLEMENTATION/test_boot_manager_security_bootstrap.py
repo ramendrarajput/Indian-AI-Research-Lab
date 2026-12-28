@@ -292,6 +292,60 @@ class BootManagerSecurityBootstrapTests(unittest.TestCase):
         self.assertEqual(context.security_manager.health(), "unavailable")
 
 
+    def test_protected_boot_binds_only_sealed_gateway_to_kernel_security_manager(self):
+        class Gateway:
+            def __init__(self, security):
+                self.security = security
+            def is_sealed(self):
+                return True
+            def is_bound_to_security_manager(self, security):
+                return security is self.security
+
+        with tempfile.TemporaryDirectory() as directory:
+            base, _, principal = self._protected_manager(directory)
+            gateway = Gateway(base._security_manager)
+            manager = BootManager(
+                session_registry=base._session_registry,
+                session_lease=base._session_lease,
+                session_signature=base._session_signature,
+                authenticated_principal=principal,
+                capability_authority=base._capability_authority,
+                execution_resource=base._execution_resource,
+                security_manager=base._security_manager,
+                runtime_execution_gateway=gateway,
+            )
+            manager.boot()
+            self.assertIs(manager.context.runtime_execution_gateway, gateway)
+            self.assertIs(manager.context.resolve("runtime_execution_gateway"), gateway)
+            manager.shutdown()
+
+    def test_protected_boot_rejects_unsealed_execution_gateway(self):
+        class UnsealedGateway:
+            def is_sealed(self):
+                return False
+            def is_bound_to_security_manager(self, security):
+                return True
+
+        with tempfile.TemporaryDirectory() as directory:
+            base, registry, principal = self._protected_manager(directory)
+            manager = BootManager(
+                session_registry=base._session_registry,
+                session_lease=base._session_lease,
+                session_signature=base._session_signature,
+                authenticated_principal=principal,
+                capability_authority=base._capability_authority,
+                execution_resource=base._execution_resource,
+                security_manager=base._security_manager,
+                runtime_execution_gateway=UnsealedGateway(),
+            )
+            with self.assertRaisesRegex(PermissionError, "must be sealed"):
+                manager.boot()
+            self.assertIsNone(manager.context.runtime_execution_gateway)
+            self.assertFalse(registry.is_active(
+                session_id="session:test", principal_id=principal.principal_id,
+            ))
+
+
 class _TestAgent:
     def __init__(self, uid):
         self.identity = type("Identity", (), {"uid": uid})()
