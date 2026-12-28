@@ -86,6 +86,102 @@ class AuthorityDashboardReadAPI:
             "read_only": True,
         }
 
+
+    def get_delegation_tree(self, *, operator: Any) -> dict[str, Any]:
+        """Return a deterministic, read-only forest from observed orchestration bindings.
+
+        Missing parents, duplicate orchestration IDs, and cycles are reported
+        explicitly; the method never repairs or mutates the underlying graph.
+        """
+        snapshot = self._read_snapshot(operator)
+        authority = snapshot["components"].get("agent_authority", {})
+        raw_agents = authority.get("agents", [])
+        if not isinstance(raw_agents, list):
+            raise ValueError("Agent authority records must be a list")
+
+        by_id: dict[str, dict[str, Any]] = {}
+        duplicates: set[str] = set()
+        for item in raw_agents:
+            if not isinstance(item, Mapping):
+                raise ValueError("Agent authority record must be an object")
+            orchestration_id = item.get("orchestration_id")
+            if not isinstance(orchestration_id, str) or not orchestration_id.strip():
+                continue
+            if orchestration_id in by_id:
+                duplicates.add(orchestration_id)
+            else:
+                by_id[orchestration_id] = dict(item)
+
+        parent_of = {
+            key: value.get("parent_orchestration_id")
+            for key, value in by_id.items()
+        }
+        cycles: set[str] = set()
+        for start in by_id:
+            order: list[str] = []
+            positions: dict[str, int] = {}
+            current: Any = start
+            while isinstance(current, str) and current in by_id:
+                if current in positions:
+                    cycles.update(order[positions[current]:])
+                    break
+                if current in order:
+                    break
+                positions[current] = len(order)
+                order.append(current)
+                current = parent_of.get(current)
+
+        nodes = {
+            key: {
+                "orchestration_id": key,
+                "agent_id": item.get("agent_id"),
+                "grant_id": item.get("grant_id"),
+                "delegation_status": item.get("delegation_status", "UNKNOWN"),
+                "parent_orchestration_id": parent_of.get(key),
+                "depth": item.get("depth"),
+                "expires_at": item.get("expires_at"),
+                "children": [],
+            }
+            for key, item in by_id.items()
+        }
+        roots: list[dict[str, Any]] = []
+        orphan_ids: list[str] = []
+        for key, node in nodes.items():
+            parent_id = node["parent_orchestration_id"]
+            if key in cycles or key in duplicates:
+                continue
+            if parent_id is None:
+                roots.append(node)
+            elif parent_id not in nodes:
+                node["tree_status"] = "ORPHANED"
+                orphan_ids.append(key)
+            elif parent_id in cycles or parent_id in duplicates:
+                node["tree_status"] = "PARENT_AMBIGUOUS"
+                orphan_ids.append(key)
+            else:
+                nodes[parent_id]["children"].append(node)
+
+        for node in nodes.values():
+            node["children"].sort(key=lambda child: child["orchestration_id"])
+        roots.sort(key=lambda node: node["orchestration_id"])
+        status = "HEALTHY"
+        if duplicates or cycles or orphan_ids:
+            status = "DEGRADED"
+        if not raw_agents and authority.get("status") == "UNKNOWN":
+            status = "UNKNOWN"
+        return {
+            "schema_version": snapshot["schema_version"],
+            "runtime_session_id": snapshot["runtime_session_id"],
+            "observed_at": snapshot["observed_at"],
+            "overall_status": snapshot["overall_status"],
+            "tree_status": status,
+            "roots": roots,
+            "orphaned_or_ambiguous_orchestrations": sorted(orphan_ids),
+            "duplicate_orchestration_ids": sorted(duplicates),
+            "cycle_orchestration_ids": sorted(cycles),
+            "read_only": True,
+        }
+
     def export_json(self, *, operator: Any, indent: int = 2) -> str:
         """Export the authorized snapshot as strict JSON."""
         if not isinstance(indent, int) or isinstance(indent, bool) or not 0 <= indent <= 8:
