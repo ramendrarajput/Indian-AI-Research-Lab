@@ -18,6 +18,20 @@ class AuthorityMonitorTests(unittest.TestCase):
         })
         self.capability = SimpleNamespace(
             is_bound_to_security_manager=lambda manager: manager is self.manager,
+            delegation_bindings_snapshot=lambda: ({
+                "orchestration_id": "orch-1",
+                "agent_id": "agent-alpha",
+                "grant_id": "grant-alpha",
+                "parent_orchestration_id": None,
+                "budget_grant_id": "budget-alpha",
+                "delegation_status": "ACTIVE",
+                "task_id": "task-alpha",
+                "expires_at": 2000000000,
+                "depth": 0,
+                "action_count": 2,
+                "resource_count": 1,
+                "can_delegate": False,
+            },),
             health_snapshot=lambda **kwargs: {
             "session_active": True,
             "session_matches_runtime": True,
@@ -26,7 +40,14 @@ class AuthorityMonitorTests(unittest.TestCase):
             "delegation_enabled": True,
             "delegation_audit_verified": True,
         })
-        self.ledger = SimpleNamespace(audit_events=lambda: [{"event_id": 1}])
+        self.ledger = SimpleNamespace(
+            audit_events=lambda: [{"event_id": 1}],
+            snapshot=lambda **kwargs: {
+                "limit": {"compute_units": 100, "tool_calls": 10},
+                "used": {"compute_units": 25, "tool_calls": 2},
+                "reserved": {"compute_units": 5, "tool_calls": 1},
+            },
+        )
         self.gateway = SimpleNamespace(
             is_sealed=lambda: True,
             is_bound_to_runtime_dependencies=lambda **kwargs: True,
@@ -51,6 +72,11 @@ class AuthorityMonitorTests(unittest.TestCase):
         )
         self.assertTrue(
             result["components"]["budget_ledger"]["audit_chain_verified"]
+        )
+        self.assertEqual(result["components"]["agent_authority"]["agent_count"], 1)
+        self.assertEqual(
+            result["components"]["agent_budgets"]["agents"][0]["remaining"],
+            {"compute_units": 70, "tool_calls": 7},
         )
 
     def test_missing_service_is_unknown_not_healthy(self):
@@ -103,6 +129,45 @@ class AuthorityMonitorTests(unittest.TestCase):
         )
         self.assertFalse(
             result["components"]["budget_ledger"]["exact_stop_controller_binding"]
+        )
+
+    def test_revoked_or_expired_agent_grant_is_degraded(self):
+        self.capability.delegation_bindings_snapshot = lambda: ({
+            "orchestration_id": "orch-1",
+            "agent_id": "agent-alpha",
+            "grant_id": "grant-alpha",
+            "parent_orchestration_id": None,
+            "budget_grant_id": "budget-alpha",
+            "delegation_status": "INACTIVE_OR_UNVERIFIABLE",
+            "task_id": None,
+            "expires_at": None,
+            "depth": None,
+            "action_count": None,
+            "resource_count": None,
+            "can_delegate": None,
+        },)
+        result = AuthorityMonitor(self.context).snapshot()
+        self.assertEqual(
+            result["components"]["agent_authority"]["status"],
+            "DEGRADED",
+        )
+        self.assertEqual(
+            result["components"]["agent_authority"]["inactive_or_unverifiable_count"],
+            1,
+        )
+
+    def test_unverifiable_agent_budget_is_not_reported_as_active(self):
+        self.ledger.snapshot = lambda **kwargs: (_ for _ in ()).throw(
+            PermissionError("grant revoked")
+        )
+        result = AuthorityMonitor(self.context).snapshot()
+        self.assertEqual(
+            result["components"]["agent_budgets"]["status"],
+            "DEGRADED",
+        )
+        self.assertEqual(
+            result["components"]["agent_budgets"]["agents"][0]["status"],
+            "INACTIVE_OR_UNVERIFIABLE",
         )
 
     def test_gateway_binding_mismatch_is_unhealthy(self):
