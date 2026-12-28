@@ -159,6 +159,7 @@ nav a.ext{color:var(--mute);text-decoration:none;flex:none}
 .ab-srb,.ab-cp{background:none;border:1px solid rgba(49,51,63,.2);border-radius:999px;padding:1px 10px;font:inherit;font-size:12px;color:#6b6f7b;cursor:pointer}
 .ab-srb:hover,.ab-cp:hover{color:#ff4b4b;border-color:#ff4b4b}.ab-cp{margin-left:auto}
 .ab-nx{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.ab-next-label{flex-basis:100%;font:600 10px "Spline Sans Mono",monospace;color:#808495;text-transform:uppercase;letter-spacing:.06em;margin-bottom:1px}
 .ab-chip{background:#fff;border:1px solid rgba(49,51,63,.2);border-radius:999px;padding:6px 14px;font:inherit;font-size:14px;color:#31333f;cursor:pointer;text-align:left}
 .ab-chip:hover{border-color:#ff4b4b;color:#ff4b4b}
 .ab-sys{align-self:center;font-size:12.5px;color:#808495;background:#f0f2f6;border-radius:999px;padding:2px 14px}
@@ -3402,9 +3403,17 @@ function abFoot(node,i,withNext){
  h+='<button class="ab-cp" data-cp="1">⧉ Copy</button>';
  ft.innerHTML=h;
  var old=node.parentNode.querySelectorAll(".ab-nx");for(var k=0;k<old.length;k++)old[k].parentNode.removeChild(old[k]);
- if(withNext&&m.nx&&m.nx.length){var nx=document.createElement("div");nx.className="ab-nx";
-  nx.innerHTML=m.nx.map(function(id){var e=abById(id);return e&&e.qh?'<button class="ab-chip" data-q="'+id+'">'+esc(abIsHi()?e.qh:e.qe)+'</button>':""}).join("");
-  node.querySelector(".ab-bd").appendChild(nx)}}
+ if(withNext){
+  var q="";for(var j=i-1;j>=0;j--){if(AB.msgs[j].r==="u"){q=AB.msgs[j].tx||"";break}}
+  var picks=abMlNext(q);
+  if(picks.length){var nx=document.createElement("div");nx.className="ab-nx";
+   var cap=document.createElement("div");cap.className="ab-next-label";cap.textContent=t("Aap aage ye poochh sakte hain","Suggested next questions");nx.appendChild(cap);
+   picks.forEach(function(v){var b=document.createElement("button");b.className="ab-chip";b.type="button";b.setAttribute("data-mlq","1");b.textContent=v;nx.appendChild(b)});
+   node.querySelector(".ab-bd").appendChild(nx)
+  }else if(m.nx&&m.nx.length){var nx2=document.createElement("div");nx2.className="ab-nx";
+   nx2.innerHTML=m.nx.map(function(id){var e=abById(id);return e&&e.qh?'<button class="ab-chip" data-q="'+id+'">'+esc(abIsHi()?e.qh:e.qe)+'</button>':""}).join("");
+   node.querySelector(".ab-bd").appendChild(nx2)}
+ }}
 function abRestore(){
  var log=abLogEl();log.innerHTML="";
  if(!AB.msgs.length){abWelcome();return}
@@ -3421,6 +3430,86 @@ function abWelcome(){
   ids.map(function(id){var e=abById(id);return '<button class="ab-chip" data-q="'+id+'">'+esc(abIsHi()?e.qh:e.qe)+'</button>'}).join("")+
   '<button class="ab-chip" data-raw="1">'+esc(abIsHi()?"Mujhe Python me sorting code likhna hai":"Write a sorting algorithm in Python")+'</button></div></div>';
  abLogEl().appendChild(d)}
+
+// ---------- contextual follow-up recommender (lightweight in-browser ML ranking) ----------
+// TF-IDF-style weighted token vectors + cosine similarity over domain/task prototypes.
+// This is a local recommender, not a substitute for a trained LLM or backend agent team.
+var AB_NEXT_CORPUS=[
+ {d:"finance",k:"finance money budget cost expense revenue profit loss cashflow cash flow investment portfolio risk return tax loan debt emi interest savings business accounting",q:["Break this financial problem into assumptions, calculations and risks.","Compare the best options with costs, expected returns and downside risks.","Create a step-by-step financial plan with measurable milestones."]},
+ {d:"management",k:"management team project planning strategy operations leadership workflow process productivity resource deadline schedule organization",q:["Create a project plan with phases, owners, dependencies and deadlines.","Identify the key risks, bottlenecks and mitigation actions.","Design a dashboard of KPIs to track execution and outcomes."]},
+ {d:"science",k:"science research physics chemistry biology experiment hypothesis data evidence model simulation equation scientific",q:["Form a testable hypothesis and explain the scientific principles involved.","Design an experiment, including variables, controls and measurements.","Compare competing explanations and identify what evidence would distinguish them."]},
+ {d:"philosophy",k:"philosophy philosophical ethics consciousness existence reality knowledge truth morality vedanta buddhism logic argument",q:["Analyze the strongest arguments on both sides and their assumptions.","Connect this question to major philosophical traditions and thinkers.","Build a clear argument, then test it with counterexamples and objections."]},
+ {d:"coding",k:"coding code software programming python javascript java api database algorithm debugging architecture tests security",q:["Design the architecture and divide implementation into small modules.","Write a working implementation with tests and edge-case handling.","Review performance, security, reliability and deployment requirements."]},
+ {d:"research",k:"research analyze compare explain evaluate investigate report evidence sources data",q:["Prepare a structured research brief with evidence and open questions.","Compare the leading approaches in a decision matrix.","Turn the findings into an actionable implementation roadmap."]},
+ {d:"agentic",k:"agent agents autonomous multi agent workflow orchestration tools task delegation memory planning execution",q:["Design a coordinated multi-agent workflow with clear roles and hand-offs.","Add permission boundaries, human approval gates and a complete audit trail.","Define evaluation tests, failure recovery and a safe stop mechanism."]}
+];
+var AB_NEXT_STOP=new Set(("a an the is are was were be been being to of in on for with and or but from by as at this that it its kya ka ki ke ko se me mein par aur hai hain tha thi ho kar ek kaise kyu kyun kyaise please tell explain show make create build write help").split(" "));
+function abMlTokens(x){
+ var raw=(String(x||"").toLowerCase().normalize("NFKC").match(/[a-z0-9]+|[\u0900-\u097f]+/g)||[])
+  .filter(function(w){return w.length>1&&!AB_NEXT_STOP.has(w)});
+ var aliases={
+  "paisa":"finance","paise":"finance","dhan":"finance","vitt":"finance","vittiya":"finance","nivesh":"investment","lagat":"cost","munafa":"profit","bajat":"budget","kar":"tax",
+  "prabandhan":"management","team":"management","yojana":"planning","prabandhak":"management","sanchalan":"operations","lakshya":"goal",
+  "vigyan":"science","prayog":"experiment","parikalpana":"hypothesis","anusandhan":"research","khoj":"research","saboot":"evidence",
+  "darshan":"philosophy","chetna":"consciousness","satya":"truth","naitik":"ethics","naitikta":"ethics","astitva":"existence",
+  "code":"coding","programming":"coding","likho":"write","debug":"debugging","python":"python","software":"software",
+  "agent":"agentic","agents":"agentic","swachalit":"autonomous","swayatt":"autonomous","suraksha":"security"
+ };
+ return raw.map(function(w){return aliases[w]||w});
+}
+function abMlVector(tokens){
+ var v=Object.create(null),n=tokens.length||1;
+ tokens.forEach(function(w){v[w]=(v[w]||0)+1});
+ Object.keys(v).forEach(function(w){v[w]=v[w]/n*(1+Math.log(1+1/(v[w]||1)))});
+ return v;
+}
+function abMlCos(a,b){
+ var dot=0,aa=0,bb=0;
+ Object.keys(a).forEach(function(k){aa+=a[k]*a[k];if(b[k])dot+=a[k]*b[k]});
+ Object.keys(b).forEach(function(k){bb+=b[k]*b[k]});
+ return aa&&bb?dot/(Math.sqrt(aa)*Math.sqrt(bb)):0;
+}
+function abMlNext(question){
+ var tokens=abMlTokens(question),qv=abMlVector(tokens);
+ if(!tokens.length)return [];
+ var ranked=AB_NEXT_CORPUS.map(function(item){
+  var dv=abMlVector(abMlTokens(item.d+" "+item.k));
+  // Blend lexical similarity with direct domain-keyword hits.
+  var direct=tokens.filter(function(w){return item.k.indexOf(w)>=0||item.d.indexOf(w)>=0}).length/Math.max(1,tokens.length);
+  return {item:item,score:abMlCos(qv,dv)*.72+direct*.28};
+ }).sort(function(a,b){return b.score-a.score});
+ var best=ranked[0],second=ranked[1];
+ var selected=[];
+ if(best&&best.score>=.035)selected=best.item.q.slice();
+ // Add a cross-functional question when a second domain is also relevant.
+ if(second&&second.score>=Math.max(.045,best.score*.62)&&second.item.d!==best.item.d)
+  selected.push(second.item.q[0]);
+ if(selected.length<3)selected.push("List the missing information you need from me before starting.");
+ return selected.slice(0,3).map(function(x){return abIsHi()?({
+  "Break this financial problem into assumptions, calculations and risks.":"Is financial problem ko assumptions, calculations aur risks me baantiye.",
+  "Compare the best options with costs, expected returns and downside risks.":"Options ko cost, expected return aur downside risk ke saath compare kijiye.",
+  "Create a step-by-step financial plan with measurable milestones.":"Measurable milestones ke saath step-by-step financial plan banaiye.",
+  "Create a project plan with phases, owners, dependencies and deadlines.":"Project ko phases, responsibilities, dependencies aur deadlines me baantiye.",
+  "Identify the key risks, bottlenecks and mitigation actions.":"Mukhya risks, bottlenecks aur unke mitigation actions batayiye.",
+  "Design a dashboard of KPIs to track execution and outcomes.":"Execution aur outcomes track karne ke liye KPI dashboard design kijiye.",
+  "Form a testable hypothesis and explain the scientific principles involved.":"Testable hypothesis banakar sambandhit scientific principles samjhaiye.",
+  "Design an experiment, including variables, controls and measurements.":"Variables, controls aur measurements ke saath experiment design kijiye.",
+  "Compare competing explanations and identify what evidence would distinguish them.":"Vikalpik explanations compare karke unhe alag karne wala evidence batayiye.",
+  "Analyze the strongest arguments on both sides and their assumptions.":"Dono pakshon ke majboot arguments aur unki assumptions ka analysis kijiye.",
+  "Connect this question to major philosophical traditions and thinkers.":"Is prashn ko pramukh philosophical traditions aur thinkers se jodiye.",
+  "Build a clear argument, then test it with counterexamples and objections.":"Spasht tark banakar counterexamples aur objections se test kijiye.",
+  "Design the architecture and divide implementation into small modules.":"Architecture design karke implementation ko chhote modules me baantiye.",
+  "Write a working implementation with tests and edge-case handling.":"Tests aur edge-case handling ke saath working implementation likhiye.",
+  "Review performance, security, reliability and deployment requirements.":"Performance, security, reliability aur deployment requirements review kijiye.",
+  "Prepare a structured research brief with evidence and open questions.":"Evidence aur open questions ke saath structured research brief banaiye.",
+  "Compare the leading approaches in a decision matrix.":"Pramukh approaches ko decision matrix me compare kijiye.",
+  "Turn the findings into an actionable implementation roadmap.":"Findings ko actionable implementation roadmap me badaliye.",
+  "Design a coordinated multi-agent workflow with clear roles and hand-offs.":"Clear roles aur hand-offs ke saath coordinated multi-agent workflow design kijiye.",
+  "Add permission boundaries, human approval gates and a complete audit trail.":"Permission boundaries, human approval gates aur complete audit trail jodiye.",
+  "Define evaluation tests, failure recovery and a safe stop mechanism.":"Evaluation tests, failure recovery aur safe-stop mechanism define kijiye.",
+  "List the missing information you need from me before starting.":"Shuru karne se pehle mujhse zaroori missing information ki list maangiye."
+ })[x]||x:x});
+}
 
 // ---------- ask / stream ----------
 function abSetBtn(){var b=document.getElementById("abSend"),ta=document.getElementById("abIn");if(!b)return;
@@ -3517,11 +3606,35 @@ function abBlk(){
  '<div class="ab-in"><button type="button" class="ab-plus" id="abPlus" aria-label="Attach a file" title="'+t("File jodein (text, CSV, JSON, code, image)","Attach a file (text, CSV, JSON, code, image)")+'"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button><input type="file" id="abFile" hidden><textarea id="abIn" rows="1" maxlength="400" placeholder="Ask BRAHMA" aria-label="Ask BRAHMA"></textarea><button class="ab-send" id="abSend" aria-label="Send"></button></div>'+
  '<div class="ab-fn">'+t("Demo: jawab is site ke BRAHMA knowledge se aate hain (streaming ke saath). Asli Local/Online LLMs BRAHMA app me chalte hain.","Demo: answers come from this site’s BRAHMA knowledge, streamed live. The real Local/Online LLMs run in the BRAHMA app.")+'</div>'+
  '</main></div>'}
+// "Ask BRAHMA" is an animated placeholder only; it is never written into the textarea value.
+var AB_PH_TIMER=0,AB_PH_WORD_TIMER=0;
+function abPlaceholderStart(ta){
+ if(!ta)return;
+ if(AB_PH_TIMER)clearInterval(AB_PH_TIMER);
+ if(AB_PH_WORD_TIMER)clearTimeout(AB_PH_WORD_TIMER);
+ var words=["Ask","BRAHMA"],idx=0,shown=[];
+ function cycle(){
+  if(document.activeElement===ta||ta.value.trim()){ta.placeholder="";return}
+  shown=[];idx=0;ta.placeholder="";
+  function next(){
+   if(document.activeElement===ta||ta.value.trim())return;
+   if(idx<words.length){shown.push(words[idx++]);ta.placeholder=shown.join(" ");AB_PH_WORD_TIMER=setTimeout(next,420)}
+   else{AB_PH_WORD_TIMER=setTimeout(function(){ta.placeholder="";},2000)}
+  }
+  next();
+ }
+ cycle();
+ AB_PH_TIMER=setInterval(cycle,3600);
+ ta.addEventListener("focus",function(){ta.placeholder=""});
+ ta.addEventListener("blur",function(){if(!ta.value.trim())cycle()});
+}
+
 function abInit(){
  var root=document.getElementById("abRoot");if(!root)return;
  abClear();AB.busy=false;AB.cur=null;AB.stop=false;
  var sel=document.getElementById("abSel"),app=document.getElementById("abApp"),ta=document.getElementById("abIn"),log=abLogEl();
  sel.value=AB.model;app.value="";sel.className=AB.model?"":"ph";abCard();
+ abPlaceholderStart(ta);
  var te=document.getElementById("abTerm");te.className="ab-term"+(AB.term?" on":"");if(AB.term)abTermRun(true);
  AB.file=null;abRestore();abSetBtn();attInit();if(AB.model==="online"&&typeof OFF!=="undefined"&&!OFF.on)aboLoad().catch(function(){});
  sel.addEventListener("change",function(){AB.model=sel.value;sel.className=sel.value?"":"ph";abCard();
@@ -3537,7 +3650,8 @@ function abInit(){
  document.getElementById("abSend").addEventListener("click",function(){if(AB.busy)abStopNow();else abSubmit()});
  log.addEventListener("click",function(e){
   var b=e.target.closest("button");if(!b)return;
-  if(b.hasAttribute("data-q")){var en=abById(b.getAttribute("data-q"));if(en)abAsk(abIsHi()?en.qh:en.qe)}
+  if(b.hasAttribute("data-mlq")){abAsk(b.textContent)}
+  else if(b.hasAttribute("data-q")){var en=abById(b.getAttribute("data-q"));if(en)abAsk(abIsHi()?en.qh:en.qe)}
   else if(b.hasAttribute("data-raw")){abAsk(b.textContent)}
   else if(b.hasAttribute("data-go")){go(b.getAttribute("data-go"))}
   else if(b.hasAttribute("data-cp")){var m=b.closest(".ab-m"),i=+m.getAttribute("data-i");
