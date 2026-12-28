@@ -203,15 +203,15 @@ class SQLiteAgentDelegationRegistry:
         with self._connect() as db:
             self._verify_audit(db)
             row = db.execute(
-                """WITH RECURSIVE lineage(grant_id,parent_grant_id,status) AS (
-                       SELECT grant_id,parent_grant_id,status
+                """WITH RECURSIVE lineage(grant_id,parent_grant_id,status,grant_json) AS (
+                       SELECT grant_id,parent_grant_id,status,grant_json
                        FROM agent_delegation_grants WHERE grant_id=?
                        UNION ALL
-                       SELECT p.grant_id,p.parent_grant_id,p.status
+                       SELECT p.grant_id,p.parent_grant_id,p.status,p.grant_json
                        FROM agent_delegation_grants p
                        JOIN lineage c ON c.parent_grant_id=p.grant_id
                    )
-                   SELECT grant_id,status FROM lineage""",
+                   SELECT grant_id,parent_grant_id,status,grant_json FROM lineage""",
                 (grant_id,),
             ).fetchall()
             if not row or any(item["status"] != "active" for item in row):
