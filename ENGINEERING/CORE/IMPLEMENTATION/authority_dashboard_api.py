@@ -278,6 +278,54 @@ class AuthorityDashboardReadAPI:
             "read_only": True,
         }
 
+
+    def get_audit_timeline(
+        self, *, operator: Any, grant_id: str | None = None,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        """Return verified delegation audit events, newest first, read-only."""
+        if grant_id is not None and (
+            not isinstance(grant_id, str) or not grant_id.strip()
+        ):
+            raise ValueError("grant_id must be a non-empty string when supplied")
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
+            raise ValueError("limit must be an integer between 1 and 500")
+        snapshot = self._read_snapshot(operator)
+        audit = snapshot["components"].get("delegation_audit", {})
+        if audit.get("verified") is not True:
+            return {
+                "schema_version": snapshot["schema_version"],
+                "runtime_session_id": snapshot["runtime_session_id"],
+                "observed_at": snapshot["observed_at"],
+                "audit_status": "UNKNOWN",
+                "reason": audit.get("reason", "audit_integrity_not_verified"),
+                "head_digest": None,
+                "event_count": None,
+                "events": [],
+                "read_only": True,
+            }
+        events = audit.get("events", [])
+        if not isinstance(events, (list, tuple)):
+            raise ValueError("verified audit events must be a sequence")
+        selected = [
+            dict(item) for item in events
+            if isinstance(item, Mapping)
+            and (grant_id is None or item.get("grant_id") == grant_id
+                 or item.get("parent_grant_id") == grant_id)
+        ]
+        selected.sort(key=lambda item: item.get("event_id", -1), reverse=True)
+        return {
+            "schema_version": snapshot["schema_version"],
+            "runtime_session_id": snapshot["runtime_session_id"],
+            "observed_at": snapshot["observed_at"],
+            "audit_status": "VERIFIED",
+            "head_digest": audit.get("head_digest"),
+            "event_count": audit.get("event_count"),
+            "returned_count": min(len(selected), limit),
+            "events": selected[:limit],
+            "read_only": True,
+        }
+
     def export_json(self, *, operator: Any, indent: int = 2) -> str:
         """Export the authorized snapshot as strict JSON."""
         if not isinstance(indent, int) or isinstance(indent, bool) or not 0 <= indent <= 8:
