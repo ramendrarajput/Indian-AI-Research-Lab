@@ -60,12 +60,18 @@ class AuthorityMonitor:
                 active = bool(stop.get("global_stop_active")) or bool(
                     stop.get("stopped_orchestrations")
                 )
+                durable_configured = bool(stop.get("durable_store_configured"))
+                stop_status = (
+                    "EMERGENCY_STOPPED" if active
+                    else "DEGRADED" if not durable_configured
+                    else "HEALTHY"
+                )
                 components["emergency_stop"] = self._component(
-                    "EMERGENCY_STOPPED" if active else "HEALTHY",
+                    stop_status,
                     global_stop_active=bool(stop.get("global_stop_active")),
                     stopped_orchestrations=stop.get("stopped_orchestrations", ()),
                     registered_orchestrations=stop.get("registered_orchestrations", ()),
-                    durable_store_configured=bool(stop.get("durable_store_configured")),
+                    durable_store_configured=durable_configured,
                 )
             except Exception as exc:
                 components["emergency_stop"] = self._component(
@@ -76,6 +82,10 @@ class AuthorityMonitor:
         if capability is None or not callable(getattr(capability, "health_snapshot", None)):
             components["agent_capability_service"] = self._component(
                 "UNKNOWN", reason="health_interface_unavailable"
+            )
+        elif not isinstance(session_id, str) or not session_id.strip() or not isinstance(principal_id, str) or not principal_id.strip():
+            components["agent_capability_service"] = self._component(
+                "UNKNOWN", reason="runtime_session_or_authenticated_principal_unavailable"
             )
         else:
             try:
