@@ -72,3 +72,8 @@ Gateway binding now requires the sealed gateway to verify exact object identity 
 ### Runtime execution gateway enforcement regression tests
 
 The real Runtime execution gateway suite verifies that a registered handler is never invoked when its budget grant is exhausted or when the Emergency Stop Controller has cancelled the orchestration. These tests exercise the gateway with the real SecureAgentExecutor, SQLite budget ledger, and Emergency Stop Controller rather than mocked enforcement dependencies.
+
+
+### Delegation expiry and audit verification
+
+The durable delegation registry now checks the validity window of every grant in a resolved lineage using the UTC Unix clock. An expired child or expired ancestor invalidates descendant resolution even if the descendant's own expiry has not elapsed. The registry also exposes a read-only verified audit-head digest so trusted Runtime monitoring can checkpoint the append-only hash chain without direct database access. Deterministic tests cover expired child grants, expired ancestors, and audit-head changes after revocation.
