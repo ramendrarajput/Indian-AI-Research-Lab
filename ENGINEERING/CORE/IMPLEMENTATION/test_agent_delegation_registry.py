@@ -2,6 +2,7 @@
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_grant import (
@@ -31,6 +32,9 @@ def make_grant(grant_id, child_agent_id, *, parent=None, actions=None,
 
 class SQLiteAgentDelegationRegistryTests(unittest.TestCase):
     def setUp(self):
+        self.clock = patch("ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_registry.time.time", return_value=150)
+        self.clock.start()
+        self.addCleanup(self.clock.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.path = Path(self.temp.name) / "delegations.sqlite"
         self.registry = SQLiteAgentDelegationRegistry(database=self.path)
