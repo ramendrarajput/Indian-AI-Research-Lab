@@ -55,6 +55,33 @@ class SQLiteAgentDelegationRegistryTests(unittest.TestCase):
         self.assertEqual(restarted.resolve_active(grant_id="grant:child"), child)
         self.assertEqual(restarted.resolve_active(grant_id="grant:root"), self.root)
 
+    def test_expired_child_grant_is_denied_even_when_parent_is_active(self):
+        child = make_grant(
+            "grant:expired-child", "agent:expired-child", parent=self.root,
+            actions=("memory.read",), resources=("memory:public",),
+            issued_at=110, expires_at=140, depth=1,
+        )
+        self.registry.register_child(child, max_depth=3)
+        with self.assertRaisesRegex(PermissionError, "expired"):
+            self.registry.resolve_active(grant_id="grant:expired-child")
+        self.assertEqual(self.registry.resolve_active(grant_id="grant:root"), self.root)
+
+    def test_expired_ancestor_invalidates_descendant_even_if_child_time_is_valid(self):
+        expiring_root = make_grant(
+            "grant:short-root", "agent:short-root",
+            issued_at=100, expires_at=160,
+        )
+        self.registry.register_root(expiring_root)
+        child = make_grant(
+            "grant:short-child", "agent:short-child", parent=expiring_root,
+            actions=("memory.read",), resources=("memory:public",),
+            issued_at=110, expires_at=155, depth=1,
+        )
+        self.registry.register_child(child, max_depth=3)
+        with patch("ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_registry.time.time", return_value=161):
+            with self.assertRaisesRegex(PermissionError, "expired"):
+                self.registry.resolve_active(grant_id="grant:short-child")
+
     def test_child_registration_rejects_widening_and_inactive_parent(self):
         widened = make_grant(
             "grant:wide", "agent:wide", parent=self.root,
