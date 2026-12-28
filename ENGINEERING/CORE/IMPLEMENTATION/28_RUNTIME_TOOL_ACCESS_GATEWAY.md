@@ -92,3 +92,8 @@ The restore path distinguishes an explicit fresh-authorization denial from a dur
 ### Full-lineage validation before Runtime orchestration binding
 
 `bind_orchestration()` now validates the complete delegation chain in the same SQLite transaction used to establish the immutable orchestration identity binding. Every ancestor must exist, remain active, and be within its issued/expiry validity window. This closes a gap where a child grant could otherwise be newly bound after an ancestor was revoked or expired. Regression tests cover revoked-root and expired-root binding denial.
+
+
+### Child delegation requires a live complete ancestor lineage
+
+`register_child()` now resolves the full persisted parent-to-root chain inside its write transaction. Every ancestor must exist, be active, and be within its `issued_at`/`expires_at` window before a child grant can be persisted. This prevents an active-looking intermediate parent from delegating after an older ancestor has expired or been revoked. A deterministic expired-root delegation test covers this case. Existing `EmergencyStopController.assert_running()` already revalidates each bound grant through the registry on execution checkpoints, so a revoked ancestor denies a registered descendant at its next checkpoint; this is cooperative cancellation, not forcible termination of arbitrary external work.
