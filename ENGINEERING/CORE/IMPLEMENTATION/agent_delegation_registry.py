@@ -222,6 +222,11 @@ class SQLiteAgentDelegationRegistry:
                 raise PermissionError("delegation grant or an ancestor is expired or not yet valid")
             return next(grant for grant in grants if grant.grant_id == grant_id)
 
+    def audit_head(self) -> str:
+        """Return the verified digest anchoring the append-only delegation audit."""
+        with self._connect() as db:
+            return self._verify_audit(db)
+
     def revoke_subtree(self, *, grant_id: str) -> tuple[str, ...]:
         """Atomically revoke a grant and every descendant, with one audit event each."""
         with self._connect() as db:
