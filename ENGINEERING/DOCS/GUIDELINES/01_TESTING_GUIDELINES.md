@@ -358,3 +358,21 @@ Every failed test improves the project.
 Testing builds confidence."*
 
 **Project BRAHMA**
+
+---
+
+# PROTECTED AGENT EXECUTION BOUNDARY — CI REQUIREMENT
+
+The protected Agent execution path is security-critical and must remain covered by continuous integration.
+
+The Agentic AI workflow must execute these suites on every relevant branch push and pull request:
+
+* `test_secure_agent_executor` — SAEL authorization, emergency-stop enforcement, budget checks, and replay-safe execution journaling.
+* `test_runtime_execution_gateway` — sealed operation registration, canonical JSON arguments, and capability-only dispatch.
+* `test_emergency_stop_controller` — orchestration cancellation, hierarchy, durable stop behavior, and recovery safeguards.
+* `test_durable_emergency_stop` — persistent stop state and append-only journal integrity.
+* `test_agent_budget_ledger` — budget accounting, delegation limits, revocation, and audit integrity.
+
+A green CI run is evidence only for the tests actually executed. A security-critical test file that exists but is not invoked by the workflow is not considered CI-covered.
+
+Do not weaken or remove these checks to obtain a green build. Update this section whenever the protected execution boundary or its test suite changes.
