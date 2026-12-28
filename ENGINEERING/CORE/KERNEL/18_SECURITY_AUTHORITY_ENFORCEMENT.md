@@ -608,3 +608,13 @@ monitoring.
 The per-Agent view is observational only. It does not renew grants, extend
 expiry, allocate budget, or modify revocation state. All execution paths must
 continue to revalidate authority at the live SAEL and execution boundary.
+
+
+## 55. Authority Monitor emergency-stop precedence
+
+A confirmed emergency stop is the top-level operational status even when
+another component is UNKNOWN or UNHEALTHY. The component-level evidence is
+retained unchanged in the snapshot, so the operator can see both the active
+stop and any additional diagnostic uncertainty. This prevents an unavailable
+telemetry dependency from obscuring the most important immediate fact:
+execution is stopped. The monitor remains read-only and never resumes work.
