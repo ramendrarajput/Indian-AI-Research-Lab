@@ -1,0 +1,107 @@
+# PROJECT BRAHMA — AUTHORITY OBSERVABILITY CONTRACT
+
+**Contract ID:** BRAHMA-AUTHORITY-OBSERVABILITY  
+**Version:** 1  
+**Status:** Initial implementation contract  
+**Applies to:** Runtime Authority Monitor and consumers of its snapshots
+
+## 1. Purpose and security boundary
+
+This contract defines the stable, read-only data boundary for displaying
+Runtime and per-Agent authority evidence. It is intended for dashboards,
+operator reports, diagnostics, and future monitoring integrations.
+
+A snapshot is evidence, not an authorization decision. Consumers MUST NOT
+interpret it as a substitute for live Security Authority Enforcement Layer
+(SAEL) checks. The Monitor MUST NOT grant, extend, delegate, revoke, resume,
+or execute authority.
+
+## 2. Version 1 top-level envelope
+
+Every snapshot MUST contain these fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer | Contract version; currently `1` |
+| `runtime_session_id` | string or null | Runtime session observed |
+| `observed_at` | ISO-8601 string | UTC observation timestamp with timezone |
+| `overall_status` | enum | Aggregate operational signal |
+| `read_only` | boolean | MUST be `true` |
+| `components` | object | Component and per-Agent evidence |
+
+The version 1 overall status enum is `HEALTHY`, `DEGRADED`,
+`UNHEALTHY`, `UNKNOWN`, and `EMERGENCY_STOPPED`.
+
+## 3. Component envelope
+
+Each component entry MUST contain a `status`. Component-specific evidence
+may be added compatibly. Consumers MUST tolerate unknown additional fields
+and MUST treat missing required evidence as unknown, not healthy.
+
+Known component keys currently include:
+
+- `security_manager`
+- `emergency_stop`
+- `agent_capability_service`
+- `agent_authority`
+- `agent_budgets`
+- `budget_ledger`
+- `execution_gateway`
+
+Per-Agent records correlate `agent_id`, `orchestration_id`, delegation
+grant, and budget grant. Delegation status and budget status are independent
+evidence fields, but a budget MUST NOT be reported as operationally ACTIVE
+unless delegation status is verified ACTIVE.
+
+## 4. Status semantics
+
+- `HEALTHY`: required evidence was successfully verified.
+- `DEGRADED`: evidence exists but a non-fatal policy or binding condition is
+  incomplete.
+- `UNHEALTHY`: a verified component failure or integrity failure exists.
+- `UNKNOWN`: required evidence is unavailable or could not be verified.
+- `EMERGENCY_STOPPED`: an active stop was positively observed. This status
+  has aggregate precedence; other component findings remain visible.
+
+An empty Agent list means no Agent bindings were observed; it MUST NOT be
+interpreted as proof that the Runtime has no other Agents outside the
+observed registry scope.
+
+## 5. Secret minimization and privacy
+
+Snapshots MUST NOT contain capability tokens, signed delegation tokens,
+signing/private keys, credentials, authorization headers, or raw secret
+material. Identifiers are included only to correlate already-authorized
+operator views. Consumers MUST apply their own access control and retention
+policy before exposing snapshots outside the trusted Runtime boundary.
+
+## 6. Compatibility and versioning
+
+Within version 1, adding optional fields or component evidence is compatible.
+Renaming/removing fields, changing field types, changing status semantics,
+or changing the top-level envelope requires a new schema version and an
+explicit migration note. Consumers MUST reject unsupported major schema
+versions or display them as unknown; they MUST NOT silently coerce them into
+a trusted status.
+
+Timestamps describe observation time, not grant issuance, expiry, or event
+time. Expiry and event timestamps retain their own source semantics.
+
+## 7. Consumer requirements
+
+Dashboard and report consumers MUST:
+
+1. display `observed_at` and `runtime_session_id`;
+2. display `UNKNOWN` distinctly from `HEALTHY`;
+3. preserve the emergency-stop signal even if other components are unknown;
+4. avoid treating budget capacity as authority;
+5. avoid making execution or resume decisions from a snapshot;
+6. avoid persisting secrets because none should be present;
+7. retain the schema version with stored snapshots.
+
+## 8. Validation
+
+The implementation test suite checks the version 1 envelope, timezone-aware
+timestamp, status enum, read-only marker, and absence of prohibited secret
+field names. Runtime integration and CI execution remain separate validation
+requirements.
