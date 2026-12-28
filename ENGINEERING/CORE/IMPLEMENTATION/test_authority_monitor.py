@@ -204,6 +204,21 @@ class AuthorityMonitorTests(unittest.TestCase):
         result = AuthorityMonitor(self.context).snapshot()
         self.assertEqual(result["overall_status"], "UNHEALTHY")
 
+    def test_emergency_stop_remains_top_level_signal_when_other_component_is_unknown(self):
+        self.context.agent_capability_service = None
+        self.stop.status_snapshot = lambda: {
+            "global_stop_active": True,
+            "stopped_orchestrations": ("orch-1",),
+            "registered_orchestrations": ("orch-1",),
+            "durable_store_configured": True,
+        }
+        result = AuthorityMonitor(self.context).snapshot()
+        self.assertEqual(result["overall_status"], "EMERGENCY_STOPPED")
+        self.assertEqual(
+            result["components"]["agent_capability_service"]["status"],
+            "UNKNOWN",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
