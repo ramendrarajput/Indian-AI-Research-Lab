@@ -1,10 +1,18 @@
 """Security tests for the cooperative Emergency Stop Controller."""
 import unittest
+from unittest.mock import patch
 from ENGINEERING.AGENTS.ORCHESTRATION.emergency_stop_controller import EmergencyStopController, EmergencyStopError
 from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_context import OrchestrationContext
 
 class EmergencyStopControllerTests(unittest.TestCase):
     def setUp(self):
+        # Delegation fixtures in this suite use synthetic Unix timestamps.
+        self._clock = patch(
+            "ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_registry.time.time",
+            return_value=150,
+        )
+        self._clock.start()
+        self.addCleanup(self._clock.stop)
         self.allowed = True
         def authorize(**_kwargs):
             return self.allowed
