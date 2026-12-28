@@ -338,8 +338,17 @@ class BootManager:
         agent_id = getattr(identity, "uid", None)
         if not isinstance(agent_id, str) or not agent_id.strip() or agent_id != agent_id.strip():
             raise PermissionError("Agent execution denied: canonical AgentIdentity.uid is required.")
-        service = getattr(context, "agent_capability_service", None)
+        gateway = getattr(context, "runtime_execution_gateway", None)
+        if gateway is None or not callable(getattr(gateway, "execute", None)):
+            raise PermissionError(
+                "Agent execution denied: protected Runtime execution gateway is not bound."
+            )
         orchestrator = getattr(context, "orchestrator", None)
+        if getattr(orchestrator, "runtime_execution_gateway", None) is not gateway:
+            raise PermissionError(
+                "Agent execution denied: Orchestrator is not bound to the Runtime execution gateway."
+            )
+        service = getattr(context, "agent_capability_service", None)
         if service is None or orchestrator is None:
             raise PermissionError("Agent execution denied: Runtime security bindings are incomplete.")
 
