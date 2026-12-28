@@ -201,6 +201,9 @@ class BootManager:
                     tsa_key_registry=self._tsa_key_registry,
                     timestamp_nonce_replay_store=self._timestamp_nonce_replay_store,
                     require_checkpoint_freshness=self._require_checkpoint_freshness,
+                    runtime_execution_gateway=self._runtime_execution_gateway,
+                    emergency_stop_controller=self._emergency_stop_controller,
+                    agent_budget_ledger=self._agent_budget_ledger,
                 )
             else:
                 self.context = RuntimeBuilder().build()
