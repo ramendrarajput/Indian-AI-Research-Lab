@@ -149,3 +149,21 @@ MUST be surfaced as degraded/ambiguous evidence; the API MUST NOT silently
 repair, drop, or re-parent those records. Tree output is an observational
 projection, not proof of execution authorization. Every request remains
 subject to the read authorization callback.
+
+
+## 12. Read-only revocation impact analysis
+
+The Dashboard Read API may estimate the impact of revoking a grant using
+the current sanitized Agent authority snapshot. It follows observed
+parent-orchestration relationships and reports the affected orchestration
+IDs, Agent IDs, budget grant IDs, target grant status, and graph evidence
+status. This is an estimate over observed bindings only: missing, stale,
+ambiguous, or unavailable bindings can make the result incomplete.
+
+The operation MUST NOT call registry revocation, revoke budgets, stop or
+resume orchestrations, or otherwise mutate runtime state. It MUST return
+`mutation_performed: false` and `read_only: true`. A real revocation
+operation remains a separate privileged control-plane workflow that must
+revalidate the live grant lineage and obtain required authorization at the
+time of action. An impact report is never an authorization token or a
+promise that every affected runtime has been stopped.
