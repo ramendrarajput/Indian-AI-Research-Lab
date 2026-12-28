@@ -63,6 +63,7 @@ class BootManager:
         emergency_stop_key_registry=None,
         require_emergency_stop: bool = False,
         tool_bindings=None,
+        runtime_execution_gateway=None,
     ) -> None:
         self.context = None
         self._session_registry = session_registry
@@ -83,6 +84,7 @@ class BootManager:
             raise TypeError("require_checkpoint_freshness must be a bool.")
         self._require_checkpoint_freshness = require_checkpoint_freshness
         self._tool_bindings = tool_bindings
+        self._runtime_execution_gateway = runtime_execution_gateway
         if not isinstance(require_emergency_stop, bool):
             raise TypeError("require_emergency_stop must be a bool.")
         if require_emergency_stop and (emergency_stop_store is None or agent_budget_ledger is None):
@@ -201,6 +203,10 @@ class BootManager:
                 self.context.bind_agent_capabilities(
                     authority=self._capability_authority
                 )
+                if self._runtime_execution_gateway is not None:
+                    self.context.bind_runtime_execution_gateway(
+                        gateway=self._runtime_execution_gateway
+                    )
                 if self._tool_bindings is not None:
                     self.context.bind_tool_access_gateway(bindings=self._tool_bindings)
                 self.context.orchestrator = Orchestrator.from_runtime_context(
