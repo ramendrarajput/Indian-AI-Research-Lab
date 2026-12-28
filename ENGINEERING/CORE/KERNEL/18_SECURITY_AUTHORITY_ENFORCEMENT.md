@@ -525,3 +525,21 @@ callers or raw protected capabilities.
 This audit does not establish a sandbox or forcibly interrupt non-cooperative
 code. External side effects already committed remain outside local rollback
 guarantees.
+
+
+## 52. Read-only Emergency Stop status snapshot
+
+`EmergencyStopController.status_snapshot()` exposes a read-only status
+view for Runtime monitoring. It reports registered orchestration identities,
+process-local stop state, cancellation state, and durable global/per-orchestration
+stop state when a durable stop store is configured.
+
+The method queries the durable store rather than treating the in-memory event
+history as authoritative. If any durable read fails, it raises
+`EmergencyStopError`; monitoring integrations must report the stop state as
+`UNKNOWN` and must not infer `HEALTHY`. The method does not resume,
+cancel, revoke, authorize, or otherwise mutate execution state.
+
+This snapshot is point-in-time evidence only. A later execution decision must
+still pass the normal `assert_running(orchestration_id=...)` checkpoint,
+which revalidates stop state and authority lineage immediately before use.
