@@ -132,3 +132,13 @@ This is a controlled initial backend, not a fully autonomous production platform
 
 
 Resource usage and user-supplied key handling are documented in `RESOURCE_BUDGET_AND_BYOK.md`.
+
+
+## Website runtime connection and authentication (2026-12-30)
+
+- The public website now authenticates its connection by calling `GET /v1/usage` with the Bearer token. A successful public `GET /health` response alone is not treated as proof that the token is valid.
+- On successful authentication, the website marks the Runtime connected, displays the returned usage allowance, and labels specialist execution as using the server-side Gemini key.
+- On authentication failure, the website clears the in-memory token and leaves Runtime disconnected. Users must enter the exact `BRAHMA_AGENT_API_KEY` configured in Render; never use `BRAHMA_AGENT_ADMIN_KEY` or `GOOGLE_API_KEY` as the browser Bearer token.
+- Normal `POST /v1/agent-team/run` requests use the Bearer API key and do not require the Admin Key. The separate Admin Key is reserved for approval administration and authority controls such as emergency stop and resume.
+- The website status text was corrected so a connected Runtime is not incorrectly shown as requiring a personal browser-side Gemini key. This is a UI/status correction; it does not change backend authorization or relax the emergency-stop control.
+- After the website commit, reload GitHub Pages with a hard refresh (Ctrl+F5), reconnect using the existing API URL and exact API token, then test one specialist request. Browser-to-backend execution remains to be verified end-to-end after this change.
