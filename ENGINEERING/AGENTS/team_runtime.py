@@ -63,7 +63,7 @@ def infer_capabilities(task: str) -> tuple[str, ...]:
     text = " " + task.casefold() + " "
     groups = {
         "ai": (" ai ", "llm", "machine learning", "deep learning", "agent"),
-        "software": ("code", "python", "javascript", "debug", "software", "api"),
+        "coding": ("code", "python", "javascript", "debug", "software", "api"),
         "research": ("research", "paper", "source", "evidence", "study"),
         "mathematics": ("math", "equation", "calculus", "algebra", "probability"),
         "finance": ("finance", "stock", "investment", "budget", "market", "tax"),
