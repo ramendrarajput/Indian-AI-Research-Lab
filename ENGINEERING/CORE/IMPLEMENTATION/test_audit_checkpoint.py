@@ -192,3 +192,57 @@ class PostgreSQLAuditCheckpointStoreTests(unittest.TestCase):
             PostgreSQLAuditCheckpointStore(
                 connection_factory=lambda: None, table_name="x; DROP TABLE y",
             )
+
+
+    @unittest.skipUnless(__import__("os").getenv("BRAHMA_TEST_POSTGRES_DSN"),
+                         "requires disposable PostgreSQL test database")
+    def test_live_postgresql_compare_and_set_rejects_stale_writer(self):
+        import os
+        try:
+            import psycopg
+        except ImportError:
+            self.skipTest("psycopg is not installed")
+        import uuid
+        from ENGINEERING.CORE.IMPLEMENTATION.audit_checkpoint import PostgreSQLAuditCheckpointStore
+
+        table = "brahma_audit_anchor_test_" + uuid.uuid4().hex
+        dsn = os.environ["BRAHMA_TEST_POSTGRES_DSN"]
+        def connect():
+            return psycopg.connect(dsn)
+        setup = connect()
+        try:
+            setup.execute(
+                f"CREATE TABLE {table} ("
+                "singleton SMALLINT PRIMARY KEY CHECK(singleton=1),"
+                "format_version INTEGER NOT NULL CHECK(format_version=1),"
+                "event_count BIGINT NOT NULL CHECK(event_count>=0),"
+                "last_event_id BIGINT NOT NULL CHECK(last_event_id=event_count),"
+                "head_digest CHAR(64) NOT NULL CHECK(head_digest ~ '^[0-9a-f]{64}$'),"
+                "checkpoint_json TEXT NOT NULL)"
+            )
+            setup.commit()
+        finally:
+            setup.close()
+        store = PostgreSQLAuditCheckpointStore(connection_factory=connect, table_name=table)
+        first = {"format_version": 1, "event_count": 1,
+                 "last_event_id": 1, "head_digest": "1" * 64}
+        second = {"format_version": 1, "event_count": 2,
+                  "last_event_id": 2, "head_digest": "2" * 64}
+        third = {"format_version": 1, "event_count": 3,
+                 "last_event_id": 3, "head_digest": "3" * 64}
+        try:
+            self.assertTrue(store.compare_and_set(expected_head_digest=None, checkpoint=first))
+            self.assertTrue(store.compare_and_set(
+                expected_head_digest="1" * 64, checkpoint=second,
+            ))
+            self.assertFalse(store.compare_and_set(
+                expected_head_digest="1" * 64, checkpoint=third,
+            ))
+            self.assertEqual(store.read_checkpoint(), second)
+        finally:
+            cleanup = connect()
+            try:
+                cleanup.execute(f"DROP TABLE IF EXISTS {table}")
+                cleanup.commit()
+            finally:
+                cleanup.close()
