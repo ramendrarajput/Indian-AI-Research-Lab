@@ -199,7 +199,7 @@ def create_app(*, service=None, api_key: str | None = None, admin_key: str | Non
             allow_origins=origins,
             allow_credentials=False,
             allow_methods=["GET", "POST"],
-            allow_headers=["Authorization", "Content-Type", "X-Admin-Key"],
+            allow_headers=["Authorization", "Content-Type", "X-Admin-Key", "X-Google-API-Key"],
         )
 
     configured_key = api_key if api_key is not None else os.getenv("BRAHMA_AGENT_API_KEY", "")
