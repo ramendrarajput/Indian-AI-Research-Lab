@@ -33,4 +33,5 @@ jobs:
           python -m unittest \
             ENGINEERING.AGENTS.test_team_runtime \
             ENGINEERING.AGENTS.test_collaboration_engine \
-            ENGINEERING.AGENTS.test_authority_audit -v
+            ENGINEERING.AGENTS.test_authority_audit \
+            ENGINEERING.AGENTS.test_approval_engine -v
