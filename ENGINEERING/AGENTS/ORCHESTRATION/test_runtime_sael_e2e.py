@@ -366,7 +366,15 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            runtime, _initial_manager, principal = self.build_runtime()
+            runtime, _initial_manager, _principal = self.build_runtime()
+            # This integration principal explicitly holds both the orchestration
+            # permission and the narrowly scoped calculator capability.
+            principal = Principal(
+                self.PRINCIPAL_ID,
+                frozenset({"agent.execute", "tool.calculate"}),
+                authenticated=True,
+            )
+            runtime.authenticated_principal = principal
             # Build immutable SAEL policy rules before Runtime binding.
             manager = SecurityManager(rules=[
                 PolicyRule(self.PRINCIPAL_ID, "agent.execute", self.RESOURCE),
