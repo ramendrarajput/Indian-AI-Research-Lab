@@ -1,0 +1,163 @@
+"""Tamper-evident audit ledger and fail-closed execution authority controls.
+
+The SQLite ledger stores metadata and task hashes, never raw user prompts or API keys.
+Hash chaining plus append-only triggers make accidental/ordinary edits detectable;
+this is tamper-evident, not cryptographic protection against a host administrator.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sqlite3
+import threading
+import time
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+
+GENESIS_HASH = "0" * 64
+
+
+class AuditIntegrityError(RuntimeError):
+    pass
+
+
+class ExecutionDisabledError(PermissionError):
+    pass
+
+
+class AuditLedger:
+    def __init__(self, path: str | Path | None = None) -> None:
+        self.path = str(path or os.getenv("BRAHMA_AGENT_AUDIT_DB", "./brahma_agent_audit.sqlite3"))
+        self._lock = threading.RLock()
+        self._initialize()
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(self.path, timeout=10)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    def _initialize(self) -> None:
+        parent = Path(self.path).expanduser().resolve().parent
+        parent.mkdir(parents=True, exist_ok=True)
+        with self._lock, self._connect() as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS audit_events (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    event_uuid TEXT NOT NULL UNIQUE,
+                    occurred_at REAL NOT NULL,
+                    run_id TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL UNIQUE
+                )
+            """)
+            db.execute("""
+                CREATE TRIGGER IF NOT EXISTS audit_events_no_update
+                BEFORE UPDATE ON audit_events BEGIN
+                    SELECT RAISE(ABORT, 'audit ledger is append-only');
+                END
+            """)
+            db.execute("""
+                CREATE TRIGGER IF NOT EXISTS audit_events_no_delete
+                BEFORE DELETE ON audit_events BEGIN
+                    SELECT RAISE(ABORT, 'audit ledger is append-only');
+                END
+            """)
+            db.commit()
+
+    @staticmethod
+    def _hash(event: dict[str, Any]) -> str:
+        encoded = json.dumps(event, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+    def record(self, run_id: str, event_type: str, payload: dict[str, Any]) -> str:
+        if not run_id or not event_type:
+            raise ValueError("run_id and event_type are required")
+        safe_payload = json.loads(json.dumps(payload, sort_keys=True, ensure_ascii=False))
+        with self._lock, self._connect() as db:
+            previous = db.execute(
+                "SELECT event_hash FROM audit_events ORDER BY event_id DESC LIMIT 1"
+            ).fetchone()
+            previous_hash = previous["event_hash"] if previous else GENESIS_HASH
+            event = {
+                "event_uuid": str(uuid4()),
+                "occurred_at": time.time(),
+                "run_id": run_id,
+                "event_type": event_type,
+                "payload_json": json.dumps(safe_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False),
+                "previous_hash": previous_hash,
+            }
+            event_hash = self._hash(event)
+            db.execute(
+                """INSERT INTO audit_events
+                   (event_uuid, occurred_at, run_id, event_type, payload_json, previous_hash, event_hash)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (event["event_uuid"], event["occurred_at"], run_id, event_type,
+                 event["payload_json"], previous_hash, event_hash),
+            )
+            db.commit()
+            return event_hash
+
+    def verify(self) -> dict[str, Any]:
+        with self._lock, self._connect() as db:
+            rows = db.execute("SELECT * FROM audit_events ORDER BY event_id ASC").fetchall()
+        previous = GENESIS_HASH
+        for row in rows:
+            event = {
+                "event_uuid": row["event_uuid"],
+                "occurred_at": row["occurred_at"],
+                "run_id": row["run_id"],
+                "event_type": row["event_type"],
+                "payload_json": row["payload_json"],
+                "previous_hash": row["previous_hash"],
+            }
+            expected = self._hash(event)
+            if row["previous_hash"] != previous or row["event_hash"] != expected:
+                raise AuditIntegrityError(f"audit chain integrity failure at event_id={row['event_id']}")
+            previous = row["event_hash"]
+        return {"valid": True, "event_count": len(rows), "head_hash": previous}
+
+
+class ExecutionAuthority:
+    """Process-level emergency stop and strict request limits."""
+
+    def __init__(self, audit: AuditLedger | None = None) -> None:
+        self.audit = audit or AuditLedger()
+        self._stopped = threading.Event()
+        if os.getenv("BRAHMA_AGENT_EXECUTION_ENABLED", "true").strip().lower() not in {"1", "true", "yes"}:
+            self._stopped.set()
+
+    @property
+    def enabled(self) -> bool:
+        return not self._stopped.is_set()
+
+    def assert_enabled(self) -> None:
+        if not self.enabled:
+            raise ExecutionDisabledError("Agent execution is disabled by BRAHMA emergency stop.")
+
+    def emergency_stop(self, actor: str = "admin") -> None:
+        self._stopped.set()
+        self.audit.record("system", "emergency_stop", {"actor": actor})
+
+    def resume(self, actor: str = "admin") -> None:
+        self.audit.record("system", "execution_resumed", {"actor": actor})
+        self._stopped.clear()
+
+    def authorize_request(self, *, run_id: str, task: str, workflow: str) -> None:
+        self.assert_enabled()
+        if workflow not in {"single", "multi_agent"}:
+            raise PermissionError("workflow is not allowed")
+        if not isinstance(task, str) or not task.strip() or len(task) > 8000:
+            raise ValueError("task must be between 1 and 8000 characters")
+        self.audit.record(run_id, "request_authorized", {
+            "workflow": workflow,
+            "task_sha256": hashlib.sha256(task.encode("utf-8")).hexdigest(),
+            "task_characters": len(task),
+            "max_specialist_subtasks": 3 if workflow == "multi_agent" else 1,
+            "external_tools_allowed": False,
+            "human_approval_required_for_side_effects": True,
+        })
