@@ -278,6 +278,10 @@ table{width:100%;border-collapse:collapse;background:var(--card);border:1px soli
 th,td{padding:11px 16px;text-align:left;border-bottom:1px solid var(--line);font-size:15px}
 th{color:var(--mute);font-weight:600}tr:last-child td{border-bottom:0}
 .who{display:grid;grid-template-columns:1fr 1fr;gap:30px}
+.founder-profile{display:flex;align-items:center;gap:22px;padding:24px;background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:0 14px 36px #00000012;min-width:0}
+.founder-photo{width:clamp(118px,16vw,176px);height:clamp(118px,16vw,176px);flex:none;object-fit:cover;object-position:center 28%;border-radius:50%;border:4px solid var(--gold);box-shadow:0 0 0 7px color-mix(in srgb,var(--gold) 15%,transparent)}
+.founder-profile h2{margin:0 0 8px;color:var(--gold)}
+@media(max-width:520px){.founder-profile{flex-direction:column;text-align:center;padding:22px 16px}.founder-photo{width:156px;height:156px}}
 .mile{background:var(--bg2);border-radius:18px;padding:30px;display:grid;grid-template-columns:auto 1fr;gap:24px;align-items:center}
 .mile .d{font-family:"Tiro Devanagari Hindi",serif;font-size:clamp(38px,7vw,70px);color:var(--gold);line-height:1;text-align:center}
 .mile .d small{display:block;font-size:15px;color:var(--mute);font-family:Hind,sans-serif}
@@ -730,10 +734,10 @@ CONTENT.founder=ph(t("Founder","Founder"),"Ramendra Singh Rajput",t("Government 
 '<li>'+t("Bina corporate team ke.","Without a corporate team.")+'</li><li>'+t("Bina institutional funding ke.","Without institutional funding.")+'</li><li>'+t("Bina dedicated research laboratory ke.","Without a dedicated research laboratory.")+'</li></ul>'+
 '<p style="color:var(--mute);margin-top:12px">'+t("Isse chalate hain: Curiosity, Architecture, Consistency, Research, Engineering aur Faith.","What drives it: Curiosity, Architecture, Consistency, Research, Engineering, and Faith.")+'</p>'+
 '<p style="font-family:\'Tiro Devanagari Hindi\',serif;font-size:20px;color:var(--gold);margin-top:16px">"The birthplace of an idea does not determine its destiny. Its architecture does."</p></div>'+
-'<div><h2>Ramendra Singh Rajput</h2><p style="color:var(--mute)">'+t("Government Patwari · MCA · Independent Researcher<br>Founder — Indian AI Research Lab<br>Creator — Project BRAHMA","Government Patwari · MCA · Independent Researcher<br>Founder — Indian AI Research Lab<br>Creator — Project BRAHMA")+'</p>'+
+'<div class="founder-profile"><img class="founder-photo" src="assets/founder.jpeg" alt="Ramendra Singh Rajput, Founder of Indian AI Research Lab" width="176" height="176" loading="lazy" decoding="async"><div><h2>Ramendra Singh Rajput</h2><p style="color:var(--mute)">'+t("Government Patwari · MCA · Independent Researcher<br>Founder — Indian AI Research Lab<br>Creator — Project BRAHMA","Government Patwari · MCA · Independent Researcher<br>Founder — Indian AI Research Lab<br>Creator — Project BRAHMA")+'</p>'+
 '<p style="margin-top:16px;font-family:\'Tiro Devanagari Hindi\',serif;font-size:22px;color:var(--ink)">'+t("Patwari by profession.<br>Engineer by education.<br>Researcher by passion.","Patwari by profession.<br>Engineer by education.<br>Researcher by passion.")+'</p>'+
 '<div style="margin-top:20px" class="g">'+card(t("Mission","Mission"),t("Ek open scientific ecosystem sthapit karna jo har discipline mein intelligence ko aage badhaye — sirf Artificial Intelligence banana nahi, balki Intelligence ko khud samajhna.","To establish an open scientific ecosystem that advances intelligence across every discipline — not just building Artificial Intelligence, but understanding Intelligence itself."))+card(t("Motto","Motto"),"Research creates Knowledge. Engineering creates Intelligence. Intelligence creates Civilization.")+'</div></div>'+
-'</div></section>'+
+'</div></div></section>'+
 blk(t("Judiye","Connect"),t("Updates, demos aur code — sab jagah.","Updates, demos and code — everywhere."),soc())+
 commentBlk("founder",t("Founder","Founder"));
 
