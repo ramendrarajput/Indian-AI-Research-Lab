@@ -66,6 +66,8 @@ class RuntimeContext:
     task_state_store: Any = None
     # Runtime-bound Agent capability service; never expose its signing secret to Agents.
     agent_capability_service: Any = None
+    # Durable delegation lineage registry injected by trusted Runtime bootstrap.
+    agent_delegation_registry: Any = None
     # Sealed Runtime-owned operation gateway; never exposed as an Agent handler registry.
     runtime_execution_gateway: Any = None
     emergency_stop_controller: Any = None
@@ -391,7 +393,9 @@ class RuntimeContext:
         self.register("runtime_execution_gateway", gateway)
         return gateway
 
-    def bind_agent_capabilities(self, *, authority: Any) -> Any:
+    def bind_agent_capabilities(
+        self, *, authority: Any, delegation_registry: Any = None,
+    ) -> Any:
         """Bind a deployment-owned capability signer to trusted Runtime identity.
 
         The signing authority is injected by trusted bootstrap. It is never
@@ -410,12 +414,24 @@ class RuntimeContext:
             raise RuntimeError("Kernel SecurityManager must be healthy before capability binding.")
         if not isinstance(authority, AgentCapabilityAuthority):
             raise TypeError("A deployment-owned AgentCapabilityAuthority is required.")
+        if delegation_registry is not None:
+            if not callable(getattr(delegation_registry, "resolve_active", None)):
+                raise TypeError("Delegation registry must provide resolve_active().")
+            for method in ("register_root", "register_child", "revoke_subtree",
+                           "bind_orchestration", "audit_head", "audit_events",
+                           "orchestration_bindings"):
+                if not callable(getattr(delegation_registry, method, None)):
+                    raise TypeError(f"Delegation registry must provide {method}().")
         service = AgentCapabilityService(
             authority=authority, principal=principal,
             security_manager=self.security_manager,
             session_registry=self.session_registry,
             session_id=self.metadata.session_id,
+            delegation_registry=delegation_registry,
         )
         self.agent_capability_service = service
+        self.agent_delegation_registry = delegation_registry
         self.register("agent_capability_service", service)
+        if delegation_registry is not None:
+            self.register("agent_delegation_registry", delegation_registry)
         return service
