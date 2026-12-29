@@ -129,3 +129,6 @@ This is a controlled initial backend, not a fully autonomous production platform
 ## Tests
 
     python -m unittest ENGINEERING.AGENTS.test_team_runtime -v
+
+
+Resource usage and user-supplied key handling are documented in `RESOURCE_BUDGET_AND_BYOK.md`.
