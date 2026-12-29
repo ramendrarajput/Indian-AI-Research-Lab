@@ -366,11 +366,14 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            runtime, manager, principal = self.build_runtime()
-            # The protected operation has its own SAEL action/resource policy.
-            manager._rules.append(PolicyRule(
-                self.PRINCIPAL_ID, "tool.calculate", "calculator:add"
-            ))
+            runtime, _initial_manager, principal = self.build_runtime()
+            # Build immutable SAEL policy rules before Runtime binding.
+            manager = SecurityManager(rules=[
+                PolicyRule(self.PRINCIPAL_ID, "agent.execute", self.RESOURCE),
+                PolicyRule(self.PRINCIPAL_ID, "tool.calculate", "calculator:add"),
+            ])
+            manager.initialize()
+            runtime.security_manager = manager
             ledger = SQLiteAgentBudgetLedger(database=root / "budget.sqlite")
             ledger.register_root(
                 grant_id="budget:runtime",
