@@ -354,6 +354,75 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
             )
 
 
+    def test_runtime_sael_routes_agent_operation_through_sealed_gateway(self):
+        import tempfile
+        from pathlib import Path
+        from ENGINEERING.AGENTS.ORCHESTRATION.emergency_stop_controller import EmergencyStopController
+        from ENGINEERING.AGENTS.ORCHESTRATION.runtime_execution_gateway import RuntimeExecutionGateway
+        from ENGINEERING.AGENTS.ORCHESTRATION.secure_agent_executor import SecureAgentExecutor
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_budget_ledger import (
+            AgentResourceBudget, SQLiteAgentBudgetLedger,
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime, manager, principal = self.build_runtime()
+            # The protected operation has its own SAEL action/resource policy.
+            manager._rules.append(PolicyRule(
+                self.PRINCIPAL_ID, "tool.calculate", "calculator:add"
+            ))
+            ledger = SQLiteAgentBudgetLedger(database=root / "budget.sqlite")
+            ledger.register_root(
+                grant_id="budget:runtime",
+                budget=AgentResourceBudget(100, 100, 100, 100000),
+            )
+            stop = EmergencyStopController(
+                authorize_stop=lambda **_: True,
+                authorize_resume=lambda **_: True,
+                budget_ledger=ledger,
+            )
+            executor = SecureAgentExecutor(
+                security_manager=manager,
+                stop_controller=stop,
+                budget_ledger=ledger,
+                journal_path=root / "execution.sqlite",
+            )
+            gateway = RuntimeExecutionGateway(secure_executor=executor)
+            calls = []
+            gateway.register_operation(
+                operation_id="calculator.add",
+                action="tool.calculate",
+                resource="calculator:add",
+                budget=AgentResourceBudget(1, 1, 0, 0),
+                handler=lambda left, right: calls.append(left + right) or left + right,
+            )
+            gateway.seal()
+            runtime.agent_budget_grant_id = "budget:runtime"
+            runtime.bind_runtime_execution_gateway(
+                gateway=gateway, stop_controller=stop, budget_ledger=ledger,
+            )
+
+            class GatewayAgent(RecordingAgent):
+                def plan(self, **kwargs):
+                    return {
+                        "operation_id": "calculator.add",
+                        "arguments": {"left": 19, "right": 23},
+                    }
+
+                def execute(self, **kwargs):
+                    raise AssertionError("Agent.execute must not run when Runtime gateway is bound")
+
+            agent = GatewayAgent()
+            orchestrator = self.build_orchestrator(runtime, principal)
+            result = orchestrator.execute_pipeline(agent)
+
+            self.assertEqual(result.execution, 42)
+            self.assertEqual(calls, [42])
+            self.assertEqual(manager.audit_records()[-1].action, "tool.calculate")
+            self.assertEqual(manager.audit_records()[-1].resource, "calculator:add")
+            self.assertEqual(ledger.snapshot(grant_id="budget:runtime")["used"]["tool_calls"], 1)
+
+
 
 
 if __name__ == "__main__":
