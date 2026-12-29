@@ -66,7 +66,7 @@ class AuthorityAuditTests(unittest.TestCase):
             authority = ExecutionAuthority(self.ledger)
             with self.assertRaises(ExecutionDisabledError):
                 authority.resume("test")
-            self.assertFalse(self.ledger.execution_enabled())
+            self.assertFalse(authority.enabled)
         finally:
             if previous is None:
                 os.environ.pop("BRAHMA_AGENT_EXECUTION_ENABLED", None)
