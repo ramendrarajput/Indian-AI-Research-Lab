@@ -68,19 +68,25 @@ class GeminiPromptAdapter:
         Build prompt for reasoning.
         """
 
+        context_metadata = getattr(context, "metadata", {}) or {}
+        specialist_instructions = context_metadata.get("specialist_instructions", "")
+        objective_description = getattr(objective, "description", "")
+
         system = (
-            "You are the reasoning engine of Project BRAHMA.\n"
-            "Think carefully.\n"
-            "Use available context.\n"
-            "Do not hallucinate.\n"
-            "Return structured reasoning."
+            "You are a specialist reasoning engine inside Project BRAHMA.\\n"
+            "Follow the specialist role instructions below while remaining truthful, safe and within the supplied constraints.\\n"
+            "Do not claim external actions were performed.\\n"
+            "Separate facts, assumptions and uncertainty.\\n"
+            "SPECIALIST ROLE INSTRUCTIONS:\\n"
+            f"{specialist_instructions or 'Use general, careful reasoning.'}\\n"
         )
 
         user = (
-            f"OBJECTIVE:\n{objective}\n\n"
-            f"OBSERVATION:\n{observation}\n\n"
-            f"CONTEXT:\n{context}\n\n"
-            f"MEMORY:\n{memory}"
+            f"OBJECTIVE:\\n{objective}\\n"
+            f"OBJECTIVE DETAILS:\\n{objective_description}\\n\\n"
+            f"OBSERVATION:\\n{observation}\\n\\n"
+            f"CONTEXT:\\n{context}\\n\\n"
+            f"MEMORY:\\n{memory}"
         )
 
         return GeminiPrompt(
