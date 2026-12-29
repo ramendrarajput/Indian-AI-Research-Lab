@@ -27,6 +27,36 @@ Current regression cases cover:
 
 The routing system selects one primary agent. Multi-domain collaboration is not automatic: the optional reviewer is explicitly enabled with `collaborate=true`.
 
+## Bounded multi-agent collaboration (new)
+
+The optional collaboration workflow is exposed through the authenticated API:
+
+- Request field: `workflow: "multi_agent"` (default remains `"single"`).
+- The Research Agent planner proposes 2-3 focused subtasks as JSON.
+- The engine validates every subtask against the fixed 12-agent allowlist, title/task length bounds and maximum task count.
+- Specialist subtasks execute sequentially; no parallel fan-out is permitted.
+- A separate Research Agent review pass checks the combined outputs for gaps, contradictions, unsupported claims and safety issues.
+- The response contains the goal, ordered specialist outputs, final review and explicit `bounded_sequential_text_only` execution policy.
+
+The website exposes this through the optional **Multi-agent workflow** checkbox. It only works when the separately deployed BRAHMA Agent API is connected. Without that backend, the checkbox cannot run multi-agent execution.
+
+### Safety and cost boundaries
+
+- Maximum 3 specialist subtasks plus one final reviewer call per request (planner + 3 specialists + reviewer; fewer calls when the plan has fewer tasks).
+- No shell, filesystem, browser, email, financial transaction, device or arbitrary external tools.
+- No self-escalation: planner can select only IDs in the hard-coded allowlist.
+- No external side effects; the workflow returns text analysis only.
+- Malformed plans, unknown agent IDs, empty outputs and over-limit requests fail closed.
+- The workflow is sequential and bounded, but it does not yet have a durable audit store, user-specific budgets, approval signatures or cancellation of provider calls.
+
+### Collaboration tests
+
+Run both suites from repository root:
+
+    python -m unittest ENGINEERING.AGENTS.test_team_runtime ENGINEERING.AGENTS.test_collaboration_engine -v
+
+The tests are committed but have not yet been executed in the deployment environment.
+
 ## API
 
 Start the service from the repository root:
