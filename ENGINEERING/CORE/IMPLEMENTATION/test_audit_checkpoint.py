@@ -99,3 +99,96 @@ class DelegationAuditAnchorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PostgreSQLAuditCheckpointStoreTests(unittest.TestCase):
+    class Cursor:
+        def __init__(self, returned):
+            self.returned = returned
+            self.statements = []
+        def execute(self, query, params=None):
+            self.statements.append((query, params))
+        def fetchone(self):
+            return self.returned
+
+    class Connection:
+        def __init__(self, returned):
+            self.cur = PostgreSQLAuditCheckpointStoreTests.Cursor(returned)
+            self.commits = 0
+            self.rollbacks = 0
+            self.closed = False
+        def cursor(self):
+            return self.cur
+        def commit(self):
+            self.commits += 1
+        def rollback(self):
+            self.rollbacks += 1
+        def close(self):
+            self.closed = True
+
+    def _store(self, returned):
+        from ENGINEERING.CORE.IMPLEMENTATION.audit_checkpoint import PostgreSQLAuditCheckpointStore
+        connection = self.Connection(returned)
+        store = PostgreSQLAuditCheckpointStore(connection_factory=lambda: connection)
+        return store, connection
+
+    def test_initial_checkpoint_uses_insert_only_if_absent(self):
+        store, connection = self._store((1,))
+        checkpoint = {"format_version": 1, "event_count": 2,
+                      "last_event_id": 2, "head_digest": "a" * 64}
+        self.assertTrue(store.compare_and_set(
+            expected_head_digest=None, checkpoint=checkpoint,
+        ))
+        sql, params = connection.cur.statements[0]
+        self.assertIn("ON CONFLICT (singleton) DO NOTHING", sql)
+        self.assertEqual(params[-2], "a" * 64)
+        self.assertEqual(connection.commits, 1)
+        self.assertTrue(connection.closed)
+
+    def test_advance_uses_exact_head_compare_and_set_and_monotonic_count(self):
+        store, connection = self._store((1,))
+        checkpoint = {"format_version": 1, "event_count": 3,
+                      "last_event_id": 3, "head_digest": "b" * 64}
+        self.assertTrue(store.compare_and_set(
+            expected_head_digest="a" * 64, checkpoint=checkpoint,
+        ))
+        sql, params = connection.cur.statements[0]
+        self.assertIn("WHERE singleton=1 AND head_digest=%s", sql)
+        self.assertIn("event_count < %s", sql)
+        self.assertIn("head_digest <> %s", sql)
+        self.assertEqual(params[-3:], ("a" * 64, 3, "b" * 64))
+
+    def test_compare_and_set_conflict_returns_false(self):
+        store, connection = self._store(None)
+        checkpoint = {"format_version": 1, "event_count": 1,
+                      "last_event_id": 1, "head_digest": "c" * 64}
+        self.assertFalse(store.compare_and_set(
+            expected_head_digest="b" * 64, checkpoint=checkpoint,
+        ))
+        self.assertEqual(connection.commits, 1)
+
+    def test_invalid_checkpoint_is_rejected_before_connecting(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.audit_checkpoint import PostgreSQLAuditCheckpointStore
+        store = PostgreSQLAuditCheckpointStore(connection_factory=lambda: self.fail("connected"))
+        with self.assertRaises(AuditAnchorError):
+            store.compare_and_set(
+                expected_head_digest=None,
+                checkpoint={"format_version": 1, "event_count": -1,
+                            "last_event_id": -1, "head_digest": "d" * 64},
+            )
+
+    def test_read_checkpoint_validates_persisted_payload(self):
+        import json
+        checkpoint = {"format_version": 1, "event_count": 4,
+                      "last_event_id": 4, "head_digest": "e" * 64}
+        store, connection = self._store((json.dumps(checkpoint),))
+        self.assertEqual(store.read_checkpoint(), checkpoint)
+        self.assertEqual(connection.commits, 1)
+        self.assertTrue(connection.closed)
+
+    def test_table_identifier_is_validated(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.audit_checkpoint import PostgreSQLAuditCheckpointStore
+        with self.assertRaisesRegex(ValueError, "simple SQL identifier"):
+            PostgreSQLAuditCheckpointStore(
+                connection_factory=lambda: None, table_name="x; DROP TABLE y",
+            )
