@@ -7,7 +7,10 @@ from ENGINEERING.CORE.IMPLEMENTATION.agent_capability import AgentCapabilityAuth
 from ENGINEERING.CORE.IMPLEMENTATION.agent_capability_service import AgentCapabilityService
 from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_grant import AgentDelegationGrant
 from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_registry import SQLiteAgentDelegationRegistry
-from ENGINEERING.CORE.IMPLEMENTATION.security_manager import AuthorizationDecision, Principal
+from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
+    AuthorizationDecision, Principal, SecurityManager as KernelSecurityManager,
+)
+from ENGINEERING.CORE.IMPLEMENTATION.runtime_context import RuntimeContext
 
 
 class SessionRegistry:
@@ -101,6 +104,33 @@ class DelegationServiceIntegrationTests(unittest.TestCase):
                 capability, agent_id="agent:parent", action="memory.read",
                 resource="memory:public", task_id="task:one",
             )
+
+    def test_runtime_context_binds_delegation_registry_into_capability_service(self):
+        runtime = RuntimeContext()
+        principal = Principal("principal:trusted", frozenset({"agent.delegate"}), True)
+        manager = KernelSecurityManager(rules=[])
+        manager.initialize()
+        runtime.security_manager = manager
+        runtime.authenticated_principal = principal
+
+        class RuntimeSessionRegistry:
+            def assert_active(self, *, session_id, principal_id):
+                if session_id != runtime.metadata.session_id or principal_id != principal.principal_id:
+                    raise PermissionError("invalid Runtime session")
+
+        runtime.session_registry = RuntimeSessionRegistry()
+        authority = AgentCapabilityAuthority(
+            secret=b"runtime-delegation-binding-secret-32",
+            clock=lambda: self.clock[0], max_lifetime_seconds=300,
+        )
+        service = runtime.bind_agent_capabilities(
+            authority=authority, delegation_registry=self.registry,
+        )
+
+        self.assertIs(service, runtime.resolve("agent_capability_service"))
+        self.assertIs(self.registry, runtime.resolve("agent_delegation_registry"))
+        self.assertTrue(service.delegation_enabled)
+        self.assertIs(runtime.agent_delegation_registry, self.registry)
 
     def test_tampered_delegation_signature_is_rejected(self):
         tampered = self.child_token[:-1] + ("A" if self.child_token[-1] != "A" else "B")
