@@ -186,3 +186,31 @@ verified. A displayed timeline is evidence only; it does not perform
 revocation or establish live execution authorization. Hash-chain verification
 does not by itself provide external tamper-proof anchoring against an
 attacker able to rewrite the entire database and recompute the chain.
+
+
+## 14. External delegation audit checkpoint
+
+The delegation audit anchor may publish the verified local registry head to
+an independently administered PostgreSQL trust domain through
+`PostgreSQLAuditCheckpointStore`. The store implements the
+`AuditCheckpointStore` compare-and-set contract using the exact prior
+`head_digest`; it MUST NOT be treated as interchangeable with the recovery
+witness store, whose checkpoint envelope uses `head_hash` and a different
+monotonic publication contract.
+
+The PostgreSQL table is provisioned out-of-band using
+`ENGINEERING/CORE/IMPLEMENTATION/migrations/001_create_delegation_audit_checkpoints.sql`.
+Runtime code MUST NOT create or migrate this table. The connection factory
+MUST use an independently administered database and an appropriately
+authenticated, encrypted connection. Database credentials MUST remain in
+deployment secret management and MUST NOT be included in snapshots or logs.
+
+Initial publication inserts only when no singleton checkpoint exists.
+Subsequent publication updates only when the stored digest equals the
+caller's expected digest and the candidate event count is greater than the
+stored count. A failed compare-and-set is a conflict, not a retry signal to
+overwrite the retained checkpoint. Same-count digest disagreement is
+equivocation and MUST remain a rollback/integrity failure at the anchor
+layer. This adapter provides transactional CAS, not WORM guarantees; the
+external database's administration, backup, access control, and retention
+controls remain part of the trust boundary.
