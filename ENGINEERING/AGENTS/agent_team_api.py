@@ -12,6 +12,7 @@ import hmac
 import os
 import threading
 import time
+from uuid import uuid4
 from collections import defaultdict, deque
 
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -21,6 +22,7 @@ from typing import Literal
 
 from ENGINEERING.AGENTS.team_runtime import PROFILES, PROFILE_BY_ID, SpecialistAgentTeam, _extract_answer
 from ENGINEERING.AGENTS.collaboration_engine import MultiAgentCollaborationEngine
+from ENGINEERING.AGENTS.authority_audit import AuditLedger, ExecutionAuthority
 from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
     AuthorizationRequest,
     PolicyRule,
@@ -165,7 +167,7 @@ class _SlidingWindowLimiter:
             return True
 
 
-def create_app(*, service=None, api_key: str | None = None, allowed_origins: list[str] | None = None) -> FastAPI:
+def create_app(*, service=None, api_key: str | None = None, admin_key: str | None = None, allowed_origins: list[str] | None = None, authority=None) -> FastAPI:
     app = FastAPI(
         title="Project BRAHMA Agent Team API",
         version="0.1.0",
@@ -186,6 +188,8 @@ def create_app(*, service=None, api_key: str | None = None, allowed_origins: lis
     configured_key = api_key if api_key is not None else os.getenv("BRAHMA_AGENT_API_KEY", "")
     team_service = service or AgentTeamService()
     limiter = _SlidingWindowLimiter()
+    execution_authority = authority or ExecutionAuthority(AuditLedger())
+    configured_admin_key = admin_key if admin_key is not None else os.getenv("BRAHMA_AGENT_ADMIN_KEY", "")
     security = SecurityManager(
         rules=(
             PolicyRule("web-agent-client", "agent.execute", "agent-team"),
@@ -216,6 +220,34 @@ def create_app(*, service=None, api_key: str | None = None, allowed_origins: lis
     def health():
         return {"service": "brahma-agent-team", "status": "ready"}
 
+    def authorize_admin(x_admin_key: str | None) -> None:
+        if len(configured_admin_key) < 32:
+            raise HTTPException(status_code=503, detail="BRAHMA_AGENT_ADMIN_KEY must be configured with at least 32 characters.")
+        if not x_admin_key or not hmac.compare_digest(x_admin_key, configured_admin_key):
+            raise HTTPException(status_code=401, detail="Invalid admin key.")
+
+    @app.get("/v1/authority/status")
+    def authority_status(x_admin_key: str | None = Header(default=None)):
+        authorize_admin(x_admin_key)
+        try:
+            integrity = execution_authority.audit.verify()
+        except Exception:
+            raise HTTPException(status_code=503, detail="Audit integrity verification failed.")
+        return {"execution_enabled": execution_authority.enabled, "audit": integrity}
+
+    @app.post("/v1/authority/emergency-stop")
+    def authority_emergency_stop(x_admin_key: str | None = Header(default=None)):
+        authorize_admin(x_admin_key)
+        execution_authority.emergency_stop(actor="authenticated_admin")
+        return {"execution_enabled": False, "status": "emergency_stop_engaged"}
+
+    @app.post("/v1/authority/resume")
+    def authority_resume(x_admin_key: str | None = Header(default=None)):
+        authorize_admin(x_admin_key)
+        execution_authority.audit.verify()
+        execution_authority.resume(actor="authenticated_admin")
+        return {"execution_enabled": True, "status": "execution_resumed"}
+
     @app.get("/v1/agents")
     def list_agents(authorization: str | None = Header(default=None)):
         authorize(authorization, "agent.list")
@@ -230,22 +262,39 @@ def create_app(*, service=None, api_key: str | None = None, allowed_origins: lis
         client_ip = request.client.host if request.client else "unknown"
         if not limiter.allow(client_ip):
             raise HTTPException(status_code=429, detail="Rate limit exceeded.")
+        run_id = str(uuid4())
         try:
+            execution_authority.authorize_request(run_id=run_id, task=payload.task, workflow=payload.workflow)
             if payload.workflow == "multi_agent":
                 result = team_service.collaboration_engine().run(payload.task)
-                return result.to_dict()
-            result = team_service.team().run(
-                payload.task,
-                agent_id=payload.agent_id,
-                collaborate=payload.collaborate,
-            )
+                response = result.to_dict()
+            else:
+                result = team_service.team().run(
+                    payload.task,
+                    agent_id=payload.agent_id,
+                    collaborate=payload.collaborate,
+                )
+                response = result.to_dict()
+            execution_authority.audit.record(run_id, "run_completed", {
+                "workflow": payload.workflow,
+                "selected_agent": response.get("selected_agent"),
+                "subtask_count": len(response.get("steps", [])),
+                "status": "completed",
+            })
+            response["run_id"] = run_id
+            return response
         except ValueError as exc:
+            execution_authority.audit.record(run_id, "run_rejected", {"reason": type(exc).__name__})
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except PermissionError as exc:
+            execution_authority.audit.record(run_id, "run_blocked", {"reason": type(exc).__name__})
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
         except RuntimeError as exc:
+            execution_authority.audit.record(run_id, "run_failed", {"reason": type(exc).__name__})
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except Exception as exc:
+            execution_authority.audit.record(run_id, "run_failed", {"reason": type(exc).__name__})
             raise HTTPException(status_code=502, detail="Agent execution failed. Check protected server logs.") from exc
-        return result.to_dict()
 
     return app
 
