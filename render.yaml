@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: brahma-agent-api
+    runtime: python
+    region: singapore
+    plan: free
+    branch: main
+    buildCommand: pip install -r requirements/agent-api.txt
+    startCommand: uvicorn ENGINEERING.AGENTS.agent_team_api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: BRAHMA_AGENT_API_KEY
+        generateValue: true
+      - key: BRAHMA_AGENT_ADMIN_KEY
+        generateValue: true
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: BRAHMA_AGENT_ALLOWED_ORIGINS
+        value: https://ramendrarajput.github.io
+      - key: BRAHMA_AGENT_AUDIT_DB
+        value: /tmp/brahma_agent_audit.sqlite3
+      - key: BRAHMA_AGENT_EXECUTION_ENABLED
+        value: "true"
+      - key: BRAHMA_AGENT_FREE_DAILY_UNITS
+        value: "5"
