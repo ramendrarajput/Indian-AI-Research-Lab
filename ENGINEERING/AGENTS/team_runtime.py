@@ -127,7 +127,7 @@ def infer_capabilities(task: str) -> tuple[str, ...]:
     )
     best = max(priority, key=lambda domain: (scores.get(domain, 0), -priority.index(domain)))
     return ({
-        "ai": "ai", "engineering": "coding", "research": "research",
+        "ai": "ai", "coding": "coding", "research": "research",
         "mathematics": "mathematics", "finance": "finance", "data": "data",
         "education": "education", "legal": "legal", "health": "health",
         "science": "science", "creative": "creative", "cybersecurity": "cybersecurity",
