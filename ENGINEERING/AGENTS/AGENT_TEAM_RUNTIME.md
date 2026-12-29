@@ -142,3 +142,11 @@ Resource usage and user-supplied key handling are documented in `RESOURCE_BUDGET
 - Normal `POST /v1/agent-team/run` requests use the Bearer API key and do not require the Admin Key. The separate Admin Key is reserved for approval administration and authority controls such as emergency stop and resume.
 - The website status text was corrected so a connected Runtime is not incorrectly shown as requiring a personal browser-side Gemini key. This is a UI/status correction; it does not change backend authorization or relax the emergency-stop control.
 - After the website commit, reload GitHub Pages with a hard refresh (Ctrl+F5), reconnect using the existing API URL and exact API token, then test one specialist request. Browser-to-backend execution remains to be verified end-to-end after this change.
+
+
+## Specialist execution diagnostics (2026-12-30)
+
+- The website's remote specialist request now verifies that the Runtime is authenticated before dispatch and uses the explicitly selected specialist ID (or `auto` when automatic routing is selected).
+- The request UI displays the selected agent while waiting, parses structured and non-JSON API errors, and applies a 120-second browser-side timeout with a clear message. A browser timeout does not guarantee that server-side model processing was cancelled; check backend logs before resubmitting.
+- On a failed request, the website records a visible chat error rather than leaving the user with an apparently silent submission.
+- This change does not bypass API authentication, alter admin authority, or remove emergency-stop controls. End-to-end execution with the live Gemini provider remains to be verified.
