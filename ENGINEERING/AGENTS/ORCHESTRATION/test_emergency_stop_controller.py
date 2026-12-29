@@ -574,6 +574,9 @@ class EmergencyStopControllerTests(unittest.TestCase):
             def is_stopped(self, *, scope):
                 raise OSError("database unavailable")
 
+            def set_state(self, *, scope, stopped, reason=None):
+                raise OSError("database unavailable")
+
         controller = EmergencyStopController(
             authorize_stop=lambda **_: True,
             authorize_resume=lambda **_: True,
