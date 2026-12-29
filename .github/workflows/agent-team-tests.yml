@@ -5,6 +5,7 @@ on:
     paths:
       - "ENGINEERING/AGENTS/**"
       - ".github/workflows/agent-team-tests.yml"
+      - "index.html"
   pull_request:
     paths:
       - "ENGINEERING/AGENTS/**"
