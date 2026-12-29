@@ -275,6 +275,25 @@ def create_app(*, service=None, api_key: str | None = None, admin_key: str | Non
                     collaborate=payload.collaborate,
                 )
                 response = result.to_dict()
+            if payload.workflow == "multi_agent":
+                for step in response.get("steps", []):
+                    execution_authority.audit.record(run_id, "specialist_subtask_completed", {
+                        "step": step.get("index"),
+                        "agent_id": step.get("agent_id"),
+                        "task_sha256": __import__("hashlib").sha256(
+                            str(step.get("task", "")).encode("utf-8")
+                        ).hexdigest(),
+                        "output_sha256": __import__("hashlib").sha256(
+                            str(step.get("answer", "")).encode("utf-8")
+                        ).hexdigest(),
+                    })
+            else:
+                execution_authority.audit.record(run_id, "specialist_completed", {
+                    "agent_id": response.get("selected_agent"),
+                    "output_sha256": __import__("hashlib").sha256(
+                        str(response.get("answer", "")).encode("utf-8")
+                    ).hexdigest(),
+                })
             execution_authority.audit.record(run_id, "run_completed", {
                 "workflow": payload.workflow,
                 "selected_agent": response.get("selected_agent"),
