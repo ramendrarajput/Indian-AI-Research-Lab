@@ -13,6 +13,20 @@ The website specialist roster now has a corresponding Python runtime service bui
 
 The runtime creates a specialist identity, objective, capability and context for each request. It supports one primary specialist and an optional independent Research Agent review. The Gemini provider remains replaceable behind the existing UniversalAgent implementation.
 
+## Intent routing (updated)
+
+Both the website and Python runtime use weighted domain-intent matching rather than the former first-keyword-wins rule. Specific phrases (for example, "quantum circuit", "debug Python", "investment portfolio", "lesson plan", or Hindi equivalents) carry more weight than generic verbs such as "explain" or "help". The runtime converts the winning domain to a capability and lets the existing OrchestrationRouter select the specialist. An explicit agent selection overrides automatic routing.
+
+Current regression cases cover:
+- Python/API debugging -> Software Engineering Agent;
+- quantum-circuit explanation -> Science Agent, not Education Agent;
+- Hindi/Hinglish Python debugging -> Software Engineering Agent;
+- investment/tax questions -> Finance Agent;
+- symptom questions -> Health Information Agent;
+- generic ambiguous requests -> Research Agent.
+
+The routing system selects one primary agent. Multi-domain collaboration is not automatic: the optional reviewer is explicitly enabled with `collaborate=true`.
+
 ## API
 
 Start the service from the repository root:
