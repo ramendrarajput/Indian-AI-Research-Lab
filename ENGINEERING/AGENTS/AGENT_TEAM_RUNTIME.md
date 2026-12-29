@@ -55,7 +55,7 @@ Run both suites from repository root:
 
     python -m unittest ENGINEERING.AGENTS.test_team_runtime ENGINEERING.AGENTS.test_collaboration_engine -v
 
-The tests are committed but have not yet been executed in the deployment environment.
+The committed GitHub Actions workflow `.github/workflows/agent-team-tests.yml` completed successfully on 2026-12-29: Python module compilation and the bounded-collaboration plus authority/audit unit-test suites passed. This verifies those CI checks only; it does not verify live Gemini credentials, production deployment, API/browser integration, or all existing repository tests.
 
 ## Execution authority and audit (new)
 
@@ -81,7 +81,7 @@ Keep the SQLite file on persistent storage with restrictive filesystem permissio
 
 ### Audit and emergency-stop limitations
 
-The ledger is tamper-evident, not tamper-proof: a host administrator able to alter the database and its triggers can rewrite it. For stronger assurance, export signed checkpoints to a separately controlled append-only service or object store. The stop state is shared by processes only when they use the same SQLite database file on storage with correct SQLite locking semantics. It is not a distributed kill switch across independent databases/regions. Emergency stop prevents new task admission; it does not cancel a Gemini request already in flight.
+The ledger is tamper-evident, not tamper-proof: a host administrator able to alter the database and its triggers can rewrite it. For stronger assurance, export signed checkpoints to a separately controlled append-only service or object store. The stop state is shared by processes only when they use the same SQLite database file on storage with correct SQLite locking semantics. It is not a distributed kill switch across independent databases/regions. Emergency stop prevents new task admission; it does not cancel a Gemini request already in flight. The API records per-specialist completion metadata and task/output hashes; raw prompt and answer text are intentionally excluded from those audit events.
 
 ## API
 
