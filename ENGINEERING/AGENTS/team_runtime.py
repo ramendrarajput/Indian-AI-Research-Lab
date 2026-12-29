@@ -60,24 +60,78 @@ class TeamRun:
 
 
 def infer_capabilities(task: str) -> tuple[str, ...]:
-    text = " " + task.casefold() + " "
-    groups = {
-        "ai": (" ai ", "llm", "machine learning", "deep learning", "agent"),
-        "coding": ("code", "python", "javascript", "debug", "software", "api"),
-        "research": ("research", "paper", "source", "evidence", "study"),
-        "mathematics": ("math", "equation", "calculus", "algebra", "probability"),
-        "finance": ("finance", "stock", "investment", "budget", "market", "tax"),
-        "data": ("data", "dataset", "csv", "analytics", "visualization"),
-        "education": ("teach", "learn", "explain", "lesson", "study plan"),
-        "legal": ("legal", "law", "court", "act ", "section"),
-        "health": ("health", "medical", "symptom", "nutrition", "wellness"),
-        "science": ("science", "physics", "chemistry", "biology", "quantum"),
-        "creative": ("write", "story", "poem", "creative", "script"),
-        "cybersecurity": ("security", "cyber", "vulnerability", "hardening", "threat"),
-    }
-    selected = [name for name, terms in groups.items() if any(term in text for term in terms)]
-    return tuple(selected or ("research",))
+    """Return the strongest domain capability using weighted intent signals.
 
+    Specific domain terms outweigh generic verbs such as "explain" or "help".
+    This avoids first-match routing (for example, "explain a quantum circuit"
+    must route to Science rather than Education).
+    """
+    text = task.casefold()
+    rules: dict[str, tuple[tuple[str, int], ...]] = {
+        "ai": (("machine learning", 5), ("deep learning", 5), ("large language model", 5),
+               ("llm", 4), ("agentic", 4), ("artificial intelligence", 4),
+               ("neural network", 4), ("gemini", 3), ("model training", 3), (" ai ", 2)),
+        "coding": (("debug", 5), ("python", 4), ("javascript", 4), ("typescript", 4),
+                   ("api", 3), ("code", 3), ("programming", 4), ("software", 3),
+                   ("repository", 2), ("bug", 3), ("कोड", 4), ("प्रोग्राम", 4),
+                   ("सॉफ्टवेयर", 3), ("डीबग", 4)),
+        "research": (("literature review", 5), ("research paper", 4), ("citation", 4),
+                     ("references", 3), ("evidence", 3), ("research", 2), ("शोध", 3),
+                     ("अनुसंधान", 3), ("स्रोत", 2)),
+        "mathematics": (("calculus", 5), ("equation", 4), ("algebra", 4), ("probability", 4),
+                        ("statistics", 3), ("optimization", 3), ("mathematics", 4),
+                        ("गणित", 4), ("समीकरण", 4), ("प्रायिकता", 4)),
+        "finance": (("investment", 5), ("stock market", 5), ("portfolio", 5), ("tax", 4),
+                    ("loan", 3), ("budget", 3), ("finance", 4), ("financial", 4),
+                    ("वित्त", 4), ("निवेश", 5), ("बजट", 3), ("शेयर", 4)),
+        "data": (("data analysis", 5), ("dataset", 5), ("csv", 4), ("spreadsheet", 4),
+                 ("analytics", 4), ("visualization", 3), ("data science", 4),
+                 ("डेटा", 4), ("आंकड़े", 3), ("विश्लेषण", 2)),
+        "education": (("teach me", 4), ("lesson plan", 5), ("study plan", 5),
+                      ("tutorial", 4), ("course", 3), ("learn", 3), ("teaching", 4),
+                      ("शिक्षा", 4), ("पढ़ाओ", 4), ("सीखना", 3), ("पाठ योजना", 5),
+                      ("समझाओ", 1), ("explain", 1)),
+        "legal": (("legal advice", 5), ("court", 4), ("statute", 4), ("law", 3),
+                  ("legal", 4), ("act ", 2), ("section", 2), ("कानून", 4),
+                  ("अधिनियम", 4), ("धारा", 3)),
+        "health": (("symptom", 5), ("diagnosis", 5), ("medicine", 4), ("medical", 4),
+                   ("health", 4), ("nutrition", 3), ("स्वास्थ्य", 4), ("लक्षण", 5),
+                   ("दवा", 4), ("बीमारी", 4)),
+        "science": (("quantum", 5), ("physics", 5), ("chemistry", 5), ("biology", 5),
+                    ("scientific", 3), ("science", 4), ("experiment", 3),
+                    ("विज्ञान", 4), ("भौतिक", 5), ("रसायन", 5), ("जीव विज्ञान", 5)),
+        "creative": (("poem", 5), ("story", 4), ("screenplay", 5), ("creative writing", 5),
+                     ("write a", 3), ("script", 3), ("कहानी", 4), ("कविता", 5),
+                     ("रचनात्मक", 4), ("स्क्रिप्ट", 3)),
+        "cybersecurity": (("cybersecurity", 5), ("vulnerability", 5), ("penetration test", 5),
+                          ("malware", 5), ("firewall", 4), ("encryption", 3),
+                          ("security audit", 5), ("cyber", 4), ("साइबर", 5),
+                          ("सुरक्षा", 2), ("कमजोरी", 3)),
+    }
+    scores: dict[str, int] = {}
+    for domain, terms in rules.items():
+        score = 0
+        for term, weight in terms:
+            if term in text:
+                score += weight
+        if score:
+            scores[domain] = score
+
+    if not scores:
+        return ("research",)
+
+    # Stable tie-break: domain priority is explicit and deterministic.
+    priority = (
+        "cybersecurity", "engineering", "ai", "health", "legal", "finance",
+        "data", "mathematics", "science", "education", "creative", "research",
+    )
+    best = max(priority, key=lambda domain: (scores.get(domain, 0), -priority.index(domain)))
+    return ({
+        "ai": "ai", "engineering": "coding", "research": "research",
+        "mathematics": "mathematics", "finance": "finance", "data": "data",
+        "education": "education", "legal": "legal", "health": "health",
+        "science": "science", "creative": "creative", "cybersecurity": "cybersecurity",
+    }[best],)
 
 def _extract_answer(result: Any) -> str:
     execution = result.get("execution") if isinstance(result, dict) else None
