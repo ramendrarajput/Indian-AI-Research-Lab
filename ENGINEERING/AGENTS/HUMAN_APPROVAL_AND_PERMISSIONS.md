@@ -24,7 +24,7 @@ Action types are allowlisted and risk-classified server-side: filesystem write, 
 
 ## Browser dashboard
 
-The Agent Team section in `index.html` provides a request form and admin review panel. The normal API bearer token creates requests; the separate admin key lists and decides them. Secrets remain in page memory only and are cleared when the page is reloaded. The website must be served over HTTPS and the API CORS allowlist must include the exact website origin.
+The Agent Team section in `index.html` provides a request form and admin review panel. The normal API bearer token creates requests; the separate admin key lists and decides them. Secrets remain in page memory only and are cleared when the page is reloaded. The website must be served over HTTPS and the API CORS allowlist must include the exact website origin. The dashboard also exposes live permission-profile inspection, authority status, emergency-stop and resume controls. These controls call the authenticated admin endpoints and require a connected backend; they are not local demo toggles.
 
 ## Test and CI
 
