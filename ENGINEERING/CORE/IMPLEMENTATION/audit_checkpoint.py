@@ -6,6 +6,7 @@ independent anchoring against a database rewrite.
 """
 from __future__ import annotations
 
+import json
 from typing import Any, Mapping, Protocol
 
 
