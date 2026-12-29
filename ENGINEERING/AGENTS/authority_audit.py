@@ -178,6 +178,9 @@ class ExecutionAuthority:
         self.audit.record("system", "emergency_stop", {"actor": actor})
 
     def resume(self, actor: str = "admin") -> None:
+        # The deployment-level kill switch cannot be overridden by an API call.
+        if os.getenv("BRAHMA_AGENT_EXECUTION_ENABLED", "true").strip().lower() not in {"1", "true", "yes"}:
+            raise ExecutionDisabledError("BRAHMA_AGENT_EXECUTION_ENABLED is disabled by deployment policy.")
         self.audit.verify()
         self.audit.record("system", "execution_resumed", {"actor": actor})
         self.audit.set_execution_enabled(True)
