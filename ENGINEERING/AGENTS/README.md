@@ -1,5 +1,9 @@
 # PROJECT BRAHMA — AGENTS
 
+## Executable Specialist Team Runtime
+
+The controlled specialist-team API and deployment contract are documented in [AGENT_TEAM_RUNTIME.md](AGENT_TEAM_RUNTIME.md). The service reuses the UniversalAgent, OrchestrationRouter and SecurityManager implementations.
+
 > *"Intelligence is not a program. Intelligence is an organized process of transformation."*
 
 ---
