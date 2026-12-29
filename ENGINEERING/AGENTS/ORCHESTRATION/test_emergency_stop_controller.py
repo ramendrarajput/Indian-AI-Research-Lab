@@ -571,19 +571,26 @@ class EmergencyStopControllerTests(unittest.TestCase):
 
     def test_status_snapshot_fails_closed_when_durable_store_is_unavailable(self):
         class UnavailableStopStore:
+            unavailable = False
+
             def is_stopped(self, *, scope):
-                raise OSError("database unavailable")
+                if self.unavailable:
+                    raise OSError("database unavailable")
+                return False
 
             def set_state(self, *, scope, stopped, reason=None):
-                raise OSError("database unavailable")
+                if self.unavailable:
+                    raise OSError("database unavailable")
 
+        store = UnavailableStopStore()
         controller = EmergencyStopController(
             authorize_stop=lambda **_: True,
             authorize_resume=lambda **_: True,
-            durable_store=UnavailableStopStore(),
+            durable_store=store,
         )
         context = OrchestrationContext()
         controller.register(context)
+        store.unavailable = True
         with self.assertRaisesRegex(EmergencyStopError, "status is unknown"):
             controller.status_snapshot()
 
