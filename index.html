@@ -4401,25 +4401,31 @@ function renderNav(){
  document.getElementById("footline").innerHTML="Project BRAHMA v0.1 · MIT License · "+t("Built in India by","Built in India by")+" Ramendra Singh Rajput"+soc();
  document.documentElement.lang=LANG;
 }
+function safePageInit(name,fn){
+ try{fn()}catch(e){console.error("[BRAHMA page init] "+name+" failed:",e)}
+}
 function renderPages(){
  CONTENT=buildContent();
  app.innerHTML="";
  PAGES.forEach(function(p){var d=document.createElement("div");d.className="page";d.id="pg-"+p[0];d.innerHTML=CONTENT[p[0]];app.appendChild(d)});
  nav.querySelectorAll("button").forEach(function(b){b.onclick=function(){go(b.getAttribute("data-p"))}});
- initMandala();
- initDemoPlayer();
- initAudio();
- initVideo();
- initPodcast();
- initLive();
- initTrainer();
- cnInit();
- agInit();
- gnInit();
- cmpInit();
- abInit();
- vxInit();
- offInit();
+ // Reveal the selected page before optional widgets initialize. A broken widget
+ // must never leave the entire single-page site blank.
+ go(CURRENT);
+ safePageInit("mandala",initMandala);
+ safePageInit("demo player",initDemoPlayer);
+ safePageInit("audio",initAudio);
+ safePageInit("video",initVideo);
+ safePageInit("podcast",initPodcast);
+ safePageInit("live lab",initLive);
+ safePageInit("trainer",initTrainer);
+ safePageInit("cipher lab",cnInit);
+ safePageInit("agent lab",agInit);
+ safePageInit("genomics lab",gnInit);
+ safePageInit("comparison lab",cmpInit);
+ safePageInit("BRAHMA chat",abInit);
+ safePageInit("voice interface",vxInit);
+ safePageInit("offline support",offInit);
 }
 function go(id){if(!CONTENT[id])id="home";CURRENT=id;
  document.querySelectorAll(".page").forEach(function(p){p.classList.toggle("on",p.id=="pg-"+id)});
