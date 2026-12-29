@@ -31,5 +31,6 @@ jobs:
       - name: Run bounded collaboration and authority tests
         run: |
           python -m unittest \
+            ENGINEERING.AGENTS.test_team_runtime \
             ENGINEERING.AGENTS.test_collaboration_engine \
             ENGINEERING.AGENTS.test_authority_audit -v
