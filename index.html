@@ -3284,7 +3284,7 @@ function abGeminiAsk(q,label){
  var history=AB.msgs.slice(-8).filter(function(m){return m.r==="u"||m.r==="a"}).map(function(m){return {role:m.r==="u"?"user":"model",parts:[{text:String(m.tx||"").slice(0,5000)}]}});
  AB.msgs.push({r:"u",tx:label||q});abAddUser(label||q);abSave();
  var i=AB.msgs.length,node=abAddAsst(i),st=node.querySelector(".ab-st"),tx=node.querySelector(".ab-tx");
- AB.busy=true;AB_AI.loading=true;abSetBtn();st.textContent="🤖 "+name+" is reasoning with Gemini…";
+ AB.busy=true;AB_AI.loading=true;AB.cur={node:node,i:i,out:"",provider:"gemini"};abSetBtn();st.textContent="🤖 "+name+" is reasoning with Gemini…";
  var contents=history.concat([{role:"user",parts:[{text:q}]}]),controller=typeof AbortController!=="undefined"?new AbortController():null;AB_AI.abort=controller;
  fetch("https://generativelanguage.googleapis.com/v1beta/models/"+AB_AI.model+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":AB_AI.key},signal:controller?controller.signal:undefined,body:JSON.stringify({systemInstruction:{parts:[{text:"You are "+name+" inside Project BRAHMA, a controlled specialist-agent team.\n"+abAgentInstructions(id)+"\nYou are text-only: do not claim to browse, execute code, change files, send messages or perform external actions. State uncertainty, ask for missing essential details, respect safety and human approval."}]},contents:contents,generationConfig:{temperature:0.55,maxOutputTokens:2048}})})
  .then(function(r){return r.json().then(function(data){if(!r.ok){var e=new Error("Gemini API request failed ("+r.status+")");e.status=r.status;throw e}return data})})
@@ -3480,9 +3480,9 @@ function abAsk(q,force,label){
  if(AB_REMOTE.connected&&!force){abAgentRoute(q);abRemoteAsk(q,label);return}
  abAgentRoute(q);
  if(!force&&AB_AI.key){abGeminiAsk(q,label);return}
+ if(AB.model==="online"&&!force&&aboCanTry()){aboWait(q,force,label);return}
  if(!force&&AB_AI.freeUsed>=AB_AI.freeLimit){abAskForKey(q,label);return}
  if(!force){AB_AI.freeUsed++;try{sessionStorage.setItem("brahma_free_preview_used",String(AB_AI.freeUsed))}catch(e){}abAgentRender()}
- if(AB.model==="online"&&!force&&aboCanTry()){aboWait(q,force,label);return}
  var wel=abLogEl().querySelector(".ab-wel");if(wel)wel.parentNode.removeChild(wel);
  AB.msgs.push({r:"u",tx:label||q});abAddUser(label||q);abSave();
  var res=force||abRouteAny(q);
@@ -3525,6 +3525,7 @@ function abBegin(node,full){
  tick()}
 function abStopNow(){
  if(!AB.busy)return;
+ if(AB_AI.abort){AB_AI.abort.abort();return;}
  if(AB.cur&&AB.cur.node.querySelector(".ab-tx.ab-live")){AB.stop=true;return}
  // still in the "thinking" phase
  abClear();var c=AB.cur,m=AB.msgs[c.i];c.dead=true;m.tx="*"+(abIsHi()?"(jawab roka gaya)":"(answer stopped)")+"*";m.nx=[];
