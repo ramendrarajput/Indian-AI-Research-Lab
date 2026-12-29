@@ -67,6 +67,17 @@ class AuditLedger:
                     SELECT RAISE(ABORT, 'audit ledger is append-only');
                 END
             """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS authority_state (
+                    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                    execution_enabled INTEGER NOT NULL,
+                    updated_at REAL NOT NULL
+                )
+            """)
+            db.execute(
+                "INSERT OR IGNORE INTO authority_state(singleton, execution_enabled, updated_at) VALUES (1, 1, ?)",
+                (time.time(),),
+            )
             db.commit()
 
     @staticmethod
@@ -103,6 +114,19 @@ class AuditLedger:
             db.commit()
             return event_hash
 
+    def execution_enabled(self) -> bool:
+        with self._lock, self._connect() as db:
+            row = db.execute("SELECT execution_enabled FROM authority_state WHERE singleton=1").fetchone()
+        return bool(row["execution_enabled"]) if row else False
+
+    def set_execution_enabled(self, enabled: bool) -> None:
+        with self._lock, self._connect() as db:
+            db.execute(
+                "UPDATE authority_state SET execution_enabled=?, updated_at=? WHERE singleton=1",
+                (1 if enabled else 0, time.time()),
+            )
+            db.commit()
+
     def verify(self) -> dict[str, Any]:
         with self._lock, self._connect() as db:
             rows = db.execute("SELECT * FROM audit_events ORDER BY event_id ASC").fetchall()
@@ -129,7 +153,8 @@ class ExecutionAuthority:
     def __init__(self, audit: AuditLedger | None = None) -> None:
         self.audit = audit or AuditLedger()
         self._stopped = threading.Event()
-        if os.getenv("BRAHMA_AGENT_EXECUTION_ENABLED", "true").strip().lower() not in {"1", "true", "yes"}:
+        env_enabled = os.getenv("BRAHMA_AGENT_EXECUTION_ENABLED", "true").strip().lower() in {"1", "true", "yes"}
+        if not env_enabled or not self.audit.execution_enabled():
             self._stopped.set()
 
     @property
@@ -141,11 +166,14 @@ class ExecutionAuthority:
             raise ExecutionDisabledError("Agent execution is disabled by BRAHMA emergency stop.")
 
     def emergency_stop(self, actor: str = "admin") -> None:
+        self.audit.set_execution_enabled(False)
         self._stopped.set()
         self.audit.record("system", "emergency_stop", {"actor": actor})
 
     def resume(self, actor: str = "admin") -> None:
+        self.audit.verify()
         self.audit.record("system", "execution_resumed", {"actor": actor})
+        self.audit.set_execution_enabled(True)
         self._stopped.clear()
 
     def authorize_request(self, *, run_id: str, task: str, workflow: str) -> None:
