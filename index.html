@@ -279,6 +279,10 @@ table{width:100%;border-collapse:collapse;background:var(--card);border:1px soli
 th,td{padding:11px 16px;text-align:left;border-bottom:1px solid var(--line);font-size:15px}
 th{color:var(--mute);font-weight:600}tr:last-child td{border-bottom:0}
 .who{display:grid;grid-template-columns:1fr 1fr;gap:30px}
+.founder-profile{display:flex;align-items:center;gap:22px;padding:24px;background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:0 14px 36px #00000012;min-width:0}
+.founder-photo{width:clamp(118px,16vw,176px);height:clamp(118px,16vw,176px);flex:none;object-fit:cover;object-position:center 28%;border-radius:50%;border:4px solid var(--gold);box-shadow:0 0 0 7px color-mix(in srgb,var(--gold) 15%,transparent)}
+.founder-profile h2{margin:0 0 8px;color:var(--gold)}
+@media(max-width:520px){.founder-profile{flex-direction:column;text-align:center;padding:22px 16px}.founder-photo{width:156px;height:156px}}
 .mile{background:var(--bg2);border-radius:18px;padding:30px;display:grid;grid-template-columns:auto 1fr;gap:24px;align-items:center}
 .mile .d{font-family:"Tiro Devanagari Hindi",serif;font-size:clamp(38px,7vw,70px);color:var(--gold);line-height:1;text-align:center}
 .mile .d small{display:block;font-size:15px;color:var(--mute);font-family:Hind,sans-serif}
@@ -390,7 +394,7 @@ footer{padding:34px 0;border-top:1px solid var(--line);color:var(--mute);font-si
 .vp .ap-ctl{margin-top:-4px}
 @media(max-width:760px){.adoc{grid-template-columns:1fr}.ap-list{max-height:380px}.ap{padding:20px}}
 @media(prefers-reduced-motion:reduce){.ap.playing .ap-art::before,.ap.playing .ap-art::after,.eq u{animation:none}.ap-b,.ap-t{transition:none}.ap-list{scroll-behavior:auto}}
-</style>
+.ab-agents{margin:12px 0 4px;padding:14px;border:1px solid #e2e5eb;border-radius:12px;background:#fafbfc}.ab-ag-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}.ab-ag-head b{font-size:15px;color:#31333f}.ab-ag-head small{font-size:11px;color:#858b98}.ab-ag-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.ab-ag-controls select{flex:1;min-width:190px;padding:9px 34px 9px 11px;font-size:13px;border:1px solid #dfe3ea}.ab-ag-status{font-size:12px;line-height:1.45;color:#656b78;margin-top:8px}.ab-ag-status strong{color:#31333f}.ab-ag-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:10px}.ab-ag-btn{border:1px solid #e1e5ec;background:#fff;border-radius:8px;padding:8px 7px;text-align:left;color:#343844;font:600 12px/1.25 inherit;cursor:pointer;min-width:0}.ab-ag-btn span{display:block;color:#858b98;font-size:10px;font-weight:400;margin-top:3px}.ab-ag-btn:hover,.ab-ag-btn.on{border-color:#5278d8;background:#f0f4ff}.ab-approval-card{border:1px solid #e2e6ed;border-radius:8px;padding:9px;background:#f8fafc;font-size:11px}.ab-approval-card button{margin:5px 5px 0 0}.ab-approval-card pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;color:#444;margin:5px 0}.ab-approval-risk{font-weight:700;text-transform:uppercase;color:#8a4c17}.ab-ag-note{font-size:11px;line-height:1.45;color:#777e8d;margin-top:10px;padding-top:8px;border-top:1px solid #e8ebf0}.ab-ag-auto{background:#edf6f1;border:1px solid #d6e9de;border-radius:6px;padding:3px 7px;color:#286a45;font-size:11px}@media(max-width:760px){.ab-ag-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ab{grid-template-columns:1fr}.ab-sb{border-right:0;border-bottom:1px solid #e6e9ef;padding:22px}.ab-mn{padding:22px 16px 16px}}</style>
 </head>
 <body>
 <nav><div class="wrap">
@@ -731,10 +735,10 @@ CONTENT.founder=ph(t("Founder","Founder"),"Ramendra Singh Rajput",t("Government 
 '<li>'+t("Bina corporate team ke.","Without a corporate team.")+'</li><li>'+t("Bina institutional funding ke.","Without institutional funding.")+'</li><li>'+t("Bina dedicated research laboratory ke.","Without a dedicated research laboratory.")+'</li></ul>'+
 '<p style="color:var(--mute);margin-top:12px">'+t("Isse chalate hain: Curiosity, Architecture, Consistency, Research, Engineering aur Faith.","What drives it: Curiosity, Architecture, Consistency, Research, Engineering, and Faith.")+'</p>'+
 '<p style="font-family:\'Tiro Devanagari Hindi\',serif;font-size:20px;color:var(--gold);margin-top:16px">"The birthplace of an idea does not determine its destiny. Its architecture does."</p></div>'+
-'<div><h2>Ramendra Singh Rajput</h2><p style="color:var(--mute)">'+t("Government Patwari · MCA · Independent Researcher<br>Founder — Indian AI Research Lab<br>Creator — Project BRAHMA","Government Patwari · MCA · Independent Researcher<br>Founder — Indian AI Research Lab<br>Creator — Project BRAHMA")+'</p>'+
+'<div class="founder-profile"><img class="founder-photo" src="assets/founder.jpeg" alt="Ramendra Singh Rajput, Founder of Indian AI Research Lab" width="176" height="176" loading="lazy" decoding="async"><div><h2>Ramendra Singh Rajput</h2><p style="color:var(--mute)">'+t("Government Patwari · MCA · Independent Researcher<br>Founder — Indian AI Research Lab<br>Creator — Project BRAHMA","Government Patwari · MCA · Independent Researcher<br>Founder — Indian AI Research Lab<br>Creator — Project BRAHMA")+'</p>'+
 '<p style="margin-top:16px;font-family:\'Tiro Devanagari Hindi\',serif;font-size:22px;color:var(--ink)">'+t("Patwari by profession.<br>Engineer by education.<br>Researcher by passion.","Patwari by profession.<br>Engineer by education.<br>Researcher by passion.")+'</p>'+
 '<div style="margin-top:20px" class="g">'+card(t("Mission","Mission"),t("Ek open scientific ecosystem sthapit karna jo har discipline mein intelligence ko aage badhaye — sirf Artificial Intelligence banana nahi, balki Intelligence ko khud samajhna.","To establish an open scientific ecosystem that advances intelligence across every discipline — not just building Artificial Intelligence, but understanding Intelligence itself."))+card(t("Motto","Motto"),"Research creates Knowledge. Engineering creates Intelligence. Intelligence creates Civilization.")+'</div></div>'+
-'</div></section>'+
+'</div></div></section>'+
 blk(t("Judiye","Connect"),t("Updates, demos aur code — sab jagah.","Updates, demos and code — everywhere."),soc())+
 commentBlk("founder",t("Founder","Founder"));
 
@@ -3249,6 +3253,129 @@ var AB_LABS=[
  ["knowledge","📚","Knowledge Lab","Knowledge graphs, semantic search, ontology, long-term memory",0],
  ["research","🔬","Research Lab","Experiments, simulations, publications, discovery",0]
 ];
+var AB_AGENTS=[["auto","✨","Auto Orchestrator","Automatically selects a suitable specialist"],["ai","🧠","AI & ML Agent","LLMs, machine learning, agentic AI"],["engineering","💻","Software Engineering Agent","Coding, debugging, architecture"],["research","🔬","Research Agent","Research, evidence, technical analysis"],["math","📐","Mathematics Agent","Mathematics, statistics, optimization"],["finance","💰","Finance Agent","Financial concepts, calculations, risk"],["data","📊","Data Science Agent","Data analysis, datasets, visualization"],["education","🎓","Education Agent","Teaching, learning, explanations"],["legal","⚖️","Legal Information Agent","Legal information and research"],["health","🩺","Health Information Agent","General health information"],["science","⚛️","Science Agent","Physics, chemistry, biology"],["creative","✍️","Creative Agent","Writing, ideation, content"],["security","🛡️","Cybersecurity Agent","Defensive security and audits"]];
+var AB_AGENT={mode:"auto",active:"auto"};
+var AB_REMOTE={url:"",token:"",connected:false,loading:false};
+var AB_AI={key:"",freeUsed:(function(){try{return Math.min(3,Math.max(0,parseInt(sessionStorage.getItem("brahma_free_preview_used")||"0",10)||0))}catch(e){return 0}})(),freeLimit:3,model:"gemini-3.5-flash-lite",pendingTask:null,loading:false,abort:null};
+function abRemoteStatus(message,ok){var el=document.getElementById("abRemoteStatus");if(el){el.textContent=message;el.style.color=ok?"#286a45":"#9a5a22"}}
+function abRemoteConnect(){var u=document.getElementById("abRemoteUrl"),k=document.getElementById("abRemoteKey");var url=(u&&u.value||"").trim().replace(/\/$/,""),token=(k&&k.value||"").trim();if(!(url.indexOf("https://")===0||url.indexOf("http://")===0)||!token){abRemoteStatus("Enter a valid API URL and bearer token.",false);return}if(location.protocol==="https:"&&url.indexOf("http://")===0&&url.indexOf("http://localhost")!==0&&url.indexOf("http://127.0.0.1")!==0){abRemoteStatus("HTTPS pages require an HTTPS API endpoint.",false);return}AB_REMOTE.url=url;AB_REMOTE.token=token;AB_REMOTE.connected=true;abRemoteStatus("Testing API…",true);fetch(url+"/health",{headers:{"Authorization":"Bearer "+token}}).then(function(r){if(!r.ok)throw new Error("Health check failed ("+r.status+")");return r.json()}).then(function(){abRemoteStatus("API reachable. Live specialist execution enabled.",true);abUsageRefresh()}).catch(function(){AB_REMOTE.connected=false;AB_REMOTE.token="";abRemoteStatus("Could not verify API. Check URL, token, CORS and server.",false)})}
+function abUsageRefresh(){if(!AB_REMOTE.connected||!AB_REMOTE.token)return;fetch(AB_REMOTE.url+"/v1/usage",{headers:{"Authorization":"Bearer "+AB_REMOTE.token}}).then(function(r){return r.json().then(function(x){if(!r.ok)throw new Error(x.detail||("API error "+r.status));return x})}).then(function(x){var el=document.getElementById("abUsageStatus");if(el)el.textContent="Free allowance: "+x.used_units+"/"+x.daily_units+" units used · "+x.remaining_units+" remaining · single 1 unit / multi-agent 3 units · resets "+new Date(x.reset_at).toLocaleString()+" (UTC). "+x.billing_note}).catch(function(e){var el=document.getElementById("abUsageStatus");if(el)el.textContent="Usage status unavailable: "+String(e.message||e)})}
+function abRemoteDisconnect(){AB_REMOTE.token="";AB_REMOTE.url="";AB_REMOTE.connected=false;abApprovalClear();var k=document.getElementById("abRemoteKey");if(k)k.value="";abRemoteStatus("Disconnected. Website demo mode is active.",true)}
+function abRemoteAsk(q,label){if(AB.busy||AB_REMOTE.loading)return;if(AB_AI.key&&AB_REMOTE.url.indexOf("https://")!==0){abApprovalStatus("abGeminiKeyStatus","For security, a personal API key can only be sent to a connected HTTPS BRAHMA backend. No key was sent.",false);return}var selected=AB_AGENT.mode;var wel=abLogEl().querySelector(".ab-wel");if(wel)wel.remove();AB.msgs.push({r:"u",tx:label||q});abAddUser(label||q);abSave();var i=AB.msgs.length,node=abAddAsst(i),st=node.querySelector(".ab-st"),tx=node.querySelector(".ab-tx");AB.busy=true;AB_REMOTE.loading=true;abSetBtn();st.textContent="🤖 BRAHMA Agent Team is working…";fetch(AB_REMOTE.url+"/v1/agent-team/run",{method:"POST",headers:(function(){var h={"Authorization":"Bearer "+AB_REMOTE.token,"Content-Type":"application/json"};if(AB_AI.key)h["X-Google-API-Key"]=AB_AI.key;return h})(),body:JSON.stringify({task:q,agent_id:selected,collaborate:false,workflow:(document.getElementById("abMultiAgent")&&document.getElementById("abMultiAgent").checked)?"multi_agent":"single"})}).then(function(r){if(!r.ok)return r.json().catch(function(){return {}}).then(function(x){throw new Error(x.detail||("API error "+r.status))});return r.json()}).then(function(data){var body;if(data.workflow==="multi_agent"){body="**Multi-Agent Collaboration Result**\\n\\n**Goal:** "+data.goal+"\\n\\n"+(data.steps||[]).map(function(step){return "**Step "+step.index+": "+step.title+" — "+abAgentName(step.agent_id)+"**\\n"+step.answer}).join("\\n\\n")+"\\n\\n**Independent final review**\\n"+data.final_review}else{body="**"+(data.selected_agent_name||abAgentName(data.selected_agent||"research"))+"**\\n\\n"+(data.answer||"No answer returned.");if(data.review)body+="\\n\\n**Independent review — "+(data.reviewer_name||"Research Agent")+"**\\n\\n"+data.review}AB_AGENT.active=data.selected_agent||AB_AGENT.active;abAgentRender();if(data.usage){var us=document.getElementById("abUsageStatus");if(us)us.textContent="This request: "+data.usage.reserved_units+" unit(s) · remaining this day: "+data.usage.remaining_units+" · provider: "+data.usage.provider+" · reset: "+new Date(data.usage.reset_at).toLocaleString();}AB.msgs.push({r:"a",tx:body,md:"BRAHMA Agent Team",src:[],nx:[],kind:"chat",via:"Runtime API"});abSave();st.style.display="none";tx.innerHTML=abMd(body);abFoot(node,i,false)}).catch(function(e){var detail=e&&e.message||"Agent API unavailable.";if(detail.indexOf("[object Object]")>=0)detail="The API rejected the request. Check the usage panel and backend response.";if(detail.indexOf("FREE_BUDGET_EXHAUSTED")>=0||detail.indexOf("free daily allowance")>=0){AB_AI.pendingTask={q:q,label:label||""};abKeyPanel(true);var ks=document.getElementById("abGeminiKeyStatus");if(ks)ks.textContent="Free allowance exhausted or insufficient. Add your own Google AI Studio API key above to retry this request through the connected backend."}var body="**Agent API unavailable:** "+String(detail)+"\\n\\nThe remote task was not completed.";AB.msgs.push({r:"a",tx:body,md:"BRAHMA",src:[],nx:[],kind:"fb",via:"API error"});abSave();st.style.display="none";tx.innerHTML=abMd(body);abFoot(node,i,false)}).finally(function(){AB.busy=false;AB_REMOTE.loading=false;AB.cur=null;abSetBtn();abScroll(true)})}
+
+var AB_APPROVAL={adminKey:"",busy:false};
+function abApprovalStatus(id,message,ok){var el=document.getElementById(id);if(el){el.textContent=message;el.style.color=ok?"#286a45":"#9a5a22"}}
+function abApprovalEsc(value){return String(value==null?"":value).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}
+function abApprovalHeaders(admin){var h={"Content-Type":"application/json"};if(AB_REMOTE.token)h.Authorization="Bearer "+AB_REMOTE.token;if(admin&&AB_APPROVAL.adminKey)h["X-Admin-Key"]=AB_APPROVAL.adminKey;return h}
+function abApprovalSubmit(){
+ if(AB_APPROVAL.busy)return;
+ if(!AB_REMOTE.connected||!AB_REMOTE.token){abApprovalStatus("abApprovalCreateStatus","Connect the authenticated BRAHMA Agent API first.",false);return}
+ var summary=(document.getElementById("abApprovalSummary").value||"").trim();
+ if(!summary){abApprovalStatus("abApprovalCreateStatus","Enter the exact proposed action summary.",false);return}
+ AB_APPROVAL.busy=true;var b=document.getElementById("abApprovalSubmit");if(b)b.disabled=true;
+ fetch(AB_REMOTE.url+"/v1/approvals",{method:"POST",headers:abApprovalHeaders(false),body:JSON.stringify({agent_id:document.getElementById("abApprovalAgent").value,action_type:document.getElementById("abApprovalType").value,action_summary:summary,expires_in_minutes:Number(document.getElementById("abApprovalExpiry").value)})})
+ .then(function(r){return r.json().then(function(x){if(!r.ok)throw new Error(x.detail||("API error "+r.status));return x})})
+ .then(function(x){abApprovalStatus("abApprovalCreateStatus","Request created: "+x.approval_id+" · "+x.risk_level+" risk · expires "+new Date(x.expires_at*1000).toLocaleString(),true);document.getElementById("abApprovalSummary").value=""})
+ .catch(function(e){abApprovalStatus("abApprovalCreateStatus",String(e.message||e),false)})
+ .finally(function(){AB_APPROVAL.busy=false;if(b)b.disabled=false})
+}
+function abApprovalLoad(){
+ var key=(document.getElementById("abAdminKey").value||"").trim();
+ if(key.length<32){abApprovalStatus("abApprovalAdminStatus","Enter the separate admin key (at least 32 characters).",false);return}
+ AB_APPROVAL.adminKey=key;abApprovalStatus("abApprovalAdminStatus","Loading pending approvals…",true);
+ fetch(AB_REMOTE.url+"/v1/approvals?status="+encodeURIComponent(document.getElementById("abApprovalFilter").value),{headers:abApprovalHeaders(true)})
+ .then(function(r){return r.json().then(function(x){if(!r.ok)throw new Error(x.detail||("API error "+r.status));return x})})
+ .then(function(data){abApprovalRender(data.approvals||[]);abApprovalStatus("abApprovalAdminStatus",(data.approvals||[]).length+" pending request(s). Admin key is held in page memory only.",true)})
+ .catch(function(e){abApprovalStatus("abApprovalAdminStatus",String(e.message||e),false)})
+}
+function abApprovalRender(items){
+ var root=document.getElementById("abApprovalList");if(!root)return;
+ if(!items.length){root.innerHTML='<div class="ab-approval-card">No pending approval requests.</div>';return}
+ root.innerHTML=items.map(function(x){var actions=x.status==="pending"?'<button type="button" class="ab-ag-btn" data-approval="'+abApprovalEsc(x.approval_id)+'" data-decision="approve">Approve</button><button type="button" class="ab-ag-btn" data-approval="'+abApprovalEsc(x.approval_id)+'" data-decision="reject">Reject</button>':(x.status==="approved"?'<button type="button" class="ab-ag-btn" data-approval="'+abApprovalEsc(x.approval_id)+'" data-decision="revoke">Revoke unused approval</button>':"");return '<div class="ab-approval-card"><b>'+abApprovalEsc(x.agent_id)+' · '+abApprovalEsc(x.action_type)+'</b> <span class="ab-approval-risk">'+abApprovalEsc(x.risk_level)+'</span><pre>'+abApprovalEsc(x.action_summary)+'</pre><div>Status: '+abApprovalEsc(x.status)+'</div><div>ID: '+abApprovalEsc(x.approval_id)+'</div><div>Expires: '+abApprovalEsc(new Date(x.expires_at*1000).toLocaleString())+'</div>'+actions+'</div>'}).join("");
+ root.querySelectorAll("[data-approval]").forEach(function(b){b.addEventListener("click",function(){abApprovalDecide(b.getAttribute("data-approval"),b.getAttribute("data-decision"))})})
+}
+function abApprovalDecide(id,decision){
+ if(!AB_APPROVAL.adminKey)return;
+ var note=window.prompt("Optional decision note (max 500 characters):")||"";
+ fetch(AB_REMOTE.url+"/v1/approvals/"+encodeURIComponent(id)+"/decision",{method:"POST",headers:abApprovalHeaders(true),body:JSON.stringify({decision:decision,note:note.slice(0,500)})})
+ .then(function(r){return r.json().then(function(x){if(!r.ok)throw new Error(x.detail||("API error "+r.status));return x})})
+ .then(function(){abApprovalStatus("abApprovalAdminStatus","Request "+decision+"d. Refreshing queue…",true);abApprovalLoad()})
+ .catch(function(e){abApprovalStatus("abApprovalAdminStatus",String(e.message||e),false)})
+}
+function abAuthorityRequest(path,method,confirmText){
+ if(!AB_APPROVAL.adminKey){abApprovalStatus("abAuthorityStatus","Enter admin key first.",false);return}
+ if(confirmText&&!window.confirm(confirmText))return;
+ abApprovalStatus("abAuthorityStatus","Contacting authority service…",true);
+ fetch(AB_REMOTE.url+path,{method:method,headers:abApprovalHeaders(true)})
+ .then(function(r){return r.json().then(function(x){if(!r.ok)throw new Error(x.detail||("API error "+r.status));return x})})
+ .then(function(x){abApprovalStatus("abAuthorityStatus",JSON.stringify(x),!!x.execution_enabled);if(path.indexOf("emergency-stop")>=0)abApprovalStatus("abApprovalAdminStatus","Emergency stop engaged. New agent tasks are blocked.",true)})
+ .catch(function(e){abApprovalStatus("abAuthorityStatus",String(e.message||e),false)})
+}
+function abPermissionLoad(){
+ if(!AB_REMOTE.connected||!AB_REMOTE.token){abApprovalStatus("abApprovalAdminStatus","Connect the BRAHMA API first.",false);return}
+ fetch(AB_REMOTE.url+"/v1/permissions",{headers:abApprovalHeaders(false)})
+ .then(function(r){return r.json().then(function(x){if(!r.ok)throw new Error(x.detail||("API error "+r.status));return x})})
+ .then(function(data){var root=document.getElementById("abPermissionProfiles");root.innerHTML=(data.profiles||[]).map(function(p){return '<div class="ab-approval-card"><b>'+abApprovalEsc(p.agent_id)+'</b><div>Allowed: '+abApprovalEsc((p.allowed||[]).join(", "))+'</div><div>Denied: '+abApprovalEsc((p.denied||[]).join(", "))+'</div></div>'}).join("");abApprovalStatus("abApprovalAdminStatus","Loaded "+(data.profiles||[]).length+" backend permission profiles.",true)})
+ .catch(function(e){abApprovalStatus("abApprovalAdminStatus",String(e.message||e),false)})
+}
+function abApprovalClear(){AB_APPROVAL.adminKey="";var el=document.getElementById("abAdminKey");if(el)el.value="";var list=document.getElementById("abApprovalList");if(list)list.innerHTML="";abApprovalStatus("abApprovalAdminStatus","Admin key cleared from page memory.",true)}
+function abAgentInstructions(id){
+ var p={ai:"You are BRAHMA's AI & ML specialist. Focus on LLMs, machine learning, model evaluation, agentic AI and architecture.",engineering:"You are BRAHMA's senior software engineering specialist. Diagnose the actual problem, propose minimal maintainable fixes, include complete code where useful, and state tests.",research:"You are BRAHMA's evidence-led research specialist. Separate verified facts, assumptions and uncertainty. Never invent sources or citations.",math:"You are BRAHMA's mathematics specialist. Show formulas, assumptions and verifiable calculation steps.",finance:"You are BRAHMA's financial analysis specialist. Explain assumptions, scenarios and risks; do not promise returns or execute transactions.",data:"You are BRAHMA's data science specialist. Explain data cleaning, methodology, analysis and limitations; provide reproducible code when useful.",education:"You are BRAHMA's education specialist. Teach progressively with clear examples and check conceptual understanding.",legal:"You are BRAHMA's legal information specialist. Give general information, identify jurisdiction and date limitations, and do not present yourself as a lawyer.",health:"You are BRAHMA's health information specialist. Provide general educational information, not diagnosis or prescriptions; flag emergencies.",science:"You are BRAHMA's science specialist. Use scientific reasoning, distinguish evidence from hypothesis and state uncertainty.",creative:"You are BRAHMA's creative specialist. Produce original, useful writing and ideas that follow the user's constraints.",security:"You are BRAHMA's defensive cybersecurity specialist. Restrict guidance to authorized defensive security, secure design and remediation."};
+ return p[id]||p.research
+}
+function abKeyPanel(show){var p=document.getElementById("abGeminiKeyPanel");if(p)p.hidden=!show}
+function abGeminiKeyConnect(){
+ var el=document.getElementById("abGeminiKeyInput"),status=document.getElementById("abGeminiKeyStatus"),key=(el&&el.value||"").trim();
+ if(key.length<20){if(status)status.textContent="Please enter a valid-looking Google AI Studio API key.";return}
+ AB_AI.key=key;if(el)el.value="";
+ if(AB_REMOTE.connected){if(status)status.textContent="Key held in this tab only; connected BRAHMA backend will use it for this request and forward it to Google. HTTPS required.";abKeyPanel(false);var remotePending=AB_AI.pendingTask;AB_AI.pendingTask=null;if(remotePending)abRemoteAsk(remotePending.q,remotePending.label);return}
+ if(status)status.textContent="Key held in memory for this tab only; it is sent directly to Google.";
+ abKeyPanel(false);var pending=AB_AI.pendingTask;AB_AI.pendingTask=null;if(pending)abGeminiAsk(pending.q,pending.label);
+}
+function abGeminiKeyClear(){AB_AI.key="";AB_AI.pendingTask=null;var el=document.getElementById("abGeminiKeyInput");if(el)el.value="";abKeyPanel(true);var st=document.getElementById("abGeminiKeyStatus");if(st)st.textContent="API key cleared from this page's memory."}
+function abAskForKey(q,label,reason){
+ AB_AI.pendingTask={q:q,label:label||""};abKeyPanel(true);
+ abAddSys(reason||"Your 3 free BRAHMA knowledge-preview requests are used. These previews use the website knowledge base, not a live LLM. To run real specialist AI reasoning, add your Google AI Studio API key. It stays only in this tab and is sent directly to Google's Gemini API.");
+ var el=document.getElementById("abGeminiKeyInput");if(el)el.focus()
+}
+function abGeminiAsk(q,label){
+ if(AB.busy||AB_AI.loading)return;
+ var id=AB_AGENT.active||abAgentPick(q),name=abAgentName(id),wel=abLogEl().querySelector(".ab-wel");if(wel)wel.remove();
+ var history=AB.msgs.slice(-8).filter(function(m){return m.r==="u"||m.r==="a"}).map(function(m){return {role:m.r==="u"?"user":"model",parts:[{text:String(m.tx||"").slice(0,5000)}]}});
+ AB.msgs.push({r:"u",tx:label||q});abAddUser(label||q);abSave();
+ var i=AB.msgs.length,node=abAddAsst(i),st=node.querySelector(".ab-st"),tx=node.querySelector(".ab-tx");
+ AB.busy=true;AB_AI.loading=true;AB.cur={node:node,i:i,out:"",provider:"gemini"};abSetBtn();st.textContent="🤖 "+name+" is reasoning with Gemini…";
+ var contents=history.concat([{role:"user",parts:[{text:q}]}]),controller=typeof AbortController!=="undefined"?new AbortController():null;AB_AI.abort=controller;
+ fetch("https://generativelanguage.googleapis.com/v1beta/models/"+AB_AI.model+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":AB_AI.key},signal:controller?controller.signal:undefined,body:JSON.stringify({systemInstruction:{parts:[{text:"You are "+name+" inside Project BRAHMA, a controlled specialist-agent team.\n"+abAgentInstructions(id)+"\nYou are text-only: do not claim to browse, execute code, change files, send messages or perform external actions. State uncertainty, ask for missing essential details, respect safety and human approval."}]},contents:contents,generationConfig:{temperature:0.55,maxOutputTokens:2048}})})
+ .then(function(r){return r.json().then(function(data){if(!r.ok){var e=new Error("Gemini API request failed ("+r.status+")");e.status=r.status;throw e}return data})})
+ .then(function(data){var answer=(data.candidates&&data.candidates[0]&&data.candidates[0].content&&data.candidates[0].content.parts||[]).map(function(p){return p.text||""}).join("").trim();if(!answer)throw new Error("Gemini returned an empty response.");AB_AGENT.active=id;abAgentRender();AB.msgs.push({r:"a",tx:answer,md:name,src:[],nx:[],kind:"chat",via:"Gemini API · "+AB_AI.model});abSave();st.style.display="none";tx.innerHTML=abMd(answer);abFoot(node,i,false)})
+ .catch(function(e){var status=e.status||0,reason=status===429?"Gemini quota/rate limit is unavailable for this key. Wait for quota reset or use another eligible key.":(status===400||status===403?"Gemini rejected this key or model. Check API access and model availability in Google AI Studio.":(e.name==="AbortError"?"Request cancelled.":"Could not reach Gemini. Check your connection and API key."));var body="**"+name+" could not complete this request.**\n\n"+reason+"\n\nThe task was not completed.";AB.msgs.push({r:"a",tx:body,md:"BRAHMA",src:[],nx:[],kind:"fb",via:"Gemini API error"});abSave();st.style.display="none";tx.innerHTML=abMd(body);abFoot(node,i,false);if(status===429||status===400||status===403){abKeyPanel(true);var ks=document.getElementById("abGeminiKeyStatus");if(ks)ks.textContent=reason}})
+ .finally(function(){AB.busy=false;AB_AI.loading=false;AB_AI.abort=null;AB.cur=null;abSetBtn();abScroll(true)})
+}
+
+function abAgentPick(q){
+ var x=String(q||"").toLowerCase();
+ var rules=[
+  ["security",[[/cybersecurity|vulnerability|penetration test|malware|firewall|security audit|साइबर|सुरक्षा/,5],[/encryption|threat/,3]]],
+  ["engineering",[[/debug|python|javascript|typescript|programming|कोड|प्रोग्राम|डीबग/,4],[/api|code|software|repository|bug|सॉफ्टवेयर/,3]]],
+  ["ai",[[/machine learning|deep learning|large language model|artificial intelligence|neural network|agentic|कृत्रिम बुद्धिमत्ता/,5],[/\\bllm\\b|\\bgemini\\b|\\bmodel training\\b|\\bai\\b/,3]]],
+  ["math",[[/calculus|equation|algebra|probability|mathematics|गणित|समीकरण|प्रायिकता/,4],[/statistics|optimization/,3]]],
+  ["finance",[[/investment|stock market|portfolio|financial|finance|निवेश|वित्त|शेयर/,4],[/tax|loan|budget|बजट|पैसा/,3]]],
+  ["data",[[/data analysis|dataset|data science|spreadsheet|analytics|csv|डेटा/,4],[/visuali[sz]ation|आंकड़े/,3]]],
+  ["education",[[/teach me|lesson plan|study plan|tutorial|teaching|शिक्षा|पढ़ाओ|पाठ योजना/,4],[/\\blearn\\b|\\bcourse\\b|सीखना|समझाओ|\\bexplain\\b/,1]]],
+  ["legal",[[/legal advice|court|statute|legal|कानून|अधिनियम|धारा/,4],[/\\blaw\\b|section|\\bact\\b/,2]]],
+  ["health",[[/symptom|diagnosis|medicine|medical|health|nutrition|स्वास्थ्य|लक्षण|दवा|बीमारी/,4]]],
+  ["science",[[/quantum|physics|chemistry|biology|scientific|science|experiment|विज्ञान|भौतिक|रसायन|जीव विज्ञान/,4]]],
+  ["creative",[[/poem|story|screenplay|creative writing|कहानी|कविता|रचनात्मक|स्क्रिप्ट/,4],[/\\bscript\\b|\\bwrite a\\b/,3]]],
+  ["research",[[/literature review|research paper|citation|references|evidence|research|शोध|अनुसंधान|स्रोत/,3]]]
+ ];
+ var best="research",bestScore=0;
+ rules.forEach(function(rule){var score=0;rule[1].forEach(function(item){if(item[0].test(x))score+=item[1]});if(score>bestScore){best=rule[0];bestScore=score}});
+ return best
+}
+function abAgentName(id){var a=AB_AGENTS.filter(function(x){return x[0]===id})[0];return a?a[2]:"Research Agent"}
+function abAgentRender(){var sel=document.getElementById("abAgentSel"),st=document.getElementById("abAgentStatus");if(sel)sel.value=AB_AGENT.mode;if(st){var a=AB_AGENTS.filter(function(x){return x[0]===AB_AGENT.active})[0]||AB_AGENTS[0];var mode=AB_AI.key?"Live Gemini specialist execution":(AB_REMOTE.connected?"Connected BRAHMA Runtime":"Limited free knowledge preview "+AB_AI.freeUsed+"/"+AB_AI.freeLimit);st.innerHTML="<strong>"+a[1]+" "+a[2]+"</strong> · "+(AB_AGENT.mode==="auto"?"Auto intent routing":"Manually selected")+"<br>"+mode+(AB_AI.key?" · key held in this tab only":" · API key required for generative specialist work")}var grid=document.getElementById("abAgentGrid");if(grid)grid.querySelectorAll("[data-agent]").forEach(function(b){b.classList.toggle("on",b.getAttribute("data-agent")===AB_AGENT.active)})}
+function abAgentRoute(q){AB_AGENT.active=AB_AGENT.mode==="auto"?abAgentPick(q):AB_AGENT.mode;abAgentRender();return AB_AGENT.active}
 var AB_KB=[];
 function abK(s){return s.split("|").map(function(x){var i=x.lastIndexOf(":");return (i>0&&!isNaN(+x.slice(i+1)))?[x.slice(0,i),+x.slice(i+1)]:[x,1]})}
 function abE(id,k,qh,qe,src,nx,hi,en){AB_KB.push({id:id,k:abK(k),qh:qh,qe:qe,src:src,nx:nx,hi:hi.join("\n"),en:en.join("\n")})}
@@ -3431,7 +3558,12 @@ function abSetBtn(){var b=document.getElementById("abSend"),ta=document.getEleme
  else{var on=(ta&&ta.value.trim().length>0)||(AB.file&&!AB.file.busy);b.className="ab-send"+(on?" on":"");b.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';b.setAttribute("aria-label","Send")}}
 function abAsk(q,force,label){
  q=String(q||"").trim();if(!q||AB.busy)return;
+ if(AB_REMOTE.connected&&!force){abAgentRoute(q);abRemoteAsk(q,label);return}
+ abAgentRoute(q);
+ if(!force&&AB_AI.key){abGeminiAsk(q,label);return}
  if(AB.model==="online"&&!force&&aboCanTry()){aboWait(q,force,label);return}
+ if(!force&&AB_AI.freeUsed>=AB_AI.freeLimit){abAskForKey(q,label);return}
+ if(!force){AB_AI.freeUsed++;try{sessionStorage.setItem("brahma_free_preview_used",String(AB_AI.freeUsed))}catch(e){}abAgentRender()}
  var wel=abLogEl().querySelector(".ab-wel");if(wel)wel.parentNode.removeChild(wel);
  AB.msgs.push({r:"u",tx:label||q});abAddUser(label||q);abSave();
  var res=force||abRouteAny(q);
@@ -3474,6 +3606,7 @@ function abBegin(node,full){
  tick()}
 function abStopNow(){
  if(!AB.busy)return;
+ if(AB_AI.abort){AB_AI.abort.abort();return;}
  if(AB.cur&&AB.cur.node.querySelector(".ab-tx.ab-live")){AB.stop=true;return}
  // still in the "thinking" phase
  abClear();var c=AB.cur,m=AB.msgs[c.i];c.dead=true;m.tx="*"+(abIsHi()?"(jawab roka gaya)":"(answer stopped)")+"*";m.nx=[];
@@ -3514,9 +3647,27 @@ function abBlk(){
  '<button class="ab-tb" id="abTb" aria-expanded="false" aria-controls="abTerm">▣ PROJECT BRAHMA 🖥️ TERMINAL</button>'+
  '<pre class="ab-term" id="abTerm" aria-label="terminal"></pre>'+
  '<div class="ab-h1">PROJECT BRAHMA</div><div class="ab-cap2">Powered by Indian AI Research Lab</div><hr>'+
- '<div class="ab-row"><div class="ab-cap2 sm">This Lab Is For AI Research And Educational Purposes Only, Not For Business</div><button class="ab-new" id="abNew">＋ '+t("Nayi chat","New chat")+'</button></div>'+
- '<div class="ab-log" id="abLog" role="log" aria-live="polite"></div>'+
+ '<div class="ab-row"><div class="ab-cap2 sm">This Lab Is For AI Research And Educational Purposes Only, Not For Business</div></div>'+
+ '<section class="ab-agents" aria-label="BRAHMA specialist agent team"><div class="ab-ag-head"><b>🤖 BRAHMA Specialist Agent Team</b><span class="ab-ag-auto">12 specialists + orchestrator</span></div><div class="ab-ag-controls"><select id="abAgentSel" aria-label="Choose specialist agent"><option value="auto">✨ Auto Orchestrator — choose for me</option><option value="ai">AI & ML Agent</option><option value="engineering">Software Engineering Agent</option><option value="research">Research Agent</option><option value="math">Mathematics Agent</option><option value="finance">Finance Agent</option><option value="data">Data Science Agent</option><option value="education">Education Agent</option><option value="legal">Legal Information Agent</option><option value="health">Health Information Agent</option><option value="science">Science Agent</option><option value="creative">Creative Agent</option><option value="security">Cybersecurity Agent</option></select><label style="display:flex;align-items:center;gap:6px;font-size:11px;margin-top:7px"><input id="abMultiAgent" type="checkbox"> Multi-agent workflow (complex tasks; up to 3 specialists + review)</label></div><div class="ab-ag-status" id="abAgentStatus" aria-live="polite"></div><div class="ab-ag-grid" id="abAgentGrid"><button type="button" class="ab-ag-btn" data-agent="ai">🧠 AI & ML<span>Models & agents</span></button><button type="button" class="ab-ag-btn" data-agent="engineering">💻 Engineering<span>Build & debug</span></button><button type="button" class="ab-ag-btn" data-agent="research">🔬 Research<span>Evidence & analysis</span></button><button type="button" class="ab-ag-btn" data-agent="math">📐 Mathematics<span>Logic & statistics</span></button><button type="button" class="ab-ag-btn" data-agent="finance">💰 Finance<span>Money & risk</span></button><button type="button" class="ab-ag-btn" data-agent="data">📊 Data Science<span>Data insights</span></button><button type="button" class="ab-ag-btn" data-agent="education">🎓 Education<span>Learn & explain</span></button><button type="button" class="ab-ag-btn" data-agent="legal">⚖️ Legal Info<span>Law & policy</span></button><button type="button" class="ab-ag-btn" data-agent="health">🩺 Health Info<span>General wellness</span></button><button type="button" class="ab-ag-btn" data-agent="science">⚛️ Science<span>Scientific topics</span></button><button type="button" class="ab-ag-btn" data-agent="creative">✍️ Creative<span>Ideas & writing</span></button><button type="button" class="ab-ag-btn" data-agent="security">🛡️ Cybersecurity<span>Defensive security</span></button></div><div class="ab-ag-note" style="margin-top:12px"><b>Connect live BRAHMA Runtime (optional)</b><div style="display:grid;gap:7px;margin-top:7px"><input id="abRemoteUrl" type="url" placeholder="https://your-brahma-api.example.com" aria-label="BRAHMA Agent API URL" style="width:100%;padding:9px;border:1px solid #dfe3ea;border-radius:7px;font:inherit;font-size:12px"><input id="abRemoteKey" type="password" autocomplete="off" placeholder="Bearer API token" aria-label="BRAHMA Agent API token" style="width:100%;padding:9px;border:1px solid #dfe3ea;border-radius:7px;font:inherit;font-size:12px"><div style="display:flex;gap:7px"><button type="button" class="ab-ag-btn" id="abRemoteConnect">Connect</button><button type="button" class="ab-ag-btn" id="abRemoteDisconnect">Disconnect</button></div><div id="abRemoteStatus" aria-live="polite">Not connected — website demo mode is active.</div><div id="abUsageStatus" aria-live="polite" style="font-size:11px;color:#626b79">Free API allowance: 5 request units/day · single task 1 unit · multi-agent 3 units. Shared by clients using this API credential.</div></div></div><div class="ab-key-panel" id="abGeminiKeyPanel" hidden style="margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg2)"><b>🔑 Enable real specialist AI</b><p style="font-size:12px;margin:6px 0;color:var(--mute)">Free preview: 3 requests per browser tab using the website knowledge base (not a live LLM). After that, add your Google AI Studio API key to run the selected specialist with Gemini. The key stays in page memory only and is sent directly to Google; it is not saved in this website or GitHub.</p><input id="abGeminiKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="Paste Google AI Studio API key" aria-label="Google AI Studio API key" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:13px"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="ab-ag-btn" id="abGeminiKeyConnect">Use API key</button><button type="button" class="ab-ag-btn" id="abGeminiKeyClear">Clear key</button><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="font-size:12px;align-self:center">Get a Gemini API key ↗</a></div><div id="abGeminiKeyStatus" aria-live="polite" style="font-size:12px;margin-top:6px"></div></div><div class="ab-ag-note" style="margin-top:12px;padding:12px;border:1px solid #dfe3ea;border-radius:10px;background:#fff">' + `
+<b>🛡️ Human Approval & Permission Center</b>
+<p style="font-size:11px;color:#737b89;margin:5px 0 9px">Agents can propose sensitive actions, but cannot execute them. Approval only records human authorization; it does not give agents new tools.</p>
+<div style="display:grid;gap:7px">
+<label style="font-size:11px">Specialist agent<select id="abApprovalAgent" style="display:block;width:100%;padding:8px;margin-top:3px;border:1px solid #dfe3ea;border-radius:7px"><option value="engineering">Software Engineering</option><option value="security">Cybersecurity</option><option value="ai">AI & ML</option><option value="research">Research</option><option value="finance">Finance</option><option value="data">Data Science</option><option value="science">Science</option><option value="creative">Creative</option><option value="math">Mathematics</option><option value="education">Education</option><option value="legal">Legal Information</option><option value="health">Health Information</option></select></label>
+<label style="font-size:11px">Proposed action type<select id="abApprovalType" style="display:block;width:100%;padding:8px;margin-top:3px;border:1px solid #dfe3ea;border-radius:7px"><option value="code_commit">Code commit</option><option value="filesystem_write">Filesystem write</option><option value="deployment">Deployment</option><option value="external_api">External API</option><option value="email_send">Send email</option><option value="financial_transaction">Financial transaction</option><option value="device_control">Device control</option><option value="other">Other</option></select></label>
+<label style="font-size:11px">Exact action summary<textarea id="abApprovalSummary" rows="2" maxlength="500" placeholder="Describe exactly what is being proposed (max 500 characters)" style="display:block;width:100%;padding:8px;margin-top:3px;border:1px solid #dfe3ea;border-radius:7px;resize:vertical"></textarea></label>
+<label style="font-size:11px">Approval expiry<select id="abApprovalExpiry" style="display:block;width:100%;padding:8px;margin-top:3px;border:1px solid #dfe3ea;border-radius:7px"><option value="60">1 hour</option><option value="15">15 minutes</option><option value="240">4 hours</option><option value="1440">24 hours</option></select></label>
+<button type="button" class="ab-ag-btn" id="abApprovalSubmit">Submit approval request</button>
+<div id="abApprovalCreateStatus" role="status" aria-live="polite" style="font-size:11px;color:#626b79"></div>
+<hr style="border:0;border-top:1px solid #e8ebf0;margin:5px 0">
+<b style="font-size:12px">Admin review (separate secret)</b>
+<input id="abAdminKey" type="password" autocomplete="off" placeholder="BRAHMA admin key — never share publicly" style="width:100%;padding:8px;border:1px solid #dfe3ea;border-radius:7px">
+<label style="font-size:11px">Queue filter<select id="abApprovalFilter" style="display:block;width:100%;padding:8px;margin-top:3px;border:1px solid #dfe3ea;border-radius:7px"><option value="pending">Pending</option><option value="approved">Approved (revoke unused)</option><option value="rejected">Rejected</option><option value="revoked">Revoked</option><option value="expired">Expired</option><option value="consumed">Consumed</option></select></label><div style="display:flex;gap:7px;flex-wrap:wrap"><button type="button" class="ab-ag-btn" id="abApprovalLoad">Load selected queue</button><button type="button" class="ab-ag-btn" id="abAdminStatus">Authority status</button><button type="button" class="ab-ag-btn" id="abEmergencyStop" style="border-color:#d99b9b;color:#9c3030">Emergency stop</button><button type="button" class="ab-ag-btn" id="abAuthorityResume">Resume execution</button><button type="button" class="ab-ag-btn" id="abAdminClear">Clear admin key</button></div><div id="abAuthorityStatus" role="status" aria-live="polite" style="font-size:11px;color:#626b79"></div><button type="button" class="ab-ag-btn" id="abPermissionLoad" style="margin-top:6px">View backend permission profiles</button><div id="abPermissionProfiles" style="display:grid;gap:5px;margin-top:6px"></div>
+<div id="abApprovalAdminStatus" role="status" aria-live="polite" style="font-size:11px;color:#626b79"></div>
+<div id="abApprovalList" style="display:grid;gap:8px;margin-top:7px"></div>
+</div></div>
+<div class="ab-ag-note">Capability transparency: Auto Orchestrator routes each prompt to a domain specialist. Three initial no-cost previews use the site knowledge base; live generative specialist reasoning requires a connected BRAHMA Runtime or your own Gemini API key. Agents are text-only and cannot perform external actions. High-impact actions require human review.</div></section><div class="ab-log" id="abLog" role="log" aria-live="polite"></div>` +
  '<div class="ab-att" id="abAtt" style="display:none"></div>'+
+ '<div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="ab-new" id="abNew">＋ '+t("Nayi chat","New chat")+'</button></div>'+
  '<div class="ab-in"><button type="button" class="ab-plus" id="abPlus" aria-label="Attach a file" title="'+t("File jodein (text, CSV, JSON, code, image)","Attach a file (text, CSV, JSON, code, image)")+'"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button><input type="file" id="abFile" hidden><textarea id="abIn" rows="1" maxlength="1500" placeholder="Ask BRAHMA" aria-label="Ask BRAHMA"></textarea><button class="ab-send" id="abSend" aria-label="Send"></button></div>'+
  '<div class="ab-fn">'+t("Demo: jawab is site ke BRAHMA knowledge se aate hain (streaming ke saath). Asli Local/Online LLMs BRAHMA app me chalte hain.","Demo: answers come from this site’s BRAHMA knowledge, streamed live. The real Local/Online LLMs run in the BRAHMA app.")+'</div>'+
  '</main></div>'}
@@ -3525,6 +3676,10 @@ function abInit(){
  abClear();AB.busy=false;AB.cur=null;AB.stop=false;
  var sel=document.getElementById("abSel"),app=document.getElementById("abApp"),ta=document.getElementById("abIn"),log=abLogEl();
  sel.value=AB.model;app.value="";sel.className=AB.model?"":"ph";abCard();
+ var ags=document.getElementById("abAgentSel");if(ags){ags.value=AB_AGENT.mode;ags.addEventListener("change",function(){AB_AGENT.mode=ags.value;AB_AGENT.active=ags.value==="auto"?"auto":ags.value;abAgentRender()})}abAgentRender();
+ var aggrid=document.getElementById("abAgentGrid");if(aggrid)aggrid.addEventListener("click",function(e){var b=e.target.closest("[data-agent]");if(!b)return;AB_AGENT.mode=b.getAttribute("data-agent");AB_AGENT.active=AB_AGENT.mode;abAgentRender()});
+ var rc=document.getElementById("abRemoteConnect"),rd=document.getElementById("abRemoteDisconnect");if(rc)rc.addEventListener("click",abRemoteConnect);if(rd)rd.addEventListener("click",abRemoteDisconnect);var aps=document.getElementById("abApprovalSubmit"),apl=document.getElementById("abApprovalLoad"),apc=document.getElementById("abAdminClear");if(aps)aps.addEventListener("click",abApprovalSubmit);if(apl)apl.addEventListener("click",abApprovalLoad);if(apc)apc.addEventListener("click",abApprovalClear);var ast=document.getElementById("abAdminStatus"),est=document.getElementById("abEmergencyStop"),ars=document.getElementById("abAuthorityResume"),pl=document.getElementById("abPermissionLoad");if(ast)ast.addEventListener("click",function(){abAuthorityRequest("/v1/authority/status","GET")});if(est)est.addEventListener("click",function(){abAuthorityRequest("/v1/authority/emergency-stop","POST","Emergency stop will block new agent tasks. Continue?")});if(ars)ars.addEventListener("click",function(){abAuthorityRequest("/v1/authority/resume","POST","Resume agent execution after verifying audit integrity?")});if(pl)pl.addEventListener("click",abPermissionLoad);
+  var gk=document.getElementById("abGeminiKeyConnect"),gc=document.getElementById("abGeminiKeyClear");if(gk)gk.addEventListener("click",abGeminiKeyConnect);if(gc)gc.addEventListener("click",abGeminiKeyClear);
  var te=document.getElementById("abTerm");te.className="ab-term"+(AB.term?" on":"");if(AB.term)abTermRun(true);
  AB.file=null;abRestore();abSetBtn();attInit();abPhStart();if(AB.model==="online"&&typeof OFF!=="undefined"&&!OFF.on)aboLoad().catch(function(){});
  sel.addEventListener("change",function(){AB.model=sel.value;sel.className=sel.value?"":"ph";abCard();
@@ -4790,25 +4945,31 @@ function renderNav(){
  document.getElementById("footline").innerHTML="Project BRAHMA v0.1 · MIT License · "+t("Built in India by","Built in India by")+" Ramendra Singh Rajput"+soc();
  document.documentElement.lang=LANG;
 }
+function safePageInit(name,fn){
+ try{fn()}catch(e){console.error("[BRAHMA page init] "+name+" failed:",e)}
+}
 function renderPages(){
  CONTENT=buildContent();
  app.innerHTML="";
  PAGES.forEach(function(p){var d=document.createElement("div");d.className="page";d.id="pg-"+p[0];d.innerHTML=CONTENT[p[0]];app.appendChild(d)});
  nav.querySelectorAll("button").forEach(function(b){b.onclick=function(){go(b.getAttribute("data-p"))}});
- initMandala();
- initDemoPlayer();
- initAudio();
- initVideo();
- initPodcast();
- initLive();
- initTrainer();
- cnInit();
- agInit();
- gnInit();
- cmpInit();
- abInit();
- vxInit();
- offInit();
+ // Reveal the selected page before optional widgets initialize. A broken widget
+ // must never leave the entire single-page site blank.
+ go(CURRENT);
+ safePageInit("mandala",initMandala);
+ safePageInit("demo player",initDemoPlayer);
+ safePageInit("audio",initAudio);
+ safePageInit("video",initVideo);
+ safePageInit("podcast",initPodcast);
+ safePageInit("live lab",initLive);
+ safePageInit("trainer",initTrainer);
+ safePageInit("cipher lab",cnInit);
+ safePageInit("agent lab",agInit);
+ safePageInit("genomics lab",gnInit);
+ safePageInit("comparison lab",cmpInit);
+ safePageInit("BRAHMA chat",abInit);
+ safePageInit("voice interface",vxInit);
+ safePageInit("offline support",offInit);
 }
 function go(id){if(!CONTENT[id])id="home";CURRENT=id;
  document.querySelectorAll(".page").forEach(function(p){p.classList.toggle("on",p.id=="pg-"+id)});
