@@ -159,7 +159,12 @@ class ExecutionAuthority:
 
     @property
     def enabled(self) -> bool:
-        return not self._stopped.is_set()
+        if self._stopped.is_set():
+            return False
+        if not self.audit.execution_enabled():
+            self._stopped.set()
+            return False
+        return True
 
     def assert_enabled(self) -> None:
         # Read the persisted switch on every request so all API workers honour stop.
