@@ -23,6 +23,7 @@ from typing import Literal
 from ENGINEERING.AGENTS.team_runtime import PROFILES, PROFILE_BY_ID, SpecialistAgentTeam, _extract_answer
 from ENGINEERING.AGENTS.collaboration_engine import MultiAgentCollaborationEngine
 from ENGINEERING.AGENTS.authority_audit import AuditLedger, ExecutionAuthority
+from ENGINEERING.AGENTS.approval_engine import AGENT_PERMISSIONS, ApprovalStore, ApprovalError
 from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
     AuthorizationRequest,
     PolicyRule,
@@ -36,6 +37,18 @@ class TeamRunRequest(BaseModel):
     agent_id: str = Field(default="auto", max_length=40)
     collaborate: bool = False
     workflow: Literal["single", "multi_agent"] = "single"
+
+
+class ApprovalCreateRequest(BaseModel):
+    agent_id: str = Field(min_length=1, max_length=40)
+    action_type: str = Field(min_length=1, max_length=40)
+    action_summary: str = Field(min_length=1, max_length=500)
+    expires_in_minutes: int = Field(default=60, ge=5, le=1440)
+
+
+class ApprovalDecisionRequest(BaseModel):
+    decision: Literal["approve", "reject", "revoke"]
+    note: str = Field(default="", max_length=500)
 
 
 class AgentTeamService:
@@ -182,13 +195,14 @@ def create_app(*, service=None, api_key: str | None = None, admin_key: str | Non
             allow_origins=origins,
             allow_credentials=False,
             allow_methods=["GET", "POST"],
-            allow_headers=["Authorization", "Content-Type"],
+            allow_headers=["Authorization", "Content-Type", "X-Admin-Key"],
         )
 
     configured_key = api_key if api_key is not None else os.getenv("BRAHMA_AGENT_API_KEY", "")
     team_service = service or AgentTeamService()
     limiter = _SlidingWindowLimiter()
     execution_authority = authority or ExecutionAuthority(AuditLedger())
+    approval_store = ApprovalStore(execution_authority.audit.path, execution_authority.audit)
     configured_admin_key = admin_key if admin_key is not None else os.getenv("BRAHMA_AGENT_ADMIN_KEY", "")
     security = SecurityManager(
         rules=(
@@ -247,6 +261,55 @@ def create_app(*, service=None, api_key: str | None = None, admin_key: str | Non
         execution_authority.audit.verify()
         execution_authority.resume(actor="authenticated_admin")
         return {"execution_enabled": True, "status": "execution_resumed"}
+
+    @app.get("/v1/permissions")
+    def list_permissions(authorization: str | None = Header(default=None)):
+        authorize(authorization, "agent.list")
+        return {"profiles": list(AGENT_PERMISSIONS.values()), "policy": "least_privilege_no_side_effect_tools"}
+
+    @app.post("/v1/approvals")
+    def create_approval(payload: ApprovalCreateRequest, authorization: str | None = Header(default=None)):
+        principal = authorize(authorization, "agent.execute")
+        execution_authority.assert_enabled()
+        try:
+            execution_authority.audit.verify()
+            request_data = approval_store.create(
+                requester_id=principal.principal_id,
+                agent_id=payload.agent_id,
+                action_type=payload.action_type,
+                action_summary=payload.action_summary,
+                expires_in_minutes=payload.expires_in_minutes,
+            )
+            return request_data
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.get("/v1/approvals")
+    def list_approvals(status: str | None = None, x_admin_key: str | None = Header(default=None)):
+        authorize_admin(x_admin_key)
+        if status not in {None, "pending", "approved", "rejected", "revoked", "expired", "consumed"}:
+            raise HTTPException(status_code=422, detail="Unsupported approval status.")
+        execution_authority.audit.verify()
+        return {"approvals": approval_store.list(status=status)}
+
+    @app.post("/v1/approvals/{approval_id}/decision")
+    def decide_approval(
+        approval_id: str,
+        payload: ApprovalDecisionRequest,
+        x_admin_key: str | None = Header(default=None),
+    ):
+        authorize_admin(x_admin_key)
+        execution_authority.audit.verify()
+        try:
+            result = approval_store.decide(
+                approval_id,
+                decision=payload.decision,
+                actor="authenticated_admin",
+                note=payload.note,
+            )
+            return result
+        except ApprovalError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @app.get("/v1/agents")
     def list_agents(authorization: str | None = Header(default=None)):
