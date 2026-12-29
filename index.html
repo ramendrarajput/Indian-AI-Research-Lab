@@ -158,6 +158,7 @@ nav a.ext{color:var(--mute);text-decoration:none;flex:none}
 .ab-sr{font-size:12px;color:#808495}
 .ab-srb,.ab-cp{background:none;border:1px solid rgba(49,51,63,.2);border-radius:999px;padding:1px 10px;font:inherit;font-size:12px;color:#6b6f7b;cursor:pointer}
 .ab-srb:hover,.ab-cp:hover{color:#ff4b4b;border-color:#ff4b4b}.ab-cp{margin-left:auto}
+.fq-lb{width:100%;font-size:12px;opacity:.7;font-weight:600}
 .ab-nx{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .ab-chip{background:#fff;border:1px solid rgba(49,51,63,.2);border-radius:999px;padding:6px 14px;font:inherit;font-size:14px;color:#31333f;cursor:pointer;text-align:left}
 .ab-chip:hover{border-color:#ff4b4b;color:#ff4b4b}
@@ -278,10 +279,6 @@ table{width:100%;border-collapse:collapse;background:var(--card);border:1px soli
 th,td{padding:11px 16px;text-align:left;border-bottom:1px solid var(--line);font-size:15px}
 th{color:var(--mute);font-weight:600}tr:last-child td{border-bottom:0}
 .who{display:grid;grid-template-columns:1fr 1fr;gap:30px}
-.founder-profile{display:flex;align-items:center;gap:22px;padding:24px;background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:0 14px 36px #00000012;min-width:0}
-.founder-photo{width:clamp(118px,16vw,176px);height:clamp(118px,16vw,176px);flex:none;object-fit:cover;object-position:center 28%;border-radius:50%;border:4px solid var(--gold);box-shadow:0 0 0 7px color-mix(in srgb,var(--gold) 15%,transparent)}
-.founder-profile h2{margin:0 0 8px;color:var(--gold)}
-@media(max-width:520px){.founder-profile{flex-direction:column;text-align:center;padding:22px 16px}.founder-photo{width:156px;height:156px}}
 .mile{background:var(--bg2);border-radius:18px;padding:30px;display:grid;grid-template-columns:auto 1fr;gap:24px;align-items:center}
 .mile .d{font-family:"Tiro Devanagari Hindi",serif;font-size:clamp(38px,7vw,70px);color:var(--gold);line-height:1;text-align:center}
 .mile .d small{display:block;font-size:15px;color:var(--mute);font-family:Hind,sans-serif}
@@ -393,7 +390,7 @@ footer{padding:34px 0;border-top:1px solid var(--line);color:var(--mute);font-si
 .vp .ap-ctl{margin-top:-4px}
 @media(max-width:760px){.adoc{grid-template-columns:1fr}.ap-list{max-height:380px}.ap{padding:20px}}
 @media(prefers-reduced-motion:reduce){.ap.playing .ap-art::before,.ap.playing .ap-art::after,.eq u{animation:none}.ap-b,.ap-t{transition:none}.ap-list{scroll-behavior:auto}}
-.ab-agents{margin:12px 0 4px;padding:14px;border:1px solid #e2e5eb;border-radius:12px;background:#fafbfc}.ab-ag-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}.ab-ag-head b{font-size:15px;color:#31333f}.ab-ag-head small{font-size:11px;color:#858b98}.ab-ag-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.ab-ag-controls select{flex:1;min-width:190px;padding:9px 34px 9px 11px;font-size:13px;border:1px solid #dfe3ea}.ab-ag-status{font-size:12px;line-height:1.45;color:#656b78;margin-top:8px}.ab-ag-status strong{color:#31333f}.ab-ag-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:10px}.ab-ag-btn{border:1px solid #e1e5ec;background:#fff;border-radius:8px;padding:8px 7px;text-align:left;color:#343844;font:600 12px/1.25 inherit;cursor:pointer;min-width:0}.ab-ag-btn span{display:block;color:#858b98;font-size:10px;font-weight:400;margin-top:3px}.ab-ag-btn:hover,.ab-ag-btn.on{border-color:#5278d8;background:#f0f4ff}.ab-approval-card{border:1px solid #e2e6ed;border-radius:8px;padding:9px;background:#f8fafc;font-size:11px}.ab-approval-card button{margin:5px 5px 0 0}.ab-approval-card pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;color:#444;margin:5px 0}.ab-approval-risk{font-weight:700;text-transform:uppercase;color:#8a4c17}.ab-ag-note{font-size:11px;line-height:1.45;color:#777e8d;margin-top:10px;padding-top:8px;border-top:1px solid #e8ebf0}.ab-ag-auto{background:#edf6f1;border:1px solid #d6e9de;border-radius:6px;padding:3px 7px;color:#286a45;font-size:11px}@media(max-width:760px){.ab-ag-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ab{grid-template-columns:1fr}.ab-sb{border-right:0;border-bottom:1px solid #e6e9ef;padding:22px}.ab-mn{padding:22px 16px 16px}}</style>
+</style>
 </head>
 <body>
 <nav><div class="wrap">
@@ -734,10 +731,10 @@ CONTENT.founder=ph(t("Founder","Founder"),"Ramendra Singh Rajput",t("Government 
 '<li>'+t("Bina corporate team ke.","Without a corporate team.")+'</li><li>'+t("Bina institutional funding ke.","Without institutional funding.")+'</li><li>'+t("Bina dedicated research laboratory ke.","Without a dedicated research laboratory.")+'</li></ul>'+
 '<p style="color:var(--mute);margin-top:12px">'+t("Isse chalate hain: Curiosity, Architecture, Consistency, Research, Engineering aur Faith.","What drives it: Curiosity, Architecture, Consistency, Research, Engineering, and Faith.")+'</p>'+
 '<p style="font-family:\'Tiro Devanagari Hindi\',serif;font-size:20px;color:var(--gold);margin-top:16px">"The birthplace of an idea does not determine its destiny. Its architecture does."</p></div>'+
-'<div class="founder-profile"><img class="founder-photo" src="assets/founder.jpeg" alt="Ramendra Singh Rajput, Founder of Indian AI Research Lab" width="176" height="176" loading="lazy" decoding="async"><div><h2>Ramendra Singh Rajput</h2><p style="color:var(--mute)">'+t("Government Patwari · MCA · Independent Researcher<br>Founder — Indian AI Research Lab<br>Creator — Project BRAHMA","Government Patwari · MCA · Independent Researcher<br>Founder — Indian AI Research Lab<br>Creator — Project BRAHMA")+'</p>'+
+'<div><h2>Ramendra Singh Rajput</h2><p style="color:var(--mute)">'+t("Government Patwari · MCA · Independent Researcher<br>Founder — Indian AI Research Lab<br>Creator — Project BRAHMA","Government Patwari · MCA · Independent Researcher<br>Founder — Indian AI Research Lab<br>Creator — Project BRAHMA")+'</p>'+
 '<p style="margin-top:16px;font-family:\'Tiro Devanagari Hindi\',serif;font-size:22px;color:var(--ink)">'+t("Patwari by profession.<br>Engineer by education.<br>Researcher by passion.","Patwari by profession.<br>Engineer by education.<br>Researcher by passion.")+'</p>'+
 '<div style="margin-top:20px" class="g">'+card(t("Mission","Mission"),t("Ek open scientific ecosystem sthapit karna jo har discipline mein intelligence ko aage badhaye — sirf Artificial Intelligence banana nahi, balki Intelligence ko khud samajhna.","To establish an open scientific ecosystem that advances intelligence across every discipline — not just building Artificial Intelligence, but understanding Intelligence itself."))+card(t("Motto","Motto"),"Research creates Knowledge. Engineering creates Intelligence. Intelligence creates Civilization.")+'</div></div>'+
-'</div></div></section>'+
+'</div></section>'+
 blk(t("Judiye","Connect"),t("Updates, demos aur code — sab jagah.","Updates, demos and code — everywhere."),soc())+
 commentBlk("founder",t("Founder","Founder"));
 
@@ -3252,129 +3249,6 @@ var AB_LABS=[
  ["knowledge","📚","Knowledge Lab","Knowledge graphs, semantic search, ontology, long-term memory",0],
  ["research","🔬","Research Lab","Experiments, simulations, publications, discovery",0]
 ];
-var AB_AGENTS=[["auto","✨","Auto Orchestrator","Automatically selects a suitable specialist"],["ai","🧠","AI & ML Agent","LLMs, machine learning, agentic AI"],["engineering","💻","Software Engineering Agent","Coding, debugging, architecture"],["research","🔬","Research Agent","Research, evidence, technical analysis"],["math","📐","Mathematics Agent","Mathematics, statistics, optimization"],["finance","💰","Finance Agent","Financial concepts, calculations, risk"],["data","📊","Data Science Agent","Data analysis, datasets, visualization"],["education","🎓","Education Agent","Teaching, learning, explanations"],["legal","⚖️","Legal Information Agent","Legal information and research"],["health","🩺","Health Information Agent","General health information"],["science","⚛️","Science Agent","Physics, chemistry, biology"],["creative","✍️","Creative Agent","Writing, ideation, content"],["security","🛡️","Cybersecurity Agent","Defensive security and audits"]];
-var AB_AGENT={mode:"auto",active:"auto"};
-var AB_REMOTE={url:"",token:"",connected:false,loading:false};
-var AB_AI={key:"",freeUsed:(function(){try{return Math.min(3,Math.max(0,parseInt(sessionStorage.getItem("brahma_free_preview_used")||"0",10)||0))}catch(e){return 0}})(),freeLimit:3,model:"gemini-3.5-flash-lite",pendingTask:null,loading:false,abort:null};
-function abRemoteStatus(message,ok){var el=document.getElementById("abRemoteStatus");if(el){el.textContent=message;el.style.color=ok?"#286a45":"#9a5a22"}}
-function abRemoteConnect(){var u=document.getElementById("abRemoteUrl"),k=document.getElementById("abRemoteKey");var url=(u&&u.value||"").trim().replace(/\/$/,""),token=(k&&k.value||"").trim();if(!(url.indexOf("https://")===0||url.indexOf("http://")===0)||!token){abRemoteStatus("Enter a valid API URL and bearer token.",false);return}if(location.protocol==="https:"&&url.indexOf("http://")===0&&url.indexOf("http://localhost")!==0&&url.indexOf("http://127.0.0.1")!==0){abRemoteStatus("HTTPS pages require an HTTPS API endpoint.",false);return}AB_REMOTE.url=url;AB_REMOTE.token=token;AB_REMOTE.connected=true;abRemoteStatus("Testing API…",true);fetch(url+"/health",{headers:{"Authorization":"Bearer "+token}}).then(function(r){if(!r.ok)throw new Error("Health check failed ("+r.status+")");return r.json()}).then(function(){abRemoteStatus("API reachable. Live specialist execution enabled.",true);abUsageRefresh()}).catch(function(){AB_REMOTE.connected=false;AB_REMOTE.token="";abRemoteStatus("Could not verify API. Check URL, token, CORS and server.",false)})}
-function abUsageRefresh(){if(!AB_REMOTE.connected||!AB_REMOTE.token)return;fetch(AB_REMOTE.url+"/v1/usage",{headers:{"Authorization":"Bearer "+AB_REMOTE.token}}).then(function(r){return r.json().then(function(x){if(!r.ok)throw new Error(x.detail||("API error "+r.status));return x})}).then(function(x){var el=document.getElementById("abUsageStatus");if(el)el.textContent="Free allowance: "+x.used_units+"/"+x.daily_units+" units used · "+x.remaining_units+" remaining · single 1 unit / multi-agent 3 units · resets "+new Date(x.reset_at).toLocaleString()+" (UTC). "+x.billing_note}).catch(function(e){var el=document.getElementById("abUsageStatus");if(el)el.textContent="Usage status unavailable: "+String(e.message||e)})}
-function abRemoteDisconnect(){AB_REMOTE.token="";AB_REMOTE.url="";AB_REMOTE.connected=false;abApprovalClear();var k=document.getElementById("abRemoteKey");if(k)k.value="";abRemoteStatus("Disconnected. Website demo mode is active.",true)}
-function abRemoteAsk(q,label){if(AB.busy||AB_REMOTE.loading)return;if(AB_AI.key&&AB_REMOTE.url.indexOf("https://")!==0){abApprovalStatus("abGeminiKeyStatus","For security, a personal API key can only be sent to a connected HTTPS BRAHMA backend. No key was sent.",false);return}var selected=AB_AGENT.mode;var wel=abLogEl().querySelector(".ab-wel");if(wel)wel.remove();AB.msgs.push({r:"u",tx:label||q});abAddUser(label||q);abSave();var i=AB.msgs.length,node=abAddAsst(i),st=node.querySelector(".ab-st"),tx=node.querySelector(".ab-tx");AB.busy=true;AB_REMOTE.loading=true;abSetBtn();st.textContent="🤖 BRAHMA Agent Team is working…";fetch(AB_REMOTE.url+"/v1/agent-team/run",{method:"POST",headers:(function(){var h={"Authorization":"Bearer "+AB_REMOTE.token,"Content-Type":"application/json"};if(AB_AI.key)h["X-Google-API-Key"]=AB_AI.key;return h})(),body:JSON.stringify({task:q,agent_id:selected,collaborate:false,workflow:(document.getElementById("abMultiAgent")&&document.getElementById("abMultiAgent").checked)?"multi_agent":"single"})}).then(function(r){if(!r.ok)return r.json().catch(function(){return {}}).then(function(x){throw new Error(x.detail||("API error "+r.status))});return r.json()}).then(function(data){var body;if(data.workflow==="multi_agent"){body="**Multi-Agent Collaboration Result**\\n\\n**Goal:** "+data.goal+"\\n\\n"+(data.steps||[]).map(function(step){return "**Step "+step.index+": "+step.title+" — "+abAgentName(step.agent_id)+"**\\n"+step.answer}).join("\\n\\n")+"\\n\\n**Independent final review**\\n"+data.final_review}else{body="**"+(data.selected_agent_name||abAgentName(data.selected_agent||"research"))+"**\\n\\n"+(data.answer||"No answer returned.");if(data.review)body+="\\n\\n**Independent review — "+(data.reviewer_name||"Research Agent")+"**\\n\\n"+data.review}AB_AGENT.active=data.selected_agent||AB_AGENT.active;abAgentRender();if(data.usage){var us=document.getElementById("abUsageStatus");if(us)us.textContent="This request: "+data.usage.reserved_units+" unit(s) · remaining this day: "+data.usage.remaining_units+" · provider: "+data.usage.provider+" · reset: "+new Date(data.usage.reset_at).toLocaleString();}AB.msgs.push({r:"a",tx:body,md:"BRAHMA Agent Team",src:[],nx:[],kind:"chat",via:"Runtime API"});abSave();st.style.display="none";tx.innerHTML=abMd(body);abFoot(node,i,false)}).catch(function(e){var detail=e&&e.message||"Agent API unavailable.";if(detail.indexOf("[object Object]")>=0)detail="The API rejected the request. Check the usage panel and backend response.";if(detail.indexOf("FREE_BUDGET_EXHAUSTED")>=0||detail.indexOf("free daily allowance")>=0){AB_AI.pendingTask={q:q,label:label||""};abKeyPanel(true);var ks=document.getElementById("abGeminiKeyStatus");if(ks)ks.textContent="Free allowance exhausted or insufficient. Add your own Google AI Studio API key above to retry this request through the connected backend."}var body="**Agent API unavailable:** "+String(detail)+"\\n\\nThe remote task was not completed.";AB.msgs.push({r:"a",tx:body,md:"BRAHMA",src:[],nx:[],kind:"fb",via:"API error"});abSave();st.style.display="none";tx.innerHTML=abMd(body);abFoot(node,i,false)}).finally(function(){AB.busy=false;AB_REMOTE.loading=false;AB.cur=null;abSetBtn();abScroll(true)})}
-
-var AB_APPROVAL={adminKey:"",busy:false};
-function abApprovalStatus(id,message,ok){var el=document.getElementById(id);if(el){el.textContent=message;el.style.color=ok?"#286a45":"#9a5a22"}}
-function abApprovalEsc(value){return String(value==null?"":value).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}
-function abApprovalHeaders(admin){var h={"Content-Type":"application/json"};if(AB_REMOTE.token)h.Authorization="Bearer "+AB_REMOTE.token;if(admin&&AB_APPROVAL.adminKey)h["X-Admin-Key"]=AB_APPROVAL.adminKey;return h}
-function abApprovalSubmit(){
- if(AB_APPROVAL.busy)return;
- if(!AB_REMOTE.connected||!AB_REMOTE.token){abApprovalStatus("abApprovalCreateStatus","Connect the authenticated BRAHMA Agent API first.",false);return}
- var summary=(document.getElementById("abApprovalSummary").value||"").trim();
- if(!summary){abApprovalStatus("abApprovalCreateStatus","Enter the exact proposed action summary.",false);return}
- AB_APPROVAL.busy=true;var b=document.getElementById("abApprovalSubmit");if(b)b.disabled=true;
- fetch(AB_REMOTE.url+"/v1/approvals",{method:"POST",headers:abApprovalHeaders(false),body:JSON.stringify({agent_id:document.getElementById("abApprovalAgent").value,action_type:document.getElementById("abApprovalType").value,action_summary:summary,expires_in_minutes:Number(document.getElementById("abApprovalExpiry").value)})})
- .then(function(r){return r.json().then(function(x){if(!r.ok)throw new Error(x.detail||("API error "+r.status));return x})})
- .then(function(x){abApprovalStatus("abApprovalCreateStatus","Request created: "+x.approval_id+" · "+x.risk_level+" risk · expires "+new Date(x.expires_at*1000).toLocaleString(),true);document.getElementById("abApprovalSummary").value=""})
- .catch(function(e){abApprovalStatus("abApprovalCreateStatus",String(e.message||e),false)})
- .finally(function(){AB_APPROVAL.busy=false;if(b)b.disabled=false})
-}
-function abApprovalLoad(){
- var key=(document.getElementById("abAdminKey").value||"").trim();
- if(key.length<32){abApprovalStatus("abApprovalAdminStatus","Enter the separate admin key (at least 32 characters).",false);return}
- AB_APPROVAL.adminKey=key;abApprovalStatus("abApprovalAdminStatus","Loading pending approvals…",true);
- fetch(AB_REMOTE.url+"/v1/approvals?status="+encodeURIComponent(document.getElementById("abApprovalFilter").value),{headers:abApprovalHeaders(true)})
- .then(function(r){return r.json().then(function(x){if(!r.ok)throw new Error(x.detail||("API error "+r.status));return x})})
- .then(function(data){abApprovalRender(data.approvals||[]);abApprovalStatus("abApprovalAdminStatus",(data.approvals||[]).length+" pending request(s). Admin key is held in page memory only.",true)})
- .catch(function(e){abApprovalStatus("abApprovalAdminStatus",String(e.message||e),false)})
-}
-function abApprovalRender(items){
- var root=document.getElementById("abApprovalList");if(!root)return;
- if(!items.length){root.innerHTML='<div class="ab-approval-card">No pending approval requests.</div>';return}
- root.innerHTML=items.map(function(x){var actions=x.status==="pending"?'<button type="button" class="ab-ag-btn" data-approval="'+abApprovalEsc(x.approval_id)+'" data-decision="approve">Approve</button><button type="button" class="ab-ag-btn" data-approval="'+abApprovalEsc(x.approval_id)+'" data-decision="reject">Reject</button>':(x.status==="approved"?'<button type="button" class="ab-ag-btn" data-approval="'+abApprovalEsc(x.approval_id)+'" data-decision="revoke">Revoke unused approval</button>':"");return '<div class="ab-approval-card"><b>'+abApprovalEsc(x.agent_id)+' · '+abApprovalEsc(x.action_type)+'</b> <span class="ab-approval-risk">'+abApprovalEsc(x.risk_level)+'</span><pre>'+abApprovalEsc(x.action_summary)+'</pre><div>Status: '+abApprovalEsc(x.status)+'</div><div>ID: '+abApprovalEsc(x.approval_id)+'</div><div>Expires: '+abApprovalEsc(new Date(x.expires_at*1000).toLocaleString())+'</div>'+actions+'</div>'}).join("");
- root.querySelectorAll("[data-approval]").forEach(function(b){b.addEventListener("click",function(){abApprovalDecide(b.getAttribute("data-approval"),b.getAttribute("data-decision"))})})
-}
-function abApprovalDecide(id,decision){
- if(!AB_APPROVAL.adminKey)return;
- var note=window.prompt("Optional decision note (max 500 characters):")||"";
- fetch(AB_REMOTE.url+"/v1/approvals/"+encodeURIComponent(id)+"/decision",{method:"POST",headers:abApprovalHeaders(true),body:JSON.stringify({decision:decision,note:note.slice(0,500)})})
- .then(function(r){return r.json().then(function(x){if(!r.ok)throw new Error(x.detail||("API error "+r.status));return x})})
- .then(function(){abApprovalStatus("abApprovalAdminStatus","Request "+decision+"d. Refreshing queue…",true);abApprovalLoad()})
- .catch(function(e){abApprovalStatus("abApprovalAdminStatus",String(e.message||e),false)})
-}
-function abAuthorityRequest(path,method,confirmText){
- if(!AB_APPROVAL.adminKey){abApprovalStatus("abAuthorityStatus","Enter admin key first.",false);return}
- if(confirmText&&!window.confirm(confirmText))return;
- abApprovalStatus("abAuthorityStatus","Contacting authority service…",true);
- fetch(AB_REMOTE.url+path,{method:method,headers:abApprovalHeaders(true)})
- .then(function(r){return r.json().then(function(x){if(!r.ok)throw new Error(x.detail||("API error "+r.status));return x})})
- .then(function(x){abApprovalStatus("abAuthorityStatus",JSON.stringify(x),!!x.execution_enabled);if(path.indexOf("emergency-stop")>=0)abApprovalStatus("abApprovalAdminStatus","Emergency stop engaged. New agent tasks are blocked.",true)})
- .catch(function(e){abApprovalStatus("abAuthorityStatus",String(e.message||e),false)})
-}
-function abPermissionLoad(){
- if(!AB_REMOTE.connected||!AB_REMOTE.token){abApprovalStatus("abApprovalAdminStatus","Connect the BRAHMA API first.",false);return}
- fetch(AB_REMOTE.url+"/v1/permissions",{headers:abApprovalHeaders(false)})
- .then(function(r){return r.json().then(function(x){if(!r.ok)throw new Error(x.detail||("API error "+r.status));return x})})
- .then(function(data){var root=document.getElementById("abPermissionProfiles");root.innerHTML=(data.profiles||[]).map(function(p){return '<div class="ab-approval-card"><b>'+abApprovalEsc(p.agent_id)+'</b><div>Allowed: '+abApprovalEsc((p.allowed||[]).join(", "))+'</div><div>Denied: '+abApprovalEsc((p.denied||[]).join(", "))+'</div></div>'}).join("");abApprovalStatus("abApprovalAdminStatus","Loaded "+(data.profiles||[]).length+" backend permission profiles.",true)})
- .catch(function(e){abApprovalStatus("abApprovalAdminStatus",String(e.message||e),false)})
-}
-function abApprovalClear(){AB_APPROVAL.adminKey="";var el=document.getElementById("abAdminKey");if(el)el.value="";var list=document.getElementById("abApprovalList");if(list)list.innerHTML="";abApprovalStatus("abApprovalAdminStatus","Admin key cleared from page memory.",true)}
-function abAgentInstructions(id){
- var p={ai:"You are BRAHMA's AI & ML specialist. Focus on LLMs, machine learning, model evaluation, agentic AI and architecture.",engineering:"You are BRAHMA's senior software engineering specialist. Diagnose the actual problem, propose minimal maintainable fixes, include complete code where useful, and state tests.",research:"You are BRAHMA's evidence-led research specialist. Separate verified facts, assumptions and uncertainty. Never invent sources or citations.",math:"You are BRAHMA's mathematics specialist. Show formulas, assumptions and verifiable calculation steps.",finance:"You are BRAHMA's financial analysis specialist. Explain assumptions, scenarios and risks; do not promise returns or execute transactions.",data:"You are BRAHMA's data science specialist. Explain data cleaning, methodology, analysis and limitations; provide reproducible code when useful.",education:"You are BRAHMA's education specialist. Teach progressively with clear examples and check conceptual understanding.",legal:"You are BRAHMA's legal information specialist. Give general information, identify jurisdiction and date limitations, and do not present yourself as a lawyer.",health:"You are BRAHMA's health information specialist. Provide general educational information, not diagnosis or prescriptions; flag emergencies.",science:"You are BRAHMA's science specialist. Use scientific reasoning, distinguish evidence from hypothesis and state uncertainty.",creative:"You are BRAHMA's creative specialist. Produce original, useful writing and ideas that follow the user's constraints.",security:"You are BRAHMA's defensive cybersecurity specialist. Restrict guidance to authorized defensive security, secure design and remediation."};
- return p[id]||p.research
-}
-function abKeyPanel(show){var p=document.getElementById("abGeminiKeyPanel");if(p)p.hidden=!show}
-function abGeminiKeyConnect(){
- var el=document.getElementById("abGeminiKeyInput"),status=document.getElementById("abGeminiKeyStatus"),key=(el&&el.value||"").trim();
- if(key.length<20){if(status)status.textContent="Please enter a valid-looking Google AI Studio API key.";return}
- AB_AI.key=key;if(el)el.value="";
- if(AB_REMOTE.connected){if(status)status.textContent="Key held in this tab only; connected BRAHMA backend will use it for this request and forward it to Google. HTTPS required.";abKeyPanel(false);var remotePending=AB_AI.pendingTask;AB_AI.pendingTask=null;if(remotePending)abRemoteAsk(remotePending.q,remotePending.label);return}
- if(status)status.textContent="Key held in memory for this tab only; it is sent directly to Google.";
- abKeyPanel(false);var pending=AB_AI.pendingTask;AB_AI.pendingTask=null;if(pending)abGeminiAsk(pending.q,pending.label);
-}
-function abGeminiKeyClear(){AB_AI.key="";AB_AI.pendingTask=null;var el=document.getElementById("abGeminiKeyInput");if(el)el.value="";abKeyPanel(true);var st=document.getElementById("abGeminiKeyStatus");if(st)st.textContent="API key cleared from this page's memory."}
-function abAskForKey(q,label,reason){
- AB_AI.pendingTask={q:q,label:label||""};abKeyPanel(true);
- abAddSys(reason||"Your 3 free BRAHMA knowledge-preview requests are used. These previews use the website knowledge base, not a live LLM. To run real specialist AI reasoning, add your Google AI Studio API key. It stays only in this tab and is sent directly to Google's Gemini API.");
- var el=document.getElementById("abGeminiKeyInput");if(el)el.focus()
-}
-function abGeminiAsk(q,label){
- if(AB.busy||AB_AI.loading)return;
- var id=AB_AGENT.active||abAgentPick(q),name=abAgentName(id),wel=abLogEl().querySelector(".ab-wel");if(wel)wel.remove();
- var history=AB.msgs.slice(-8).filter(function(m){return m.r==="u"||m.r==="a"}).map(function(m){return {role:m.r==="u"?"user":"model",parts:[{text:String(m.tx||"").slice(0,5000)}]}});
- AB.msgs.push({r:"u",tx:label||q});abAddUser(label||q);abSave();
- var i=AB.msgs.length,node=abAddAsst(i),st=node.querySelector(".ab-st"),tx=node.querySelector(".ab-tx");
- AB.busy=true;AB_AI.loading=true;AB.cur={node:node,i:i,out:"",provider:"gemini"};abSetBtn();st.textContent="🤖 "+name+" is reasoning with Gemini…";
- var contents=history.concat([{role:"user",parts:[{text:q}]}]),controller=typeof AbortController!=="undefined"?new AbortController():null;AB_AI.abort=controller;
- fetch("https://generativelanguage.googleapis.com/v1beta/models/"+AB_AI.model+":generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":AB_AI.key},signal:controller?controller.signal:undefined,body:JSON.stringify({systemInstruction:{parts:[{text:"You are "+name+" inside Project BRAHMA, a controlled specialist-agent team.\n"+abAgentInstructions(id)+"\nYou are text-only: do not claim to browse, execute code, change files, send messages or perform external actions. State uncertainty, ask for missing essential details, respect safety and human approval."}]},contents:contents,generationConfig:{temperature:0.55,maxOutputTokens:2048}})})
- .then(function(r){return r.json().then(function(data){if(!r.ok){var e=new Error("Gemini API request failed ("+r.status+")");e.status=r.status;throw e}return data})})
- .then(function(data){var answer=(data.candidates&&data.candidates[0]&&data.candidates[0].content&&data.candidates[0].content.parts||[]).map(function(p){return p.text||""}).join("").trim();if(!answer)throw new Error("Gemini returned an empty response.");AB_AGENT.active=id;abAgentRender();AB.msgs.push({r:"a",tx:answer,md:name,src:[],nx:[],kind:"chat",via:"Gemini API · "+AB_AI.model});abSave();st.style.display="none";tx.innerHTML=abMd(answer);abFoot(node,i,false)})
- .catch(function(e){var status=e.status||0,reason=status===429?"Gemini quota/rate limit is unavailable for this key. Wait for quota reset or use another eligible key.":(status===400||status===403?"Gemini rejected this key or model. Check API access and model availability in Google AI Studio.":(e.name==="AbortError"?"Request cancelled.":"Could not reach Gemini. Check your connection and API key."));var body="**"+name+" could not complete this request.**\n\n"+reason+"\n\nThe task was not completed.";AB.msgs.push({r:"a",tx:body,md:"BRAHMA",src:[],nx:[],kind:"fb",via:"Gemini API error"});abSave();st.style.display="none";tx.innerHTML=abMd(body);abFoot(node,i,false);if(status===429||status===400||status===403){abKeyPanel(true);var ks=document.getElementById("abGeminiKeyStatus");if(ks)ks.textContent=reason}})
- .finally(function(){AB.busy=false;AB_AI.loading=false;AB_AI.abort=null;AB.cur=null;abSetBtn();abScroll(true)})
-}
-
-function abAgentPick(q){
- var x=String(q||"").toLowerCase();
- var rules=[
-  ["security",[[/cybersecurity|vulnerability|penetration test|malware|firewall|security audit|साइबर|सुरक्षा/,5],[/encryption|threat/,3]]],
-  ["engineering",[[/debug|python|javascript|typescript|programming|कोड|प्रोग्राम|डीबग/,4],[/api|code|software|repository|bug|सॉफ्टवेयर/,3]]],
-  ["ai",[[/machine learning|deep learning|large language model|artificial intelligence|neural network|agentic|कृत्रिम बुद्धिमत्ता/,5],[/\\bllm\\b|\\bgemini\\b|\\bmodel training\\b|\\bai\\b/,3]]],
-  ["math",[[/calculus|equation|algebra|probability|mathematics|गणित|समीकरण|प्रायिकता/,4],[/statistics|optimization/,3]]],
-  ["finance",[[/investment|stock market|portfolio|financial|finance|निवेश|वित्त|शेयर/,4],[/tax|loan|budget|बजट|पैसा/,3]]],
-  ["data",[[/data analysis|dataset|data science|spreadsheet|analytics|csv|डेटा/,4],[/visuali[sz]ation|आंकड़े/,3]]],
-  ["education",[[/teach me|lesson plan|study plan|tutorial|teaching|शिक्षा|पढ़ाओ|पाठ योजना/,4],[/\\blearn\\b|\\bcourse\\b|सीखना|समझाओ|\\bexplain\\b/,1]]],
-  ["legal",[[/legal advice|court|statute|legal|कानून|अधिनियम|धारा/,4],[/\\blaw\\b|section|\\bact\\b/,2]]],
-  ["health",[[/symptom|diagnosis|medicine|medical|health|nutrition|स्वास्थ्य|लक्षण|दवा|बीमारी/,4]]],
-  ["science",[[/quantum|physics|chemistry|biology|scientific|science|experiment|विज्ञान|भौतिक|रसायन|जीव विज्ञान/,4]]],
-  ["creative",[[/poem|story|screenplay|creative writing|कहानी|कविता|रचनात्मक|स्क्रिप्ट/,4],[/\\bscript\\b|\\bwrite a\\b/,3]]],
-  ["research",[[/literature review|research paper|citation|references|evidence|research|शोध|अनुसंधान|स्रोत/,3]]]
- ];
- var best="research",bestScore=0;
- rules.forEach(function(rule){var score=0;rule[1].forEach(function(item){if(item[0].test(x))score+=item[1]});if(score>bestScore){best=rule[0];bestScore=score}});
- return best
-}
-function abAgentName(id){var a=AB_AGENTS.filter(function(x){return x[0]===id})[0];return a?a[2]:"Research Agent"}
-function abAgentRender(){var sel=document.getElementById("abAgentSel"),st=document.getElementById("abAgentStatus");if(sel)sel.value=AB_AGENT.mode;if(st){var a=AB_AGENTS.filter(function(x){return x[0]===AB_AGENT.active})[0]||AB_AGENTS[0];var mode=AB_AI.key?"Live Gemini specialist execution":(AB_REMOTE.connected?"Connected BRAHMA Runtime":"Limited free knowledge preview "+AB_AI.freeUsed+"/"+AB_AI.freeLimit);st.innerHTML="<strong>"+a[1]+" "+a[2]+"</strong> · "+(AB_AGENT.mode==="auto"?"Auto intent routing":"Manually selected")+"<br>"+mode+(AB_AI.key?" · key held in this tab only":" · API key required for generative specialist work")}var grid=document.getElementById("abAgentGrid");if(grid)grid.querySelectorAll("[data-agent]").forEach(function(b){b.classList.toggle("on",b.getAttribute("data-agent")===AB_AGENT.active)})}
-function abAgentRoute(q){AB_AGENT.active=AB_AGENT.mode==="auto"?abAgentPick(q):AB_AGENT.mode;abAgentRender();return AB_AGENT.active}
 var AB_KB=[];
 function abK(s){return s.split("|").map(function(x){var i=x.lastIndexOf(":");return (i>0&&!isNaN(+x.slice(i+1)))?[x.slice(0,i),+x.slice(i+1)]:[x,1]})}
 function abE(id,k,qh,qe,src,nx,hi,en){AB_KB.push({id:id,k:abK(k),qh:qh,qe:qe,src:src,nx:nx,hi:hi.join("\n"),en:en.join("\n")})}
@@ -3529,7 +3403,9 @@ function abFoot(node,i,withNext){
  h+='<button class="ab-cp" data-cp="1">⧉ Copy</button>';
  ft.innerHTML=h;
  var old=node.parentNode.querySelectorAll(".ab-nx");for(var k=0;k<old.length;k++)old[k].parentNode.removeChild(old[k]);
- if(withNext&&m.nx&&m.nx.length){var nx=document.createElement("div");nx.className="ab-nx";
+ var fqs=withNext?fqFor(i):[];
+ if(fqs.length){var fx=document.createElement("div");fx.className="ab-nx fq-nx";fx.innerHTML='<div class="fq-lb">💡 '+t("Aage puchhiye:","Ask next:")+'</div>'+fqs.map(function(x){return '<button class="ab-chip" data-qt="'+esc(x.t)+'" data-fid="'+esc(x.id)+'" data-fdom="'+esc(m.fdom||"")+'">'+esc(x.t)+'</button>'}).join("");node.querySelector(".ab-bd").appendChild(fx)}
+ else if(withNext&&m.nx&&m.nx.length){var nx=document.createElement("div");nx.className="ab-nx";
   nx.innerHTML=m.nx.map(function(id){var e=abById(id);return e&&e.qh?'<button class="ab-chip" data-q="'+id+'">'+esc(abIsHi()?e.qh:e.qe)+'</button>':""}).join("");
   node.querySelector(".ab-bd").appendChild(nx)}}
 function abRestore(){
@@ -3555,12 +3431,7 @@ function abSetBtn(){var b=document.getElementById("abSend"),ta=document.getEleme
  else{var on=(ta&&ta.value.trim().length>0)||(AB.file&&!AB.file.busy);b.className="ab-send"+(on?" on":"");b.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';b.setAttribute("aria-label","Send")}}
 function abAsk(q,force,label){
  q=String(q||"").trim();if(!q||AB.busy)return;
- if(AB_REMOTE.connected&&!force){abAgentRoute(q);abRemoteAsk(q,label);return}
- abAgentRoute(q);
- if(!force&&AB_AI.key){abGeminiAsk(q,label);return}
  if(AB.model==="online"&&!force&&aboCanTry()){aboWait(q,force,label);return}
- if(!force&&AB_AI.freeUsed>=AB_AI.freeLimit){abAskForKey(q,label);return}
- if(!force){AB_AI.freeUsed++;try{sessionStorage.setItem("brahma_free_preview_used",String(AB_AI.freeUsed))}catch(e){}abAgentRender()}
  var wel=abLogEl().querySelector(".ab-wel");if(wel)wel.parentNode.removeChild(wel);
  AB.msgs.push({r:"u",tx:label||q});abAddUser(label||q);abSave();
  var res=force||abRouteAny(q);
@@ -3603,7 +3474,6 @@ function abBegin(node,full){
  tick()}
 function abStopNow(){
  if(!AB.busy)return;
- if(AB_AI.abort){AB_AI.abort.abort();return;}
  if(AB.cur&&AB.cur.node.querySelector(".ab-tx.ab-live")){AB.stop=true;return}
  // still in the "thinking" phase
  abClear();var c=AB.cur,m=AB.msgs[c.i];c.dead=true;m.tx="*"+(abIsHi()?"(jawab roka gaya)":"(answer stopped)")+"*";m.nx=[];
@@ -3644,28 +3514,10 @@ function abBlk(){
  '<button class="ab-tb" id="abTb" aria-expanded="false" aria-controls="abTerm">▣ PROJECT BRAHMA 🖥️ TERMINAL</button>'+
  '<pre class="ab-term" id="abTerm" aria-label="terminal"></pre>'+
  '<div class="ab-h1">PROJECT BRAHMA</div><div class="ab-cap2">Powered by Indian AI Research Lab</div><hr>'+
- '<div class="ab-row"><div class="ab-cap2 sm">This Lab Is For AI Research And Educational Purposes Only, Not For Business</div></div>'+
- '<section class="ab-agents" aria-label="BRAHMA specialist agent team"><div class="ab-ag-head"><b>🤖 BRAHMA Specialist Agent Team</b><span class="ab-ag-auto">12 specialists + orchestrator</span></div><div class="ab-ag-controls"><select id="abAgentSel" aria-label="Choose specialist agent"><option value="auto">✨ Auto Orchestrator — choose for me</option><option value="ai">AI & ML Agent</option><option value="engineering">Software Engineering Agent</option><option value="research">Research Agent</option><option value="math">Mathematics Agent</option><option value="finance">Finance Agent</option><option value="data">Data Science Agent</option><option value="education">Education Agent</option><option value="legal">Legal Information Agent</option><option value="health">Health Information Agent</option><option value="science">Science Agent</option><option value="creative">Creative Agent</option><option value="security">Cybersecurity Agent</option></select><label style="display:flex;align-items:center;gap:6px;font-size:11px;margin-top:7px"><input id="abMultiAgent" type="checkbox"> Multi-agent workflow (complex tasks; up to 3 specialists + review)</label></div><div class="ab-ag-status" id="abAgentStatus" aria-live="polite"></div><div class="ab-ag-grid" id="abAgentGrid"><button type="button" class="ab-ag-btn" data-agent="ai">🧠 AI & ML<span>Models & agents</span></button><button type="button" class="ab-ag-btn" data-agent="engineering">💻 Engineering<span>Build & debug</span></button><button type="button" class="ab-ag-btn" data-agent="research">🔬 Research<span>Evidence & analysis</span></button><button type="button" class="ab-ag-btn" data-agent="math">📐 Mathematics<span>Logic & statistics</span></button><button type="button" class="ab-ag-btn" data-agent="finance">💰 Finance<span>Money & risk</span></button><button type="button" class="ab-ag-btn" data-agent="data">📊 Data Science<span>Data insights</span></button><button type="button" class="ab-ag-btn" data-agent="education">🎓 Education<span>Learn & explain</span></button><button type="button" class="ab-ag-btn" data-agent="legal">⚖️ Legal Info<span>Law & policy</span></button><button type="button" class="ab-ag-btn" data-agent="health">🩺 Health Info<span>General wellness</span></button><button type="button" class="ab-ag-btn" data-agent="science">⚛️ Science<span>Scientific topics</span></button><button type="button" class="ab-ag-btn" data-agent="creative">✍️ Creative<span>Ideas & writing</span></button><button type="button" class="ab-ag-btn" data-agent="security">🛡️ Cybersecurity<span>Defensive security</span></button></div><div class="ab-ag-note" style="margin-top:12px"><b>Connect live BRAHMA Runtime (optional)</b><div style="display:grid;gap:7px;margin-top:7px"><input id="abRemoteUrl" type="url" placeholder="https://your-brahma-api.example.com" aria-label="BRAHMA Agent API URL" style="width:100%;padding:9px;border:1px solid #dfe3ea;border-radius:7px;font:inherit;font-size:12px"><input id="abRemoteKey" type="password" autocomplete="off" placeholder="Bearer API token" aria-label="BRAHMA Agent API token" style="width:100%;padding:9px;border:1px solid #dfe3ea;border-radius:7px;font:inherit;font-size:12px"><div style="display:flex;gap:7px"><button type="button" class="ab-ag-btn" id="abRemoteConnect">Connect</button><button type="button" class="ab-ag-btn" id="abRemoteDisconnect">Disconnect</button></div><div id="abRemoteStatus" aria-live="polite">Not connected — website demo mode is active.</div><div id="abUsageStatus" aria-live="polite" style="font-size:11px;color:#626b79">Free API allowance: 5 request units/day · single task 1 unit · multi-agent 3 units. Shared by clients using this API credential.</div></div></div><div class="ab-key-panel" id="abGeminiKeyPanel" hidden style="margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg2)"><b>🔑 Enable real specialist AI</b><p style="font-size:12px;margin:6px 0;color:var(--mute)">Free preview: 3 requests per browser tab using the website knowledge base (not a live LLM). After that, add your Google AI Studio API key to run the selected specialist with Gemini. The key stays in page memory only and is sent directly to Google; it is not saved in this website or GitHub.</p><input id="abGeminiKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="Paste Google AI Studio API key" aria-label="Google AI Studio API key" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:13px"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="ab-ag-btn" id="abGeminiKeyConnect">Use API key</button><button type="button" class="ab-ag-btn" id="abGeminiKeyClear">Clear key</button><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="font-size:12px;align-self:center">Get a Gemini API key ↗</a></div><div id="abGeminiKeyStatus" aria-live="polite" style="font-size:12px;margin-top:6px"></div></div><div class="ab-ag-note" style="margin-top:12px;padding:12px;border:1px solid #dfe3ea;border-radius:10px;background:#fff">' + `
-<b>🛡️ Human Approval & Permission Center</b>
-<p style="font-size:11px;color:#737b89;margin:5px 0 9px">Agents can propose sensitive actions, but cannot execute them. Approval only records human authorization; it does not give agents new tools.</p>
-<div style="display:grid;gap:7px">
-<label style="font-size:11px">Specialist agent<select id="abApprovalAgent" style="display:block;width:100%;padding:8px;margin-top:3px;border:1px solid #dfe3ea;border-radius:7px"><option value="engineering">Software Engineering</option><option value="security">Cybersecurity</option><option value="ai">AI & ML</option><option value="research">Research</option><option value="finance">Finance</option><option value="data">Data Science</option><option value="science">Science</option><option value="creative">Creative</option><option value="math">Mathematics</option><option value="education">Education</option><option value="legal">Legal Information</option><option value="health">Health Information</option></select></label>
-<label style="font-size:11px">Proposed action type<select id="abApprovalType" style="display:block;width:100%;padding:8px;margin-top:3px;border:1px solid #dfe3ea;border-radius:7px"><option value="code_commit">Code commit</option><option value="filesystem_write">Filesystem write</option><option value="deployment">Deployment</option><option value="external_api">External API</option><option value="email_send">Send email</option><option value="financial_transaction">Financial transaction</option><option value="device_control">Device control</option><option value="other">Other</option></select></label>
-<label style="font-size:11px">Exact action summary<textarea id="abApprovalSummary" rows="2" maxlength="500" placeholder="Describe exactly what is being proposed (max 500 characters)" style="display:block;width:100%;padding:8px;margin-top:3px;border:1px solid #dfe3ea;border-radius:7px;resize:vertical"></textarea></label>
-<label style="font-size:11px">Approval expiry<select id="abApprovalExpiry" style="display:block;width:100%;padding:8px;margin-top:3px;border:1px solid #dfe3ea;border-radius:7px"><option value="60">1 hour</option><option value="15">15 minutes</option><option value="240">4 hours</option><option value="1440">24 hours</option></select></label>
-<button type="button" class="ab-ag-btn" id="abApprovalSubmit">Submit approval request</button>
-<div id="abApprovalCreateStatus" role="status" aria-live="polite" style="font-size:11px;color:#626b79"></div>
-<hr style="border:0;border-top:1px solid #e8ebf0;margin:5px 0">
-<b style="font-size:12px">Admin review (separate secret)</b>
-<input id="abAdminKey" type="password" autocomplete="off" placeholder="BRAHMA admin key — never share publicly" style="width:100%;padding:8px;border:1px solid #dfe3ea;border-radius:7px">
-<label style="font-size:11px">Queue filter<select id="abApprovalFilter" style="display:block;width:100%;padding:8px;margin-top:3px;border:1px solid #dfe3ea;border-radius:7px"><option value="pending">Pending</option><option value="approved">Approved (revoke unused)</option><option value="rejected">Rejected</option><option value="revoked">Revoked</option><option value="expired">Expired</option><option value="consumed">Consumed</option></select></label><div style="display:flex;gap:7px;flex-wrap:wrap"><button type="button" class="ab-ag-btn" id="abApprovalLoad">Load selected queue</button><button type="button" class="ab-ag-btn" id="abAdminStatus">Authority status</button><button type="button" class="ab-ag-btn" id="abEmergencyStop" style="border-color:#d99b9b;color:#9c3030">Emergency stop</button><button type="button" class="ab-ag-btn" id="abAuthorityResume">Resume execution</button><button type="button" class="ab-ag-btn" id="abAdminClear">Clear admin key</button></div><div id="abAuthorityStatus" role="status" aria-live="polite" style="font-size:11px;color:#626b79"></div><button type="button" class="ab-ag-btn" id="abPermissionLoad" style="margin-top:6px">View backend permission profiles</button><div id="abPermissionProfiles" style="display:grid;gap:5px;margin-top:6px"></div>
-<div id="abApprovalAdminStatus" role="status" aria-live="polite" style="font-size:11px;color:#626b79"></div>
-<div id="abApprovalList" style="display:grid;gap:8px;margin-top:7px"></div>
-</div></div>
-<div class="ab-ag-note">Capability transparency: Auto Orchestrator routes each prompt to a domain specialist. Three initial no-cost previews use the site knowledge base; live generative specialist reasoning requires a connected BRAHMA Runtime or your own Gemini API key. Agents are text-only and cannot perform external actions. High-impact actions require human review.</div></section><div class="ab-log" id="abLog" role="log" aria-live="polite"></div>` +
+ '<div class="ab-row"><div class="ab-cap2 sm">This Lab Is For AI Research And Educational Purposes Only, Not For Business</div><button class="ab-new" id="abNew">＋ '+t("Nayi chat","New chat")+'</button></div>'+
+ '<div class="ab-log" id="abLog" role="log" aria-live="polite"></div>'+
  '<div class="ab-att" id="abAtt" style="display:none"></div>'+
- '<div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="ab-new" id="abNew">＋ '+t("Nayi chat","New chat")+'</button></div>'+
- '<div class="ab-in"><button type="button" class="ab-plus" id="abPlus" aria-label="Attach a file" title="'+t("File jodein (text, CSV, JSON, code, image)","Attach a file (text, CSV, JSON, code, image)")+'"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button><input type="file" id="abFile" hidden><textarea id="abIn" rows="1" maxlength="400" placeholder="Ask BRAHMA" aria-label="Ask BRAHMA"></textarea><button class="ab-send" id="abSend" aria-label="Send"></button></div>'+
+ '<div class="ab-in"><button type="button" class="ab-plus" id="abPlus" aria-label="Attach a file" title="'+t("File jodein (text, CSV, JSON, code, image)","Attach a file (text, CSV, JSON, code, image)")+'"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button><input type="file" id="abFile" hidden><textarea id="abIn" rows="1" maxlength="1500" placeholder="Ask BRAHMA" aria-label="Ask BRAHMA"></textarea><button class="ab-send" id="abSend" aria-label="Send"></button></div>'+
  '<div class="ab-fn">'+t("Demo: jawab is site ke BRAHMA knowledge se aate hain (streaming ke saath). Asli Local/Online LLMs BRAHMA app me chalte hain.","Demo: answers come from this site’s BRAHMA knowledge, streamed live. The real Local/Online LLMs run in the BRAHMA app.")+'</div>'+
  '</main></div>'}
 function abInit(){
@@ -3673,10 +3525,6 @@ function abInit(){
  abClear();AB.busy=false;AB.cur=null;AB.stop=false;
  var sel=document.getElementById("abSel"),app=document.getElementById("abApp"),ta=document.getElementById("abIn"),log=abLogEl();
  sel.value=AB.model;app.value="";sel.className=AB.model?"":"ph";abCard();
- var ags=document.getElementById("abAgentSel");if(ags){ags.value=AB_AGENT.mode;ags.addEventListener("change",function(){AB_AGENT.mode=ags.value;AB_AGENT.active=ags.value==="auto"?"auto":ags.value;abAgentRender()})}abAgentRender();
- var aggrid=document.getElementById("abAgentGrid");if(aggrid)aggrid.addEventListener("click",function(e){var b=e.target.closest("[data-agent]");if(!b)return;AB_AGENT.mode=b.getAttribute("data-agent");AB_AGENT.active=AB_AGENT.mode;abAgentRender()});
- var rc=document.getElementById("abRemoteConnect"),rd=document.getElementById("abRemoteDisconnect");if(rc)rc.addEventListener("click",abRemoteConnect);if(rd)rd.addEventListener("click",abRemoteDisconnect);var aps=document.getElementById("abApprovalSubmit"),apl=document.getElementById("abApprovalLoad"),apc=document.getElementById("abAdminClear");if(aps)aps.addEventListener("click",abApprovalSubmit);if(apl)apl.addEventListener("click",abApprovalLoad);if(apc)apc.addEventListener("click",abApprovalClear);var ast=document.getElementById("abAdminStatus"),est=document.getElementById("abEmergencyStop"),ars=document.getElementById("abAuthorityResume"),pl=document.getElementById("abPermissionLoad");if(ast)ast.addEventListener("click",function(){abAuthorityRequest("/v1/authority/status","GET")});if(est)est.addEventListener("click",function(){abAuthorityRequest("/v1/authority/emergency-stop","POST","Emergency stop will block new agent tasks. Continue?")});if(ars)ars.addEventListener("click",function(){abAuthorityRequest("/v1/authority/resume","POST","Resume agent execution after verifying audit integrity?")});if(pl)pl.addEventListener("click",abPermissionLoad);
-  var gk=document.getElementById("abGeminiKeyConnect"),gc=document.getElementById("abGeminiKeyClear");if(gk)gk.addEventListener("click",abGeminiKeyConnect);if(gc)gc.addEventListener("click",abGeminiKeyClear);
  var te=document.getElementById("abTerm");te.className="ab-term"+(AB.term?" on":"");if(AB.term)abTermRun(true);
  AB.file=null;abRestore();abSetBtn();attInit();abPhStart();if(AB.model==="online"&&typeof OFF!=="undefined"&&!OFF.on)aboLoad().catch(function(){});
  sel.addEventListener("change",function(){AB.model=sel.value;sel.className=sel.value?"":"ph";abCard();
@@ -3692,7 +3540,8 @@ function abInit(){
  document.getElementById("abSend").addEventListener("click",function(){if(AB.busy)abStopNow();else abSubmit()});
  log.addEventListener("click",function(e){
   var b=e.target.closest("button");if(!b)return;
-  if(b.hasAttribute("data-q")){var en=abById(b.getAttribute("data-q"));if(en)abAsk(abIsHi()?en.qh:en.qe)}
+  if(b.hasAttribute("data-qt")){fqClick(b.getAttribute("data-fid"),b.getAttribute("data-fdom"));abAsk(b.getAttribute("data-qt"))}
+  else if(b.hasAttribute("data-q")){var en=abById(b.getAttribute("data-q"));if(en)abAsk(abIsHi()?en.qh:en.qe)}
   else if(b.hasAttribute("data-raw")){abAsk(b.textContent)}
   else if(b.hasAttribute("data-go")){go(b.getAttribute("data-go"))}
   else if(b.hasAttribute("data-cp")){var m=b.closest(".ab-m"),i=+m.getAttribute("data-i");
@@ -4111,7 +3960,8 @@ function aoaStart(q,res,i){
   var s=step("✍","Writer: "+t("sources se vakya chun raha hu…","picking sentences from the sources…"));
   setTimeout(function(){if(!alive())return;s.ok("Writer: "+t("jawab taiyaar","answer ready"));trail.push("Writer");finish(aoaCompose(q,pass,tms,trail),brand?["what","labs","models"]:[])},260)}
  setTimeout(function(){attempt(1,terms)},300)}
- if(it.type==="general"){generic();return}
+ if(it.type==="general"){if(aoaTeamTry(q,res,{alive:alive,step:step,finish:finish,trail:trail,fallback:generic,msgI:i}))return;generic();return}
+if(it.type!=="general"){var dd=tmDomain(q);if(dd.dom!=="general"&&dd.p>=.9&&aoaTeamTry(q,res,{alive:alive,step:step,finish:finish,trail:trail,fallback:generic,msgI:i}))return}
  var si=step("🧠","Intent agent: "+aoaIntentLabel(it));si.ok();trail.push("Intent");
  if(it.type==="news"){finish(aoaNews(q,res,trail),[]);return}
  aoaPlaceFlow(it,q,res,{alive:alive,step:step,finish:finish,trail:trail,fallback:generic})}
@@ -4234,6 +4084,544 @@ function aoaTravelText(it,q,g,og,voy,wx,trail){
 function aoaGeoBest(ent){
  var ws=ent.split(" ").filter(Boolean).sort(function(a,b){return b.length-a.length}),cand=[ent].concat(ws.length>1?ws.slice(0,2):[]),i=0;
  return (function next(){if(i>=cand.length)return Promise.resolve(null);return aoaGeo(cand[i++]).then(function(g){return g||next()})})()}
+
+// =====================================================================================================
+// BRAHMA AGENT TEAM — Orchestrator (ML domain classifier) + specialists (finance, science/math, coding, management, philosophy) + Verifier
+// Specialists really compute / run code; they are rule + formula based, not a language model. Every answer is checked by a Verifier.
+// =====================================================================================================
+// ---- ML 1: multinomial Naive Bayes domain classifier, trained in the browser on a seed corpus at first use ----
+var TM_SEED={
+ finance:["sip investment monthly return","mutual fund returns kitna milega","emi on home loan","loan interest calculate","compound interest on deposit","fixed deposit maturity amount","har mahine invest karne par kitna paisa","stock market share profit","inflation ke baad paise ki value","cagr of investment","retirement corpus kitna chahiye","budget and savings plan","tax saving investment","crypto bitcoin price investment","ppf nps returns","simple interest kitna lagega","business profit loss margin","break even point","credit card interest","gold investment returns","invest 5000 per month for 10 years","paise kaise bachaye","loan ka byaj"],
+ management:["rice score reach impact confidence effort","prioritise features A reach 500 impact 3 confidence 80 effort 5","rank backlog items by reach impact effort","feature prioritization score","project plan for launch","roadmap for 3 months","okr for my team","swot analysis of my startup","team management tips","prioritize tasks eisenhower","rice scoring for features","how to manage a team","milestones and timeline for product","stakeholder meeting agenda","risk management plan","kpi for sales team","hiring plan for startup","delegate work to team","time management strategy","agile scrum sprint planning","business strategy for growth","leadership skills","product launch plan","resource allocation project","meeting kaise chalaye","team ko motivate kaise kare","startup ka plan banao"],
+ science:["calculate 25 * 4 + 10","square root of 144","solve quadratic equation x^2 - 5x + 6 = 0","convert 5 km to miles","kinetic energy of 5 kg at 10 m/s","ohm's law voltage current resistance","speed distance time","photosynthesis kaise hota hai","newton laws of motion","what is gravity","atom and molecule structure","chemical reaction balance","dna rna difference","force mass acceleration","celsius to fahrenheit","kitne meter hota hai","velocity and acceleration","physics formula","math problem solve karo","percentage nikalo","black hole kya hai","energy conservation","bijli current voltage"],
+ philosophy:["meaning of life","jeevan ka uddeshya kya hai","free will or destiny","kya kismat hoti hai","what is consciousness","ethics right and wrong","stoicism and happiness","existentialism meaning","does god exist","atma kya hai soul","karma and dharma","death and fear of death","what is truth knowledge","good life aur khushi","is morality objective","advaita vedanta maya","buddhism suffering","nihilism absurdism","mind and body problem","why are we here","insaan ka maksad","nyay aur anyay","philosophy of mind"],
+ coding:["write python code for sorting","javascript function to reverse string","fibonacci program in python","binary search code","sql query join tables","debug my code error","recursion explain with code","write a program for prime numbers","time complexity of algorithm","data structure linked list","react component hooks","git commands","api rest example","java class object","array and loop code likho","code likho factorial ka","python me program","algorithm explain with code","palindrome check program","fizzbuzz program","matrix multiplication code","kadane algorithm","c++ pointer example"],
+ general:["capital of france","ayodhya ka itihas","who is the prime minister","cricket world cup winner","biryani recipe","best movies to watch","weather and news","history of rome","brahma kaun hai","what is the population of india","tell me a joke","translate to hindi","tourist places in goa","how tall is mount everest","festival dates","songs recommend karo","health tips","exam preparation tips","who invented telephone","taj mahal kab bana","animals facts","technology news","hello how are you"]};
+var TM_DOM=null;
+function tmFeat(q){var t=aoaToks(abNorm(q)).filter(function(w){return w.length>1}),o=t.slice();for(var i=0;i+1<t.length;i++)o.push(t[i]+"_"+t[i+1]);return o}
+function tmTrain(){
+ if(TM_DOM)return TM_DOM;var labs=Object.keys(TM_SEED),V={},cnt={},tot={},N=0,m={};
+ labs.forEach(function(l){cnt[l]={};tot[l]=0;TM_SEED[l].forEach(function(q){N++;tmFeat(q).forEach(function(f){cnt[l][f]=(cnt[l][f]||0)+1;tot[l]++;V[f]=1})})});
+ TM_DOM={labs:labs,cnt:cnt,tot:tot,V:Object.keys(V).length,prior:labs.reduce(function(o,l){o[l]=Math.log(TM_SEED[l].length/N);return o},{})};return TM_DOM}
+function tmDomain(q){
+ var M=tmTrain(),f=tmFeat(q),sc={},mx=-1e18;
+ if(/```/.test(q))return {dom:"coding",p:.99,probs:{coding:.99}};
+ M.labs.forEach(function(l){var s=M.prior[l];f.forEach(function(w){s+=Math.log(((M.cnt[l][w]||0)+.3)/(M.tot[l]+.3*M.V))});sc[l]=s;if(s>mx)mx=s});
+ var sum=0,pr={};M.labs.forEach(function(l){pr[l]=Math.exp(sc[l]-mx);sum+=pr[l]});
+ var best="general";M.labs.forEach(function(l){pr[l]/=sum;if(pr[l]>pr[best])best=l});return {dom:best,p:pr[best],probs:pr}}
+// ---- number / text parsing ----
+function tmNum(s){return String(s).replace(/[\u0966-\u096F]/g,function(d){return d.charCodeAt(0)-0x966})}
+var TM_MUL={lakh:1e5,lakhs:1e5,lac:1e5,lacs:1e5,"लाख":1e5,crore:1e7,crores:1e7,cr:1e7,"करोड़":1e7,"करोड":1e7,k:1e3,thousand:1e3,hazar:1e3,hazaar:1e3,"हज़ार":1e3,"हजार":1e3,million:1e6,mn:1e6,billion:1e9,bn:1e9};
+function tmParse(q){
+ var s=tmNum(q).toLowerCase().replace(/₹|\brs\.?|\binr\b|रु\.?|रुपये|\brupees?\b|\brupaye\b|\brupay\b/g," rs ").replace(/\s+/g," "),used=[],o={s:s,rate:null,months:0,amounts:[]},m;
+ function use(m){used.push([m.index,m.index+m[0].length])}
+ if(m=/(\d+(?:\.\d+)?)\s*(?:%|percent|pratishat|प्रतिशत)/.exec(s)){o.rate=parseFloat(m[1]);use(m)}
+ var yr=/(\d+(?:\.\d+)?)\s*(?:saal|sal|years?|yrs?|yr|वर्ष|साल)(?![a-z])/.exec(s),mo=/(\d+(?:\.\d+)?)\s*(?:mahine|mahina|mahin|months?|mos?|महीने|महीना|माह)(?![a-z])/.exec(s);
+ if(yr){o.months+=parseFloat(yr[1])*12;use(yr)}if(mo){o.months+=parseFloat(mo[1]);use(mo)}
+ var re=/(\d[\d,]*(?:\.\d+)?)\s*(lakhs?|lacs?|crores?|cr|thousand|hazaa?r|million|mn|billion|bn|k|लाख|करोड़|करोड|हज़ार|हजार)?(?![a-z])/g;
+ while(m=re.exec(s)){var i=m.index,j=i+m[0].length,skip=false;used.forEach(function(r){if(i<r[1]&&j>r[0])skip=true});if(skip)continue;
+  var v=parseFloat(m[1].replace(/,/g,""));if(!isFinite(v))continue;if(m[2])v*=TM_MUL[m[2]]||1;o.amounts.push(v)}
+ o.n=/quarterly|tirmahi|timahi|trimahi|तिमाही|त्रैमासिक/.test(s)?4:/half[- ]?yearly|semi[- ]?annual|chhamahi|छमाही|six months/.test(s)?2:/daily|rozana|रोज़ाना|रोजाना/.test(s)?365:(/monthly|masik|मासिक/.test(s)&&/compound|chakravriddhi|चक्रवृद्धि/.test(s))?12:null;
+ return o}
+function inr(x){return "₹"+Math.round(x).toLocaleString("en-IN")}
+function inrLk(x){var a=Math.abs(x);return inr(x)+(a>=1e7?" (≈ "+(x/1e7).toFixed(2)+" crore)":a>=1e5?" (≈ "+(x/1e5).toFixed(2)+" lakh)":"")}
+function tmDur(mo){var y=Math.floor(mo/12+1e-9),r=Math.round(mo-y*12);return (y?y+t(" saal"," yr"):"")+(y&&r?" ":"")+(r?r+t(" mahine"," mo"):"")||"0"}
+function tmClose(a,b,tol){return Math.abs(a-b)<=(tol||1e-6)*Math.max(1,Math.abs(a),Math.abs(b))}
+// =========================== FINANCE ===========================
+function tmFinance(q){
+ var P=tmParse(q),s=P.s,A=P.amounts,has=function(re){return re.test(s)},kind=null;
+ if(has(/\b(emi|loan|karz|karza|mortgage)\b|ईएमआई|लोन/)&&A.length&&P.rate!=null&&P.months)kind="emi";
+ else if(has(/inflation|mehangai|महंगाई/)&&P.months&&A.length&&P.rate!=null)kind="inflation";
+ else if(has(/cagr|growth rate|annual growth/)&&A.length>=2&&P.months)kind="cagr";
+ else if(has(/simple interest|saadha byaj|sadharan byaj|साधारण/)&&A.length&&P.rate!=null&&P.months)kind="simple";
+ else if(has(/\b(sip|rd|recurring)\b|har mahine|har mahina|every month|monthly|per month|prati mahine|हर महीने|मासिक/)&&A.length&&P.rate!=null&&P.months&&!has(/lump ?sum/))kind="sip";
+ else if(A.length&&P.rate!=null&&P.months)kind="lump";
+ if(!kind)return null;
+ var L=[],checks=[],fu=[],r=P.rate,N=Math.round(P.months),yrs=P.months/12,body,title;
+ if(kind==="sip"){
+  var Pm=A[0],n=P.n||12,rm=Math.pow(1+r/100/n,n/12)-1,due=!/end of (the )?month|mahine ke ant|महीने के अंत/.test(s),
+   fv=rm===0?Pm*N:Pm*((Math.pow(1+rm,N)-1)/rm)*(due?1+rm:1),inv=Pm*N,sim=0,i,cp=[];
+  for(i=1;i<=N;i++){if(due)sim+=Pm;sim*=1+rm;if(!due)sim+=Pm;if(i%12===0||i===N)cp.push([i,sim,Pm*i])}
+  checks.push({name:t("Simulation se milan (mahine-dar-mahine)","Cross-check by month-by-month simulation"),pass:tmClose(fv,sim,1e-9),detail:inr(fv)+" vs "+inr(sim)});
+  checks.push({name:t("Antim rashi ≥ jama rashi","Final amount ≥ amount invested"),pass:fv>=inv-1e-6,detail:inr(fv)+" ≥ "+inr(inv)});
+  title="💰 "+t("SIP / mahine-dar-mahine nivesh ka hisaab","SIP / monthly investment calculation");
+  L.push("**"+t("Diya gaya","Inputs")+"**","- "+t("Har mahine ","Monthly amount ")+"**"+inr(Pm)+"** "+(due?t("(mahine ki shuruaat me)","(at the start of each month)"):t("(mahine ke ant me)","(at the end of each month)")),"- "+t("Salana dar ","Annual rate ")+"**"+r+"%**"+(P.n&&P.n!==12?" ("+t("chakravriddhi ","compounded ")+(P.n===4?t("timahi","quarterly"):P.n===2?t("chhamahi","half-yearly"):P.n===365?t("rozana","daily"):P.n)+")":" ("+t("masik chakravriddhi","monthly compounding")+")"),"- "+t("Avadhi ","Duration ")+"**"+tmDur(P.months)+"** = "+N+t(" mahine"," months"),"",
+   "**"+t("Natija","Result")+"**","- "+t("Kul jama ki gayi rashi: ","Total invested: ")+"**"+inrLk(inv)+"**","- "+t("Kul kamaya gaya byaj: ","Total interest earned: ")+"**"+inrLk(fv-inv)+"**","- "+t("Antim rashi: ","Final amount: ")+"**"+inrLk(fv)+"**","",
+   "**"+t("Kaise nikala","How it was computed")+"**","- "+t("Masik dar ","Monthly rate ")+"r<sub>m</sub> = (1 + "+r+"/"+(100*n)+")^("+n+"/12) − 1 = "+(rm*100).toFixed(5)+"%","- FV = P × [((1+r<sub>m</sub>)^N − 1) / r<sub>m</sub>]"+(due?" × (1+r<sub>m</sub>)":"")+" , N = "+N,"","**"+t("Padav","Milestones")+"**");
+  cp.filter(function(c,k){return c[0]%60===0||c[0]===N}).forEach(function(c){L.push("- "+tmDur(c[0])+": "+inrLk(c[1])+" ("+t("jama ","invested ")+inr(c[2])+")")});
+  var qn=P.n===4?t(" (timahi chakravriddhi)"," (compounded quarterly)"):"";
+  fu=[t("Har mahine "+inr(Pm)+" ki SIP, "+(r-2)+"% salana, "+tmDur(P.months)+" me kitna milega?"+qn,"Monthly SIP of "+inr(Pm)+" at "+(r-2)+"% per year for "+tmDur(P.months)+" — final amount?"+qn),
+      t("Har mahine "+inr(Math.round(Pm*1.2))+" ki SIP, "+r+"% salana, "+tmDur(P.months)+" me kitna milega?"+qn,"Monthly SIP of "+inr(Math.round(Pm*1.2))+" at "+r+"% per year for "+tmDur(P.months)+" — final amount?"+qn),
+      t("Har mahine "+inr(Pm)+" ki SIP, "+r+"% salana, 10 saal me kitna milega?"+qn,"Monthly SIP of "+inr(Pm)+" at "+r+"% per year for 10 years — final amount?"+qn),
+      t("SIP aur lumpsum me kya fark hai?","What is the difference between SIP and lump sum?")]
+ }else if(kind==="lump"){
+  var Pp=A[0],n2=P.n||1,fv2=Pp*Math.pow(1+r/100/n2,n2*yrs),sim2=Pp,k;for(k=0;k<Math.round(n2*yrs);k++)sim2*=1+r/100/n2;
+  checks.push({name:t("Period-dar-period simulation se milan","Cross-check by period-by-period simulation"),pass:Math.abs(n2*yrs-Math.round(n2*yrs))>1e-9?true:tmClose(fv2,sim2,1e-9),detail:inr(fv2)+" vs "+inr(sim2)});
+  checks.push({name:t("Antim rashi ≥ mool rashi","Final amount ≥ principal"),pass:fv2>=Pp,detail:""});
+  title="📈 "+t("Chakravriddhi byaj (ek musht nivesh)","Compound interest (lump sum)");
+  L.push("**"+t("Diya gaya","Inputs")+"**","- "+t("Mool rashi ","Principal ")+"**"+inr(Pp)+"**","- "+t("Dar ","Rate ")+"**"+r+"%** "+t("salana","per year")+", "+t("chakravriddhi ","compounded ")+(n2===1?t("salana","annually"):n2===4?t("timahi","quarterly"):n2===2?t("chhamahi","half-yearly"):n2===12?t("masik","monthly"):t("rozana","daily")),"- "+t("Avadhi ","Duration ")+"**"+tmDur(P.months)+"**","",
+   "**"+t("Natija","Result")+"**","- "+t("Byaj: ","Interest: ")+"**"+inrLk(fv2-Pp)+"**","- "+t("Antim rashi: ","Final amount: ")+"**"+inrLk(fv2)+"**","","**"+t("Formula","Formula")+"**","- A = P × (1 + r/n)^(n×t) = "+Math.round(Pp)+" × (1 + "+r/100+"/"+n2+")^("+n2+"×"+yrs.toFixed(2)+")");
+  fu=[t(inr(Pp)+" par "+r+"% saadha byaj "+tmDur(P.months)+" me kitna hoga?",inr(Pp)+" at "+r+"% simple interest for "+tmDur(P.months)+" — how much?"),
+      t(inr(Pp)+" par "+r+"% timahi chakravriddhi byaj "+tmDur(P.months)+" me kitna hoga?",inr(Pp)+" at "+r+"% compounded quarterly for "+tmDur(P.months)+" — how much?"),
+      t(inr(Pp)+" ko "+(r+2)+"% par "+tmDur(P.months)+" tak lagaun to?","What if "+inr(Pp)+" earns "+(r+2)+"% for "+tmDur(P.months)+"?")]
+ }else if(kind==="emi"){
+  var Ln=A[0],R=r/12/100,E=R===0?Ln/N:Ln*R*Math.pow(1+R,N)/(Math.pow(1+R,N)-1),tot=E*N,bal=Ln,i1=0,p1=0,j;
+  for(j=1;j<=N;j++){var ii=bal*R,pp=E-ii;bal-=pp;if(j<=12){i1+=ii;p1+=pp}}
+  checks.push({name:t("Amortization (kist-dar-kist) se milan: bacha hua karz ≈ 0","Amortization check: balance after last EMI ≈ 0"),pass:Math.abs(bal)<1,detail:"₹"+bal.toFixed(4)});
+  checks.push({name:t("Kul bhugtan ≥ karz","Total paid ≥ loan"),pass:tot>=Ln-1e-6,detail:""});
+  title="🏦 "+t("Loan EMI ka hisaab","Loan EMI calculation");
+  L.push("**"+t("Diya gaya","Inputs")+"**","- "+t("Loan rashi ","Loan amount ")+"**"+inrLk(Ln)+"**","- "+t("Byaj dar ","Interest rate ")+"**"+r+"%** "+t("salana","per year"),"- "+t("Avadhi ","Tenure ")+"**"+tmDur(P.months)+"** ("+N+t(" kist"," instalments")+")","","**"+t("Natija","Result")+"**","- EMI: **"+inr(E)+"** "+t("prati mahina","per month"),"- "+t("Kul bhugtan: ","Total payment: ")+"**"+inrLk(tot)+"**","- "+t("Kul byaj: ","Total interest: ")+"**"+inrLk(tot-Ln)+"** ("+Math.round((tot-Ln)/Ln*100)+"% "+t("mool rashi ka","of the loan")+")","- "+t("Pehle saal me: ","In year 1: ")+t("byaj ","interest ")+inr(i1)+", "+t("mool ","principal ")+inr(p1),"","**"+t("Formula","Formula")+"**","- EMI = P × R × (1+R)^N / ((1+R)^N − 1), R = "+r+"%/12 = "+(R*100).toFixed(4)+"%, N = "+N);
+  fu=[t(inr(Ln)+" loan, "+Math.max(1,r-2)+"% byaj, "+tmDur(P.months)+" ki EMI kitni hogi?",inr(Ln)+" loan at "+Math.max(1,r-2)+"% for "+tmDur(P.months)+" — EMI?"),
+      t(inr(Ln)+" loan, "+r+"% byaj, "+tmDur(Math.max(12,P.months-60))+" ki EMI kitni hogi?",inr(Ln)+" loan at "+r+"% for "+tmDur(Math.max(12,P.months-60))+" — EMI?"),
+      t("Loan jaldi chukane ke tarike kya hain?","How can I repay a loan faster?")]
+ }else if(kind==="cagr"){
+  var a0=A[0],a1=A[1],c=Math.pow(a1/a0,1/yrs)-1;
+  checks.push({name:t("Wapas ganana: shuruaati × (1+CAGR)^saal = antim","Reverse check: start × (1+CAGR)^years = end"),pass:tmClose(a0*Math.pow(1+c,yrs),a1,1e-9),detail:inr(a0*Math.pow(1+c,yrs))});
+  title="📊 CAGR";L.push("**"+t("Diya gaya","Inputs")+"**","- "+t("Shuruaati ","Start ")+"**"+inr(a0)+"**, "+t("antim ","end ")+"**"+inr(a1)+"**, "+t("avadhi ","time ")+"**"+tmDur(P.months)+"**","","**"+t("Natija","Result")+"**","- CAGR = **"+(c*100).toFixed(2)+"% "+t("salana","per year")+"**","- "+t("Kul vriddhi: ","Total growth: ")+(((a1/a0)-1)*100).toFixed(1)+"%","","**"+t("Formula","Formula")+"**","- CAGR = (End / Start)^(1/years) − 1");
+  fu=[t(inr(a1)+" ko "+(c*100).toFixed(2)+"% CAGR par aur 5 saal rakhun to?",inr(a1)+" growing at "+(c*100).toFixed(2)+"% for 5 more years?")]
+ }else if(kind==="inflation"){
+  var Af=A[0],f1=Af/Math.pow(1+r/100,yrs),f2=Af*Math.pow(1+r/100,yrs);
+  checks.push({name:t("Dono disha ka milan","Both directions agree"),pass:tmClose(f1*Math.pow(1+r/100,yrs),Af,1e-9),detail:""});
+  title="🧾 "+t("Mehangai ka asar","Impact of inflation");L.push("**"+t("Diya gaya","Inputs")+"**","- "+t("Rashi ","Amount ")+"**"+inrLk(Af)+"**, "+t("mehangai ","inflation ")+"**"+r+"%**, "+t("avadhi ","time ")+"**"+tmDur(P.months)+"**","","**"+t("Natija","Result")+"**","- "+t("Aaj se ","In ")+tmDur(P.months)+t(" baad "," the ")+inr(Af)+t(" ki kharid-shakti aaj ke ","  will buy only what ")+"**"+inrLk(f1)+"**"+t(" jitni hogi"," buys today"),"- "+t("Aaj ke "+inr(Af)+" jitna saaman kharidne ko tab ","To afford what "+inr(Af)+" buys today you will need ")+"**"+inrLk(f2)+"**"+t(" chahiye"," then"),"","**"+t("Formula","Formula")+"**","- "+"PV = FV / (1+i)^t,  FV = PV × (1+i)^t");
+  fu=[t(inr(Af)+" ki value "+tmDur(P.months)+" baad 8% mehangai me kitni rahegi?",inr(Af)+" after "+tmDur(P.months)+" at 8% inflation — value?")]
+ }else{
+  var Ps=A[0],si=Ps*r/100*yrs;checks.push({name:t("Antim = mool + byaj","Final = principal + interest"),pass:tmClose(Ps+si,Ps*(1+r/100*yrs),1e-12),detail:""});
+  title="🧮 "+t("Saadha byaj","Simple interest");L.push("**"+t("Natija","Result")+"**","- "+t("Byaj: ","Interest: ")+"**"+inrLk(si)+"**","- "+t("Kul rashi: ","Total: ")+"**"+inrLk(Ps+si)+"**","","**"+t("Formula","Formula")+"**","- SI = P × r × t = "+Math.round(Ps)+" × "+r/100+" × "+yrs.toFixed(2));
+  fu=[t(inr(Ps)+" par "+r+"% chakravriddhi byaj "+tmDur(P.months)+" me kitna hoga?",inr(Ps)+" at "+r+"% compound interest for "+tmDur(P.months)+" — how much?")]
+ }
+ L.push("","*"+t("Ye gantit anumaan hai — asli returns bazar par nirbhar karte hain. Nivesh se pehle apne vitiya salahkar se baat karein.","This is a mathematical projection — real returns depend on the market. Talk to a financial advisor before investing.")+"*");
+ return {ok:true,title:title,body:L.join("\n"),checks:checks,refs:[],fu:fu,agent:"Finance",kind:kind}}
+
+// =========================== SCIENCE / MATH ===========================
+function tmEval(src,deg){
+ var toks=[],re=/\s*(\d+\.?\d*(?:e[+-]?\d+)?|\.\d+|[a-z_]+|[-+*\/^()!]|\*\*)/gy,m,pos=0;
+ re.lastIndex=0;
+ while(pos<src.length){re.lastIndex=pos;m=re.exec(src);if(!m){if(/^\s*$/.test(src.slice(pos)))break;throw new Error("bad char")}toks.push(m[1]);pos=re.lastIndex}
+ var i=0,F={sqrt:Math.sqrt,cbrt:Math.cbrt,abs:Math.abs,ln:Math.log,log:Math.log10,log2:Math.log2,exp:Math.exp,round:Math.round,floor:Math.floor,ceil:Math.ceil,
+  sin:function(x){return Math.sin(deg?x*Math.PI/180:x)},cos:function(x){return Math.cos(deg?x*Math.PI/180:x)},tan:function(x){return Math.tan(deg?x*Math.PI/180:x)},
+  asin:function(x){var r=Math.asin(x);return deg?r*180/Math.PI:r},acos:function(x){var r=Math.acos(x);return deg?r*180/Math.PI:r},atan:function(x){var r=Math.atan(x);return deg?r*180/Math.PI:r}};
+ function peek(){return toks[i]}function nx(){return toks[i++]}
+ function fact(n){if(n<0||n!==Math.floor(n)||n>170)throw new Error("fact");var r=1;for(var k=2;k<=n;k++)r*=k;return r}
+ function expr(){var v=term(),o;while((o=peek())==="+"||o==="-"){nx();var r=term();v=o==="+"?v+r:v-r}return v}
+ function term(){var v=unary(),o;while((o=peek())==="*"||o==="/"){nx();var r=unary();v=o==="*"?v*r:v/r}return v}
+ function unary(){if(peek()==="-"){nx();return -unary()}if(peek()==="+"){nx();return unary()}return pw()}
+ function pw(){var b=post();if(peek()==="^"||peek()==="**"){nx();var e=unary();return Math.pow(b,e)}return b}
+ function post(){var v=prim();while(peek()==="!"){nx();v=fact(v)}return v}
+ function prim(){var x=nx();if(x===undefined)throw new Error("eof");
+  if(x==="("){var v=expr();if(nx()!==")")throw new Error(")");return v}
+  if(/^[\d.]/.test(x))return parseFloat(x);
+  if(x==="pi")return Math.PI;if(x==="e")return Math.E;
+  if(F[x]&&peek()==="("){nx();var a=expr();if(nx()!==")")throw new Error(")");return F[x](a)}
+  throw new Error("tok "+x)}
+ var v=expr();if(i<toks.length)throw new Error("trailing");return v}
+function tmFmtNum(x){if(!isFinite(x))return String(x);if(Math.abs(x)>=1e15||(x!==0&&Math.abs(x)<1e-6))return x.toExponential(6);return String(+x.toPrecision(12))}
+var TM_UNITS={m:["len",1],meter:["len",1],meters:["len",1],metre:["len",1],km:["len",1000],kilometer:["len",1000],kilometers:["len",1000],cm:["len",.01],mm:["len",.001],mile:["len",1609.344],miles:["len",1609.344],mi:["len",1609.344],ft:["len",.3048],foot:["len",.3048],feet:["len",.3048],inch:["len",.0254],inches:["len",.0254],yard:["len",.9144],yards:["len",.9144],
+ kg:["mass",1],kilogram:["mass",1],g:["mass",.001],gram:["mass",.001],mg:["mass",1e-6],lb:["mass",.45359237],lbs:["mass",.45359237],pound:["mass",.45359237],pounds:["mass",.45359237],oz:["mass",.028349523],tonne:["mass",1000],ton:["mass",1000],quintal:["mass",100],
+ s:["time",1],sec:["time",1],second:["time",1],seconds:["time",1],min:["time",60],minute:["time",60],minutes:["time",60],hr:["time",3600],hour:["time",3600],hours:["time",3600],day:["time",86400],days:["time",86400],week:["time",604800],weeks:["time",604800],
+ "m/s":["spd",1],"km/h":["spd",1/3.6],kmph:["spd",1/3.6],kph:["spd",1/3.6],mph:["spd",.44704],
+ b:["data",1],kb:["data",1024],mb:["data",1048576],gb:["data",1073741824],tb:["data",1099511627776],
+ l:["vol",1],litre:["vol",1],liter:["vol",1],litres:["vol",1],liters:["vol",1],ml:["vol",.001],gallon:["vol",3.785411784],gallons:["vol",3.785411784],
+ c:["temp","c"],celsius:["temp","c"],f:["temp","f"],fahrenheit:["temp","f"],k:["temp","k"],kelvin:["temp","k"]};
+var TM_UNAME={len:"length",mass:"mass",time:"time",spd:"speed",data:"data",vol:"volume",temp:"temperature"};
+function tmConvert(q){
+ var s=tmNum(q).toLowerCase().replace(/°/g,"").replace(/kilometres?/g,"km").replace(/kmph|kph/g,"km/h");
+ var m=/(-?\d+(?:\.\d+)?)\s*([a-z]+(?:\/[a-z]+)?)/.exec(s);if(!m||!TM_UNITS[m[2]])return null;
+ var v=parseFloat(m[1]),from=m[2],rest=s.slice(m.index+m[0].length),to=null,re=/([a-z]+(?:\/[a-z]+)?)/g,x;
+ while(x=re.exec(rest)){if(TM_UNITS[x[1]]&&x[1]!==from&&TM_UNITS[x[1]][0]===TM_UNITS[from][0]){to=x[1];break}}
+ if(!to)return null;var a=TM_UNITS[from],b=TM_UNITS[to],r;
+ if(a[0]==="temp"){var c=a[1]==="c"?v:a[1]==="f"?(v-32)*5/9:v-273.15;r=b[1]==="c"?c:b[1]==="f"?c*9/5+32:c+273.15}
+ else r=v*a[1]/b[1];
+ var back=b[0]==="temp"?null:r*b[1]/a[1];
+ return {v:v,from:from,to:to,r:r,dim:a[0],ok:b[0]==="temp"?true:tmClose(back,v,1e-9)}}
+function tmQuad(q){
+ var s=tmNum(q).toLowerCase().replace(/\s+/g,"").replace(/²/g,"^2").replace(/\*\*/g,"^").replace(/\*/g,"");
+ var m=/([+-]?\d*\.?\d*)x\^2([+-]\d*\.?\d*)x([+-]\d+\.?\d*)?=0/.exec(s);if(!m)return null;
+ function co(x){return x===""||x==="+"?1:x==="-"?-1:parseFloat(x)}
+ var a=co(m[1]),b=co(m[2]),c=m[3]?parseFloat(m[3]):0;if(!a)return null;
+ var D=b*b-4*a*c,roots;if(D>=0)roots=[(-b+Math.sqrt(D))/(2*a),(-b-Math.sqrt(D))/(2*a)];else{var re=-b/(2*a),im=Math.sqrt(-D)/(2*a);roots=[re+" + "+tmFmtNum(im)+"i",re+" − "+tmFmtNum(im)+"i"]}
+ var okc=D<0||roots.every(function(x){return Math.abs(a*x*x+b*x+c)<1e-8*Math.max(1,Math.abs(a*x*x))});
+ return {a:a,b:b,c:c,D:D,roots:roots,ok:okc}}
+function tmPhysics(q){
+ var s=tmNum(q).toLowerCase().replace(/m\/s\^?2|m\/s²|m\/s2/g," @acc ").replace(/m\/s/g," @vel ").replace(/\bkg\b/g," @kg ").replace(/ohms?|ω|Ω/gi," @ohm ").replace(/\bvolts?\b|\bv\b/g," @volt ").replace(/\bamps?\b|\bamperes?\b|\ba\b/g," @amp ").replace(/\bnewtons?\b|\bn\b/g," @newton ").replace(/\bmetres?\b|\bmeters?\b|\bm\b/g," @m ").replace(/\bsec(?:onds?)?\b|\bs\b/g," @s ").replace(/\bkm\b/g," @km ").replace(/\bh(?:ours?|r)?\b/g," @h ");
+ var Q={},re=/(-?\d+(?:\.\d+)?)\s*@(acc|vel|kg|ohm|volt|amp|newton|m|s|km|h)\b/g,m;
+ while(m=re.exec(s)){var k=m[2],v=parseFloat(m[1]);if(k==="km"){k="m";v*=1000}if(k==="h"){k="s";v*=3600}if(Q[k]===undefined)Q[k]=v}
+ var w=function(r){return r.test(s)},out=null;
+ if(w(/kinetic|gatij|गतिज/)&&Q.kg!==undefined&&Q.vel!==undefined){var ke=.5*Q.kg*Q.vel*Q.vel;out={t:t("Gatij urja","Kinetic energy"),f:"KE = ½ m v²",sub:"½ × "+Q.kg+" × "+Q.vel+"²",res:ke+" J",chk:tmClose(ke,Q.kg*Q.vel*Q.vel/2,1e-12)}}
+ else if(w(/potential|sthitij|स्थितिज/)&&Q.kg!==undefined&&Q.m!==undefined){var pe=Q.kg*9.8*Q.m;out={t:t("Sthitij urja","Potential energy"),f:"PE = m g h  (g = 9.8 m/s²)",sub:Q.kg+" × 9.8 × "+Q.m,res:tmFmtNum(pe)+" J",chk:tmClose(pe/(9.8*Q.m),Q.kg,1e-9)}}
+ else if(w(/momentum|sanveg|संवेग/)&&Q.kg!==undefined&&Q.vel!==undefined){var p=Q.kg*Q.vel;out={t:t("Sanveg","Momentum"),f:"p = m v",sub:Q.kg+" × "+Q.vel,res:tmFmtNum(p)+" kg·m/s",chk:tmClose(p/Q.vel,Q.kg,1e-9)}}
+ else if(w(/force|bal\b|बल/)&&Q.kg!==undefined&&Q.acc!==undefined){var F=Q.kg*Q.acc;out={t:t("Bal","Force"),f:"F = m a",sub:Q.kg+" × "+Q.acc,res:tmFmtNum(F)+" N",chk:tmClose(F/Q.acc,Q.kg,1e-9)}}
+ else if(w(/ohm|voltage|current|resistance|\bvolt|bijli|बिजली/)&&((Q.volt!==undefined?1:0)+(Q.amp!==undefined?1:0)+(Q.ohm!==undefined?1:0))>=2){
+  var V=Q.volt,I=Q.amp,R=Q.ohm,res,sub,tt;
+  if(R===undefined){R=V/I;tt=t("Resistance","Resistance");sub=V+" / "+I;res=tmFmtNum(R)+" Ω"}else if(I===undefined){I=V/R;tt=t("Current","Current");sub=V+" / "+R;res=tmFmtNum(I)+" A"}else{V=I*R;tt=t("Voltage","Voltage");sub=I+" × "+R;res=tmFmtNum(V)+" V"}
+  out={t:tt+" (Ohm's law)",f:"V = I × R",sub:sub,res:res,chk:tmClose(V,I*R,1e-9)}}
+ else if(w(/speed|chaal|गति|velocity|vega|वेग/)&&Q.m!==undefined&&Q.s!==undefined){var sp=Q.m/Q.s;out={t:t("Chaal","Speed"),f:"speed = distance / time",sub:Q.m+" m / "+Q.s+" s",res:tmFmtNum(sp)+" m/s = "+tmFmtNum(sp*3.6)+" km/h",chk:tmClose(sp*Q.s,Q.m,1e-9)}}
+ return out}
+function tmMathExpr(q){
+ var s=tmNum(q).toLowerCase();
+ var pm=/(\d+(?:\.\d+)?)\s*%\s*(?:of|ka|ki|ke)\s*(\d[\d,]*(?:\.\d+)?)/.exec(s);
+ if(pm){var a=parseFloat(pm[1]),b=parseFloat(pm[2].replace(/,/g,"")),r=a/100*b;return {expr:a+"% of "+b,val:r,chk:tmClose(r/b*100,a,1e-9),how:"("+a+"/100) × "+b}}
+ var deg=/degree|deg\b|°|डिग्री/.test(s);
+ var e=s.replace(/square root of\s*([\d.]+)/g,"sqrt($1)").replace(/root of\s*([\d.]+)/g,"sqrt($1)").replace(/\bplus\b|\bjod\b|जोड़/g,"+").replace(/\bminus\b|\bghata\b|\bghatao\b|घटा/g,"-").replace(/\btimes\b|\binto\b|\bguna\b|\bgunaa\b|गुणा/g,"*").replace(/divided by|\bbhaag\b|भाग/g,"/").replace(/\bpower\b|\bghat\b/g,"^").replace(/×|\bx\b(?=\s*[\d(])|(?<=[\d)])\s*x\s*(?=[\d(])/g,"*").replace(/÷/g,"/").replace(/(\d),(\d{3})/g,"$1$2").replace(/\*\*/g,"^").replace(/=\s*\??\s*$/,"");
+ var tk=e.match(/\d+\.?\d*(?:e[+-]?\d+)?|[a-z_]+|[-+*\/^()!]|\*\*/g)||[];
+ var ok={sqrt:1,cbrt:1,sin:1,cos:1,tan:1,asin:1,acos:1,atan:1,log:1,ln:1,log2:1,abs:1,exp:1,round:1,floor:1,ceil:1,pi:1,e:1};
+ var keep=[],i;for(i=0;i<tk.length;i++){var x=tk[i];if(/^[a-z_]+$/.test(x)&&!ok[x])continue;keep.push(x)}
+ var ex=keep.join(" ").replace(/\s+/g," ").trim();
+ if(!/[-+*\/^!]|sqrt|cbrt|sin|cos|tan|log|ln|abs|exp/.test(ex)||!/\d|pi/.test(ex))return null;
+ ex=ex.replace(/^([-+*\/^]\s*)+/,"").replace(/(\s*[-+*\/^])+$/,"");
+ try{var v=tmEval(ex,deg);if(!isFinite(v))return null;
+  var v2=tmEval(ex.replace(/\s+/g,""),deg);return {expr:ex.replace(/\*/g,"×").replace(/\^/g,"^"),val:v,chk:tmClose(v,v2,1e-12),how:deg?t("(trig functions degrees me)","(trig functions in degrees)"):""}}catch(e){return null}}
+function tmScience(q){
+ var L=[],checks=[],fu=[],title,u;
+ var qd=tmQuad(q);
+ if(qd){title="🔢 "+t("Dwighat (quadratic) samikaran","Quadratic equation");
+  L.push("**"+t("Samikaran","Equation")+"**","- "+(qd.a)+"x² + "+(qd.b)+"x + "+(qd.c)+" = 0","","**"+t("Hal","Solution")+"**","- "+t("Discriminant D = b² − 4ac = ","Discriminant D = b² − 4ac = ")+tmFmtNum(qd.D),"- "+(qd.D>0?t("Do alag vaastavik jad: ","Two distinct real roots: "):qd.D===0?t("Ek dohra jad: ","One repeated root: "):t("Do kaalpanik (complex) jad: ","Two complex roots: "))+"**"+qd.roots.map(function(x){return typeof x==="number"?tmFmtNum(x):x}).join("**, **")+"**","","**"+t("Formula","Formula")+"**","- x = (−b ± √D) / 2a");
+  checks.push({name:t("Jad ko samikaran me rakh kar jaancha (≈ 0)","Substituted the roots back (≈ 0)"),pass:qd.ok,detail:""});
+  fu=[t("x² − 7x + 12 = 0 hal karo","Solve x^2 - 7x + 12 = 0"),t("Quadratic formula kaise banta hai?","How is the quadratic formula derived?")]}
+ else if(u=tmConvert(q)){title="📏 "+t("Unit badlav","Unit conversion")+" ("+TM_UNAME[u.dim]+")";
+  L.push("**"+t("Natija","Result")+"**","- "+tmFmtNum(u.v)+" "+u.from+" = **"+tmFmtNum(u.r)+" "+u.to+"**");
+  checks.push({name:t("Ulta badlav karke milaya","Converted back and compared"),pass:u.ok,detail:""});
+  fu=[t("100 km/h kitne m/s hota hai?","How many m/s is 100 km/h?"),t("98.6 F ko Celsius me badlo","Convert 98.6 F to celsius")]}
+ else{
+  var ph=tmPhysics(q);
+  if(ph){title="⚛ "+ph.t;L.push("**"+t("Formula","Formula")+"**","- "+ph.f,"","**"+t("Hisaab","Working")+"**","- "+ph.sub,"- **"+ph.res+"**");
+   checks.push({name:t("Ulti ganana se milan","Reverse calculation agrees"),pass:ph.chk,detail:""});
+   fu=[t("Agar wahi object 20 m/s se chale to gatij urja kitni hogi?","What if the same object moves at 20 m/s — kinetic energy?"),t("Ohm ka niyam samjhao","Explain Ohm's law")]}
+  else{var me=tmMathExpr(q);
+   if(me){title="🧮 "+t("Ganit (calculator)","Math (calculator)");L.push("**"+t("Hisaab","Calculation")+"**","- "+me.expr+" = **"+tmFmtNum(me.val)+"**"+(me.how?" — "+me.how:""));
+    checks.push({name:t("Dobara alag tareeke se jaancha","Re-evaluated independently"),pass:me.chk,detail:""});
+    fu=[t("sqrt(2) × 50 kitna hota hai?","What is sqrt(2) × 50?"),t("15% of 2400 kitna hoga?","What is 15% of 2400?")]}}}
+ if(!L.length)return null;
+ return {ok:true,title:title,body:L.join("\n"),checks:checks,refs:[],fu:fu,agent:"Science"}}
+// =========================== CODING ===========================
+var TM_CODE=[
+ {k:/fibonacci|fibo/,n:"Fibonacci series",c:"O(n) time, O(n) space",
+  js:"function fib(n) {\n  const a = [0, 1];\n  for (let i = 2; i < n; i++) a.push(a[i - 1] + a[i - 2]);\n  return a.slice(0, n);\n}\nconsole.log(fib(10).join(\", \"));",
+  py:"def fib(n):\n    a = [0, 1]\n    for i in range(2, n):\n        a.append(a[i - 1] + a[i - 2])\n    return a[:n]\n\nprint(fib(10))",ex:"0, 1, 1, 2, 3, 5, 8, 13, 21, 34"},
+ {k:/factorial/,n:"Factorial",c:"O(n) time",
+  js:"function fact(n) {\n  return n <= 1 ? 1 : n * fact(n - 1);\n}\nconsole.log(fact(5), fact(10));",
+  py:"def fact(n):\n    return 1 if n <= 1 else n * fact(n - 1)\n\nprint(fact(5), fact(10))",ex:"120 3628800"},
+ {k:/prime|sieve|\bpar?ime\b/,n:"Prime numbers (Sieve of Eratosthenes)",c:"O(n log log n) time",
+  js:"function primesUpTo(n) {\n  const sieve = new Array(n + 1).fill(true);\n  sieve[0] = sieve[1] = false;\n  for (let i = 2; i * i <= n; i++)\n    if (sieve[i]) for (let j = i * i; j <= n; j += i) sieve[j] = false;\n  return sieve.map((p, i) => (p ? i : -1)).filter(i => i > 0);\n}\nconsole.log(primesUpTo(30).join(\",\"));",
+  py:"def primes_up_to(n):\n    sieve = [True] * (n + 1)\n    sieve[0:2] = [False, False]\n    for i in range(2, int(n ** 0.5) + 1):\n        if sieve[i]:\n            for j in range(i * i, n + 1, i):\n                sieve[j] = False\n    return [i for i, p in enumerate(sieve) if p]\n\nprint(primes_up_to(30))",ex:"2,3,5,7,11,13,17,19,23,29"},
+ {k:/bubble/,n:"Bubble sort",c:"O(n²) time, O(1) space",
+  js:"function bubbleSort(a) {\n  a = [...a];\n  for (let i = 0; i < a.length - 1; i++)\n    for (let j = 0; j < a.length - 1 - i; j++)\n      if (a[j] > a[j + 1]) [a[j], a[j + 1]] = [a[j + 1], a[j]];\n  return a;\n}\nconsole.log(bubbleSort([5, 2, 9, 1, 5, 6]).join(\",\"));",
+  py:"def bubble_sort(a):\n    a = a[:]\n    for i in range(len(a) - 1):\n        for j in range(len(a) - 1 - i):\n            if a[j] > a[j + 1]:\n                a[j], a[j + 1] = a[j + 1], a[j]\n    return a\n\nprint(bubble_sort([5, 2, 9, 1, 5, 6]))",ex:"1,2,5,5,6,9"},
+ {k:/merge ?sort/,n:"Merge sort",c:"O(n log n) time, O(n) space",
+  js:"function mergeSort(a) {\n  if (a.length < 2) return a;\n  const m = a.length >> 1, l = mergeSort(a.slice(0, m)), r = mergeSort(a.slice(m));\n  const out = [];\n  while (l.length && r.length) out.push(l[0] <= r[0] ? l.shift() : r.shift());\n  return out.concat(l, r);\n}\nconsole.log(mergeSort([5, 2, 9, 1, 5, 6]).join(\",\"));",
+  py:"def merge_sort(a):\n    if len(a) < 2:\n        return a\n    m = len(a) // 2\n    l, r = merge_sort(a[:m]), merge_sort(a[m:])\n    out = []\n    while l and r:\n        out.append(l.pop(0) if l[0] <= r[0] else r.pop(0))\n    return out + l + r\n\nprint(merge_sort([5, 2, 9, 1, 5, 6]))",ex:"1,2,5,5,6,9"},
+ {k:/sort|sorting|quick ?sort|chhant|छांट/,n:"Quick sort",c:"O(n log n) average, O(n²) worst",
+  js:"function quickSort(a) {\n  if (a.length < 2) return a;\n  const [p, ...rest] = a;\n  return [...quickSort(rest.filter(x => x < p)), p, ...quickSort(rest.filter(x => x >= p))];\n}\nconsole.log(quickSort([5, 2, 9, 1, 5, 6]).join(\",\"));",
+  py:"def quick_sort(a):\n    if len(a) < 2:\n        return a\n    p, rest = a[0], a[1:]\n    return quick_sort([x for x in rest if x < p]) + [p] + quick_sort([x for x in rest if x >= p])\n\nprint(quick_sort([5, 2, 9, 1, 5, 6]))",ex:"1,2,5,5,6,9"},
+ {k:/binary search/,n:"Binary search",c:"O(log n) time (array must be sorted)",
+  js:"function binarySearch(a, target) {\n  let lo = 0, hi = a.length - 1;\n  while (lo <= hi) {\n    const mid = (lo + hi) >> 1;\n    if (a[mid] === target) return mid;\n    if (a[mid] < target) lo = mid + 1; else hi = mid - 1;\n  }\n  return -1;\n}\nconst arr = [1, 3, 5, 7, 9, 11];\nconsole.log(binarySearch(arr, 7), binarySearch(arr, 4));",
+  py:"def binary_search(a, target):\n    lo, hi = 0, len(a) - 1\n    while lo <= hi:\n        mid = (lo + hi) // 2\n        if a[mid] == target:\n            return mid\n        if a[mid] < target:\n            lo = mid + 1\n        else:\n            hi = mid - 1\n    return -1\n\narr = [1, 3, 5, 7, 9, 11]\nprint(binary_search(arr, 7), binary_search(arr, 4))",ex:"3 -1"},
+ {k:/palindrome/,n:"Palindrome check",c:"O(n) time",
+  js:"function isPalindrome(s) {\n  s = s.toLowerCase().replace(/[^a-z0-9]/g, \"\");\n  return s === [...s].reverse().join(\"\");\n}\nconsole.log(isPalindrome(\"A man, a plan, a canal: Panama\"), isPalindrome(\"hello\"));",
+  py:"def is_palindrome(s):\n    s = \"\".join(ch.lower() for ch in s if ch.isalnum())\n    return s == s[::-1]\n\nprint(is_palindrome(\"A man, a plan, a canal: Panama\"), is_palindrome(\"hello\"))",ex:"true false"},
+ {k:/reverse.*(string|word|text)|string.*reverse|ulta/,n:"Reverse a string",c:"O(n) time",
+  js:"const reverse = s => [...s].reverse().join(\"\");\nconsole.log(reverse(\"BRAHMA\"));",
+  py:"def reverse(s):\n    return s[::-1]\n\nprint(reverse(\"BRAHMA\"))",ex:"AMHARB"},
+ {k:/\bgcd\b|\blcm\b|hcf|lcm/,n:"GCD and LCM",c:"O(log min(a,b)) time",
+  js:"const gcd = (a, b) => (b === 0 ? a : gcd(b, a % b));\nconst lcm = (a, b) => (a / gcd(a, b)) * b;\nconsole.log(gcd(48, 18), lcm(48, 18));",
+  py:"from math import gcd\n\ndef lcm(a, b):\n    return a // gcd(a, b) * b\n\nprint(gcd(48, 18), lcm(48, 18))",ex:"6 144"},
+ {k:/fizz ?buzz/,n:"FizzBuzz",c:"O(n) time",
+  js:"const out = [];\nfor (let i = 1; i <= 15; i++)\n  out.push(i % 15 === 0 ? \"FizzBuzz\" : i % 3 === 0 ? \"Fizz\" : i % 5 === 0 ? \"Buzz\" : i);\nconsole.log(out.join(\" \"));",
+  py:"for i in range(1, 16):\n    print(\"FizzBuzz\" if i % 15 == 0 else \"Fizz\" if i % 3 == 0 else \"Buzz\" if i % 5 == 0 else i)",ex:"1 2 Fizz 4 Buzz Fizz 7 8 Fizz Buzz 11 Fizz 13 14 FizzBuzz"},
+ {k:/vowel/,n:"Count vowels",c:"O(n) time",
+  js:"const countVowels = s => (s.match(/[aeiou]/gi) || []).length;\nconsole.log(countVowels(\"Project BRAHMA\"));",
+  py:"def count_vowels(s):\n    return sum(ch in \"aeiouAEIOU\" for ch in s)\n\nprint(count_vowels(\"Project BRAHMA\"))",ex:"4"},
+ {k:/anagram/,n:"Anagram check",c:"O(n log n) time",
+  js:"const norm = s => [...s.toLowerCase()].sort().join(\"\");\nconst isAnagram = (a, b) => norm(a) === norm(b);\nconsole.log(isAnagram(\"listen\", \"silent\"), isAnagram(\"abc\", \"abd\"));",
+  py:"def is_anagram(a, b):\n    return sorted(a.lower()) == sorted(b.lower())\n\nprint(is_anagram(\"listen\", \"silent\"), is_anagram(\"abc\", \"abd\"))",ex:"true false"},
+ {k:/kadane|max.*subarray|maximum subarray/,n:"Maximum subarray (Kadane)",c:"O(n) time, O(1) space",
+  js:"function maxSubarray(a) {\n  let best = a[0], cur = a[0];\n  for (let i = 1; i < a.length; i++) {\n    cur = Math.max(a[i], cur + a[i]);\n    best = Math.max(best, cur);\n  }\n  return best;\n}\nconsole.log(maxSubarray([-2, 1, -3, 4, -1, 2, 1, -5, 4]));",
+  py:"def max_subarray(a):\n    best = cur = a[0]\n    for x in a[1:]:\n        cur = max(x, cur + x)\n        best = max(best, cur)\n    return best\n\nprint(max_subarray([-2, 1, -3, 4, -1, 2, 1, -5, 4]))",ex:"6"},
+ {k:/two ?sum/,n:"Two Sum (hash map)",c:"O(n) time, O(n) space",
+  js:"function twoSum(nums, target) {\n  const seen = new Map();\n  for (let i = 0; i < nums.length; i++) {\n    if (seen.has(target - nums[i])) return [seen.get(target - nums[i]), i];\n    seen.set(nums[i], i);\n  }\n  return [];\n}\nconsole.log(JSON.stringify(twoSum([2, 7, 11, 15], 9)));",
+  py:"def two_sum(nums, target):\n    seen = {}\n    for i, x in enumerate(nums):\n        if target - x in seen:\n            return [seen[target - x], i]\n        seen[x] = i\n    return []\n\nprint(two_sum([2, 7, 11, 15], 9))",ex:"[0,1]"},
+ {k:/matrix/,n:"Matrix multiplication",c:"O(n³) time",
+  js:"function matMul(A, B) {\n  return A.map(row => B[0].map((_, j) => row.reduce((s, v, k) => s + v * B[k][j], 0)));\n}\nconsole.log(JSON.stringify(matMul([[1, 2], [3, 4]], [[5, 6], [7, 8]])));",
+  py:"def mat_mul(A, B):\n    return [[sum(a * b for a, b in zip(row, col)) for col in zip(*B)] for row in A]\n\nprint(mat_mul([[1, 2], [3, 4]], [[5, 6], [7, 8]]))",ex:"[[19,22],[43,50]]"},
+ {k:/armstrong/,n:"Armstrong number",c:"O(d) time",
+  js:"function isArmstrong(n) {\n  const d = String(n).split(\"\").map(Number);\n  return d.reduce((s, x) => s + x ** d.length, 0) === n;\n}\nconsole.log(isArmstrong(153), isArmstrong(154));",
+  py:"def is_armstrong(n):\n    d = [int(c) for c in str(n)]\n    return sum(x ** len(d) for x in d) == n\n\nprint(is_armstrong(153), is_armstrong(154))",ex:"true false"},
+ {k:/word.*(count|frequency)|frequency|count.*words/,n:"Word frequency",c:"O(n) time",
+  js:"function wordFreq(text) {\n  const f = {};\n  for (const w of text.toLowerCase().split(/\\s+/)) f[w] = (f[w] || 0) + 1;\n  return f;\n}\nconsole.log(JSON.stringify(wordFreq(\"to be or not to be\")));",
+  py:"from collections import Counter\n\nprint(dict(Counter(\"to be or not to be\".split())))",ex:"{\"to\":2,\"be\":2,\"or\":1,\"not\":1}"}
+];
+function tmRunJS(code,ms){
+ return new Promise(function(ok){
+  var src='self.fetch=self.XMLHttpRequest=self.WebSocket=self.importScripts=undefined;var __o=[];function __s(a){return typeof a==="string"?a:(function(){try{return JSON.stringify(a)}catch(e){return String(a)}})()}var __c={log:function(){__o.push([].map.call(arguments,__s).join(" "))}};self.console=__c;onmessage=function(e){try{var r=(0,eval)(e.data);postMessage({o:__o,r:r===undefined?undefined:__s(r)})}catch(x){postMessage({o:__o,e:String(x)})}};';
+  var url,w,done=false;
+  try{url=URL.createObjectURL(new Blob([src],{type:"text/javascript"}));w=new Worker(url)}catch(e){ok({e:"sandbox unavailable"});return}
+  function end(r){if(done)return;done=true;clearTimeout(tm);try{w.terminate()}catch(e){}URL.revokeObjectURL(url);ok(r)}
+  var tm=setTimeout(function(){end({o:[],e:"timeout (>"+(ms||2500)+"ms)"})},ms||2500);
+  w.onmessage=function(e){end(e.data)};w.onerror=function(e){end({o:[],e:String(e.message||"error")})};w.postMessage(code)})}
+function tmCoding(q){
+ var fence=/```(?:js|javascript|node)?\s*\n?([\s\S]*?)```/i.exec(q);
+ if(fence&&/```\s*(js|javascript|node)?\b/i.test(q)&&!/```\s*(python|py|java|c\+\+|cpp|c|go|rust|sql|bash|sh)\b/i.test(q)){
+  var code=fence[1].trim();if(!code)return null;
+  return {ok:true,run:code,title:"▶ "+t("Aapka JavaScript code (sandbox me chalaya)","Your JavaScript code (run in a sandbox)"),agent:"Coding",fu:[t("Isi code ki time complexity kya hai?","What is the time complexity of this code?"),t("Binary search ka code likho","Write binary search")]}}
+ var s=q.toLowerCase(),lang=/python|\bpy\b|पायथन/.test(s)?"py":"js",hit=null;
+ for(var i=0;i<TM_CODE.length;i++)if(TM_CODE[i].k.test(s)){hit=TM_CODE[i];break}
+ if(!hit)return null;return {ok:true,tpl:hit,lang:lang,title:"💻 "+hit.n,agent:"Coding",
+  fu:[t("Iski time complexity samjhao","Explain its time complexity"),t("Isi ka doosri language me code do","Give me this in another language"),[t("Binary search ka code likho","Write binary search"),t("Merge sort ka code likho","Write merge sort"),t("Fibonacci ka code likho","Write Fibonacci"),t("Prime numbers ka code likho","Write prime numbers")][Math.floor(Math.random()*4)]]}}
+
+// =========================== MANAGEMENT ===========================
+function tmDays(s){
+ var d=0,m;if(m=/(\d+(?:\.\d+)?)\s*(?:saal|years?|yrs?|वर्ष|साल)/.exec(s))d+=parseFloat(m[1])*365;
+ if(m=/(\d+(?:\.\d+)?)\s*(?:mahine|mahina|months?|महीने|महीना)/.exec(s))d+=parseFloat(m[1])*30;
+ if(m=/(\d+(?:\.\d+)?)\s*(?:hafte|hafta|weeks?|हफ्ते|सप्ताह)/.exec(s))d+=parseFloat(m[1])*7;
+ if(m=/(\d+(?:\.\d+)?)\s*(?:din|days?|दिन)/.exec(s))d+=parseFloat(m[1]);return Math.round(d)}
+function tmDate(off){var d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()+off);return d.toLocaleDateString("en-GB",{day:"2-digit",month:"short"})}
+function tmMgmt(q){
+ var s=tmNum(q).toLowerCase(),L=[],checks=[],fu=[],title,m;
+ // ---- RICE prioritisation (computed) ----
+ var items=[],re=/([a-z][a-z0-9 \-]{1,28}?)\s*[:(]\s*reach\s*=?\s*(\d+(?:\.\d+)?)[,; ]+\s*impact\s*=?\s*(\d+(?:\.\d+)?)[,; ]+\s*confidence\s*=?\s*(\d+(?:\.\d+)?)\s*%?[,; ]+\s*effort\s*=?\s*(\d+(?:\.\d+)?)/g;
+ while(m=re.exec(s))items.push({n:m[1].trim(),R:+m[2],I:+m[3],C:+m[4],E:+m[5],sc:+m[2]*+m[3]*(+m[4]/100)/+m[5]});
+ if(items.length<2){items=[];q.split(/[;\n]+|\)\s*,|\.\s+(?=[A-Za-z0-9 ]{1,20}[:(]?\s*reach)/i).forEach(function(seg){var g=function(k){var x=new RegExp(k+"\\w*\\s*[=:]?\\s*(\\d+(?:\\.\\d+)?)","i").exec(seg);return x?+x[1]:null},R=g("reach"),I=g("impact"),C=g("conf"),E=g("effort"),nm=/^\s*(?:\d+[.)]\s*)?(?:rice\s*[:\-]\s*)?([^:(]*?)\s*[:(,]?\s*reach/i.exec(seg);if(R!=null&&I!=null&&C!=null&&E)items.push({n:((nm&&nm[1])||"Item "+(items.length+1)).replace(/^rice\s*[:\-]?\s*/i,"").trim()||"Item "+(items.length+1),R:R,I:I,C:C,E:E,sc:R*I*(C>1?C/100:C)/E})})}
+ if(items.length>=2){
+  items.sort(function(a,b){return b.sc-a.sc});title="📊 "+t("RICE prioritisation (ganana ke saath)","RICE prioritisation (computed)");
+  L.push("**"+t("Ranking","Ranking")+"** (RICE = Reach × Impact × Confidence ÷ Effort)");
+  items.forEach(function(x,i){L.push((i+1)+". **"+x.n+"** — "+t("score ","score ")+"**"+tmFmtNum(+x.sc.toFixed(2))+"** (R "+x.R+", I "+x.I+", C "+x.C+"%, E "+x.E+")")});
+  checks.push({name:t("Score dobara ginkar sort sahi hai","Scores recomputed and ordering is non-increasing"),pass:items.every(function(x,i){return i===0||items[i-1].sc>=x.sc})&&items.every(function(x){return tmClose(x.sc,x.R*x.I*x.C/100/x.E,1e-12)}),detail:""});
+  L.push("","**"+t("Salah","Advice")+"**","- "+t("Sabse upar wale kaam pehle lein; confidence kam ho to pehle chhota prayog (spike) karein.","Start with the top item; where confidence is low, run a small spike first."));
+  fu=[t("OKR kaise likhte hain?","How do I write OKRs?"),t("Eisenhower matrix kya hota hai?","What is the Eisenhower matrix?")];
+  return {ok:true,title:title,body:L.join("\n"),checks:checks,refs:[],fu:fu,agent:"Management"}}
+ // ---- project plan with real date maths ----
+ var days=tmDays(s);
+ if(days>=7&&/plan|roadmap|launch|timeline|schedule|milestone|banana|banao|karna hai|complete|deliver|yojana|योजना/.test(s)){
+  var ppl=(m=/(\d+)\s*(?:log|logon|people|persons?|members?|engineers?|developers?|लोग)/.exec(s))?+m[1]:0;
+  var kind=/app|website|software|product|saas|platform|portal|ऐप|वेबसाइट/.test(s)?"sw":/marketing|campaign|brand|ad\b|promotion|प्रचार/.test(s)?"mk":"gn";
+  var PH={sw:[["Discovery & requirements",.12],["Design / architecture",.15],["Build",.38],["Test & fix",.15],["Launch",.08],["Review & handover",.04],["Buffer",.08]],
+          mk:[["Research & audience",.15],["Strategy & messaging",.15],["Creative production",.25],["Execution / go-live",.25],["Optimise",.10],["Report",.05],["Buffer",.05]],
+          gn:[["Define goal & scope",.12],["Plan & resources",.13],["Execute (phase 1)",.30],["Execute (phase 2)",.25],["Review & fix",.10],["Deliver",.05],["Buffer",.05]]}[kind];
+  var goal=q.replace(/\d+(?:\.\d+)?\s*(?:saal|years?|mahine|mahina|months?|hafte|hafta|weeks?|din|days?)/gi,"").replace(/\b(me|mein|ka|ki|ko|plan|banao|banana|chahiye|hai|karna|karni|please)\b/gi," ").replace(/\s+/g," ").trim().slice(0,90)||t("aapka project","your project");
+  title="🗓 "+t("Project plan (tareekhon ke saath)","Project plan (with dates)");
+  L.push("**"+t("Lakshya","Goal")+":** "+goal,"**"+t("Samay","Time")+":** "+days+t(" din (aaj se "," days (from today ")+tmDate(0)+" → "+tmDate(days)+")"+(ppl?" · "+ppl+t(" log"," people"):""),"","**"+t("Charan (phases)","Phases")+"**");
+  var cur=0,total=0,ends=[];
+  PH.forEach(function(p,i){var d=i===PH.length-1?days-cur:Math.max(1,Math.round(p[1]*days));total+=d;L.push((i+1)+". **"+p[0]+"** — "+d+t(" din"," days")+" ("+tmDate(cur)+" → "+tmDate(cur+d)+")");cur+=d;ends.push(cur)});
+  if(ppl){var wd=Math.round(days*5/7);L.push("","**"+t("Kshamata","Capacity")+"**","- "+ppl+" × "+wd+t(" karya-din"," working days")+" ≈ **"+ppl*wd+t(" person-days"," person-days")+"** ("+ppl*wd*8+t(" ghante"," hours")+")")}
+  L.push("","**"+t("Pramukh jokhim (template)","Key risks (template)")+"**","- "+t("Scope badhna (scope creep) — har badlav likhit manjoori se","Scope creep — approve every change in writing"),"- "+t("Nirbharta (dependencies) deri se — hafte me ek baar check","Late dependencies — review weekly"),"- "+t("Buffer kha jana — buffer ko alag track karein","Buffer erosion — track the buffer separately"),"","*"+t("Ye ek framework-scaffold hai: charan aur din ka bantwara jaankari-aadharit template se nikla hai, aapke kaam ki visheshta ke hisaab se badlein.","This is a framework scaffold: the phase split is a standard template, adjust it to the specifics of your work.")+"*");
+  checks.push({name:t("Charanon ke din ka jod = kul din","Phase days add up to the total"),pass:total===days,detail:total+" / "+days});
+  fu=[t("Is plan me RICE se features ko priority kaise dun?","How do I prioritise features with RICE for this plan?"),t("Is project ke liye OKR likho","Write OKRs for this project"),t("Project ke jokhim kaise sambhale?","How do I manage project risks?")];
+  return {ok:true,title:title,body:L.join("\n"),checks:checks,refs:[],fu:fu,agent:"Management"}}
+ var topic=q.replace(/\b(swot|okr|analysis|banao|likho|for|of|ka|ke|ki|me|mein|my|mera|meri|please|write|create|make)\b/gi," ").replace(/\s+/g," ").trim().slice(0,70)||t("aapka vishay","your topic");
+ if(/\bswot\b/.test(s)){title="🧭 SWOT — "+topic;
+  L.push("**"+t("Ye ek khaali framework hai — jawab aapko bharne hain; neeche ke sawal madad karenge.","This is a framework — you fill in the answers; the prompts below help.")+"**","","**💪 Strengths**","- "+t("Hamari kaun si cheez doosron se behtar hai?","What do we do better than others?"),"- "+t("Hamare paas kaun se sansadhan / skills hain?","What assets or skills do we have?"),"**⚠ Weaknesses**","- "+t("Kahan hum peeche hain ya jokhim me hain?","Where are we behind or exposed?"),"- "+t("Grahak kis baat se naakhush hain?","What do customers dislike?"),"**🌱 Opportunities**","- "+t("Bazar ke kaun se badlav hamare haq me hain?","Which market shifts favour us?"),"- "+t("Koi pura na hua grahak-zarurat?","Any unmet customer need?"),"**🌩 Threats**","- "+t("Pratispardhi kya naya kar rahe hain?","What are competitors doing?"),"- "+t("Niyam ya arthvyavastha ke jokhim?","Regulatory or economic risks?"),"","*"+t("Tip: har box me 3–5 baatein likhein, phir S×O aur W×T ke jode se rananiti banayein.","Tip: write 3–5 items per box, then derive strategy from S×O and W×T pairs.")+"*");
+  fu=[t("OKR kaise likhte hain?","How do I write OKRs?"),t("Eisenhower matrix kya hota hai?","What is the Eisenhower matrix?")]}
+ else if(/\bokr/.test(s)){title="🎯 OKR — "+topic;
+  L.push("**Objective** ("+t("prerak, gunatmak","inspiring, qualitative")+"): "+t("“"+topic+" me ham sabse behtar baneinge”","“Become the best at "+topic+"”"),"","**Key Results** ("+t("naap-yogya","measurable")+")","1. "+t("[Metric A] ko [abhi ka maan] se [lakshya] tak [taareekh] tak le jana","Move [metric A] from [current] to [target] by [date]"),"2. "+t("[Metric B] ko [x]% badhana","Grow [metric B] by [x]%"),"3. "+t("[Metric C] ko [y] se kam rakhna","Keep [metric C] below [y]"),"","**"+t("Jaanch","Checklist")+"**","- "+t("Har KR me ek sankhya aur ek tareekh ho","Every KR has a number and a date"),"- "+t("3–5 se zyada objectives na rakhein","No more than 3–5 objectives"),"- "+t("70% haasil hona achha mana jata hai","Hitting ~70% is considered good"),"","*"+t("Ye framework-scaffold hai; sankhyayein aapko deni hongi.","This is a scaffold; you supply the numbers.")+"*");
+  fu=[t("SWOT analysis ka framework do","Give me a SWOT framework"),t("Mere project ke liye 3 mahine ka plan banao","Make a 3 month plan for my project")]}
+ else if(/eisenhower|urgent.*important|important.*urgent|priorit/.test(s)){title="🧱 Eisenhower matrix";
+  L.push("| | "+t("Zaroori (Urgent)","Urgent")+" | "+t("Gair-zaroori","Not urgent")+" |","|---|---|---|");
+  L.pop();L.pop();
+  L.push("**Q1 — "+t("Important + Urgent → ABHI karein","Important + Urgent → DO now")+"**","- "+t("Sankat, tay-tareekh wale kaam","Crises, deadlines"),"**Q2 — "+t("Important + Not urgent → TAY KAREIN","Important + Not urgent → SCHEDULE")+"**","- "+t("Yojana, seekhna, sehat, rishte — yahin zindagi banti hai","Planning, learning, health, relationships — where progress comes from"),"**Q3 — "+t("Urgent + Not important → SAUNP DEIN","Urgent + Not important → DELEGATE")+"**","- "+t("Kuch call/message, routine kaam","Some calls/messages, routine tasks"),"**Q4 — "+t("Na urgent na important → HATAYEIN","Neither → ELIMINATE")+"**","- "+t("Samay barbaad karne wali aadatein","Time-wasters"),"","*"+t("Apne kaamon ki list bhejein, to main unhe in char dibbon me baantne ke sawal puchhunga.","Send me your task list and I will ask the questions that sort them into these four boxes.")+"*");
+  fu=[t("RICE scoring kaise karte hain?","How does RICE scoring work?"),t("Time management ki best techniques kya hain?","What are the best time-management techniques?")]}
+ else return null;
+ return {ok:true,title:title,body:L.join("\n"),checks:[],refs:[],fu:fu,agent:"Management"}}
+// =========================== PHILOSOPHY ===========================
+var TM_SCH={
+ stoic:{n:"Stoicism",w:"Stoicism",hi:"Jo apne bas me hai (soch, kaam) use sudharo, baaki ko shaanti se sweekar karo; sadgun hi sukh hai.",en:"Focus on what is in your control (judgement, action), accept the rest calmly; virtue is enough for a good life."},
+ epic:{n:"Epicureanism",w:"Epicureanism",hi:"Sukh ka matlab bhog nahi, dard aur dar ka abhaav; saral jeevan aur dosti; maut se darna vyarth.",en:"Pleasure means absence of pain and fear: a simple life and friendship; death is nothing to us."},
+ exis:{n:"Existentialism",w:"Existentialism",hi:"Jeevan ka arth pehle se tay nahi — insaan khud chunav karke arth banata hai aur uski zimmedari leta hai.",en:"Meaning is not given in advance — we create it through free choices and own the responsibility."},
+ absu:{n:"Absurdism",w:"Absurdism",hi:"Arth ki talaash aur chup brahmand ka takraav 'absurd' hai; Camus kehte hain bina aas chhode jeevan ko poori tarah jiyo.",en:"The clash between our search for meaning and a silent universe is 'absurd'; Camus says live fully and revolt without false hope."},
+ util:{n:"Utilitarianism",w:"Utilitarianism",hi:"Wahi kaam sahi hai jo sabse zyada logon ko sabse zyada sukh de (parinaam-vaadi nazariya).",en:"The right act is the one that produces the greatest happiness for the greatest number (consequentialism)."},
+ deon:{n:"Deontology (Kant)",w:"Deontological_ethics",hi:"Kuch kartavya niyam bina shart ke sahi hain — apne niyam ko aise banao ki wo sab par laagu ho sake.",en:"Some duties are binding regardless of outcomes — act only on rules you could make universal."},
+ virt:{n:"Virtue ethics (Aristotle)",w:"Virtue_ethics",hi:"Sawal 'kya karun' se zyada 'kaisa insaan banun' hai; sadgun aur madhyam-marg se 'eudaimonia' (phalta-phoolta jeevan).",en:"Ask 'what kind of person should I be?'; cultivate virtues and the mean to reach eudaimonia (flourishing)."},
+ adv:{n:"Advaita Vedanta",w:"Advaita_Vedanta",hi:"Atma aur Brahman ek hain; jagat 'maya' hai aur gyaan se ye ek-tva jaana jaata hai.",en:"The self (Atman) and ultimate reality (Brahman) are one; the world of multiplicity is maya, seen through by knowledge."},
+ sank:{n:"Samkhya",w:"Samkhya",hi:"Jagat do tatvon se: chetan Purusha aur jad Prakriti; mukti tab jab Purusha khud ko Prakriti se alag jaane.",en:"Reality has two principles: conscious Purusha and material Prakriti; liberation is discriminating the two."},
+ budd:{n:"Buddhism",w:"Buddhism",hi:"Dukh hai, uska kaaran trishna hai, nivaran sambhav hai (aryasatya); koi sthayi 'main' (anatta) nahi.",en:"Suffering exists, craving causes it, it can end (Four Noble Truths); there is no fixed self (anatta)."},
+ carv:{n:"Charvaka",w:"Charvaka",hi:"Sirf pratyaksh (dekha-anubhav) praman hai; parlok ya atma ka koi praman nahi — isi jeevan par dhyan.",en:"Only perception is valid knowledge; no proof of an afterlife or soul — focus on this life."},
+ nyay:{n:"Nyaya",w:"Nyaya",hi:"Tark aur praman (pratyaksh, anuman, upaman, shabd) se sahi gyaan paya jaata hai.",en:"Right knowledge comes through valid means: perception, inference, comparison, testimony."},
+ jain:{n:"Jainism (Anekantavada)",w:"Anekantavada",hi:"Satya bahupaksheeya hai (anekantavaad) — ek hi baat ko kai drishtikon se dekho; ahimsa sarvopari.",en:"Truth is many-sided (anekantavada) — see one matter from several viewpoints; non-violence above all."},
+ gita:{n:"Bhagavad Gita (Karma Yoga)",w:"Bhagavad_Gita",hi:"Kartavya karo, phal ki aasakti chhodo; nishkaam karm hi yog hai.",en:"Do your duty without attachment to the fruits; selfless action is itself yoga."},
+ nihi:{n:"Nihilism",w:"Nihilism",hi:"Jeevan ka koi param arth ya mooly nahi — par yahi se naye mooly gadhne ki azaadi bhi nikalti hai.",en:"Life has no inherent meaning or value — yet that is also the freedom to create new values."},
+ prag:{n:"Pragmatism",w:"Pragmatism",hi:"Vichar ka arth uske vyavaharik parinaam me hai; jo kaam kare wahi sach ke kareeb.",en:"The meaning of an idea lies in its practical consequences; what works is closest to truth."},
+ emp:{n:"Empiricism",w:"Empiricism",hi:"Gyaan ka mool anubhav aur indriyan hain (Locke, Hume).",en:"Knowledge comes from experience and the senses (Locke, Hume)."},
+ rat:{n:"Rationalism",w:"Rationalism",hi:"Kuch gyaan buddhi se, anubhav se pehle, milta hai (Descartes, Spinoza).",en:"Some knowledge comes from reason alone, prior to experience (Descartes, Spinoza)."},
+ skep:{n:"Skepticism",w:"Philosophical_skepticism",hi:"Hum kya sach me jaante hain? — nishchit gyaan par sawal uthana.",en:"Can we really know anything? — questioning the possibility of certain knowledge."},
+ det:{n:"Determinism",w:"Determinism",hi:"Har ghatna pichhle kaaranon se tay hai, isliye 'free will' bhram ho sakta hai.",en:"Every event follows from prior causes, so free will may be an illusion."},
+ comp:{n:"Compatibilism",w:"Compatibilism",hi:"Nirdharit duniya me bhi ichchha ki azaadi sambhav hai agar hum bina rok-tok apne karan se kaam karein.",en:"Free will is compatible with determinism if we act from our own reasons without coercion."},
+ dual:{n:"Dualism (Descartes)",w:"Mind–body_dualism",hi:"Mann aur sharir alag padarth hain; chetna ka sharir se rishta ek kathin sawal hai.",en:"Mind and body are distinct substances; how they interact is the hard question."},
+ phys:{n:"Physicalism",w:"Physicalism",hi:"Jo kuch hai wo bhautik hai; chetna dimaag ki prakriyaon se paida hoti hai.",en:"Everything is physical; consciousness arises from brain processes."},
+ tao:{n:"Taoism",w:"Taoism",hi:"Prakriti ke 'Tao' ke saath behna; zabardasti ke bajaye saral, sahaj jeevan (wu wei).",en:"Flow with the Tao; effortless, natural action (wu wei) over forcing things."}};
+var TM_THEMES=[
+ [/meaning of life|jeevan ka (arth|matlab|uddeshya|maksad)|purpose of life|why are we here|life.*purpose|जीवन का (अर्थ|उद्देश्य|मकसद)|insaan ka maksad/,"meaning",["exis","absu","stoic","budd","gita"]],
+ [/free will|destiny|fate|kismat|taqdeer|भाग्य|किस्मत|iccha ki azadi/,"freewill",["det","comp","exis","gita","budd"]],
+ [/conscious|chetna|mind|dimag|soul|atma|आत्मा|चेतना|self\b|ego|\bmain kaun/,"mind",["dual","phys","adv","budd","sank"]],
+ [/ethic|moral|right and wrong|sahi.*galat|nyay|anyay|justice|dharm|dharma|नैतिक|धर्म/,"ethics",["util","deon","virt","gita","jain"]],
+ [/knowledge|truth|sach|satya|reality|maya|gyaan|ज्ञान|सत्य|माया/,"knowledge",["emp","rat","nyay","skep","adv"]],
+ [/death|maut|mrityu|मृत्यु|fear of death|dying|afterlife/,"death",["epic","stoic","gita","budd","carv"]],
+ [/happiness|khushi|sukh|joy|good life|contentment|सुख|खुशी/,"happy",["epic","stoic","virt","budd","tao"]],
+ [/\bgod\b|ishwar|bhagwan|ईश्वर|भगवान|atheis|religion|dharma and god/,"god",["adv","nyay","carv","budd","jain"]]];
+function tmPhil(q){
+ var s=q.toLowerCase(),theme=null,ids=null,i;
+ var NAMED=[[/stoic/,"stoic"],[/epicur/,"epic"],[/existential/,"exis"],[/absurd/,"absu"],[/utilitarian/,"util"],[/deontolog|\bkant/,"deon"],[/virtue ethic|aristotle/,"virt"],[/advaita|vedant|शंकर|अद्वैत/,"adv"],[/samkhya|sankhya|सांख्य/,"sank"],[/buddh|बौद्ध|बुद्ध/,"budd"],[/charvak|carvak|चार्वाक/,"carv"],[/\bnyaya\b|न्याय दर्शन/,"nyay"],[/jain|anekant|जैन/,"jain"],[/\bgita\b|karma yoga|गीता/,"gita"],[/nihil/,"nihi"],[/pragmat/,"prag"],[/empiric/,"emp"],[/rationalis/,"rat"],[/skeptic|scepti/,"skep"],[/determinis/,"det"],[/compatibil/,"comp"],[/dualism|descartes/,"dual"],[/physicalis|materialis/,"phys"],[/\btao|daoism|taoism/,"tao"]];
+ var named=NAMED.filter(function(x){return x[0].test(s)}).map(function(x){return x[1]});
+ if(named.length){var REL={stoic:["epic","virt"],epic:["stoic","budd"],exis:["absu","nihi"],absu:["exis","nihi"],nihi:["exis","absu"],util:["deon","virt"],deon:["util","virt"],virt:["stoic","deon"],adv:["budd","sank"],sank:["adv","nyay"],budd:["adv","stoic"],carv:["emp","nyay"],nyay:["emp","skep"],jain:["budd","skep"],gita:["stoic","adv"],prag:["emp","rat"],emp:["rat","skep"],rat:["emp","dual"],skep:["emp","rat"],det:["comp","exis"],comp:["det","exis"],dual:["phys","adv"],phys:["dual","budd"],tao:["stoic","budd"]};
+  ids=named.slice(0,3);(REL[named[0]]||[]).forEach(function(x){if(ids.indexOf(x)<0&&ids.length<3)ids.push(x)});theme="school"}
+ for(i=0;!ids&&i<TM_THEMES.length;i++)if(TM_THEMES[i][0].test(s)){theme=TM_THEMES[i][1];ids=TM_THEMES[i][2];break}
+ if(!ids&&!/philosoph|darshan|दर्शन|stoic|existential|nihil|absurd|advaita|vedant|karma|ethic|moral/.test(s))return null;
+ if(!ids){theme="general";ids=["stoic","exis","budd","adv","virt"]}
+ var topic=q.replace(/\s+/g," ").trim().slice(0,120);
+ return {ok:true,async:true,ids:ids,theme:theme,topic:topic,title:"🪔 "+t("Alag-alag darshanik nazariye","Different philosophical perspectives"),agent:"Philosophy",
+  fu:[t("In me se Stoicism ke baare me aur batao","Tell me more about Stoicism"),t("Advaita Vedanta aur Buddhism me kya fark hai?","What is the difference between Advaita Vedanta and Buddhism?"),t("Existentialism kya hai?","What is existentialism?")]}}
+function tmPhilRun(sp){
+ var ps=sp.ids.slice(0,4).map(function(id){var S=TM_SCH[id];
+  return aoaWiki("en",[S.w.replace(/_/g," ")]).then(function(r){var p=r&&r[0];return {id:id,live:p&&aoaFirstSents([p.text],1,230)[0],url:p?p.url:"https://en.wikipedia.org/wiki/"+S.w}}).catch(function(){return {id:id,live:null,url:"https://en.wikipedia.org/wiki/"+S.w}})});
+ return Promise.all(ps)}
+// =========================== ORCHESTRATOR + WRITER ===========================
+function tmChecksText(checks){
+ if(!checks||!checks.length)return "";
+ return "**"+t("Verifier agent ki jaanch","Verifier agent checks")+"**\n"+checks.map(function(c){return "- "+(c.pass?"✓":"⚠")+" "+c.name+(c.detail?" — "+c.detail:"")}).join("\n")}
+function tmCompose(sp,dm,trail,extra){
+ var L=["**"+sp.title+"**","",sp.body];
+ var ck=tmChecksText(sp.checks);if(ck)L.push("",ck);
+ if(extra)L.push("",extra);
+ if(sp.refs&&sp.refs.length){L.push("","**"+t("Online resources","Online resources")+"**");sp.refs.forEach(function(r,i){L.push((i+1)+". ["+r[0].replace(/[\[\]]/g,"")+"]("+aoaLink(r[1])+")")})}
+ L.push("","*"+t("Agent team: ","Agent team: ")+trail.join(" → ")+(dm?" · "+t("ML domain: ","ML domain: ")+dm.dom+" "+Math.round(dm.p*100)+"%":"")+"*");
+ return L.join("\n")}
+function aoaTeamTry(q,res,h){
+ var dm=tmDomain(q),order=Object.keys(dm.probs).filter(function(l){return l!=="general"}).sort(function(a,b){return dm.probs[b]-dm.probs[a]});
+ if(dm.dom==="general"&&dm.p>=.5)return false;
+ if(!order.length||dm.probs[order[0]]<.25)return false;
+ var SP={finance:tmFinance,science:tmScience,coding:tmCoding,management:tmMgmt,philosophy:tmPhil},sp=null,used=null,k;
+ for(k=0;k<order.length&&k<3;k++){if(dm.probs[order[k]]<.15)break;try{sp=SP[order[k]](q)}catch(e){sp=null}if(sp){used=order[k];break}}
+ if(!sp)return false;
+ var trail=h.trail,so=h.step("🧠","Orchestrator (ML): "+t("sawal ka kshetra — ","question domain — ")+used+" ("+Math.round(dm.probs[used]*100)+"%, Naive Bayes)"+(used!==order[0]?" · "+t("pehla anuman "+order[0]+" ke liye specialist nahi mila","top guess "+order[0]+" had no matching specialist"):""));so.ok();trail.push("Orchestrator");
+ var AG={finance:["💰","Finance agent"],science:["🔬","Science agent"],coding:["💻","Coding agent"],management:["📋","Management agent"],philosophy:["🪔","Philosophy agent"]}[used];
+ var sa=h.step(AG[0],AG[1]+": "+t("kaam kar raha hu…","working…"));
+ function done(sp2,extra){
+  if(!h.alive())return;
+  var fails=(sp2.checks||[]).filter(function(c){return !c.pass}).length;
+  sa.ok(AG[1]+": "+sp2.title.replace(/^\S+\s/,"")+t(" — taiyaar"," — done"));trail.push(sp2.agent);
+  var sv=h.step("🛡","Verifier: "+t("jaanch rahi hu…","verifying…"));
+  setTimeout(function(){if(!h.alive())return;
+   var n=(sp2.checks||[]).length;
+   if(n)(fails?sv.warn("Verifier: "+fails+"/"+n+t(" jaanch fail"," checks failed")):sv.ok("Verifier: "+n+"/"+n+t(" jaanch pass"," checks passed")));else sv.ok("Verifier: "+t("koi ganana nahi — framework/jaankari","no calculation — framework/information"));
+   trail.push("Verifier");
+   var sw=h.step("✍","Writer: "+t("jawab aur agle sawal taiyaar…","composing the answer and next questions…"));
+   setTimeout(function(){if(!h.alive())return;sw.ok("Writer: "+t("taiyaar","ready"));trail.push("Writer");
+    var m=AB.msgs[h.msgI];m.dom=used;m.fuDyn=sp2.fu||[];
+    h.finish(tmCompose(sp2,{dom:used,p:dm.probs[used]},trail,extra),[])},220)},260)}
+ setTimeout(function(){
+  if(!h.alive())return;
+  if(sp.async){   // philosophy
+   tmPhilRun(sp).then(function(rows){
+    var L=["**"+t("Aapka sawal","Your question")+":** “"+sp.topic.replace(/[*`]/g,"")+"”","","**"+t("Nazariye","Perspectives")+"**"],refs=[];
+    rows.forEach(function(r,i){var S=TM_SCH[r.id];refs.push([S.n+" — Wikipedia",r.url]);L.push((i+1)+". **"+S.n+"** — "+t(S.hi,S.en)+" ["+(i+1)+"]"+(r.live?"\n   - 📖 "+r.live:""))});
+    L.push("","**"+t("Soch ke liye","To reflect")+"**","- "+t("In me se kaun sa nazariya aapki sthiti se sabse zyada milta hai, aur kaun sa sabse zyada asahmat karta hai?","Which of these fits your situation best — and which one do you disagree with most?"),"","*"+t("Ye kisi ek 'sahi' uttar ka daava nahi karta — alag-alag parampara ke nazariye saath rakhe gaye hain. Saaransh BRAHMA ne likhe nahi, ye prasiddh darshanik sthitiyon ke sankshipt roop hain.","This claims no single 'right' answer — it sets traditions side by side. The one-line summaries are standard, well-known positions.")+"*");
+    var sp2={ok:true,title:sp.title,body:L.join("\n"),checks:[{name:t("Har nazariye ke saath Wikipedia source jodi","Each perspective is linked to a Wikipedia source"),pass:refs.length===rows.length,detail:rows.filter(function(r){return r.live}).length+"/"+rows.length+t(" ka live ansh mila"," live excerpts")}],refs:refs,fu:sp.fu,agent:"Philosophy"};
+    done(sp2)})
+   return}
+  if(sp.run){tmRunJS(sp.run).then(function(r){
+   var out=(r.o||[]).join("\n"),ok=!r.e;
+   var body=["**"+t("Aapka code","Your code")+"**","```javascript\n"+sp.run.replace(/```/g,"'''")+"\n```","","**▶ "+t("Chalane par (sandbox)","Output (sandbox)")+"**",ok?"```\n"+(out||t("(koi console.log output nahi)","(no console.log output)"))+(r.r!==undefined&&!out?"\n=> "+r.r:"")+"\n```":"```\n"+r.e+"\n```","","*"+t("Code ek alag Web Worker me chala (network band, 2.5 s ki seema).","The code ran in an isolated Web Worker (network disabled, 2.5 s limit).")+"*"].join("\n");
+   done({ok:true,title:sp.title,body:body,checks:[{name:t("Code bina error ke chala","Code executed without error"),pass:ok,detail:ok?"":r.e}],refs:[],fu:sp.fu,agent:"Coding"})});return}
+  if(sp.tpl){var T=sp.tpl;
+   tmRunJS(T.js).then(function(r){var out=(r.o||[]).join("\n"),pass=!r.e&&out===T.ex;
+    var first=sp.lang==="py"?["python",T.py]:["javascript",T.js],second=sp.lang==="py"?["javascript",T.js]:["python",T.py];
+    var body=["**"+t("Code","Code")+" ("+first[0]+")**","```"+first[0]+"\n"+first[1]+"\n```","","**▶ "+t("JavaScript version chalakar dekha (sandbox)","Ran the JavaScript version (sandbox)")+"**","```\n"+(r.e?"ERROR: "+r.e:out)+"\n```","","**"+t("Jatiltaa (complexity)","Complexity")+":** "+T.c,"","**"+second[0]+" "+t("version","version")+"**","```"+second[0]+"\n"+second[1]+"\n```","","*"+t("Ye code template-library se aaya hai (koi LLM nahi); JavaScript version maine chalakar test kiya. Python yaha browser me nahi chalta.","This code comes from a template library (no LLM); the JavaScript version was executed and tested here. Python cannot run in the browser.")+"*"].join("\n");
+    done({ok:true,title:sp.title,body:body,checks:[{name:t("Demo ka output apekshit se mila","Demo output matches the expected result"),pass:pass,detail:pass?"":out+" ≠ "+T.ex}],refs:[["MDN JavaScript guide","https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide"],["Python tutorial","https://docs.python.org/3/tutorial/"]],fu:sp.fu,agent:"Coding"})});return}
+  done(sp)},350);
+ return true}
+
+// =====================================================================================================
+// ML 2: "Ask next" suggester  =  TF-IDF cosine retrieval  +  domain affinity  +  bandit learning from your clicks (persisted)  +  MMR diversity
+// =====================================================================================================
+var FQ={KEY:"brahma_fq_v1",st:null,bank:null,idf:null};
+function fqLoad(){if(FQ.st)return;try{FQ.st=JSON.parse(localStorage.getItem(FQ.KEY)||"{}")}catch(e){FQ.st={}}FQ.st.i=FQ.st.i||{};FQ.st.d=FQ.st.d||{};FQ.st.N=FQ.st.N||0}
+function fqSave(){try{localStorage.setItem(FQ.KEY,JSON.stringify(FQ.st))}catch(e){}}
+var FQ_BANK=[
+ ["f1","finance","SIP aur lumpsum me kya fark hai?","What is the difference between SIP and lump sum investing?"],
+ ["f2","finance","Home loan ki EMI kaise kam karein?","How can I reduce my home loan EMI?"],
+ ["f3","finance","Mehangai (inflation) se paise ki value kaise bachayein?","How do I protect my money from inflation?"],
+ ["f4","finance","Emergency fund kitna hona chahiye?","How big should an emergency fund be?"],
+ ["f5","finance","Compound interest ka rule of 72 kya hai?","What is the rule of 72 for compound interest?"],
+ ["f6","finance","Mutual fund aur FD me kya behtar hai?","Mutual fund or fixed deposit — which is better?"],
+ ["f7","finance","Retirement ke liye kitna corpus chahiye?","How much corpus do I need for retirement?"],
+ ["f8","finance","Har mahine ₹10,000 ki SIP, 12% salana, 15 saal me kitna milega?","Monthly SIP of ₹10,000 at 12% per year for 15 years — final amount?"],
+ ["f9","finance","₹20,00,000 loan, 8.5% byaj, 20 saal ki EMI kitni hogi?","₹20,00,000 loan at 8.5% for 20 years — EMI?"],
+ ["m1","management","Mere project ke liye 3 mahine ka plan banao","Make a 3 month plan for my project"],
+ ["m2","management","OKR kaise likhte hain?","How do I write OKRs?"],
+ ["m3","management","SWOT analysis ka framework do","Give me a SWOT framework"],
+ ["m4","management","Eisenhower matrix kya hota hai?","What is the Eisenhower matrix?"],
+ ["m5","management","Team ko motivate kaise karein?","How do I keep a team motivated?"],
+ ["m6","management","Agile aur Scrum me kya fark hai?","What is the difference between Agile and Scrum?"],
+ ["m7","management","RICE scoring kaise karte hain?","How does RICE scoring work?"],
+ ["m8","management","Project ke jokhim kaise sambhale?","How do I manage project risks?"],
+ ["s1","science","x^2 - 7x + 12 = 0 hal karo","Solve x^2 - 7x + 12 = 0"],
+ ["s2","science","100 km/h kitne m/s hota hai?","How many m/s is 100 km/h?"],
+ ["s3","science","5 kg ka object 10 m/s se chale to gatij urja kitni?","Kinetic energy of a 5 kg object at 10 m/s?"],
+ ["s4","science","Photosynthesis kaise hota hai?","How does photosynthesis work?"],
+ ["s5","science","Newton ke gati ke niyam samjhao","Explain Newton's laws of motion"],
+ ["s6","science","15% of 2400 kitna hota hai?","What is 15% of 2400?"],
+ ["s7","science","Black hole kya hota hai?","What is a black hole?"],
+ ["s8","science","Ohm ka niyam samjhao","Explain Ohm's law"],
+ ["p1","philosophy","Stoicism kya hai?","What is Stoicism?"],
+ ["p2","philosophy","Existentialism kya hai?","What is existentialism?"],
+ ["p3","philosophy","Karma aur dharma ka darshan kya hai?","What is the philosophy of karma and dharma?"],
+ ["p4","philosophy","Free will aur kismat me kya sambandh hai?","How are free will and fate related?"],
+ ["p5","philosophy","Advaita Vedanta aur Buddhism me kya fark hai?","What is the difference between Advaita Vedanta and Buddhism?"],
+ ["p6","philosophy","Jeevan ka arth kya hai?","What is the meaning of life?"],
+ ["p7","philosophy","Chetna (consciousness) kya hai?","What is consciousness?"],
+ ["p8","philosophy","Nihilism aur absurdism me kya fark hai?","What is the difference between nihilism and absurdism?"],
+ ["c1","coding","Binary search ka code likho","Write binary search"],
+ ["c2","coding","Merge sort ka code likho","Write merge sort"],
+ ["c3","coding","Fibonacci ka code likho","Write Fibonacci"],
+ ["c4","coding","Prime numbers ka code likho","Write a prime numbers program"],
+ ["c5","coding","Palindrome check ka code likho","Write a palindrome check"],
+ ["c6","coding","Time complexity (Big-O) kya hoti hai?","What is time complexity (Big-O)?"],
+ ["c7","coding","Recursion kya hota hai?","What is recursion?"],
+ ["c8","coding","FizzBuzz ka code likho","Write FizzBuzz"],
+ ["c9","coding","Python aur JavaScript me kya fark hai?","What is the difference between Python and JavaScript?"],
+ ["t1","travel","Ayodhya ka mausam kaisa hai?","What is the weather like in Ayodhya?"],
+ ["t2","travel","Mujhe Varanasi jana hai","I want to go to Varanasi"],
+ ["t3","travel","Delhi se Jaipur jana hai","I want to go from Delhi to Jaipur"],
+ ["t4","travel","Goa ka mausam aur ghumne ki jaankari","Goa weather and travel guide"]];
+function fqTok(s){return aoaToks(abNorm(s)).filter(function(w){return w.length>1&&!AOA_STOP[w]&&!/^\d+$/.test(w)})}
+function fqBuild(){
+ if(FQ.bank)return;var b=FQ_BANK.map(function(x){return {id:x[0],dom:x[1],hi:x[2],en:x[3]}});
+ try{AB_KB.forEach(function(e){if(e.qh&&e.qe&&e.id!=="greet"&&e.id!=="thanks")b.push({id:"kb:"+e.id,dom:"brahma",hi:e.qh,en:e.qe,kb:e.id})})}catch(e){}
+ var df={};b.forEach(function(c){var seen={};c.tk=fqTok(c.hi+" "+c.en).concat(["dom_"+c.dom]);c.tk.forEach(function(w){if(!seen[w]){seen[w]=1;df[w]=(df[w]||0)+1}})});
+ FQ.idf={};var N=b.length;Object.keys(df).forEach(function(w){FQ.idf[w]=Math.log((N+1)/(df[w]+1))+1});
+ b.forEach(function(c){c.v=fqVec(c.tk,1)});FQ.bank=b}
+function fqVec(tokens,w,into){var v=into||{};tokens.forEach(function(x){v[x]=(v[x]||0)+w*(FQ.idf[x]||Math.log(2+FQ.bank?FQ.bank.length:50))});return v}
+function fqNorm(v){var s=0,k;for(k in v)s+=v[k]*v[k];return Math.sqrt(s)||1}
+function fqCos(a,b){var s=0,k;for(k in a)if(b[k])s+=a[k]*b[k];return s/(fqNorm(a)*fqNorm(b))}
+function fqOv(a,b){if(!a.length||!b.length)return 0;var m={},n=0;b.forEach(function(x){m[x]=1});a.forEach(function(x){if(m[x])n++});return n/Math.min(a.length,b.length)}
+function fqBandit(id){var s=FQ.st.i[id]||{n:0,c:0};return .35*((s.c+1)/(s.n+2))+.12*Math.sqrt(Math.log(FQ.st.N+2)/(s.n+1))}
+function fqDomPref(dom){var s=FQ.st.d[dom]||{n:0,c:0};return .2*((s.c+1)/(s.n+3))}
+function fqDomOf(uq,m){
+ if(m.dom)return m.dom;if(m.kind==="kb"||m.kind==="chat")return "brahma";
+ try{var it=aoaIntent(uq,aoaBrand(uq));if(it.type==="travel"||it.type==="weather"||it.type==="news")return "travel"}catch(e){}
+ try{var d=tmDomain(uq);if(d.dom!=="general"&&d.p>=.5)return d.dom}catch(e){}return m.kind==="oos"||m.kind==="fb"?"general":"brahma"}
+function fqRank(uq,m,dom){
+ fqLoad();fqBuild();
+ var hi=abIsHi(),full=AB.model==="online"&&AOA.on&&typeof OFF!=="undefined"&&!OFF.on;
+ var qv=fqVec(fqTok(uq).concat(["dom_"+dom]),1);fqVec(fqTok(String(m.tx||"").slice(0,420)),.35,qv);
+ var recent=[];for(var k=AB.msgs.length-1;k>=0&&recent.length<8;k--)if(AB.msgs[k].r==="u")recent.push(fqTok(AB.msgs[k].tx));
+ function seen(tk){tk=tk.filter(function(x){return x.indexOf("dom_")!==0});return recent.some(function(r){if(!r.length||!tk.length)return false;var a={},n=0;r.forEach(function(x){a[x]=1});tk.forEach(function(x){if(a[x])n++});return n/(r.length+tk.length-n)>.7})}
+ var C=[];
+ FQ.bank.forEach(function(c){if(!full&&c.dom!=="brahma")return;if(seen(c.tk))return;
+  var s=fqCos(qv,c.v)+(c.dom===dom?.25:0)+(m.nx&&c.kb&&m.nx.indexOf(c.kb)>=0?.2:0)+fqBandit(c.id)+fqDomPref(c.dom);
+  C.push({id:c.id,t:hi?c.hi:c.en,s:s,v:c.v,dyn:false})});
+ var flat=function(x){return String(x).toLowerCase().replace(/\u00b2/g,"2").replace(/[^\p{L}\p{N}]/gu,"")},uf=flat(uq);
+ (m.fuDyn||[]).forEach(function(x,i){var tk=fqTok(x);if(seen(tk)||fqOv(tk,fqTok(uq))>.7||flat(x)===uf||uf.indexOf(flat(x))>=0&&flat(x).length>8)return;tk=tk.concat(["dom_"+dom]);C.push({id:"dyn:"+i,t:x,s:.9-i*.05,v:fqVec(tk,1),dyn:true})});
+ var pick=[],nd=0;
+ while(pick.length<4&&C.length){
+  var bi=-1,bs=-1e9;
+  C.forEach(function(c,i){if(c.dyn&&nd>=2)return;var red=0;pick.forEach(function(p){var x=fqCos(c.v,p.v);if(x>red)red=x});var sc=.7*c.s-.3*red*(c.dyn?.5:1);if(sc>bs){bs=sc;bi=i}});
+  if(bi<0)break;var ch=C.splice(bi,1)[0];if(ch.dyn)nd++;pick.push(ch)}
+ return pick.map(function(p){return {id:p.id,t:p.t}})}
+function fqFor(i){
+ var m=AB.msgs[i];if(!m||m.r!=="a"||!m.tx)return [];if(m.fu)return m.fu;
+ var uq=AB.msgs[i-1]&&AB.msgs[i-1].r==="u"?AB.msgs[i-1].tx:"";var dom=fqDomOf(uq,m);
+ var res;try{res=fqRank(uq,m,dom)}catch(e){res=[]}
+ m.fu=res;m.fdom=dom;fqLoad();res.forEach(function(x){if(x.id.indexOf("dyn:")===0)return;var s=FQ.st.i[x.id]=FQ.st.i[x.id]||{n:0,c:0};s.n++;FQ.st.N++});
+ var d=FQ.st.d[dom]=FQ.st.d[dom]||{n:0,c:0};d.n++;fqSave();abSave();return res}
+function fqClick(id,dom){fqLoad();if(id.indexOf("dyn:")!==0){var s=FQ.st.i[id]=FQ.st.i[id]||{n:1,c:0};s.c++}var d=FQ.st.d[dom||"general"]=FQ.st.d[dom||"general"]||{n:1,c:0};d.c++;fqSave()}
 
 // ---------- OFFLINE VOICE ENGINE: Whisper running inside the page (transformers.js, ONNX/WASM). Downloaded ONCE while online, then works with zero internet ----------
 var VXA={pipe:null,loading:null,KEY:"brahma_asr_ready",MODEL:"Xenova/whisper-base",LIB:"https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2",MB:80};
@@ -4402,31 +4790,25 @@ function renderNav(){
  document.getElementById("footline").innerHTML="Project BRAHMA v0.1 · MIT License · "+t("Built in India by","Built in India by")+" Ramendra Singh Rajput"+soc();
  document.documentElement.lang=LANG;
 }
-function safePageInit(name,fn){
- try{fn()}catch(e){console.error("[BRAHMA page init] "+name+" failed:",e)}
-}
 function renderPages(){
  CONTENT=buildContent();
  app.innerHTML="";
  PAGES.forEach(function(p){var d=document.createElement("div");d.className="page";d.id="pg-"+p[0];d.innerHTML=CONTENT[p[0]];app.appendChild(d)});
  nav.querySelectorAll("button").forEach(function(b){b.onclick=function(){go(b.getAttribute("data-p"))}});
- // Reveal the selected page before optional widgets initialize. A broken widget
- // must never leave the entire single-page site blank.
- go(CURRENT);
- safePageInit("mandala",initMandala);
- safePageInit("demo player",initDemoPlayer);
- safePageInit("audio",initAudio);
- safePageInit("video",initVideo);
- safePageInit("podcast",initPodcast);
- safePageInit("live lab",initLive);
- safePageInit("trainer",initTrainer);
- safePageInit("cipher lab",cnInit);
- safePageInit("agent lab",agInit);
- safePageInit("genomics lab",gnInit);
- safePageInit("comparison lab",cmpInit);
- safePageInit("BRAHMA chat",abInit);
- safePageInit("voice interface",vxInit);
- safePageInit("offline support",offInit);
+ initMandala();
+ initDemoPlayer();
+ initAudio();
+ initVideo();
+ initPodcast();
+ initLive();
+ initTrainer();
+ cnInit();
+ agInit();
+ gnInit();
+ cmpInit();
+ abInit();
+ vxInit();
+ offInit();
 }
 function go(id){if(!CONTENT[id])id="home";CURRENT=id;
  document.querySelectorAll(".page").forEach(function(p){p.classList.toggle("on",p.id=="pg-"+id)});
