@@ -3293,7 +3293,26 @@ function abGeminiAsk(q,label){
  .finally(function(){AB.busy=false;AB_AI.loading=false;AB_AI.abort=null;AB.cur=null;abSetBtn();abScroll(true)})
 }
 
-function abAgentPick(q){var x=String(q||"").toLowerCase(),rules=[["security",/cyber|security|vulnerability|malware|firewall|encryption|साइबर|सुरक्षा/],["engineering",/code|coding|program|debug|python|javascript|html|api|software|कोड|प्रोग्राम/],["ai",/\bai\b|llm|machine learning|deep learning|neural|agentic|model|कृत्रिम बुद्धिमत्ता/],["math",/math|equation|calculus|algebra|statistics|probability|गणित|समीकरण/],["finance",/finance|money|budget|investment|tax|loan|interest|वित्त|पैसा/],["data",/data|dataset|csv|spreadsheet|visuali[sz]|analytics|डेटा/],["education",/teach|learn|explain|study|course|शिक्षा|समझाओ|सीख/],["legal",/legal|law|court|act |section|कानून|अधिनियम/],["health",/health|medical|symptom|nutrition|doctor|स्वास्थ्य/],["science",/physics|chemistry|biology|quantum|science|विज्ञान|भौतिक|रसायन/],["creative",/write|story|poem|creative|content|script|कहानी|कविता/],["research",/research|paper|citation|literature|experiment|शोध|अनुसंधान/]];for(var i=0;i<rules.length;i++)if(rules[i][1].test(x))return rules[i][0];return "research"}
+function abAgentPick(q){
+ var x=String(q||"").toLowerCase();
+ var rules=[
+  ["security",[[/cybersecurity|vulnerability|penetration test|malware|firewall|security audit|साइबर|सुरक्षा/,5],[/encryption|threat/,3]]],
+  ["engineering",[[/debug|python|javascript|typescript|programming|कोड|प्रोग्राम|डीबग/,4],[/api|code|software|repository|bug|सॉफ्टवेयर/,3]]],
+  ["ai",[[/machine learning|deep learning|large language model|artificial intelligence|neural network|agentic|कृत्रिम बुद्धिमत्ता/,5],[/\\bllm\\b|\\bgemini\\b|\\bmodel training\\b|\\bai\\b/,3]]],
+  ["math",[[/calculus|equation|algebra|probability|mathematics|गणित|समीकरण|प्रायिकता/,4],[/statistics|optimization/,3]]],
+  ["finance",[[/investment|stock market|portfolio|financial|finance|निवेश|वित्त|शेयर/,4],[/tax|loan|budget|बजट|पैसा/,3]]],
+  ["data",[[/data analysis|dataset|data science|spreadsheet|analytics|csv|डेटा/,4],[/visuali[sz]ation|आंकड़े/,3]]],
+  ["education",[[/teach me|lesson plan|study plan|tutorial|teaching|शिक्षा|पढ़ाओ|पाठ योजना/,4],[/\\blearn\\b|\\bcourse\\b|सीखना|समझाओ|\\bexplain\\b/,1]]],
+  ["legal",[[/legal advice|court|statute|legal|कानून|अधिनियम|धारा/,4],[/\\blaw\\b|section|\\bact\\b/,2]]],
+  ["health",[[/symptom|diagnosis|medicine|medical|health|nutrition|स्वास्थ्य|लक्षण|दवा|बीमारी/,4]]],
+  ["science",[[/quantum|physics|chemistry|biology|scientific|science|experiment|विज्ञान|भौतिक|रसायन|जीव विज्ञान/,4]]],
+  ["creative",[[/poem|story|screenplay|creative writing|कहानी|कविता|रचनात्मक|स्क्रिप्ट/,4],[/\\bscript\\b|\\bwrite a\\b/,3]]],
+  ["research",[[/literature review|research paper|citation|references|evidence|research|शोध|अनुसंधान|स्रोत/,3]]]
+ ];
+ var best="research",bestScore=0;
+ rules.forEach(function(rule){var score=0;rule[1].forEach(function(item){if(item[0].test(x))score+=item[1]});if(score>bestScore){best=rule[0];bestScore=score}});
+ return best
+}
 function abAgentName(id){var a=AB_AGENTS.filter(function(x){return x[0]===id})[0];return a?a[2]:"Research Agent"}
 function abAgentRender(){var sel=document.getElementById("abAgentSel"),st=document.getElementById("abAgentStatus");if(sel)sel.value=AB_AGENT.mode;if(st){var a=AB_AGENTS.filter(function(x){return x[0]===AB_AGENT.active})[0]||AB_AGENTS[0];var mode=AB_AI.key?"Live Gemini specialist execution":(AB_REMOTE.connected?"Connected BRAHMA Runtime":"Limited free knowledge preview "+AB_AI.freeUsed+"/"+AB_AI.freeLimit);st.innerHTML="<strong>"+a[1]+" "+a[2]+"</strong> · "+(AB_AGENT.mode==="auto"?"Auto intent routing":"Manually selected")+"<br>"+mode+(AB_AI.key?" · key held in this tab only":" · API key required for generative specialist work")}var grid=document.getElementById("abAgentGrid");if(grid)grid.querySelectorAll("[data-agent]").forEach(function(b){b.classList.toggle("on",b.getAttribute("data-agent")===AB_AGENT.active)})}
 function abAgentRoute(q){AB_AGENT.active=AB_AGENT.mode==="auto"?abAgentPick(q):AB_AGENT.mode;abAgentRender();return AB_AGENT.active}
