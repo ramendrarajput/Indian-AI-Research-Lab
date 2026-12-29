@@ -17,8 +17,10 @@ from collections import defaultdict, deque
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from typing import Literal
 
-from ENGINEERING.AGENTS.team_runtime import PROFILES, SpecialistAgentTeam
+from ENGINEERING.AGENTS.team_runtime import PROFILES, PROFILE_BY_ID, SpecialistAgentTeam, _extract_answer
+from ENGINEERING.AGENTS.collaboration_engine import MultiAgentCollaborationEngine
 from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
     AuthorizationRequest,
     PolicyRule,
@@ -31,6 +33,7 @@ class TeamRunRequest(BaseModel):
     task: str = Field(min_length=1, max_length=8000)
     agent_id: str = Field(default="auto", max_length=40)
     collaborate: bool = False
+    workflow: Literal["single", "multi_agent"] = "single"
 
 
 class AgentTeamService:
@@ -114,6 +117,31 @@ class AgentTeamService:
 
     def team(self) -> SpecialistAgentTeam:
         return SpecialistAgentTeam(self._build_agent)
+
+    def collaboration_engine(self) -> MultiAgentCollaborationEngine:
+        """Create a bounded planner/executor/reviewer pipeline using server-side Gemini."""
+        planner_profile = PROFILE_BY_ID["research"]
+
+        def plan(task: str) -> str:
+            planning_task = (
+                "Decompose the user's complex request into 2 or 3 necessary specialist subtasks. "
+                "Return ONLY valid JSON: {\"goal\":\"...\",\"subtasks\":[{\"title\":\"...\",\"agent_id\":\"allowed id\",\"task\":\"...\"}]}. "
+                "Allowed agent_id: ai, engineering, research, math, finance, data, education, legal, health, science, creative, security. "
+                "No shell commands, external actions or credential requests. Keep each task focused. User request:\n" + task
+            )
+            return _extract_answer(self._build_agent(planner_profile, planning_task).run(planning_task))
+
+        def execute(agent_id: str, subtask: str) -> str:
+            return _extract_answer(self._build_agent(PROFILE_BY_ID[agent_id], subtask).run(subtask))
+
+        def review(original_task: str, evidence: str) -> str:
+            reviewer_task = (
+                "Independently review the agent outputs against the original request. Identify gaps, contradictions, unsupported claims, safety concerns and missing deliverables; then provide a concise corrected synthesis. Do not claim unverified actions or tests.\n\n"
+                "ORIGINAL REQUEST:\n" + original_task + "\n\nAGENT OUTPUTS:\n" + evidence
+            )
+            return _extract_answer(self._build_agent(planner_profile, reviewer_task).run(reviewer_task))
+
+        return MultiAgentCollaborationEngine(plan, execute, review)
 
 
 class _SlidingWindowLimiter:
@@ -203,6 +231,9 @@ def create_app(*, service=None, api_key: str | None = None, allowed_origins: lis
         if not limiter.allow(client_ip):
             raise HTTPException(status_code=429, detail="Rate limit exceeded.")
         try:
+            if payload.workflow == "multi_agent":
+                result = team_service.collaboration_engine().run(payload.task)
+                return result.to_dict()
             result = team_service.team().run(
                 payload.task,
                 agent_id=payload.agent_id,
