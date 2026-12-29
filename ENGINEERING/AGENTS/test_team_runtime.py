@@ -57,7 +57,22 @@ class SpecialistAgentTeamTests(unittest.TestCase):
             self.team.run("x" * 8001)
 
     def test_capability_inference(self):
-        self.assertIn("coding", infer_capabilities("Write Python code"))
+        self.assertEqual(infer_capabilities("Write Python code"), ("coding",))
+
+    def test_quantum_explanation_routes_to_science_not_education(self):
+        self.assertEqual(infer_capabilities("Explain a quantum circuit"), ("science",))
+
+    def test_hindi_python_question_routes_to_engineering(self):
+        self.assertEqual(infer_capabilities("Python code me bug ko debug karo"), ("coding",))
+
+    def test_finance_question_routes_to_finance(self):
+        self.assertEqual(infer_capabilities("Compare mutual fund investment and tax"), ("finance",))
+
+    def test_health_question_routes_to_health(self):
+        self.assertEqual(infer_capabilities("What do these symptoms mean?"), ("health",))
+
+    def test_generic_question_defaults_to_research(self):
+        self.assertEqual(infer_capabilities("Can you help me with this?"), ("research",))
 
 
 if __name__ == "__main__":
