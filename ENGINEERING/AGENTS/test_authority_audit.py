@@ -50,6 +50,14 @@ class AuthorityAuditTests(unittest.TestCase):
         with self.assertRaises(ExecutionDisabledError):
             authority.authorize_request(run_id="r1", task="hello", workflow="single")
 
+    def test_emergency_stop_persists_across_authority_instances(self):
+        first = ExecutionAuthority(self.ledger)
+        first.emergency_stop("test")
+        second = ExecutionAuthority(self.ledger)
+        self.assertFalse(second.enabled)
+        with self.assertRaises(ExecutionDisabledError):
+            second.authorize_request(run_id="r2", task="hello", workflow="single")
+
     def test_request_audit_stores_hash_not_prompt(self):
         authority = ExecutionAuthority(self.ledger)
         authority.authorize_request(run_id="r1", task="private prompt text", workflow="single")
