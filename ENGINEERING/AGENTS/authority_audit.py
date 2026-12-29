@@ -79,6 +79,7 @@ class AuditLedger:
             raise ValueError("run_id and event_type are required")
         safe_payload = json.loads(json.dumps(payload, sort_keys=True, ensure_ascii=False))
         with self._lock, self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             previous = db.execute(
                 "SELECT event_hash FROM audit_events ORDER BY event_id DESC LIMIT 1"
             ).fetchone()
@@ -149,6 +150,8 @@ class ExecutionAuthority:
 
     def authorize_request(self, *, run_id: str, task: str, workflow: str) -> None:
         self.assert_enabled()
+        # Fail closed if the persisted audit chain has been modified or corrupted.
+        self.audit.verify()
         if workflow not in {"single", "multi_agent"}:
             raise PermissionError("workflow is not allowed")
         if not isinstance(task, str) or not task.strip() or len(task) > 8000:
