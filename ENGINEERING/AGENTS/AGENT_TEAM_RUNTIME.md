@@ -1,0 +1,61 @@
+# BRAHMA Specialist Agent Team Runtime
+
+**Status:** Initial executable backend integration (text-only, controlled; not production security certification).
+
+## What this adds
+
+The website specialist roster now has a corresponding Python runtime service built on existing BRAHMA components:
+
+- GeminiAgent / UniversalAgent for the cognitive cycle;
+- OrchestrationRouter for capability-based specialist selection;
+- InMemory for per-agent, per-run working memory;
+- SecurityManager for authenticated API permission checks.
+
+The runtime creates a specialist identity, objective, capability and context for each request. It supports one primary specialist and an optional independent Research Agent review. The Gemini provider remains replaceable behind the existing UniversalAgent implementation.
+
+## API
+
+Start the service from the repository root:
+
+    uvicorn ENGINEERING.AGENTS.agent_team_api:app --host 127.0.0.1 --port 8765
+
+Required server-side environment variables:
+
+    GOOGLE_API_KEY=your_server_side_google_api_key
+    BRAHMA_AGENT_API_KEY=generate_at_least_32_random_characters
+    BRAHMA_AGENT_ALLOWED_ORIGINS=https://ramendrarajput.github.io
+
+BRAHMA_AGENT_ALLOWED_ORIGINS must contain only exact website origins that should be allowed. Never put GOOGLE_API_KEY in browser code, HTML, JavaScript, GitHub Pages configuration or a public repository.
+
+### Endpoints
+
+- GET /health — basic process health only.
+- GET /v1/agents — authenticated specialist catalogue.
+- POST /v1/agent-team/run — authenticated specialist execution.
+
+Example JSON request:
+
+    {
+      "task": "Explain how a Python async API should handle cancellation.",
+      "agent_id": "engineering",
+      "collaborate": true
+    }
+
+The API requires Authorization: Bearer <BRAHMA_AGENT_API_KEY>. The browser-side integration must keep that token in volatile page memory only; do not persist it in localStorage. Use HTTPS outside localhost.
+
+## Authority and safety boundary
+
+- The API key authenticates a single configured web client identity.
+- SecurityManager checks explicit agent.execute / agent.list permission and policy.
+- Specialist agents receive no shell, filesystem, browser, email, finance transaction, device or arbitrary tool permissions.
+- The current Gemini executor produces text output only. It must not claim external side effects were performed.
+- collaborate=true runs one independent reviewer after the primary agent; it does not create an unbounded agent swarm.
+- Input length is bounded and a per-process request limiter is included.
+
+## Known limitations
+
+This is a controlled initial backend, not a fully autonomous production platform. It does not yet provide user accounts, per-user credentials, durable audit storage, distributed rate limiting, persistent memory, signed approvals, sandboxed tool execution, cancellation of an in-flight Gemini request, or deployment infrastructure. The in-memory limiter and audit trail are process-local. The browser page cannot execute this backend until the API is deployed and its URL, API token and CORS origin are configured.
+
+## Tests
+
+    python -m unittest ENGINEERING.AGENTS.test_team_runtime -v
