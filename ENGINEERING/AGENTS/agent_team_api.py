@@ -24,6 +24,7 @@ from ENGINEERING.AGENTS.team_runtime import PROFILES, PROFILE_BY_ID, SpecialistA
 from ENGINEERING.AGENTS.collaboration_engine import MultiAgentCollaborationEngine
 from ENGINEERING.AGENTS.authority_audit import AuditLedger, ExecutionAuthority
 from ENGINEERING.AGENTS.approval_engine import AGENT_PERMISSIONS, ApprovalStore, ApprovalError
+from ENGINEERING.AGENTS.resource_budget import UsageLedger, BudgetExceeded
 from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
     AuthorizationRequest,
     PolicyRule,
@@ -58,18 +59,19 @@ class AgentTeamService:
         self._client = None
         self._lock = threading.RLock()
 
-    def _get_client(self):
+    def _get_client(self, user_api_key: str | None = None):
+        from google import genai
+        if user_api_key:
+            return genai.Client(api_key=user_api_key)
         with self._lock:
             if self._client is None:
-                from google import genai
-
                 api_key = os.getenv("GOOGLE_API_KEY", "").strip()
                 if not api_key:
-                    raise RuntimeError("GOOGLE_API_KEY is not configured")
+                    raise RuntimeError("Server GOOGLE_API_KEY is not configured and no user key was supplied.")
                 self._client = genai.Client(api_key=api_key)
             return self._client
 
-    def _build_agent(self, profile, task: str):
+    def _build_agent(self, profile, task: str, user_api_key: str | None = None):
         from ENGINEERING.AGENTS.CORE.agent_capability import AgentCapability, CapabilityCategory
         from ENGINEERING.AGENTS.CORE.agent_context import AgentContext
         from ENGINEERING.AGENTS.CORE.agent_identity import AgentCategory, AgentIdentity
@@ -122,7 +124,7 @@ class AgentTeamService:
             metadata={"capabilities": list(profile.capabilities)},
         )
         return GeminiAgent(
-            client=self._get_client(),
+            client=self._get_client(user_api_key),
             memory=InMemory(),
             identity=identity,
             context=context,
@@ -130,10 +132,12 @@ class AgentTeamService:
             capability=capability,
         )
 
-    def team(self) -> SpecialistAgentTeam:
-        return SpecialistAgentTeam(self._build_agent)
+    def team(self, user_api_key: str | None = None) -> SpecialistAgentTeam:
+        return SpecialistAgentTeam(
+            lambda profile, task: self._build_agent(profile, task, user_api_key)
+        )
 
-    def collaboration_engine(self) -> MultiAgentCollaborationEngine:
+    def collaboration_engine(self, user_api_key: str | None = None) -> MultiAgentCollaborationEngine:
         """Create a bounded planner/executor/reviewer pipeline using server-side Gemini."""
         planner_profile = PROFILE_BY_ID["research"]
 
@@ -144,17 +148,17 @@ class AgentTeamService:
                 "Allowed agent_id: ai, engineering, research, math, finance, data, education, legal, health, science, creative, security. "
                 "No shell commands, external actions or credential requests. Keep each task focused. User request:\n" + task
             )
-            return _extract_answer(self._build_agent(planner_profile, planning_task).run(planning_task))
+            return _extract_answer(self._build_agent(planner_profile, planning_task, user_api_key).run(planning_task))
 
         def execute(agent_id: str, subtask: str) -> str:
-            return _extract_answer(self._build_agent(PROFILE_BY_ID[agent_id], subtask).run(subtask))
+            return _extract_answer(self._build_agent(PROFILE_BY_ID[agent_id], subtask, user_api_key).run(subtask))
 
         def review(original_task: str, evidence: str) -> str:
             reviewer_task = (
                 "Independently review the agent outputs against the original request. Identify gaps, contradictions, unsupported claims, safety concerns and missing deliverables; then provide a concise corrected synthesis. Do not claim unverified actions or tests.\n\n"
                 "ORIGINAL REQUEST:\n" + original_task + "\n\nAGENT OUTPUTS:\n" + evidence
             )
-            return _extract_answer(self._build_agent(planner_profile, reviewer_task).run(reviewer_task))
+            return _extract_answer(self._build_agent(planner_profile, reviewer_task, user_api_key).run(reviewer_task))
 
         return MultiAgentCollaborationEngine(plan, execute, review)
 
@@ -203,6 +207,7 @@ def create_app(*, service=None, api_key: str | None = None, admin_key: str | Non
     limiter = _SlidingWindowLimiter()
     execution_authority = authority or ExecutionAuthority(AuditLedger())
     approval_store = ApprovalStore(execution_authority.audit.path, execution_authority.audit)
+    usage_ledger = UsageLedger(execution_authority.audit.path)
     configured_admin_key = admin_key if admin_key is not None else os.getenv("BRAHMA_AGENT_ADMIN_KEY", "")
     security = SecurityManager(
         rules=(
@@ -311,6 +316,11 @@ def create_app(*, service=None, api_key: str | None = None, admin_key: str | Non
         except ApprovalError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
+    @app.get("/v1/usage")
+    def usage_status(authorization: str | None = Header(default=None)):
+        principal = authorize(authorization, "agent.list")
+        return usage_ledger.status(principal.principal_id)
+
     @app.get("/v1/agents")
     def list_agents(authorization: str | None = Header(default=None)):
         authorize(authorization, "agent.list")
@@ -320,19 +330,30 @@ def create_app(*, service=None, api_key: str | None = None, admin_key: str | Non
         ]}
 
     @app.post("/v1/agent-team/run")
-    def run_team(payload: TeamRunRequest, request: Request, authorization: str | None = Header(default=None)):
-        authorize(authorization, "agent.execute")
+    def run_team(
+        payload: TeamRunRequest,
+        request: Request,
+        authorization: str | None = Header(default=None),
+        x_google_api_key: str | None = Header(default=None),
+    ):
+        principal = authorize(authorization, "agent.execute")
         client_ip = request.client.host if request.client else "unknown"
         if not limiter.allow(client_ip):
             raise HTTPException(status_code=429, detail="Rate limit exceeded.")
         run_id = str(uuid4())
+        user_api_key = (x_google_api_key or "").strip() or None
+        if user_api_key and len(user_api_key) > 512:
+            raise HTTPException(status_code=422, detail="User API key is too long.")
         try:
             execution_authority.authorize_request(run_id=run_id, task=payload.task, workflow=payload.workflow)
+            reservation = usage_ledger.reserve(
+                principal.principal_id, payload.workflow, byok=bool(user_api_key)
+            )
             if payload.workflow == "multi_agent":
-                result = team_service.collaboration_engine().run(payload.task)
+                result = team_service.collaboration_engine(user_api_key).run(payload.task)
                 response = result.to_dict()
             else:
-                result = team_service.team().run(
+                result = team_service.team(user_api_key).run(
                     payload.task,
                     agent_id=payload.agent_id,
                     collaborate=payload.collaborate,
@@ -364,7 +385,29 @@ def create_app(*, service=None, api_key: str | None = None, admin_key: str | Non
                 "status": "completed",
             })
             response["run_id"] = run_id
+            response["usage"] = {
+                "provider": reservation["provider"],
+                "reserved_units": reservation["reserved_units"],
+                "remaining_units": reservation["remaining_units"],
+                "reset_at": reservation["reset_at"],
+            }
             return response
+        except BudgetExceeded as exc:
+            execution_authority.audit.record(run_id, "run_budget_exhausted", {
+                "remaining_units": exc.remaining,
+                "required_units": exc.required,
+            })
+            raise HTTPException(
+                status_code=429,
+                detail={
+                    "code": "FREE_BUDGET_EXHAUSTED",
+                    "message": str(exc),
+                    "remaining_units": exc.remaining,
+                    "required_units": exc.required,
+                    "reset_at": exc.reset_at,
+                    "bring_your_own_key_supported": True,
+                },
+            ) from exc
         except ValueError as exc:
             execution_authority.audit.record(run_id, "run_rejected", {"reason": type(exc).__name__})
             raise HTTPException(status_code=422, detail=str(exc)) from exc
