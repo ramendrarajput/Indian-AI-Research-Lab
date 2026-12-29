@@ -122,7 +122,7 @@ def infer_capabilities(task: str) -> tuple[str, ...]:
 
     # Stable tie-break: domain priority is explicit and deterministic.
     priority = (
-        "cybersecurity", "engineering", "ai", "health", "legal", "finance",
+        "cybersecurity", "coding", "ai", "health", "legal", "finance",
         "data", "mathematics", "science", "education", "creative", "research",
     )
     best = max(priority, key=lambda domain: (scores.get(domain, 0), -priority.index(domain)))
