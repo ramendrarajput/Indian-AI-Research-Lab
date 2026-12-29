@@ -162,7 +162,9 @@ class ExecutionAuthority:
         return not self._stopped.is_set()
 
     def assert_enabled(self) -> None:
-        if not self.enabled:
+        # Read the persisted switch on every request so all API workers honour stop.
+        if self._stopped.is_set() or not self.audit.execution_enabled():
+            self._stopped.set()
             raise ExecutionDisabledError("Agent execution is disabled by BRAHMA emergency stop.")
 
     def emergency_stop(self, actor: str = "admin") -> None:
