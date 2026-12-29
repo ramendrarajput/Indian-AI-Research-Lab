@@ -70,6 +70,8 @@ class RuntimeContext:
     runtime_execution_gateway: Any = None
     emergency_stop_controller: Any = None
     agent_budget_ledger: Any = None
+    # Trusted root grant reserved for this Runtime orchestration session.
+    agent_budget_grant_id: str | None = None
     storage_manager: Any = None
 
     state: dict[str, Any] = field(default_factory=dict)
