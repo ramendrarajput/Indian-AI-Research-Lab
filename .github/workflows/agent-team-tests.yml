@@ -1,0 +1,35 @@
+name: BRAHMA Agent Team Safety Tests
+
+on:
+  push:
+    paths:
+      - "ENGINEERING/AGENTS/**"
+      - ".github/workflows/agent-team-tests.yml"
+  pull_request:
+    paths:
+      - "ENGINEERING/AGENTS/**"
+      - ".github/workflows/agent-team-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  safety-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile agent-team modules
+        run: |
+          python -m compileall -q ENGINEERING/AGENTS
+      - name: Run bounded collaboration and authority tests
+        run: |
+          python -m unittest \
+            ENGINEERING.AGENTS.test_collaboration_engine \
+            ENGINEERING.AGENTS.test_authority_audit -v
