@@ -10,3 +10,4 @@ torch
 transformers
 diffusers
 opencv-python
+google-genai
