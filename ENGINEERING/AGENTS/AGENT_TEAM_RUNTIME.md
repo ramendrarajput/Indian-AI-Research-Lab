@@ -57,6 +57,32 @@ Run both suites from repository root:
 
 The tests are committed but have not yet been executed in the deployment environment.
 
+## Execution authority and audit (new)
+
+The authenticated API now has an audit-backed authority boundary:
+
+- SQLite audit events are append-only through database triggers and linked by a SHA-256 hash chain.
+- Task content is not stored in the audit payload; only its SHA-256 digest, character count, workflow and bounded execution policy are recorded.
+- The execution-enabled switch is stored in the same SQLite database so an emergency stop survives service restarts and is observed by other API workers sharing that database.
+- Before each task, the service verifies the audit chain and checks the persisted execution switch. A failed integrity check or emergency stop blocks execution.
+- Admin-only endpoints use a separate `BRAHMA_AGENT_ADMIN_KEY` (minimum 32 characters):
+  - `GET /v1/authority/status`
+  - `POST /v1/authority/emergency-stop`
+  - `POST /v1/authority/resume`
+- The status endpoint reports audit integrity and whether execution is enabled. Resume verifies the audit chain before re-enabling execution.
+
+### Required environment configuration
+
+    BRAHMA_AGENT_ADMIN_KEY=generate_a_separate_32_plus_character_secret
+    BRAHMA_AGENT_AUDIT_DB=/secure/persistent/path/brahma_agent_audit.sqlite3
+    BRAHMA_AGENT_EXECUTION_ENABLED=true
+
+Keep the SQLite file on persistent storage with restrictive filesystem permissions and backups. Do not expose the admin key to browser JavaScript or the public website.
+
+### Audit and emergency-stop limitations
+
+The ledger is tamper-evident, not tamper-proof: a host administrator able to alter the database and its triggers can rewrite it. For stronger assurance, export signed checkpoints to a separately controlled append-only service or object store. The stop state is shared by processes only when they use the same SQLite database file on storage with correct SQLite locking semantics. It is not a distributed kill switch across independent databases/regions. Emergency stop prevents new task admission; it does not cancel a Gemini request already in flight.
+
 ## API
 
 Start the service from the repository root:
