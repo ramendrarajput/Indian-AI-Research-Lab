@@ -57,7 +57,7 @@ class SpecialistAgentTeamTests(unittest.TestCase):
             self.team.run("x" * 8001)
 
     def test_capability_inference(self):
-        self.assertIn("software", infer_capabilities("Write Python code"))
+        self.assertIn("coding", infer_capabilities("Write Python code"))
 
 
 if __name__ == "__main__":
