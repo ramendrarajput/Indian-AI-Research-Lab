@@ -58,6 +58,21 @@ class AuthorityAuditTests(unittest.TestCase):
         with self.assertRaises(ExecutionDisabledError):
             second.authorize_request(run_id="r2", task="hello", workflow="single")
 
+    def test_deployment_kill_switch_cannot_be_overridden_by_resume(self):
+        import os
+        previous = os.environ.get("BRAHMA_AGENT_EXECUTION_ENABLED")
+        os.environ["BRAHMA_AGENT_EXECUTION_ENABLED"] = "false"
+        try:
+            authority = ExecutionAuthority(self.ledger)
+            with self.assertRaises(ExecutionDisabledError):
+                authority.resume("test")
+            self.assertFalse(self.ledger.execution_enabled())
+        finally:
+            if previous is None:
+                os.environ.pop("BRAHMA_AGENT_EXECUTION_ENABLED", None)
+            else:
+                os.environ["BRAHMA_AGENT_EXECUTION_ENABLED"] = previous
+
     def test_request_audit_stores_hash_not_prompt(self):
         authority = ExecutionAuthority(self.ledger)
         authority.authorize_request(run_id="r1", task="private prompt text", workflow="single")
