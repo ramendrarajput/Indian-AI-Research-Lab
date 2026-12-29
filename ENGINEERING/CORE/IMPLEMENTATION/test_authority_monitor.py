@@ -39,7 +39,14 @@ class AuthorityMonitorTests(unittest.TestCase):
             "security_manager_health": "healthy",
             "delegation_enabled": True,
             "delegation_audit_verified": True,
-        })
+        },
+            delegation_audit_snapshot=lambda: {
+                "verified": True,
+                "head_digest": "a" * 64,
+                "event_count": 1,
+                "events": (),
+            },
+        )
         self.ledger = SimpleNamespace(
             audit_events=lambda: [{"event_id": 1}],
             snapshot=lambda **kwargs: {
