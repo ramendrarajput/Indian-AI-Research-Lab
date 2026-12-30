@@ -79,6 +79,31 @@ The audit found enforcement gaps that should be closed before describing Agent e
 
 **Required action:** Design a Learning-specific transactional lifecycle with a durable approval state machine and audit/outbox record committed atomically in one trusted datastore, or use an explicit two-phase protocol with recoverable pending/committed states and idempotency keys. Define crash recovery and reconciliation before enabling promotion. Keep the current fail-closed behavior until this is implemented and tested against real PostgreSQL.
 
+
+
+### AR-06A implementation contract — Learning approval transaction boundary
+
+The next implementation must not compose `verify_and_consume()` and `AuditSink.append()` as two independent commits. The Learning authorization path needs one transaction-owning service (or repository) that performs the complete decision lifecycle against one trusted PostgreSQL database connection:
+
+1. Begin a database transaction and lock the approval row for the supplied approval reference (for example, `SELECT ... FOR UPDATE`).
+2. Validate the approval issuer/reviewer identity, authenticated requesting Principal, exact action, exact proposal digest/resource, allowed scope, policy version, issue/expiry window, revocation state, and unused status. Reject proposer self-approval.
+3. Insert the immutable authorization/audit event and its outbox delivery record in the same database transaction. The event must include a unique event ID, approval reference, proposal ID and digest, reviewer ID, requesting Principal ID, action/resource, policy version, decision, timestamp, and idempotency key.
+4. Mark the approval consumed and associate it with that event/idempotency key in the same transaction. Commit once. Any validation, uniqueness, insert, or update failure rolls back all three effects.
+5. Return an allowed decision only after the commit succeeds. A retry with the same idempotency key must return the original committed outcome without consuming another approval or creating a duplicate event; a different key must not reuse a consumed approval.
+6. Deliver the outbox record to any independently administered append-only audit destination asynchronously with retry, deduplication, monitoring, and reconciliation. External delivery failure must never erase the locally committed audit/outbox record or cause the approval to become reusable.
+
+**Minimum durable records (logical schema, not yet implemented):**
+
+- `learning_approvals`: approval reference (unique), proposal ID/digest, reviewer identity, permitted action/scope, policy version, issued/expiry timestamps, status (`ISSUED`, `CONSUMED`, `REVOKED`), consumed event/idempotency key, and revocation metadata.
+- `learning_authorization_events`: append-only event ID, approval reference, proposal digest, principal/reviewer IDs, action/resource, policy version, decision, timestamp, and idempotency key (unique).
+- `learning_audit_outbox`: event ID (unique), canonical event payload/digest, delivery status, attempts, and last error/time; workers may update delivery metadata but may not rewrite the event payload.
+
+**Concurrency and recovery invariants:** Concurrent requests for one approval must serialize on the approval row; at most one distinct idempotency key may consume it. A process crash before commit leaves no consumed approval and no event; a crash after commit leaves a durable consumed approval plus event/outbox row for replayable delivery. Revocation and consumption must serialize against each other. Policy-version drift, database unavailability, ambiguous commit outcome, malformed rows, and audit integrity failures all fail closed for new authorization. An ambiguous commit must be resolved by querying the idempotency key, never by blindly consuming again.
+
+**Trust boundary:** The approval/authorization transaction service owns the database connection and transaction. Agents, Gemini adapters, and callers receive neither raw SQL access nor database credentials. The existing Delegation checkpoint CAS store is not reused as this ledger. Add real-PostgreSQL integration tests for concurrent consumption, rollback at every write boundary, crash/restart recovery, duplicate idempotency retries, revocation races, expiry, policy drift, and outbox redelivery before any promotion implementation is enabled.
+
+**Status:** This section is a design contract only. No Learning PostgreSQL ledger, migration, transactional service, outbox worker, or real-PostgreSQL integration test is claimed to exist yet.
+
 **Implementation constraint:** Do not enable `apply()` merely because an approval data class exists. Keep application disabled until the trusted reviewer, durable audit, replay protection, revocation, and policy-enforcement path are integrated and tested end to end.
 
 
