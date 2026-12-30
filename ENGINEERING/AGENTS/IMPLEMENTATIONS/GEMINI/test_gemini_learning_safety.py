@@ -37,6 +37,62 @@ class GeminiLearningSafetyTests(unittest.TestCase):
     def test_validate_rejects_empty_proposal(self):
         self.assertFalse(self.learning.validate(LearningResult()))
 
+    def test_knowledge_promotion_requires_digest_bound_human_approval(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
+            PolicyRule, Principal, SecurityManager,
+        )
+
+        proposal = LearningResult(knowledge=["Reviewed factual observation"])
+        resource = self.learning.knowledge_promotion_resource(proposal)
+        principal = Principal(
+            "operator:reviewer",
+            frozenset({"agent.learning.promote.knowledge"}),
+            authenticated=True,
+        )
+
+        class ApprovalProvider:
+            def verify(self, **kwargs):
+                return (
+                    kwargs["principal_id"] == "operator:reviewer"
+                    and kwargs["action"] == "agent.learning.promote.knowledge"
+                    and kwargs["resource"] == resource
+                    and kwargs["approval_reference"] == "signed-reference"
+                )
+
+        manager = SecurityManager(
+            rules=[PolicyRule(
+                "operator:reviewer",
+                "agent.learning.promote.knowledge",
+                resource,
+            )],
+            approval_provider=ApprovalProvider(),
+        )
+        manager.initialize()
+        self.assertTrue(self.learning.authorize_knowledge_promotion(
+            proposal,
+            security_manager=manager,
+            principal=principal,
+            approval_reference="signed-reference",
+        ))
+
+        # Any proposal-content change creates a different resource digest.
+        proposal.knowledge.append("Unreviewed addition")
+        self.assertFalse(self.learning.authorize_knowledge_promotion(
+            proposal,
+            security_manager=manager,
+            principal=principal,
+            approval_reference="signed-reference",
+        ))
+
+    def test_knowledge_promotion_path_rejects_capability_or_constraint_changes(self):
+        proposal = LearningResult(
+            knowledge=["Candidate knowledge"],
+            updated_capabilities=["filesystem.write"],
+        )
+        with self.assertRaises(ValueError):
+            self.learning.knowledge_promotion_resource(proposal)
+
+
     def test_validate_rejects_malformed_status_without_raising(self):
         for status in ("created", None, object()):
             with self.subTest(status=status):
