@@ -96,23 +96,32 @@ class ToolAccessGateway:
     def registered_tool_ids(self) -> tuple[str, ...]:
         return tuple(sorted(self._bindings))
 
-    def bind_agent(self, *, agent_id: str) -> "AgentToolAccess":
-        """Create a restricted facade bound to a trusted Runtime-derived Agent ID."""
+    def bind_agent(self, *, agent_id: str, agent: Any = None) -> "AgentToolAccess":
+        """Create a facade that revalidates the exact registered Agent on every call."""
         if not isinstance(agent_id, str) or not agent_id or agent_id != agent_id.strip():
             raise PermissionError("Agent binding requires a canonical Agent ID")
-        return AgentToolAccess(gateway=self, agent_id=agent_id)
+        verifier = getattr(self._capability_service, "assert_registered_agent", None)
+        if not callable(verifier) or agent is None:
+            raise PermissionError("A trusted registered Agent object is required")
+        if verifier(agent) != agent_id:
+            raise PermissionError("Agent object identity does not match requested binding")
+        return AgentToolAccess(gateway=self, agent_id=agent_id, agent=agent)
 
 
 class AgentToolAccess:
     """Agent-facing facade: exposes tool IDs, never tokens, handlers, or identity setters."""
 
-    __slots__ = ("__gateway", "__agent_id")
+    __slots__ = ("__gateway", "__agent_id", "__agent")
 
-    def __init__(self, *, gateway: ToolAccessGateway, agent_id: str) -> None:
+    def __init__(self, *, gateway: ToolAccessGateway, agent_id: str, agent: Any) -> None:
         self.__gateway = gateway
         self.__agent_id = agent_id
+        self.__agent = agent
 
     def invoke(self, *, tool_id: str, payload: Mapping[str, Any]) -> Any:
+        verifier = getattr(self.__gateway._capability_service, "assert_registered_agent", None)
+        if not callable(verifier) or verifier(self.__agent) != self.__agent_id:
+            raise PermissionError("Agent registration or identity changed; tool invocation denied")
         binding = self.__gateway._bindings.get(tool_id)
         if binding is None:
             raise PermissionError("Tool is not registered by trusted Runtime composition")
