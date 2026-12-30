@@ -111,10 +111,19 @@ class ToolAccessGateway:
             raise PermissionError("A trusted registered Agent object is required")
         if verifier(agent) != agent_id:
             raise PermissionError("Agent object identity does not match requested binding")
+        if delegation_token is not None:
+            resolver = getattr(self._capability_service, "resolve_agent_task", None)
+            if not callable(resolver):
+                raise PermissionError("Trusted delegation task resolver is required")
+            resolved_task = resolver(delegation_token, agent=agent)
+            if task_id is not None and task_id != resolved_task:
+                raise PermissionError("Requested task differs from signed delegation grant")
+            task_id = resolved_task
+        if getattr(self._capability_service, "delegation_enabled", False):
+            if delegation_token is None or task_id is None:
+                raise PermissionError("Delegated Agent tool access requires signed grant and task")
         if task_id is not None and (not isinstance(task_id, str) or not task_id or task_id != task_id.strip()):
             raise PermissionError("Agent tool binding requires a canonical task ID")
-        if delegation_token is not None and (not isinstance(delegation_token, str) or not delegation_token):
-            raise PermissionError("Delegation token must be a non-empty signed token")
         return AgentToolAccess(gateway=self, agent_id=agent_id, agent=agent,
                                task_id=task_id, delegation_token=delegation_token)
 
