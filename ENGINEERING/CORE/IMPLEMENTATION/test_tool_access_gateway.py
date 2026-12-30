@@ -8,6 +8,12 @@ class FakeCapabilityService:
     def __init__(self):
         self.calls = []
         self.error = None
+        self.registered_agent = None
+
+    def assert_registered_agent(self, agent):
+        if agent is not self.registered_agent:
+            raise PermissionError("Agent is not registered")
+        return agent.identity.uid
 
     def verify_for_use(self, token, **scope):
         self.calls.append((token, scope))
@@ -82,7 +88,9 @@ def test_agent_facade_binds_identity_and_issues_exact_tool_capability():
         "notes.read": ToolBinding("notes.read", "memory.read", "resource:notes",
                                   lambda payload: seen.append(dict(payload)) or "ok")
     })
-    agent_tools = gateway.bind_agent(agent_id="agent-bound")
+    agent = SimpleNamespace(identity=SimpleNamespace(uid="agent-bound"))
+    service.registered_agent = agent
+    agent_tools = gateway.bind_agent(agent_id="agent-bound", agent=agent)
     assert agent_tools.invoke(tool_id="notes.read", payload={"key": "x"}) == "ok"
     assert service.issued == {
         "agent_id": "agent-bound", "action": "memory.read", "resource": "resource:notes"
@@ -101,7 +109,9 @@ def test_agent_facade_rejects_unknown_tool_without_issuing_capability():
     gateway = ToolAccessGateway(capability_service=IssuingCapabilityService(), bindings={
         "notes.read": ToolBinding("notes.read", "memory.read", "resource:notes", lambda _: "ok")
     })
-    agent_tools = gateway.bind_agent(agent_id="agent-bound")
+    agent = SimpleNamespace(identity=SimpleNamespace(uid="agent-bound"))
+    service.registered_agent = agent
+    agent_tools = gateway.bind_agent(agent_id="agent-bound", agent=agent)
     with pytest.raises(PermissionError):
         agent_tools.invoke(tool_id="admin.delete", payload={})
 
@@ -110,8 +120,10 @@ def test_agent_facade_rejects_noncanonical_bound_identity():
     gateway = ToolAccessGateway(capability_service=FakeCapabilityService(), bindings={
         "notes.read": ToolBinding("notes.read", "memory.read", "resource:notes", lambda _: "ok")
     })
+    agent = SimpleNamespace(identity=SimpleNamespace(uid="agent-spoof"))
+    service.registered_agent = agent
     with pytest.raises(PermissionError):
-        gateway.bind_agent(agent_id=" agent-spoof ")
+        gateway.bind_agent(agent_id=" agent-spoof ", agent=agent)
 
 def test_runtime_context_binds_gateway_only_after_security_dependencies_exist():
     from ENGINEERING.CORE.IMPLEMENTATION.runtime_context import RuntimeContext
