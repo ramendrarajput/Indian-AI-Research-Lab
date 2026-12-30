@@ -9,6 +9,10 @@ from ENGINEERING.AGENTS.IMPLEMENTATIONS.GEMINI.gemini_response_adapter import (
 
 
 class GeminiLearningSafetyTests(unittest.TestCase):
+    class DurableSink:
+        def append(self, record):
+            return True
+
     def setUp(self):
         self.learning = GeminiLearning(client=None, configuration=None)
 
@@ -74,7 +78,7 @@ class GeminiLearningSafetyTests(unittest.TestCase):
                 resource,
             )],
             approval_provider=ApprovalProvider(),
-            audit_sink=lambda record: None,
+            audit_sink=self.DurableSink(),
         )
         manager.initialize()
         self.assertTrue(self.learning.authorize_knowledge_promotion(
