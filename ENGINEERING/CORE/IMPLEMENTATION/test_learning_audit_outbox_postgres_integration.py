@@ -51,6 +51,14 @@ class LearningOutboxPostgreSQLTests(unittest.TestCase):
         )
         self.assertTrue(result.allowed)
         self.event_id = result.event_id
+        # The DB default uses CURRENT_TIMESTAMP, which can be slightly later
+        # than the frozen test clock. Make the event immediately eligible.
+        with psycopg.connect(self.dsn) as conn:
+            conn.execute(
+                """UPDATE brahma_learning_audit_outbox
+                   SET next_attempt_at=%s WHERE event_id=%s""",
+                (self.now - timedelta(seconds=1), self.event_id),
+            )
         self.factory = lambda: psycopg.connect(self.dsn)
 
     def tearDown(self):
