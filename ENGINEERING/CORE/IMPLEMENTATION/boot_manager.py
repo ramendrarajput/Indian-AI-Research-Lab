@@ -32,6 +32,7 @@ Author:
 from __future__ import annotations
 
 import logging
+from uuid import uuid4
 
 from .runtime_builder import RuntimeBuilder
 from .startup_sequence import StartupSequence
@@ -353,15 +354,21 @@ class BootManager:
         if service is None or orchestrator is None:
             raise PermissionError("Agent execution denied: Runtime security bindings are incomplete.")
 
+        # A Runtime-owned registry must enroll the exact Agent object before use.
+        # This is deliberately not an auto-registration path.
+        service.assert_registered_agent(agent)
+        task_id = str(uuid4())
         token = service.issue(
             agent_id=agent_id,
             action="agent.execute",
             resource=self._execution_resource,
+            task_id=task_id,
+            agent=agent,
         )
         orchestrator.initialize(observation=observation, objective=objective)
         if context.resolve("tool_access_gateway") is not None:
-            orchestrator.context.tool_access = context.bind_agent_tool_access(agent_id=agent_id)
-        return orchestrator.execute_pipeline(agent, capability_token=token)
+            orchestrator.context.tool_access = context.bind_agent_tool_access(agent=agent)
+        return orchestrator.execute_pipeline(agent, capability_token=token, task_id=task_id)
 
     # =========================================================================
 
