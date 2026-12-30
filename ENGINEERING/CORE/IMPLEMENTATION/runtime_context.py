@@ -408,7 +408,8 @@ class RuntimeContext:
         return gateway
 
     def bind_agent_capabilities(
-        self, *, authority: Any, delegation_registry: Any = None,
+        self, *, authority: Any, agent_registry: Any,
+        delegation_registry: Any = None,
     ) -> Any:
         """Bind a deployment-owned capability signer to trusted Runtime identity.
 
@@ -428,6 +429,8 @@ class RuntimeContext:
             raise RuntimeError("Kernel SecurityManager must be healthy before capability binding.")
         if not isinstance(authority, AgentCapabilityAuthority):
             raise TypeError("A deployment-owned AgentCapabilityAuthority is required.")
+        if agent_registry is None or not callable(getattr(agent_registry, "assert_registered", None)):
+            raise PermissionError("A trusted Runtime Agent Registry is required for capability binding.")
         if delegation_registry is not None:
             if not callable(getattr(delegation_registry, "resolve_active", None)):
                 raise TypeError("Delegation registry must provide resolve_active().")
@@ -442,6 +445,7 @@ class RuntimeContext:
             session_registry=self.session_registry,
             session_id=self.metadata.session_id,
             delegation_registry=delegation_registry,
+            agent_registry=agent_registry,
         )
         self.agent_capability_service = service
         self.agent_delegation_registry = delegation_registry
