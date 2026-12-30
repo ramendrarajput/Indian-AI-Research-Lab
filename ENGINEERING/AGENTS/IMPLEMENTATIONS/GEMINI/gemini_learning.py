@@ -38,6 +38,7 @@ if TYPE_CHECKING:
 from ...CORE.agent_learning import (
     AgentLearning,
     LearningResult,
+    LearningStatus,
 )
 
 from ...CORE.agent_reflection import ReflectionResult
@@ -156,15 +157,27 @@ class GeminiLearning(AgentLearning):
         ):
             return False
 
-        if learning.status.value != "created":
+        if learning.status is not LearningStatus.CREATED:
             return False
 
-        return bool(
-            learning.knowledge
-            or learning.improvements
-            or learning.updated_capabilities
-            or learning.updated_constraints
+        proposal_fields = (
+            learning.knowledge,
+            learning.improvements,
+            learning.updated_capabilities,
+            learning.updated_constraints,
         )
+        if any(not isinstance(items, list) for items in proposal_fields):
+            return False
+
+        # Reject malformed entries instead of coercing model output.
+        if any(
+            not isinstance(item, str) or not item.strip()
+            for items in proposal_fields
+            for item in items
+        ):
+            return False
+
+        return any(proposal_fields)
 
     # =========================================================================
     # Apply Learning
