@@ -3,6 +3,7 @@
 import unittest
 
 from ENGINEERING.AGENTS.ORCHESTRATION.orchestrator import Orchestrator
+from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_registry import OrchestrationRegistry
 from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_pipeline import (
     OrchestrationPipeline,
     PipelineStage,
@@ -70,6 +71,7 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
                 return True
 
         runtime = RuntimeContext(security_manager=manager)
+        runtime.agent_registry = OrchestrationRegistry()
         runtime.authenticated_principal = principal
         runtime.session_registry = ActiveSessionRegistry()
         return runtime, manager, principal
@@ -81,9 +83,13 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
             security_manager=manager,
             session_registry=runtime.session_registry,
             session_id=runtime.metadata.session_id,
+            agent_registry=runtime.agent_registry,
         )
         runtime.agent_capability_service = service
         return service
+
+    def register_agent(self, runtime, agent):
+        runtime.agent_registry.register(agent.identity.uid, agent)
 
     def build_orchestrator(self, runtime, principal):
         orchestrator = Orchestrator.from_runtime_context(
@@ -98,6 +104,7 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
     def test_runtime_sael_allows_authorized_agent_execution_and_audits(self):
         runtime, manager, principal = self.build_runtime()
         agent = RecordingAgent()
+        self.register_agent(runtime, agent)
         orchestrator = self.build_orchestrator(runtime, principal)
 
         result = orchestrator.execute_pipeline(agent)
@@ -178,6 +185,7 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
                 return {"status": "must-not-be-reached"}
 
         agent = CooperativeAgent()
+        self.register_agent(runtime, agent)
         orchestrator = self.build_orchestrator(runtime, principal)
         with self.assertRaisesRegex(InterruptedError, "authority"):
             orchestrator.execute_pipeline(agent)
@@ -188,6 +196,12 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
         runtime, manager, principal = self.build_runtime()
         service = self.bind_capability_service(runtime, principal, manager)
         agent = RecordingAgent("agent:recording")
+        self.register_agent(runtime, agent)
+        self.register_agent(runtime, agent)
+        self.register_agent(runtime, agent)
+        self.register_agent(runtime, agent)
+        self.register_agent(runtime, agent)
+        self.register_agent(runtime, agent)
         orchestrator = self.build_orchestrator(runtime, principal)
 
         with self.assertRaisesRegex(PermissionError, "capability is required"):
@@ -198,7 +212,7 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
             agent_id=agent.identity.uid,
             action="agent.execute",
             resource=self.RESOURCE,
-            task_id="task:required",
+            task_id="task:required", agent=agent,
         )
         result = orchestrator.execute_pipeline(
             agent, capability_token=token, task_id="task:required"
@@ -215,7 +229,7 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
             agent_id=agent.identity.uid,
             action="agent.execute",
             resource=self.RESOURCE,
-            task_id="task:alpha",
+            task_id="task:alpha", agent=agent,
         )
 
         with self.assertRaisesRegex(PermissionError, "capability verification failed"):
@@ -254,6 +268,7 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
             action="agent.execute",
             resource=self.RESOURCE,
             task_id="task:mismatch",
+            agent=RecordingAgent("agent:another"),
         )
         orchestrator = self.build_orchestrator(runtime, principal)
 
@@ -271,7 +286,7 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
             agent_id=agent.identity.uid,
             action="agent.execute",
             resource=self.RESOURCE,
-            task_id="task:revoked",
+            task_id="task:revoked", agent=agent,
         )
         manager.revoke_authority(
             principal_id=self.PRINCIPAL_ID,
