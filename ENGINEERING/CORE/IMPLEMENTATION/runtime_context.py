@@ -361,7 +361,8 @@ class RuntimeContext:
         self.register("tool_access_gateway", gateway)
         return gateway
 
-    def bind_agent_tool_access(self, *, agent: Any) -> Any:
+    def bind_agent_tool_access(self, *, agent: Any, task_id: str | None = None,
+                               delegation_token: str | None = None) -> Any:
         """Bind tool access only to the exact Agent object in the trusted registry.
 
         Agent-controlled identity strings are never accepted as authority.
@@ -380,7 +381,10 @@ class RuntimeContext:
         agent_id = verifier(agent)
         if not isinstance(agent_id, str) or not agent_id or agent_id != agent_id.strip():
             raise PermissionError("Trusted Agent registry returned a non-canonical identity.")
-        return gateway.bind_agent(agent_id=agent_id, agent=agent)
+        return gateway.bind_agent(
+            agent_id=agent_id, agent=agent, task_id=task_id,
+            delegation_token=delegation_token,
+        )
 
     def bind_runtime_execution_gateway(
         self, *, gateway: Any, stop_controller: Any, budget_ledger: Any,
