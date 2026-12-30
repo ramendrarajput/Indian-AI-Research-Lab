@@ -263,12 +263,12 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
         self.register_agent(runtime, agent)
         other_agent = RecordingAgent("agent:another")
         self.register_agent(runtime, other_agent)
-        token = service.issue(
+        token = service._authority.issue(
+            principal_id=principal.principal_id,
             agent_id="agent:another",
             action="agent.execute",
             resource=self.RESOURCE,
             task_id="task:mismatch",
-            agent=other_agent,
         )
         orchestrator = self.build_orchestrator(runtime, principal)
 
