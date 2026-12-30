@@ -211,6 +211,24 @@ class AgentCapabilityService:
         self._agent_registry.assert_registered(agent_id, agent)
         return agent_id
 
+    def resolve_agent_task(self, delegation_token: str, *, agent: Any) -> str:
+        """Resolve a signed, active grant into its immutable task binding."""
+        if self._delegation_registry is None:
+            raise RuntimeError("A durable delegation registry is required")
+        agent_id = self.assert_registered_agent(agent)
+        if not isinstance(delegation_token, str) or not delegation_token:
+            raise PermissionError("A signed delegation grant is required")
+        grant = self._authority.verify_delegation_grant(delegation_token)
+        active = self._delegation_registry.resolve_active(grant_id=grant.grant_id)
+        if active != grant:
+            raise PermissionError("Delegation grant differs from durable active record")
+        if (grant.principal_id != self._principal.principal_id
+                or grant.child_agent_id != agent_id
+                or not isinstance(grant.task_id, str) or not grant.task_id
+                or grant.task_id != grant.task_id.strip()):
+            raise PermissionError("Delegation grant is not bound to this Agent and Runtime task")
+        return grant.task_id
+
     def register_root_delegation(
         self, signed_grant: str, *, approval_reference: str | None = None,
     ) -> None:
