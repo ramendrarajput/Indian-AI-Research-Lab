@@ -15,6 +15,10 @@ class FakeCapabilityService:
             raise PermissionError("Agent is not registered")
         return agent.identity.uid
 
+    def issue(self, **scope):
+        self.issued = scope
+        return "issued-token"
+
     def verify_for_use(self, token, **scope):
         self.calls.append((token, scope))
         if self.error:
@@ -96,7 +100,8 @@ def test_agent_facade_binds_identity_and_issues_exact_tool_capability():
         "agent_id": "agent-bound", "action": "memory.read", "resource": "resource:notes"
     }
     assert service.calls == [("issued-token", {
-        "agent_id": "agent-bound", "action": "memory.read", "resource": "resource:notes"
+        "agent_id": "agent-bound", "action": "memory.read",
+        "resource": "resource:notes", "agent": agent,
     })]
     assert seen == [{"key": "x"}]
 
