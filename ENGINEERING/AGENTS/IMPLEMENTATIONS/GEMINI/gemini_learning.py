@@ -30,6 +30,8 @@ Author:
 from __future__ import annotations
 
 from math import isfinite
+import hashlib
+import json
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -40,6 +42,8 @@ from ...CORE.agent_learning import (
     LearningResult,
     LearningStatus,
 )
+from ....CORE.IMPLEMENTATION.security_manager import AuthorizationRequest, Principal
+
 
 from ...CORE.agent_reflection import ReflectionResult
 
@@ -178,6 +182,64 @@ class GeminiLearning(AgentLearning):
             return False
 
         return any(proposal_fields)
+
+    def knowledge_promotion_resource(self, learning: LearningResult) -> str:
+        """Return a stable resource identifier bound to this exact proposal.
+
+        Only the knowledge-only subset is eligible for this approval path.
+        Capability, constraint, executable, and behavioural changes are
+        deliberately excluded and require a separate stronger policy.
+        """
+        if not self.validate(learning):
+            raise ValueError("learning proposal failed validation")
+        if (
+            learning.improvements
+            or learning.updated_capabilities
+            or learning.updated_constraints
+            or not learning.knowledge
+        ):
+            raise ValueError("only knowledge-only proposals can use this approval path")
+        payload = {
+            "uid": learning.uid,
+            "status": learning.status.value,
+            "knowledge": learning.knowledge,
+            "confidence": learning.confidence,
+        }
+        canonical = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            allow_nan=False,
+        ).encode("utf-8")
+        digest = hashlib.sha256(canonical).hexdigest()
+        return f"learning-proposal:sha256:{digest}"
+
+    def authorize_knowledge_promotion(
+        self,
+        learning: LearningResult,
+        *,
+        security_manager,
+        principal: Principal,
+        approval_reference: str,
+    ) -> bool:
+        """Check a human approval bound to the exact knowledge proposal.
+
+        This method authorizes review/promotion eligibility only; it does not
+        mutate memory, Agent capabilities, constraints, or Runtime behaviour.
+        """
+        try:
+            resource = self.knowledge_promotion_resource(learning)
+            if not isinstance(principal, Principal):
+                return False
+            if not isinstance(approval_reference, str) or not approval_reference.strip():
+                return False
+            decision = security_manager.authorize(AuthorizationRequest(
+                principal=principal,
+                action="agent.learning.promote.knowledge",
+                resource=resource,
+                approval_reference=approval_reference,
+            ))
+            return decision.allowed is True
+        except Exception:
+            return False
 
     # =========================================================================
     # Apply Learning
