@@ -197,11 +197,6 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
         service = self.bind_capability_service(runtime, principal, manager)
         agent = RecordingAgent("agent:recording")
         self.register_agent(runtime, agent)
-        self.register_agent(runtime, agent)
-        self.register_agent(runtime, agent)
-        self.register_agent(runtime, agent)
-        self.register_agent(runtime, agent)
-        self.register_agent(runtime, agent)
         orchestrator = self.build_orchestrator(runtime, principal)
 
         with self.assertRaisesRegex(PermissionError, "capability is required"):
@@ -224,6 +219,7 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
         runtime, manager, principal = self.build_runtime()
         service = self.bind_capability_service(runtime, principal, manager)
         agent = RecordingAgent("agent:recording")
+        self.register_agent(runtime, agent)
         orchestrator = self.build_orchestrator(runtime, principal)
         token = service.issue(
             agent_id=agent.identity.uid,
@@ -263,12 +259,15 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
         runtime, manager, principal = self.build_runtime()
         service = self.bind_capability_service(runtime, principal, manager)
         agent = RecordingAgent("agent:recording")
+        self.register_agent(runtime, agent)
+        other_agent = RecordingAgent("agent:another")
+        self.register_agent(runtime, other_agent)
         token = service.issue(
             agent_id="agent:another",
             action="agent.execute",
             resource=self.RESOURCE,
             task_id="task:mismatch",
-            agent=RecordingAgent("agent:another"),
+            agent=other_agent,
         )
         orchestrator = self.build_orchestrator(runtime, principal)
 
