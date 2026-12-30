@@ -72,7 +72,7 @@ class LearningApprovalLedgerTests(unittest.TestCase):
 
     def test_outbox_insert_failure_rolls_back_transaction(self):
         self.cur.fetchone.side_effect = [None, self.approval_row()]
-        self.cur.execute.side_effect = [None, None, RuntimeError("outbox unavailable")]
+        self.cur.execute.side_effect = [None, None, None, RuntimeError("outbox unavailable")]
         with self.assertRaisesRegex(RuntimeError, "outbox unavailable"):
             self.ledger.authorize_and_consume(**self.args())
         self.conn.rollback.assert_called_once()
