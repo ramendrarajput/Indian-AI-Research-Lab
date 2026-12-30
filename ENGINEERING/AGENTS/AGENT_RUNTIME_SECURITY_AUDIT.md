@@ -2,7 +2,7 @@
 
 **Branch:** `agentic-ai/execution-authorization-gate`  
 **Audit scope:** Runtime public facade, protected BootManager, Agent capability service, Orchestrator, orchestration context/pipeline, and Master Agent Architecture.  
-**Status:** Source-level audit; findings require regression tests and follow-up implementation. Not a penetration test or production certification.
+**Status:** Source-level audit with selected regression tests and CI evidence. Not a penetration test, hard-preemption proof, or production certification.
 
 ## Executive summary
 
@@ -106,6 +106,16 @@ The next implementation must not compose `verify_and_consume()` and `AuditSink.a
 
 **Implementation constraint:** Do not enable `apply()` merely because an approval data class exists. Keep application disabled until the trusted reviewer, durable audit, replay protection, revocation, and policy-enforcement path are integrated and tested end to end.
 
+
+### AR-07 — Delegation lineage and descendant revocation
+
+**Evidence:** `AgentDelegationGrant` binds each child grant to its parent grant, parent Agent, Principal, task, depth, action/resource scope, and bounded lifetime. `validate_child_grant()` rejects lineage mismatch, scope widening, expiry widening, and depth overflow. `SQLiteAgentDelegationRegistry.register_child()` resolves and checks the full active ancestor chain before persisting a child. `resolve_active()` checks every ancestor for active status and validity window on every resolution. `revoke_subtree()` transactionally marks the selected grant and all descendants revoked, writes append-only hash-chained audit events, and queues linked budget revocation for recoverable cleanup.
+
+**Regression evidence:** `ENGINEERING/CORE/IMPLEMENTATION/test_agent_delegation_registry.py` covers (a) revoking an intermediate Parent grant while preserving the root grant, (b) denial of both the revoked grant and its Grandchild, (c) revoking the root and denying the entire descendant chain, (d) rejecting child creation under revoked or expired ancestry, and (e) budget cleanup outbox recovery. `ENGINEERING/CORE/IMPLEMENTATION/test_agent_delegation_service_integration.py` covers signed grant registration, capability issuance/use, and denial after root revocation. CI run [#52815054496](https://github.com/ramendrarajput/Indian-AI-Research-Lab/actions/runs/52815054496) passed on commit `7c4a4dc879ef709d172dedb0e4e12bbc08fae67c`.
+
+**Residual risk / boundary:** This is durable grant-lineage enforcement at capability issue/use checkpoints; it is not a hard preemption guarantee for arbitrary in-process Agent code already executing between checkpoints. Cooperative cancellation can be ignored by hostile code. Tool side effects must still pass through the Runtime-owned gateway, and untrusted Agent execution requires a separately supervised process boundary for enforceable termination.
+
+**Required follow-up:** Add end-to-end tests that bind actual registered Agent objects at each delegation depth, exercise child and grandchild tool calls through the protected BootManager/Tool Gateway, revoke an ancestor while work is in flight, and prove the next side-effect dispatch is denied. Test budget-outbox outage/recovery and process restart against the same durable registry before claiming cross-process revocation completeness.
 
 ## Positive controls observed
 
