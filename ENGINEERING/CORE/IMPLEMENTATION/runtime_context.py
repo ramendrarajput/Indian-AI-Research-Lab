@@ -380,7 +380,7 @@ class RuntimeContext:
         agent_id = verifier(agent)
         if not isinstance(agent_id, str) or not agent_id or agent_id != agent_id.strip():
             raise PermissionError("Trusted Agent registry returned a non-canonical identity.")
-        return gateway.bind_agent(agent_id=agent_id)
+        return gateway.bind_agent(agent_id=agent_id, agent=agent)
 
     def bind_runtime_execution_gateway(
         self, *, gateway: Any, stop_controller: Any, budget_ledger: Any,
