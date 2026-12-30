@@ -251,6 +251,25 @@ class SQLiteAgentBudgetLedger:
             }
 
 
+    def assert_parent(self, *, grant_id: str,
+                     expected_parent_grant_id: str | None) -> None:
+        """Verify an active budget grant is attached to the expected parent.
+
+        This is a read-only binding check. It verifies the budget audit chain,
+        the grant's full active ancestry, and its immediate parent identity.
+        """
+        if not isinstance(grant_id, str) or not grant_id.strip():
+            raise AgentBudgetError("grant_id must be non-empty")
+        with self._connect() as db:
+            self._verify_audit(db)
+            self._lineage_active(db, grant_id)
+            row = db.execute(
+                "SELECT parent_grant_id FROM agent_budgets WHERE grant_id=?",
+                (grant_id,),
+            ).fetchone()
+            if row is None or row["parent_grant_id"] != expected_parent_grant_id:
+                raise AgentBudgetError("budget grant parent does not match delegation lineage")
+
     def revoke_subtree(self, *, grant_id: str) -> list[str]:
         """Atomically revoke a grant and every descendant budget record."""
         if not isinstance(grant_id, str) or not grant_id.strip():
