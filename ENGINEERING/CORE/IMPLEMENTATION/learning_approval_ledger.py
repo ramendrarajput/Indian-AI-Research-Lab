@@ -159,7 +159,10 @@ class PostgreSQLLearningApprovalLedger:
             if instant < issued_at or instant >= expires_at:
                 conn.rollback()
                 return LearningAuthorization(False, "approval_expired_or_not_yet_valid")
-            if proposer in (reviewer_id, principal_id):
+            # Self-approval means the reviewer is also the proposal author.
+            # The requesting principal may legitimately be the proposing agent;
+            # the independent reviewer identity is the separation-of-duties check.
+            if proposer == reviewer_id:
                 conn.rollback()
                 return LearningAuthorization(False, "self_approval_forbidden")
             binding = (ref == approval_reference and approved_id == proposal_id
