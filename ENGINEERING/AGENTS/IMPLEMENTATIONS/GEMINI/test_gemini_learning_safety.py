@@ -100,6 +100,77 @@ class GeminiLearningSafetyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.learning.knowledge_promotion_resource(proposal)
 
+    def test_knowledge_promotion_approval_is_single_use(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
+            PolicyRule, Principal, SecurityManager,
+        )
+
+        proposal = LearningResult(knowledge=["Single-use review item"])
+        resource = self.learning.knowledge_promotion_resource(proposal)
+        principal = Principal(
+            "operator:reviewer",
+            frozenset({"agent.learning.promote.knowledge"}),
+            authenticated=True,
+        )
+
+        class OneTimeProvider:
+            consumed = False
+
+            def verify(self, **kwargs):
+                return kwargs["resource"] == resource
+
+            def verify_and_consume(self, **kwargs):
+                if self.consumed or not self.verify(**kwargs):
+                    return False
+                self.consumed = True
+                return True
+
+        manager = SecurityManager(
+            rules=[PolicyRule(
+                "operator:reviewer", "agent.learning.promote.knowledge", resource
+            )],
+            approval_provider=OneTimeProvider(),
+        )
+        manager.initialize()
+        kwargs = {
+            "security_manager": manager,
+            "principal": principal,
+            "approval_reference": "one-time-ref",
+        }
+        self.assertTrue(self.learning.authorize_knowledge_promotion(proposal, **kwargs))
+        self.assertFalse(self.learning.authorize_knowledge_promotion(proposal, **kwargs))
+
+    def test_verify_only_provider_cannot_authorize_learning_promotion(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
+            PolicyRule, Principal, SecurityManager,
+        )
+
+        proposal = LearningResult(knowledge=["Requires atomic consume"])
+        resource = self.learning.knowledge_promotion_resource(proposal)
+        principal = Principal(
+            "operator:reviewer",
+            frozenset({"agent.learning.promote.knowledge"}),
+            authenticated=True,
+        )
+
+        class VerifyOnlyProvider:
+            def verify(self, **kwargs):
+                return True
+
+        manager = SecurityManager(
+            rules=[PolicyRule(
+                "operator:reviewer", "agent.learning.promote.knowledge", resource
+            )],
+            approval_provider=VerifyOnlyProvider(),
+        )
+        manager.initialize()
+        self.assertFalse(self.learning.authorize_knowledge_promotion(
+            proposal,
+            security_manager=manager,
+            principal=principal,
+            approval_reference="replayable-ref",
+        ))
+
 
     def test_validate_rejects_malformed_status_without_raising(self):
         for status in ("created", None, object()):
