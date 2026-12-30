@@ -239,8 +239,17 @@ class SQLiteAgentDelegationRegistry:
         with self._connect() as db:
             return self._verify_audit(db)
 
-    def revoke_subtree(self, *, grant_id: str) -> tuple[str, ...]:
-        """Atomically revoke a grant and every descendant, with one audit event each."""
+    def revoke_subtree(
+        self, *, grant_id: str, budget_ledger: object | None = None,
+    ) -> tuple[str, ...]:
+        """Revoke delegation descendants first, then fail-closed budget cleanup.
+
+        The two SQLite databases cannot share a transaction. Delegation is
+        therefore committed first (the authorization source of truth); if
+        budget cleanup fails, execution remains denied and the operation can
+        safely be retried to complete budget revocation.
+        """
+        budget_grant_ids: tuple[str, ...] = ()
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             self._verify_audit(db)
@@ -258,6 +267,14 @@ class SQLiteAgentDelegationRegistry:
             ).fetchall()
             if not rows:
                 raise KeyError("delegation grant does not exist")
+            grant_ids = tuple(row["grant_id"] for row in rows)
+            placeholders = ",".join("?" for _ in grant_ids)
+            budget_rows = db.execute(
+                f"SELECT DISTINCT budget_grant_id FROM agent_orchestration_bindings "
+                f"WHERE grant_id IN ({placeholders}) AND budget_grant_id IS NOT NULL",
+                grant_ids,
+            ).fetchall()
+            budget_grant_ids = tuple(row["budget_grant_id"] for row in budget_rows)
             revoked = []
             for row in rows:
                 current = db.execute(
@@ -275,7 +292,20 @@ class SQLiteAgentDelegationRegistry:
                         parent_grant_id=current["parent_grant_id"],
                     )
                     revoked.append(row["grant_id"])
-            return tuple(revoked)
+        if budget_grant_ids:
+            if budget_ledger is None or not callable(
+                getattr(budget_ledger, "revoke_subtrees", None)
+            ):
+                raise PermissionError(
+                    "delegation revoked; budget cleanup required but a multi-subtree ledger is unavailable"
+                )
+            try:
+                budget_ledger.revoke_subtrees(grant_ids=budget_grant_ids)
+            except Exception as exc:
+                raise PermissionError(
+                    "delegation revoked; budget cleanup failed closed and must be retried"
+                ) from exc
+        return tuple(revoked)
 
     def bind_orchestration(
         self, *, orchestration_id: str, agent_id: str, grant_id: str,
