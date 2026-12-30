@@ -135,6 +135,23 @@ The next implementation must not compose `verify_and_consume()` and `AuditSink.a
 
 **Status (2026-12-30):** Source-level contract gap recorded. No Agent-bound RuntimeExecutionGateway invocation envelope or protected multi-depth gateway integration test is claimed to exist yet.
 
+
+### AR-09 — Durable execution journal lacks Agent/task attribution
+
+**Evidence:** `ENGINEERING/AGENTS/ORCHESTRATION/secure_agent_executor.py` persists `execution_id`, `orchestration_id`, `principal_id`, action, resource, request digest, status, result digest, and error code. It does not persist a separately authenticated Agent ID, task ID, or delegation-grant reference. The request fingerprint used by `RuntimeExecutionGateway` currently contains the operation ID and canonical arguments, but not a verified Agent/task envelope.
+
+**Risk:** The durable journal can suppress duplicate execution IDs and record the authenticated Runtime Principal, but it cannot independently answer which delegated Agent and task caused a particular side effect. This weakens incident reconstruction, per-Agent accountability, and forensic verification of delegation revocation at dispatch time. It is an audit-attribution gap, not evidence that replay suppression itself is bypassed.
+
+**Required action:**
+
+1. Extend the Runtime-issued invocation envelope with immutable Agent ID, task ID, orchestration ID, Principal ID, Runtime session ID, and delegation-grant digest/reference.
+2. Verify the envelope against the exact registered Agent object and active delegation lineage before execution.
+3. Include the verified envelope fields in the canonical execution request digest so execution-ID reuse with a different Agent/task/grant is rejected as a fingerprint collision.
+4. Persist the verified Agent/task/grant attribution in a backward-compatible journal migration, with explicit handling for pre-migration rows that have no attribution.
+5. Add tests for Agent/task substitution, grant substitution, cross-session replay, legacy journal migration, and revocation between envelope issuance and dispatch.
+
+**Status (2026-12-30):** Source-level gap recorded. No schema migration or authenticated Agent/task journal attribution is claimed implemented yet.
+
 ## Positive controls observed
 
 - Protected BootManager requires the complete trusted bootstrap set rather than silently constructing partial security state.
