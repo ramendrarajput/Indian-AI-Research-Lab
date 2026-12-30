@@ -155,6 +155,64 @@ class SQLiteAgentDelegationRegistryTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.registry.resolve_active(grant_id="grant:grandchild")
 
+    def test_delegation_revocation_propagates_to_bound_budget_subtrees(self):
+        child = make_grant(
+            "grant:revoke-child", "agent:revoke-child", parent=self.root,
+            actions=("memory.read",), resources=("memory:public",),
+            issued_at=110, expires_at=180, depth=1,
+        )
+        self.registry.register_child(child, max_depth=3)
+        ledger = SQLiteAgentBudgetLedger(
+            database=self.path.parent / "revocation-budgets.sqlite3"
+        )
+        budget = AgentResourceBudget(100, 10, 5, 1000)
+        ledger.register_root(grant_id="budget:root", budget=budget)
+        ledger.allocate_child(
+            parent_grant_id="budget:root", child_grant_id="budget:child",
+            budget=AgentResourceBudget(40, 4, 2, 400),
+        )
+        self.registry.bind_orchestration(
+            orchestration_id="orch:revoke-root", agent_id="agent:root",
+            grant_id="grant:root", budget_grant_id="budget:root",
+            budget_ledger=ledger,
+        )
+        self.registry.bind_orchestration(
+            orchestration_id="orch:revoke-child", agent_id="agent:revoke-child",
+            grant_id="grant:revoke-child",
+            parent_orchestration_id="orch:revoke-root",
+            budget_grant_id="budget:child", budget_ledger=ledger,
+        )
+        revoked = self.registry.revoke_subtree(
+            grant_id="grant:root", budget_ledger=ledger,
+        )
+        self.assertEqual(set(revoked), {"grant:root", "grant:revoke-child"})
+        for budget_id in ("budget:root", "budget:child"):
+            with self.assertRaises(AgentBudgetError):
+                ledger.snapshot(grant_id=budget_id)
+
+    def test_budget_cleanup_failure_fails_closed_and_can_be_retried(self):
+        ledger = SQLiteAgentBudgetLedger(
+            database=self.path.parent / "retry-budgets.sqlite3"
+        )
+        ledger.register_root(
+            grant_id="budget:retry-root",
+            budget=AgentResourceBudget(10, 2, 1, 100),
+        )
+        self.registry.bind_orchestration(
+            orchestration_id="orch:retry-root", agent_id="agent:root",
+            grant_id="grant:root", budget_grant_id="budget:retry-root",
+            budget_ledger=ledger,
+        )
+        with self.assertRaisesRegex(PermissionError, "cleanup required"):
+            self.registry.revoke_subtree(grant_id="grant:root")
+        with self.assertRaisesRegex(PermissionError, "inactive"):
+            self.registry.resolve_active(grant_id="grant:root")
+        self.registry.revoke_subtree(
+            grant_id="grant:root", budget_ledger=ledger,
+        )
+        with self.assertRaises(AgentBudgetError):
+            ledger.snapshot(grant_id="budget:retry-root")
+
     def test_orchestration_binding_requires_budget_ledger_for_budget_grant(self):
         with self.assertRaisesRegex(PermissionError, "budget ledger parent verification"):
             self.registry.bind_orchestration(
