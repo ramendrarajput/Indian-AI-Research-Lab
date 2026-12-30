@@ -163,12 +163,15 @@ class AgentCapabilityService:
 
     def issue(self, *, agent_id: str, action: str, resource: str,
               lifetime_seconds: int = 60, task_id: str | None = None,
-              delegation_token: str | None = None) -> str:
+              delegation_token: str | None = None, agent: Any = None) -> str:
         """Mint a capability only inside the active delegated authority scope.
 
         When durable delegation is enabled, issuance and use enforce the same
         signed grant, exact Agent/action/resource/task scope, and live lineage.
         """
+        if self._agent_registry is not None:
+            if agent is None or self.assert_registered_agent(agent) != agent_id:
+                raise PermissionError("Capability issuance requires the exact registered Agent object")
         if self._delegation_registry is not None:
             if delegation_token is None:
                 raise PermissionError("A signed active delegation grant is required to issue a capability")
@@ -271,7 +274,11 @@ class AgentCapabilityService:
     def verify_for_use(self, token: str, *, agent_id: str,
                        action: str, resource: str,
                        task_id: str | None = None,
-                       delegation_token: str | None = None) -> AgentCapability:
+                       delegation_token: str | None = None,
+                       agent: Any = None) -> AgentCapability:
+        if self._agent_registry is not None:
+            if agent is None or self.assert_registered_agent(agent) != agent_id:
+                raise PermissionError("Capability use requires the exact registered Agent object")
         # When a durable delegation registry is configured, no capability may
         # bypass grant lineage/revocation checks through this legacy entrypoint.
         if self._delegation_registry is not None:
