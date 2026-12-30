@@ -38,7 +38,8 @@ def test_gateway_verifies_exact_scope_before_dispatch():
     assert result == "ok"
     assert seen == [{"key": "x"}]
     assert service.calls == [("opaque", {"agent_id": "agent-a",
-                                "action": "memory.read", "resource": "resource:notes", "agent": None})]
+                                "action": "memory.read", "resource": "resource:notes", "agent": None,
+                                "task_id": None, "delegation_token": None})]
 
 
 def test_gateway_denies_unknown_tool_without_dispatch():
@@ -99,10 +100,12 @@ def test_agent_facade_binds_identity_and_issues_exact_tool_capability():
     assert service.issued == {
         "agent_id": "agent-bound", "action": "memory.read",
         "resource": "resource:notes", "agent": agent,
+        "task_id": None, "delegation_token": None,
     }
     assert service.calls == [("issued-token", {
         "agent_id": "agent-bound", "action": "memory.read",
         "resource": "resource:notes", "agent": agent,
+        "task_id": None, "delegation_token": None,
     })]
     assert seen == [{"key": "x"}]
 
