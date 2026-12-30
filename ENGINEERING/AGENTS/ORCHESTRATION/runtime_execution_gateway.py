@@ -24,6 +24,8 @@ class RuntimeExecutionGateway:
         self.__operations: dict[str, tuple[str, str, AgentResourceBudget, Callable[..., Any]]] = {}
         self.__lock = RLock()
         self.__sealed = False
+        # Bound once by RuntimeContext after trusted AgentCapabilityService creation.
+        self.__agent_capability_service = None
 
     def is_sealed(self) -> bool:
         """Expose registry state without exposing its handlers."""
@@ -43,6 +45,37 @@ class RuntimeExecutionGateway:
             stop_controller=stop_controller,
             budget_ledger=budget_ledger,
         )
+
+    def bind_agent_capability_service(
+        self, *, service: Any, principal: Any,
+        session_registry: Any, session_id: str,
+    ) -> None:
+        """Bind the exact Runtime capability service once, after Runtime startup."""
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_capability_service import (
+            AgentCapabilityService,
+        )
+
+        if not isinstance(service, AgentCapabilityService):
+            raise TypeError("Runtime AgentCapabilityService is required")
+        if not self.__executor.is_bound_to_security_manager(service._security_manager):
+            raise PermissionError("Capability service uses a different Kernel SecurityManager")
+        service.assert_runtime_binding(
+            principal=principal,
+            security_manager=service._security_manager,
+            session_registry=session_registry,
+            session_id=session_id,
+        )
+        with self.__lock:
+            if not self.__sealed:
+                raise SecureExecutionError("Runtime operation registry must be sealed before identity binding")
+            if self.__agent_capability_service is not None:
+                raise SecureExecutionError("Runtime AgentCapabilityService is already bound")
+            self.__agent_capability_service = service
+
+    def is_bound_to_agent_capability_service(self, service: Any) -> bool:
+        """Return whether this gateway holds the exact Runtime-bound verifier."""
+        with self.__lock:
+            return service is not None and self.__agent_capability_service is service
 
     def register_operation(
         self, *, operation_id: str, action: str, resource: str,
