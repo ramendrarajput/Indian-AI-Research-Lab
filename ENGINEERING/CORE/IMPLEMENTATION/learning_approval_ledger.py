@@ -91,6 +91,25 @@ class PostgreSQLLearningApprovalLedger:
             (ref, approved_id, approved_digest, proposer, approved_reviewer,
              approved_action, approved_resource, approved_policy,
              issued_at, expires_at, status) = row
+            if status == "CONSUMED":
+                # A same-key concurrent retry may have checked the event table
+                # before the first caller committed, then waited on this row lock.
+                cur.execute(
+                    """SELECT event_id, proposal_id, proposal_digest, principal_id,
+                              reviewer_id, action, resource, policy_version
+                       FROM brahma_learning_authorization_events
+                       WHERE approval_reference=%s AND idempotency_key=%s""",
+                    (approval_reference, idempotency_key),
+                )
+                committed = cur.fetchone()
+                expected = (proposal_id, proposal_digest, principal_id, reviewer_id,
+                            action, resource, policy_version)
+                if committed is not None and tuple(committed[i] for i in range(1, 8)) == expected:
+                    conn.commit()
+                    return LearningAuthorization(True, "already_committed",
+                                                 str(committed[0]), True)
+                conn.rollback()
+                return LearningAuthorization(False, "approval_not_issuable")
             if status != "ISSUED":
                 conn.rollback()
                 return LearningAuthorization(False, "approval_not_issuable")
