@@ -142,5 +142,65 @@ class LearningApprovalPostgreSQLIntegrationTests(unittest.TestCase):
                 )
 
 
+    def test_revoked_approval_cannot_be_consumed(self):
+        self.assertTrue(self.ledger.revoke(
+            approval_reference=self.approval, revoked_by="security-admin", now=self.now
+        ))
+        result = self.request("after-revoke")
+        self.assertFalse(result.allowed)
+        with psycopg.connect(self.dsn) as conn:
+            status = conn.execute(
+                "SELECT status FROM brahma_learning_approvals WHERE approval_reference=%s",
+                (self.approval,),
+            ).fetchone()[0]
+            self.assertEqual(status, "REVOKED")
+            self.assertEqual(conn.execute(
+                "SELECT count(*) FROM brahma_learning_authorization_events"
+            ).fetchone()[0], 0)
+
+    def test_revocation_and_consumption_race_has_exactly_one_winner(self):
+        barrier = threading.Barrier(2)
+        outcomes, errors = [], []
+        def consume():
+            try:
+                barrier.wait(timeout=5)
+                outcomes.append(("consume", self.request("race-key").allowed))
+            except Exception as exc:
+                errors.append(exc)
+        def revoke():
+            try:
+                barrier.wait(timeout=5)
+                outcomes.append(("revoke", self.ledger.revoke(
+                    approval_reference=self.approval, revoked_by="security-admin",
+                    now=self.now,
+                )))
+            except Exception as exc:
+                errors.append(exc)
+        threads = [threading.Thread(target=consume), threading.Thread(target=revoke)]
+        for thread in threads: thread.start()
+        for thread in threads: thread.join(timeout=15)
+        self.assertFalse(errors, errors)
+        self.assertEqual(len(outcomes), 2)
+        self.assertEqual(sum(bool(value) for _, value in outcomes), 1)
+        with psycopg.connect(self.dsn) as conn:
+            status = conn.execute(
+                "SELECT status FROM brahma_learning_approvals WHERE approval_reference=%s",
+                (self.approval,),
+            ).fetchone()[0]
+            events = conn.execute(
+                "SELECT count(*) FROM brahma_learning_authorization_events"
+            ).fetchone()[0]
+            outbox = conn.execute(
+                "SELECT count(*) FROM brahma_learning_audit_outbox"
+            ).fetchone()[0]
+            if status == "REVOKED":
+                self.assertEqual(events, 0)
+                self.assertEqual(outbox, 0)
+            else:
+                self.assertEqual(status, "CONSUMED")
+                self.assertEqual(events, 1)
+                self.assertEqual(outbox, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
