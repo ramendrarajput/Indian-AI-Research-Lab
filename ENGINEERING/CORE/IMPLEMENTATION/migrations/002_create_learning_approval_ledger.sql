@@ -36,3 +36,29 @@ CREATE TABLE IF NOT EXISTS brahma_learning_audit_outbox (
 CREATE INDEX IF NOT EXISTS brahma_learning_outbox_pending_idx
  ON brahma_learning_audit_outbox(delivery_status,event_id)
  WHERE delivery_status <> 'DELIVERED';
+
+-- Authorization decisions are immutable. Corrections are new events.
+CREATE OR REPLACE FUNCTION brahma_learning_reject_event_mutation()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN RAISE EXCEPTION 'Learning authorization events are append-only'; END;
+$$;
+DROP TRIGGER IF EXISTS brahma_learning_events_no_update ON brahma_learning_authorization_events;
+CREATE TRIGGER brahma_learning_events_no_update
+BEFORE UPDATE OR DELETE ON brahma_learning_authorization_events
+FOR EACH ROW EXECUTE FUNCTION brahma_learning_reject_event_mutation();
+
+-- Outbox delivery metadata may change; the event payload and digest may not.
+CREATE OR REPLACE FUNCTION brahma_learning_guard_outbox_payload()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF NEW.event_id IS DISTINCT FROM OLD.event_id
+ OR NEW.canonical_payload IS DISTINCT FROM OLD.canonical_payload
+ OR NEW.payload_digest IS DISTINCT FROM OLD.payload_digest
+ THEN RAISE EXCEPTION 'Learning audit outbox payload is immutable'; END IF;
+ RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS brahma_learning_outbox_payload_immutable ON brahma_learning_audit_outbox;
+CREATE TRIGGER brahma_learning_outbox_payload_immutable
+BEFORE UPDATE ON brahma_learning_audit_outbox
+FOR EACH ROW EXECUTE FUNCTION brahma_learning_guard_outbox_payload();
