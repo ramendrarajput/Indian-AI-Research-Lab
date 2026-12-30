@@ -57,6 +57,24 @@ class AgentCapabilityService:
         if getattr(decision, "allowed", decision) is not True:
             raise PermissionError("Kernel SAEL denied Agent capability operation")
 
+    def assert_runtime_binding(
+        self, *, principal: Principal, security_manager: Any,
+        session_registry: Any, session_id: str,
+    ) -> None:
+        """Fail closed unless every supplied Runtime dependency is the exact bound object."""
+        if principal is not self._principal:
+            raise PermissionError("Capability service is bound to a different Runtime Principal")
+        if security_manager is not self._security_manager:
+            raise PermissionError("Capability service is bound to a different SecurityManager")
+        if session_registry is not self._session_registry:
+            raise PermissionError("Capability service is bound to a different Session Registry")
+        if session_id != self._session_id:
+            raise PermissionError("Capability service is bound to a different Runtime session")
+        self._session_registry.assert_active(
+            session_id=self._session_id,
+            principal_id=self._principal.principal_id,
+        )
+
     def is_bound_to_security_manager(self, security_manager: Any) -> bool:
         """Check exact identity of the Runtime Kernel SecurityManager."""
         return security_manager is not None and self._security_manager is security_manager
