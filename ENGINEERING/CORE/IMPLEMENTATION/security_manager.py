@@ -88,6 +88,12 @@ class ApprovalProvider(Protocol):
         self, *, principal_id: str, action: str, resource: str, approval_reference: str
     ) -> bool: ...
 
+class SingleUseApprovalProvider(ApprovalProvider, Protocol):
+    """Atomic verifier/consumer for approvals that must never be replayed."""
+    def verify_and_consume(
+        self, *, principal_id: str, action: str, resource: str, approval_reference: str
+    ) -> bool: ...
+
 
 AuditSink = Callable[[AuditRecord], None]
 
@@ -249,12 +255,23 @@ class SecurityManager:
                 if provider is None or not reference:
                     return self._deny(request, "human_approval_required")
                 try:
-                    approved = provider.verify(
-                        principal_id=request.principal.principal_id,
-                        action=request.action,
-                        resource=request.resource,
-                        approval_reference=reference,
-                    )
+                    approval_args = {
+                        "principal_id": request.principal.principal_id,
+                        "action": request.action,
+                        "resource": request.resource,
+                        "approval_reference": reference,
+                    }
+                    if request.action == "agent.learning.promote.knowledge":
+                        # Learning promotion requires atomic single-use
+                        # consumption. A verify-only provider is insufficient.
+                        consume = getattr(provider, "verify_and_consume", None)
+                        if not callable(consume):
+                            return self._deny(
+                                request, "single_use_approval_provider_required"
+                            )
+                        approved = consume(**approval_args)
+                    else:
+                        approved = provider.verify(**approval_args)
                 except Exception:
                     return self._deny(request, "approval_verification_failed")
                 if not approved:
