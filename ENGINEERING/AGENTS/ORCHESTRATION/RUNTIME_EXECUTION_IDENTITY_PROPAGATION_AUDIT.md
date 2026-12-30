@@ -43,3 +43,33 @@ Existing direct gateway tests construct a gateway without a Runtime Agent Regist
 - `ENGINEERING/CORE/IMPLEMENTATION/agent_capability_service.py` — exact registered Agent checks and active delegation verification.
 
 **Next engineering gate:** design and test the Runtime-owned envelope issuer/verifier before changing the gateway API or journal schema. Do not claim protected multi-Agent side-effect attribution until the end-to-end tests pass.
+
+
+## Finding AR-11 — Bootstrap ordering constrains safe verifier binding
+
+### Verified construction order
+
+1. `RuntimeBuilder.build()` accepts an already constructed RuntimeExecutionGateway and rejects it unless its operation registry is sealed and its SecurityManager / EmergencyStopController / Budget Ledger bindings match the supplied Runtime dependencies.
+2. RuntimeBuilder places that gateway into RuntimeContext before Startup completes.
+3. BootManager runs StartupSequence first. Only after successful startup does it call `RuntimeContext.bind_agent_capabilities()`, which constructs the Runtime-bound AgentCapabilityService using the authenticated Principal, active Session Registry, Agent Registry, and optional Delegation Registry.
+4. BootManager subsequently binds the Runtime gateway and constructs the protected Orchestrator.
+
+### Consequence
+
+The gateway is sealed before the Runtime AgentCapabilityService exists. A constructor-only verifier dependency would require a broad bootstrap redesign or a second gateway construction path. Neither is necessary for the first safe integration slice.
+
+### Recommended binding contract
+
+- Add a one-time Runtime-only binding method on the sealed gateway for the exact AgentCapabilityService created by RuntimeContext. It must reject non-service objects, a second binding, and mismatched SecurityManager / Principal / Runtime session.
+- Invoke that method from `RuntimeContext.bind_agent_capabilities()` after constructing the service and before returning it. If binding fails, Runtime startup must fail closed; do not leave a protected Runtime with a gateway lacking identity verification.
+- Do not let the gateway self-create a capability service, infer a Principal, or accept a caller-provided verifier callback.
+- Preserve the existing seal invariant: binding the verifier must not reopen operation registration or permit handler replacement.
+- The protected Orchestrator should require the verifier-bound gateway whenever gateway execution is enabled. Lower-level gateway tests may continue using an explicitly unbound test profile, but those tests must not be counted as protected Agent-bound integration coverage.
+
+### Source evidence reviewed
+
+- `ENGINEERING/CORE/IMPLEMENTATION/runtime_builder.py` — requires a sealed gateway and verifies exact protected dependencies during Runtime construction.
+- `ENGINEERING/CORE/IMPLEMENTATION/runtime_context.py` — creates AgentCapabilityService after startup and separately binds the sealed gateway.
+- `ENGINEERING/CORE/IMPLEMENTATION/boot_manager.py` — startup ordering: capability binding, gateway binding, then Orchestrator construction.
+
+**Next implementation slice:** add the one-time service binding contract and its fail-closed bootstrap tests before introducing envelope issuance or journal schema changes.
