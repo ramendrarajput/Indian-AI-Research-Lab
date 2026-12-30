@@ -52,6 +52,26 @@ The audit found enforcement gaps that should be closed before describing Agent e
 
 **Required action:** Add tests proving compatibility mode cannot perform protected side effects, and expose an explicit Runtime security mode/health report. Production deployments requiring privileged actions must reject compatibility mode at the service boundary.
 
+
+### AR-06 — Learning proposals lack a governed approval and promotion lifecycle
+
+**Evidence:** `GeminiLearning.validate()` now rejects malformed proposals and requires `LearningStatus.CREATED`. `GeminiLearning.apply()` deliberately returns `False`, preventing implicit model-driven self-modification. The shared `AgentLearning` interface defines `learn()`, `validate()`, and `apply()`, but does not define a durable reviewer identity, approval decision, proposal digest, expiry, revocation, or append-only promotion record.
+
+**Risk:** Validation establishes structural acceptability, not truth, safety, provenance, or permission to change trusted Agent behaviour. A future implementation that treats `validate() == True` as approval would collapse proposal review and authorization into one unsafe step. Capability and constraint changes are especially sensitive because they can expand authority or weaken controls.
+
+**Required action:**
+
+1. Keep model output in an untrusted proposal state. Validation must never imply approval.
+2. Bind every review decision to the exact immutable proposal digest, proposal ID, reviewer Principal, policy version, decision timestamp, and allowed change scope.
+3. Require explicit authorization from a separately trusted review boundary. Reject self-approval by the proposing Agent and reject stale, replayed, expired, or already-consumed decisions.
+4. Record proposal creation, review, rejection, revocation, and any later promotion in a durable append-only audit trail. Do not rely on mutable `LearningResult.metadata` as the audit record.
+5. Separate knowledge promotion from changes to capabilities, constraints, tools, Runtime policy, or executable code. Authority-expanding changes require a stronger approval policy and independent verification.
+6. Make revocation and rollback explicit. If the approval service, audit store, policy source, or provenance check is unavailable, promotion must fail closed.
+7. Add adversarial tests for digest substitution, reviewer spoofing, proposer self-approval, replay, expiry, revoked approval, policy-version drift, concurrent approval consumption, and audit-store failure.
+
+**Implementation constraint:** Do not enable `apply()` merely because an approval data class exists. Keep application disabled until the trusted reviewer, durable audit, replay protection, revocation, and policy-enforcement path are integrated and tested end to end.
+
+
 ## Positive controls observed
 
 - Protected BootManager requires the complete trusted bootstrap set rather than silently constructing partial security state.
