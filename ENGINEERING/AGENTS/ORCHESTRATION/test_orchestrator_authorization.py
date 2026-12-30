@@ -72,9 +72,26 @@ class ExecutionAuthorizationTests(unittest.TestCase):
                 self.calls.append(kwargs)
                 return 5
 
+        from types import SimpleNamespace
+
+        class CapabilityService:
+            delegation_enabled = False
+            def assert_registered_agent(self, candidate):
+                if candidate is not agent:
+                    raise PermissionError("unregistered Agent")
+                return candidate.identity.uid
+            def verify_for_use(self, token, *, agent, **scope):
+                if token != "capability:signed" or agent is not candidate_agent:
+                    raise PermissionError("invalid capability")
+                if scope["task_id"] != "task:one":
+                    raise PermissionError("invalid task scope")
+                return True
+
         agent = PlannedAgent()
+        agent.identity = SimpleNamespace(uid="agent:planned-test")
+        candidate_agent = agent
         gateway = Gateway()
-        capability_service = object()
+        capability_service = CapabilityService()
         gateway.bound_service = capability_service
         principal = Principal("principal:runtime", frozenset({"tool.calculate"}), authenticated=True)
         orchestrator = Orchestrator(
@@ -82,9 +99,12 @@ class ExecutionAuthorizationTests(unittest.TestCase):
             runtime_execution_gateway=gateway,
             execution_principal=principal,
             agent_capability_service=capability_service,
+            capability_resource="task:calculator",
         )
         orchestrator.initialize(observation="test", objective="calculate")
-        result = orchestrator.execute_pipeline(agent)
+        result = orchestrator.execute_pipeline(
+            agent, capability_token="capability:signed", task_id="task:one"
+        )
         self.assertEqual(result.execution, 5)
         self.assertFalse(agent.executed)
         self.assertEqual(len(gateway.calls), 1)
