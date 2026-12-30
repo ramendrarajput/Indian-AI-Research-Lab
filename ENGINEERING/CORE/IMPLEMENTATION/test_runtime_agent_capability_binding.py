@@ -47,7 +47,7 @@ class RuntimeAgentCapabilityBindingTests(unittest.TestCase):
             context = self.build_context(directory)
             service = context.bind_agent_capabilities(
                 authority=AgentCapabilityAuthority(secret=b"z" * 32),
-                agent_registry=registry,
+                agent_registry=context.agent_registry,
             )
             self.assertIs(context.agent_capability_service, service)
             self.assertIs(context.resolve("agent_capability_service"), service)
@@ -62,7 +62,8 @@ class RuntimeAgentCapabilityBindingTests(unittest.TestCase):
         context.security_manager = type("Healthy", (), {"health": lambda self: "healthy"})()
         with self.assertRaises(PermissionError):
             context.bind_agent_capabilities(
-                authority=AgentCapabilityAuthority(secret=b"z" * 32)
+                authority=AgentCapabilityAuthority(secret=b"z" * 32),
+                agent_registry=object(),
             )
 
 
