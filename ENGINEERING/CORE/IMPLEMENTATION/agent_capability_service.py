@@ -199,10 +199,8 @@ class AgentCapabilityService:
 
     def assert_registered_agent(self, agent: Any) -> str:
         """Bind execution to the exact object held by the trusted Runtime registry."""
-        if self._delegation_registry is None:
-            raise RuntimeError("Trusted Agent binding is only required for delegated execution")
         if self._agent_registry is None:
-            raise PermissionError("Trusted Runtime Agent Registry is required for delegated execution")
+            raise PermissionError("Trusted Runtime Agent Registry is required for Agent tool access")
         identity = getattr(agent, "identity", None)
         agent_id = getattr(identity, "uid", None)
         if not isinstance(agent_id, str) or not agent_id or agent_id != agent_id.strip():
