@@ -218,7 +218,7 @@ class SecurityManagerTests(unittest.TestCase):
                 "learning-proposal:sha256:abc123",
             )],
             approval_provider=Approver(),
-            audit_sink=lambda record: None,
+            audit_sink=type("DurableSink", (), {"append": lambda self, record: True})(),
         )
         manager.initialize()
         accepted = manager.authorize(AuthorizationRequest(
@@ -272,6 +272,37 @@ class SecurityManagerTests(unittest.TestCase):
         ))
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.reason, "durable_audit_sink_required")
+
+    def test_learning_promotion_requires_acknowledged_append_only_sink(self):
+        class Approver:
+            def verify_and_consume(self, **kwargs):
+                return True
+
+        class NonAcknowledgingSink:
+            def append(self, record):
+                return None
+
+        principal = Principal(
+            "operator:reviewer",
+            frozenset({"agent.learning.promote.knowledge"}),
+            authenticated=True,
+        )
+        manager = SecurityManager(
+            rules=[PolicyRule(
+                "operator:reviewer",
+                "agent.learning.promote.knowledge",
+                "learning-proposal:sha256:abc123",
+            )],
+            approval_provider=Approver(),
+            audit_sink=NonAcknowledgingSink(),
+        )
+        manager.initialize()
+        decision = manager.authorize(AuthorizationRequest(
+            principal, "agent.learning.promote.knowledge",
+            "learning-proposal:sha256:abc123", "single-use-ref",
+        ))
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reason, "audit_sink_unavailable_fail_closed")
 
     def test_audit_records_are_created(self):
         self.manager.authorize(AuthorizationRequest(
