@@ -267,9 +267,15 @@ class Orchestrator:
                     return False
             if capability_service is not None:
                 try:
-                    if getattr(capability_service, "delegation_enabled", False):
-                        capability_service.assert_registered_agent(agent)
-                    capability_service.verify_for_use(capability_token, **capability_scope)
+                    # Revalidate the same trusted identity and signed delegation
+                    # context as the initial authorization gate on every checkpoint.
+                    capability_service.assert_registered_agent(agent)
+                    capability_service.verify_for_use(
+                        capability_token,
+                        agent=agent,
+                        delegation_token=delegation_token,
+                        **capability_scope,
+                    )
                 except Exception:
                     return False
             if self.session_registry is not None:
