@@ -344,6 +344,15 @@ class Orchestrator:
                 self.context.raise_if_cancelled()
                 gateway = self.runtime_execution_gateway
                 if gateway is not None:
+                    capability_service = self.agent_capability_service
+                    verifier_check = getattr(
+                        gateway, "is_bound_to_agent_capability_service", None
+                    )
+                    if (capability_service is None or not callable(verifier_check)
+                            or not verifier_check(capability_service)):
+                        raise PermissionError(
+                            "Execution denied: Runtime gateway lacks the exact bound Agent identity verifier."
+                        )
                     plan = self.context.planning
                     if not isinstance(plan, Mapping):
                         raise PermissionError(
