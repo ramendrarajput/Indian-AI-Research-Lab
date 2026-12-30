@@ -69,6 +69,16 @@ The audit found enforcement gaps that should be closed before describing Agent e
 6. Make revocation and rollback explicit. If the approval service, audit store, policy source, or provenance check is unavailable, promotion must fail closed.
 7. Add adversarial tests for digest substitution, reviewer spoofing, proposer self-approval, replay, expiry, revoked approval, policy-version drift, concurrent approval consumption, and audit-store failure.
 
+**Current implementation status (2026-12-30):** The Gemini knowledge-only path now binds authorization to a SHA-256 proposal resource, requires a provider exposing atomic `verify_and_consume()`, and requires an audit sink whose `append()` returns literal `True`. Regression tests cover malformed proposals, proposal digest changes, verify-only providers, single-use consumption, and audit append returning false or raising. This is still an authorization eligibility check; `GeminiLearning.apply()` remains disabled and no Memory mutation is performed.
+
+**AR-06A — Approval consumption and audit append are not one transaction**
+
+**Evidence:** `SecurityManager.authorize()` invokes `verify_and_consume()` before calling the Learning audit sink's `append()`. If the audit append fails, authorization is denied but the approval may already be consumed. The existing `PostgreSQLAuditCheckpointStore` in `ENGINEERING/CORE/IMPLEMENTATION/audit_checkpoint.py` is an external compare-and-set anchor specifically for the Delegation audit hash-chain; it is not a Learning approval ledger or a transactional outbox for Learning events.
+
+**Risk:** A transient audit-store outage can burn a valid one-time approval without producing a durable promotion authorization record. Retrying safely then requires a new approval. Treating the Delegation checkpoint store as if it solved this problem would create a false assurance.
+
+**Required action:** Design a Learning-specific transactional lifecycle with a durable approval state machine and audit/outbox record committed atomically in one trusted datastore, or use an explicit two-phase protocol with recoverable pending/committed states and idempotency keys. Define crash recovery and reconciliation before enabling promotion. Keep the current fail-closed behavior until this is implemented and tested against real PostgreSQL.
+
 **Implementation constraint:** Do not enable `apply()` merely because an approval data class exists. Keep application disabled until the trusted reviewer, durable audit, replay protection, revocation, and policy-enforcement path are integrated and tested end to end.
 
 
