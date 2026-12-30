@@ -31,7 +31,7 @@ class LearningApprovalPostgreSQLIntegrationTests(unittest.TestCase):
         self.schema = "brahma_learning_test_" + uuid4().hex
         with psycopg.connect(DSN, autocommit=True) as conn:
             conn.execute(f'CREATE SCHEMA "{self.schema}"')
-        self.dsn = DSN + f" options=-csearch_path%3D{self.schema}"
+        self.dsn = psycopg.conninfo.make_conninfo(DSN, options=f"-c search_path={self.schema}")
         with psycopg.connect(self.dsn) as conn:
             conn.execute(MIGRATION.read_text(encoding="utf-8"))
         self.ledger = PostgreSQLLearningApprovalLedger(
