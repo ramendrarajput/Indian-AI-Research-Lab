@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import json
+import hashlib
 from typing import Any, Callable
 from uuid import uuid4
 
@@ -99,11 +100,13 @@ class LearningAuditOutboxWorker:
             cur = conn.cursor()
             cur.execute(
                 """UPDATE brahma_learning_audit_outbox
-                   SET delivery_status='FAILED', last_error=%s,
+                   SET delivery_status=CASE WHEN attempts >= %s THEN 'DEAD' ELSE 'FAILED' END,
+                       last_error=%s,
                        next_attempt_at=%s, lease_token=NULL, lease_expires_at=NULL
                    WHERE event_id=%s AND lease_token=%s
                      AND delivery_status <> 'DELIVERED'""",
-                (error[:2000], now + timedelta(seconds=self._retry_delay_for_event(event_id)),
+                (self._max_attempts, error[:2000],
+                 now + timedelta(seconds=self._retry_delay_for_event(event_id)),
                  event_id, token),
             )
             conn.commit()
@@ -127,6 +130,11 @@ class LearningAuditOutboxWorker:
             return None
         event_id, payload, digest, token = claimed
         try:
+            canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                                   ensure_ascii=False, allow_nan=False)
+            actual_digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+            if actual_digest != digest:
+                raise ValueError("outbox payload digest mismatch")
             # Publisher contract: idempotently persist/accept event_id.
             self._publish(event_id, payload, digest)
         except Exception as exc:
