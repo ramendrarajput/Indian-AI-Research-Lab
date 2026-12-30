@@ -34,6 +34,7 @@ class RuntimeBuilder:
         runtime_execution_gateway=None,
         emergency_stop_controller=None,
         agent_budget_ledger=None,
+        agent_registry=None,
     ) -> RuntimeContext:
         """Build Runtime services and optionally bind a shared authority journal.
 
@@ -123,7 +124,7 @@ class RuntimeBuilder:
             timestamp_nonce_replay_store=timestamp_nonce_replay_store,
         )
         self._build_configuration(context)
-        self._build_registries(context)
+        self._build_registries(context, agent_registry=agent_registry)
         self._build_event_bus(context)
         self._build_memory(context)
         self._build_storage(context)
@@ -319,13 +320,15 @@ class RuntimeBuilder:
     def _build_configuration(self, context: RuntimeContext) -> None:
         context.configuration = {}
 
-    def _build_registries(self, context: RuntimeContext) -> None:
+    def _build_registries(self, context: RuntimeContext, *, agent_registry=None) -> None:
         from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_registry import OrchestrationRegistry
+        if agent_registry is not None and not callable(getattr(agent_registry, "assert_registered", None)):
+            raise TypeError("Injected trusted Agent registry must implement assert_registered().")
         context.service_registry = None
         context.tool_registry = None
         context.provider_registry = None
         # A per-Runtime registry prevents global Agent state from crossing sessions.
-        context.agent_registry = OrchestrationRegistry()
+        context.agent_registry = agent_registry if agent_registry is not None else OrchestrationRegistry()
         context.workflow_registry = None
         context.plugin_registry = None
 
