@@ -361,11 +361,25 @@ class RuntimeContext:
         self.register("tool_access_gateway", gateway)
         return gateway
 
-    def bind_agent_tool_access(self, *, agent_id: str) -> Any:
-        """Create an Agent-scoped facade from the Runtime-owned gateway."""
+    def bind_agent_tool_access(self, *, agent: Any) -> Any:
+        """Bind tool access only to the exact Agent object in the trusted registry.
+
+        Agent-controlled identity strings are never accepted as authority.
+        The capability service must have been bootstrapped with a trusted
+        Agent registry; missing registry or identity mismatch fails closed.
+        """
         gateway = self.resolve("tool_access_gateway")
         if gateway is None:
             raise RuntimeError("Runtime Tool Access Gateway has not been bound.")
+        capability_service = self.agent_capability_service
+        if capability_service is None:
+            raise RuntimeError("Runtime AgentCapabilityService has not been bound.")
+        verifier = getattr(capability_service, "assert_registered_agent", None)
+        if not callable(verifier):
+            raise PermissionError("Trusted Agent registry verification is required.")
+        agent_id = verifier(agent)
+        if not isinstance(agent_id, str) or not agent_id or agent_id != agent_id.strip():
+            raise PermissionError("Trusted Agent registry returned a non-canonical identity.")
         return gateway.bind_agent(agent_id=agent_id)
 
     def bind_runtime_execution_gateway(
