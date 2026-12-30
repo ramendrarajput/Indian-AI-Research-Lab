@@ -71,7 +71,9 @@ class ToolAccessGateway:
         self._bindings = MappingProxyType(normalized)
 
     def invoke(self, *, capability_token: str, agent_id: str, tool_id: str,
-               payload: Mapping[str, Any], agent: Any = None) -> Any:
+               payload: Mapping[str, Any], agent: Any = None,
+               task_id: str | None = None,
+               delegation_token: str | None = None) -> Any:
         """Authorize exact Agent/action/resource scope immediately before dispatch."""
         if not isinstance(capability_token, str) or not capability_token:
             raise PermissionError("Tool invocation requires a Runtime capability")
@@ -87,7 +89,8 @@ class ToolAccessGateway:
         # Rechecks signature, exact scope, live Runtime session, and current SAEL.
         self._capability_service.verify_for_use(
             capability_token, agent_id=agent_id, action=binding.action,
-            resource=binding.resource, agent=agent,
+            resource=binding.resource, agent=agent, task_id=task_id,
+            delegation_token=delegation_token,
         )
         # Handler is fetched only from immutable trusted registry, never caller input.
         frozen_payload = _freeze_payload(payload)
@@ -97,7 +100,9 @@ class ToolAccessGateway:
     def registered_tool_ids(self) -> tuple[str, ...]:
         return tuple(sorted(self._bindings))
 
-    def bind_agent(self, *, agent_id: str, agent: Any = None) -> "AgentToolAccess":
+    def bind_agent(self, *, agent_id: str, agent: Any = None,
+                   task_id: str | None = None,
+                   delegation_token: str | None = None) -> "AgentToolAccess":
         """Create a facade that revalidates the exact registered Agent on every call."""
         if not isinstance(agent_id, str) or not agent_id or agent_id != agent_id.strip():
             raise PermissionError("Agent binding requires a canonical Agent ID")
@@ -106,18 +111,26 @@ class ToolAccessGateway:
             raise PermissionError("A trusted registered Agent object is required")
         if verifier(agent) != agent_id:
             raise PermissionError("Agent object identity does not match requested binding")
-        return AgentToolAccess(gateway=self, agent_id=agent_id, agent=agent)
+        if task_id is not None and (not isinstance(task_id, str) or not task_id or task_id != task_id.strip()):
+            raise PermissionError("Agent tool binding requires a canonical task ID")
+        if delegation_token is not None and (not isinstance(delegation_token, str) or not delegation_token):
+            raise PermissionError("Delegation token must be a non-empty signed token")
+        return AgentToolAccess(gateway=self, agent_id=agent_id, agent=agent,
+                               task_id=task_id, delegation_token=delegation_token)
 
 
 class AgentToolAccess:
     """Agent-facing facade: exposes tool IDs, never tokens, handlers, or identity setters."""
 
-    __slots__ = ("__gateway", "__agent_id", "__agent")
+    __slots__ = ("__gateway", "__agent_id", "__agent", "__task_id", "__delegation_token")
 
-    def __init__(self, *, gateway: ToolAccessGateway, agent_id: str, agent: Any) -> None:
+    def __init__(self, *, gateway: ToolAccessGateway, agent_id: str, agent: Any,
+                 task_id: str | None, delegation_token: str | None) -> None:
         self.__gateway = gateway
         self.__agent_id = agent_id
         self.__agent = agent
+        self.__task_id = task_id
+        self.__delegation_token = delegation_token
 
     def invoke(self, *, tool_id: str, payload: Mapping[str, Any]) -> Any:
         verifier = getattr(self.__gateway._capability_service, "assert_registered_agent", None)
@@ -128,11 +141,13 @@ class AgentToolAccess:
             raise PermissionError("Tool is not registered by trusted Runtime composition")
         token = self.__gateway._capability_service.issue(
             agent_id=self.__agent_id, action=binding.action,
-            resource=binding.resource, agent=self.__agent
+            resource=binding.resource, agent=self.__agent,
+            task_id=self.__task_id, delegation_token=self.__delegation_token,
         )
         return self.__gateway.invoke(
             capability_token=token, agent_id=self.__agent_id,
             tool_id=tool_id, payload=payload, agent=self.__agent,
+            task_id=self.__task_id, delegation_token=self.__delegation_token,
         )
 
     @property
