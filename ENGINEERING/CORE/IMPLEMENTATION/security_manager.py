@@ -101,7 +101,13 @@ class SingleUseApprovalProvider(ApprovalProvider, Protocol):
     ) -> bool: ...
 
 
-AuditSink = Callable[[AuditRecord], None]
+class AuditSink(Protocol):
+    """Append-only sink; append returns True only after durable commit."""
+    def append(self, record: AuditRecord) -> bool: ...
+
+
+class CallableAuditSink(Protocol):
+    def __call__(self, record: AuditRecord) -> None: ...
 
 
 class SecurityManager:
@@ -153,7 +159,7 @@ class SecurityManager:
         *,
         rules: Iterable[PolicyRule] = (),
         approval_provider: Optional[ApprovalProvider] = None,
-        audit_sink: Optional[AuditSink] = None,
+        audit_sink: Optional[AuditSink | CallableAuditSink] = None,
         authority_revocation_store=None,
     ) -> None:
         self._rules = tuple(rules)
@@ -258,7 +264,7 @@ class SecurityManager:
             if request.action == "agent.learning.promote.knowledge":
                 # Learning promotion must have an externally configured
                 # durable audit sink; the in-memory list is diagnostic only.
-                if self._audit_sink is None:
+                if self._audit_sink is None or not callable(getattr(self._audit_sink, "append", None)):
                     return self._deny(request, "durable_audit_sink_required")
 
             if request.action in self.HIGH_IMPACT_ACTIONS:
@@ -293,10 +299,23 @@ class SecurityManager:
                 True, "explicit_policy_and_permission_match",
                 request.principal.principal_id, request.action, request.resource
             )
-            if not self._write_audit(AuditRecord(
+            success_record = AuditRecord(
                 request.principal.principal_id, request.action,
                 request.resource, True, decision.reason
-            )):
+            )
+            if request.action == "agent.learning.promote.knowledge":
+                try:
+                    audit_written = self._audit_sink.append(success_record)
+                except Exception:
+                    audit_written = False
+                if audit_written is not True:
+                    return AuthorizationDecision(
+                        False, "audit_sink_unavailable_fail_closed",
+                        request.principal.principal_id, request.action, request.resource
+                    )
+                with self._lock:
+                    self._audit_records.append(success_record)
+            elif not self._write_audit(success_record):
                 return AuthorizationDecision(
                     False, "audit_sink_unavailable_fail_closed",
                     request.principal.principal_id, request.action, request.resource
@@ -332,6 +351,9 @@ class SecurityManager:
         if self._audit_sink is None:
             return True
         try:
+            append = getattr(self._audit_sink, "append", None)
+            if callable(append):
+                return append(record) is True
             self._audit_sink(record)
             return True
         except Exception:
