@@ -218,6 +218,7 @@ class SecurityManagerTests(unittest.TestCase):
                 "learning-proposal:sha256:abc123",
             )],
             approval_provider=Approver(),
+            audit_sink=lambda record: None,
         )
         manager.initialize()
         accepted = manager.authorize(AuthorizationRequest(
@@ -243,6 +244,34 @@ class SecurityManagerTests(unittest.TestCase):
         self.assertFalse(replayed.allowed)
         self.assertEqual(replayed.reason, "human_approval_not_valid")
         self.assertEqual(substituted.reason, "explicit_permission_or_policy_missing")
+
+    def test_learning_promotion_requires_durable_audit_sink(self):
+        class Approver:
+            def verify_and_consume(self, **kwargs):
+                return True
+
+        principal = Principal(
+            "operator:reviewer",
+            frozenset({"agent.learning.promote.knowledge"}),
+            authenticated=True,
+        )
+        manager = SecurityManager(
+            rules=[PolicyRule(
+                "operator:reviewer",
+                "agent.learning.promote.knowledge",
+                "learning-proposal:sha256:abc123",
+            )],
+            approval_provider=Approver(),
+        )
+        manager.initialize()
+        decision = manager.authorize(AuthorizationRequest(
+            principal,
+            "agent.learning.promote.knowledge",
+            "learning-proposal:sha256:abc123",
+            "single-use-ref",
+        ))
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reason, "durable_audit_sink_required")
 
     def test_audit_records_are_created(self):
         self.manager.authorize(AuthorizationRequest(
