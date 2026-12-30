@@ -120,6 +120,7 @@ class SecurityManager:
         "agent.create",
         "agent.authority.escalate",
         "scientific_validation.revalidation.execute",
+        "agent.learning.promote.knowledge",
     })
 
     # These actions are non-overridable: neither a broad PolicyRule nor a
