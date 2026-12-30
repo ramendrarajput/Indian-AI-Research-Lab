@@ -281,6 +281,7 @@ class SQLiteAgentDelegationRegistry:
         self, *, orchestration_id: str, agent_id: str, grant_id: str,
         parent_orchestration_id: str | None = None,
         budget_grant_id: str | None = None,
+        budget_ledger: object | None = None,
     ) -> None:
         """Durably bind a Runtime orchestration identity to its verified grant lineage."""
         values = (orchestration_id, agent_id, grant_id)
@@ -325,11 +326,33 @@ class SQLiteAgentDelegationRegistry:
                 if parent_orchestration_id is None:
                     raise PermissionError("child grant requires durable parent orchestration binding")
                 parent = db.execute(
-                    "SELECT grant_id FROM agent_orchestration_bindings WHERE orchestration_id=?",
+                    "SELECT agent_id,grant_id,budget_grant_id "
+                    "FROM agent_orchestration_bindings WHERE orchestration_id=?",
                     (parent_orchestration_id,),
                 ).fetchone()
-                if parent is None or parent["grant_id"] != grant.parent_grant_id:
+                if (parent is None
+                        or parent["grant_id"] != grant.parent_grant_id
+                        or parent["agent_id"] != grant.parent_agent_id):
                     raise PermissionError("parent orchestration binding does not match child grant")
+            if budget_grant_id is not None:
+                if budget_ledger is None or not callable(
+                    getattr(budget_ledger, "assert_parent", None)
+                ):
+                    raise PermissionError(
+                        "budget ledger parent verification is required for budget-bound orchestration"
+                    )
+                expected_budget_parent = (
+                    parent["budget_grant_id"] if grant.depth > 0 else None
+                )
+                try:
+                    budget_ledger.assert_parent(
+                        grant_id=budget_grant_id,
+                        expected_parent_grant_id=expected_budget_parent,
+                    )
+                except Exception as exc:
+                    raise PermissionError(
+                        "orchestration budget grant does not match active delegation lineage"
+                    ) from exc
             existing = db.execute(
                 "SELECT agent_id,grant_id,parent_orchestration_id,budget_grant_id "
                 "FROM agent_orchestration_bindings WHERE orchestration_id=?",
