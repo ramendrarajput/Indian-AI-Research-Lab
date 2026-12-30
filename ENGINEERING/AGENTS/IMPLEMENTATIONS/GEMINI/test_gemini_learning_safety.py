@@ -135,7 +135,7 @@ class GeminiLearningSafetyTests(unittest.TestCase):
                 "operator:reviewer", "agent.learning.promote.knowledge", resource
             )],
             approval_provider=OneTimeProvider(),
-            audit_sink=lambda record: None,
+            audit_sink=self.DurableSink(),
         )
         manager.initialize()
         kwargs = {
@@ -168,7 +168,7 @@ class GeminiLearningSafetyTests(unittest.TestCase):
                 "operator:reviewer", "agent.learning.promote.knowledge", resource
             )],
             approval_provider=VerifyOnlyProvider(),
-            audit_sink=lambda record: None,
+            audit_sink=self.DurableSink(),
         )
         manager.initialize()
         self.assertFalse(self.learning.authorize_knowledge_promotion(
