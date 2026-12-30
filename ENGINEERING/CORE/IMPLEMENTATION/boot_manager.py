@@ -216,7 +216,8 @@ class BootManager:
             # Security dependencies are bound only after the Kernel SAEL is healthy.
             if self._secure_bootstrap:
                 self.context.bind_agent_capabilities(
-                    authority=self._capability_authority
+                    authority=self._capability_authority,
+                    agent_registry=self.context.agent_registry,
                 )
                 if self._runtime_execution_gateway is not None:
                     self.context.bind_runtime_execution_gateway(
