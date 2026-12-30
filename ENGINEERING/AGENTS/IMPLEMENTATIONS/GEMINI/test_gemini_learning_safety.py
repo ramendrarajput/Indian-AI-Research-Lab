@@ -200,5 +200,94 @@ class GeminiLearningSafetyTests(unittest.TestCase):
                 self.assertFalse(self.learning.validate(proposal))
 
 
+    def test_knowledge_promotion_fails_closed_when_durable_audit_append_returns_false(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
+            PolicyRule, Principal, SecurityManager,
+        )
+
+        proposal = LearningResult(knowledge=["Audit failure must block promotion"])
+        resource = self.learning.knowledge_promotion_resource(proposal)
+        principal = Principal(
+            "operator:reviewer",
+            frozenset({"agent.learning.promote.knowledge"}),
+            authenticated=True,
+        )
+
+        class OneTimeProvider:
+            consumed = False
+
+            def verify_and_consume(self, **kwargs):
+                if self.consumed or kwargs["resource"] != resource:
+                    return False
+                self.consumed = True
+                return True
+
+        class UnavailableDurableSink:
+            def append(self, record):
+                return False
+
+        provider = OneTimeProvider()
+        manager = SecurityManager(
+            rules=[PolicyRule(
+                "operator:reviewer", "agent.learning.promote.knowledge", resource
+            )],
+            approval_provider=provider,
+            audit_sink=UnavailableDurableSink(),
+        )
+        manager.initialize()
+
+        self.assertFalse(self.learning.authorize_knowledge_promotion(
+            proposal,
+            security_manager=manager,
+            principal=principal,
+            approval_reference="audit-failure-ref",
+        ))
+        self.assertTrue(provider.consumed)
+        # The failed attempt must not make the consumed approval reusable.
+        self.assertFalse(self.learning.authorize_knowledge_promotion(
+            proposal,
+            security_manager=manager,
+            principal=principal,
+            approval_reference="audit-failure-ref",
+        ))
+
+    def test_knowledge_promotion_fails_closed_when_durable_audit_sink_raises(self):
+        from ENGINEERING.CORE.IMPLEMENTATION.security_manager import (
+            PolicyRule, Principal, SecurityManager,
+        )
+
+        proposal = LearningResult(knowledge=["Audit exception must block promotion"])
+        resource = self.learning.knowledge_promotion_resource(proposal)
+        principal = Principal(
+            "operator:reviewer",
+            frozenset({"agent.learning.promote.knowledge"}),
+            authenticated=True,
+        )
+
+        class ApprovalProvider:
+            def verify_and_consume(self, **kwargs):
+                return kwargs["resource"] == resource
+
+        class RaisingDurableSink:
+            def append(self, record):
+                raise OSError("durable audit store unavailable")
+
+        manager = SecurityManager(
+            rules=[PolicyRule(
+                "operator:reviewer", "agent.learning.promote.knowledge", resource
+            )],
+            approval_provider=ApprovalProvider(),
+            audit_sink=RaisingDurableSink(),
+        )
+        manager.initialize()
+
+        self.assertFalse(self.learning.authorize_knowledge_promotion(
+            proposal,
+            security_manager=manager,
+            principal=principal,
+            approval_reference="audit-exception-ref",
+        ))
+
+
 if __name__ == "__main__":
     unittest.main()
