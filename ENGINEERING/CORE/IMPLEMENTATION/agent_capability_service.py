@@ -162,7 +162,28 @@ class AgentCapabilityService:
         return tuple(result)
 
     def issue(self, *, agent_id: str, action: str, resource: str,
-              lifetime_seconds: int = 60, task_id: str | None = None) -> str:
+              lifetime_seconds: int = 60, task_id: str | None = None,
+              delegation_token: str | None = None) -> str:
+        """Mint a capability only inside the active delegated authority scope.
+
+        When durable delegation is enabled, issuance and use enforce the same
+        signed grant, exact Agent/action/resource/task scope, and live lineage.
+        """
+        if self._delegation_registry is not None:
+            if delegation_token is None:
+                raise PermissionError("A signed active delegation grant is required to issue a capability")
+            if task_id is None:
+                raise PermissionError("Delegated capability issuance requires a task-scoped grant")
+            grant = self._authority.verify_delegation_grant(delegation_token)
+            active = self._delegation_registry.resolve_active(grant_id=grant.grant_id)
+            if active != grant:
+                raise PermissionError("Delegation grant differs from durable active record")
+            if (grant.principal_id != self._principal.principal_id
+                    or grant.child_agent_id != agent_id
+                    or grant.task_id != task_id
+                    or action not in grant.actions
+                    or resource not in grant.resources):
+                raise PermissionError("Delegation grant does not authorize capability issuance")
         self._authorize_live(action=action, resource=resource)
         return self._authority.issue(
             principal_id=self._principal.principal_id,
