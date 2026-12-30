@@ -62,3 +62,12 @@ DROP TRIGGER IF EXISTS brahma_learning_outbox_payload_immutable ON brahma_learni
 CREATE TRIGGER brahma_learning_outbox_payload_immutable
 BEFORE UPDATE ON brahma_learning_audit_outbox
 FOR EACH ROW EXECUTE FUNCTION brahma_learning_guard_outbox_payload();
+
+-- Lease and retry metadata for independently running audit outbox workers.
+ALTER TABLE brahma_learning_audit_outbox
+    ADD COLUMN IF NOT EXISTS lease_token UUID,
+    ADD COLUMN IF NOT EXISTS lease_expires_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP;
+CREATE INDEX IF NOT EXISTS brahma_learning_outbox_claim_idx
+    ON brahma_learning_audit_outbox(next_attempt_at, event_id)
+    WHERE delivery_status IN ('PENDING','FAILED');
