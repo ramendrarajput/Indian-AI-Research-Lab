@@ -186,6 +186,48 @@ class SecurityManagerTests(unittest.TestCase):
             self.assertFalse(decision.allowed)
             self.assertEqual(decision.reason, "human_approval_required")
 
+    def test_knowledge_learning_promotion_is_high_impact_and_requires_exact_approval(self):
+        expected = {
+            "principal_id": "operator:reviewer",
+            "action": "agent.learning.promote.knowledge",
+            "resource": "learning-proposal:sha256:abc123",
+            "approval_reference": "signed-learning-approval",
+        }
+
+        class Approver:
+            def verify(self, **kwargs):
+                return kwargs == expected
+
+        principal = Principal(
+            "operator:reviewer",
+            frozenset({"agent.learning.promote.knowledge"}),
+            authenticated=True,
+        )
+        manager = SecurityManager(
+            rules=[PolicyRule(
+                "operator:reviewer",
+                "agent.learning.promote.knowledge",
+                "learning-proposal:sha256:abc123",
+            )],
+            approval_provider=Approver(),
+        )
+        manager.initialize()
+        accepted = manager.authorize(AuthorizationRequest(
+            principal,
+            "agent.learning.promote.knowledge",
+            "learning-proposal:sha256:abc123",
+            "signed-learning-approval",
+        ))
+        substituted = manager.authorize(AuthorizationRequest(
+            principal,
+            "agent.learning.promote.knowledge",
+            "learning-proposal:sha256:changed",
+            "signed-learning-approval",
+        ))
+        self.assertTrue(accepted.allowed)
+        self.assertFalse(substituted.allowed)
+        self.assertEqual(substituted.reason, "explicit_permission_or_policy_missing")
+
     def test_audit_records_are_created(self):
         self.manager.authorize(AuthorizationRequest(
             self.principal, "memory.read", "memory:public"
