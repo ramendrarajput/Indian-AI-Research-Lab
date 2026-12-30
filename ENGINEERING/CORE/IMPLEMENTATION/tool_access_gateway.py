@@ -71,7 +71,7 @@ class ToolAccessGateway:
         self._bindings = MappingProxyType(normalized)
 
     def invoke(self, *, capability_token: str, agent_id: str, tool_id: str,
-               payload: Mapping[str, Any]) -> Any:
+               payload: Mapping[str, Any], agent: Any = None) -> Any:
         """Authorize exact Agent/action/resource scope immediately before dispatch."""
         if not isinstance(capability_token, str) or not capability_token:
             raise PermissionError("Tool invocation requires a Runtime capability")
@@ -86,7 +86,8 @@ class ToolAccessGateway:
             raise PermissionError("Tool is not registered by trusted Runtime composition")
         # Rechecks signature, exact scope, live Runtime session, and current SAEL.
         self._capability_service.verify_for_use(
-            capability_token, agent_id=agent_id, action=binding.action, resource=binding.resource
+            capability_token, agent_id=agent_id, action=binding.action,
+            resource=binding.resource, agent=agent,
         )
         # Handler is fetched only from immutable trusted registry, never caller input.
         frozen_payload = _freeze_payload(payload)
@@ -126,11 +127,12 @@ class AgentToolAccess:
         if binding is None:
             raise PermissionError("Tool is not registered by trusted Runtime composition")
         token = self.__gateway._capability_service.issue(
-            agent_id=self.__agent_id, action=binding.action, resource=binding.resource
+            agent_id=self.__agent_id, action=binding.action,
+            resource=binding.resource, agent=self.__agent
         )
         return self.__gateway.invoke(
             capability_token=token, agent_id=self.__agent_id,
-            tool_id=tool_id, payload=payload,
+            tool_id=tool_id, payload=payload, agent=self.__agent,
         )
 
     @property
