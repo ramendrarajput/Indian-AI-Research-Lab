@@ -41,6 +41,49 @@ class PostgreSQLLearningApprovalLedger:
                          ensure_ascii=False, allow_nan=False)
         return json.loads(raw), hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
+    def revoke(self, *, approval_reference: str, revoked_by: str,
+              now: datetime | None = None) -> bool:
+        """Revoke an unused approval, serialized against consumption.
+
+        Authentication and authorization of the revoker are the caller's
+        responsibility. Both revoke and consume lock the same approval row.
+        Returns False if the approval is absent or no longer ISSUED.
+        """
+        if (not isinstance(approval_reference, str) or not approval_reference.strip()
+                or not isinstance(revoked_by, str) or not revoked_by.strip()):
+            return False
+        instant = now or datetime.now(timezone.utc)
+        if instant.tzinfo is None:
+            return False
+        conn = self._connect()
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                """SELECT status FROM brahma_learning_approvals
+                   WHERE approval_reference=%s FOR UPDATE""",
+                (approval_reference,),
+            )
+            row = cur.fetchone()
+            if row is None or row[0] != "ISSUED":
+                conn.rollback()
+                return False
+            cur.execute(
+                """UPDATE brahma_learning_approvals
+                   SET status='REVOKED', revoked_at=%s, revoked_by=%s
+                   WHERE approval_reference=%s AND status='ISSUED'""",
+                (instant, revoked_by, approval_reference),
+            )
+            if cur.rowcount != 1:
+                conn.rollback()
+                return False
+            conn.commit()
+            return True
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
     def authorize_and_consume(
         self, *, approval_reference: str, idempotency_key: str,
         principal_id: str, reviewer_id: str, proposal_id: str,
