@@ -1,6 +1,7 @@
 """Tests for Runtime's sealed trusted-operation execution gateway."""
 import tempfile
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 
 from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_context import OrchestrationContext
@@ -9,6 +10,8 @@ from ENGINEERING.AGENTS.ORCHESTRATION.secure_agent_executor import SecureAgentEx
 from ENGINEERING.AGENTS.ORCHESTRATION.runtime_execution_gateway import RuntimeExecutionGateway
 from ENGINEERING.CORE.IMPLEMENTATION.agent_budget_ledger import AgentResourceBudget, SQLiteAgentBudgetLedger
 from ENGINEERING.CORE.IMPLEMENTATION.security_manager import Principal, PolicyRule, SecurityManager
+from ENGINEERING.CORE.IMPLEMENTATION.agent_capability import AgentCapabilityAuthority
+from ENGINEERING.CORE.IMPLEMENTATION.agent_capability_service import AgentCapabilityService
 
 
 class RuntimeExecutionGatewayTests(unittest.TestCase):
@@ -46,6 +49,56 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_gateway_binds_exact_runtime_capability_service_once(self):
+        self.gateway.register_operation(
+            operation_id="calculator.add",
+            action="tool.calculate",
+            resource="calculator:add",
+            budget=AgentResourceBudget(1, 1, 0, 0),
+            handler=lambda left, right: left + right,
+        )
+        self.gateway.seal()
+        session_registry = SimpleNamespace(assert_active=lambda **_: None)
+        service = AgentCapabilityService(
+            authority=AgentCapabilityAuthority(secret=b"x" * 32),
+            principal=self.principal,
+            security_manager=self.security,
+            session_registry=session_registry,
+            session_id="runtime-session",
+            agent_registry=SimpleNamespace(assert_registered=lambda *_: None),
+        )
+        self.gateway.bind_agent_capability_service(
+            service=service,
+            principal=self.principal,
+            session_registry=session_registry,
+            session_id="runtime-session",
+        )
+        self.assertTrue(self.gateway.is_bound_to_agent_capability_service(service))
+        with self.assertRaisesRegex(SecureExecutionError, "already bound"):
+            self.gateway.bind_agent_capability_service(
+                service=service,
+                principal=self.principal,
+                session_registry=session_registry,
+                session_id="runtime-session",
+            )
+
+    def test_gateway_rejects_untrusted_verifier_object(self):
+        self.gateway.register_operation(
+            operation_id="calculator.add",
+            action="tool.calculate",
+            resource="calculator:add",
+            budget=AgentResourceBudget(1, 1, 0, 0),
+            handler=lambda left, right: left + right,
+        )
+        self.gateway.seal()
+        with self.assertRaisesRegex(TypeError, "AgentCapabilityService"):
+            self.gateway.bind_agent_capability_service(
+                service=object(),
+                principal=self.principal,
+                session_registry=object(),
+                session_id="runtime-session",
+            )
 
     def test_agent_selects_registered_capability_not_callable(self):
         calls = []
