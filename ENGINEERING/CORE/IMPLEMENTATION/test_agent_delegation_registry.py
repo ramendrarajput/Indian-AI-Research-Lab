@@ -11,6 +11,9 @@ from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_grant import (
 from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_registry import (
     SQLiteAgentDelegationRegistry,
 )
+from ENGINEERING.CORE.IMPLEMENTATION.agent_budget_ledger import (
+    AgentBudgetError, AgentResourceBudget, SQLiteAgentBudgetLedger,
+)
 
 
 def make_grant(grant_id, child_agent_id, *, parent=None, actions=None,
@@ -151,6 +154,45 @@ class SQLiteAgentDelegationRegistryTests(unittest.TestCase):
         self.assertEqual(set(revoked), {"grant:root", "grant:child", "grant:grandchild"})
         with self.assertRaises(PermissionError):
             self.registry.resolve_active(grant_id="grant:grandchild")
+
+    def test_orchestration_binding_requires_budget_ledger_for_budget_grant(self):
+        with self.assertRaisesRegex(PermissionError, "budget ledger parent verification"):
+            self.registry.bind_orchestration(
+                orchestration_id="orch:root-budget", agent_id="agent:root",
+                grant_id="grant:root", budget_grant_id="budget:root",
+            )
+
+    def test_orchestration_binding_checks_budget_parent_against_delegation_parent(self):
+        ledger_path = self.path.parent / "budgets.sqlite3"
+        ledger = SQLiteAgentBudgetLedger(database=ledger_path)
+        budget = AgentResourceBudget(100, 10, 5, 1000)
+        ledger.register_root(grant_id="budget:root", budget=budget)
+        ledger.allocate_child(
+            parent_grant_id="budget:root", child_grant_id="budget:child",
+            budget=AgentResourceBudget(40, 4, 2, 400),
+        )
+        child = make_grant(
+            "grant:budget-child", "agent:budget-child", parent=self.root,
+            actions=("memory.read",), resources=("memory:public",),
+            issued_at=110, expires_at=180, depth=1,
+        )
+        self.registry.register_child(child, max_depth=3)
+        self.registry.bind_orchestration(
+            orchestration_id="orch:budget-root", agent_id="agent:root",
+            grant_id="grant:root", budget_grant_id="budget:root",
+            budget_ledger=ledger,
+        )
+        self.registry.bind_orchestration(
+            orchestration_id="orch:budget-child", agent_id="agent:budget-child",
+            grant_id="grant:budget-child", parent_orchestration_id="orch:budget-root",
+            budget_grant_id="budget:child", budget_ledger=ledger,
+        )
+        with self.assertRaisesRegex(PermissionError, "does not match active delegation lineage"):
+            self.registry.bind_orchestration(
+                orchestration_id="orch:wrong-budget-child", agent_id="agent:budget-child",
+                grant_id="grant:budget-child", parent_orchestration_id="orch:budget-root",
+                budget_grant_id="budget:root", budget_ledger=ledger,
+            )
 
     def test_orchestration_binding_rejects_revoked_ancestor(self):
         child = make_grant(
