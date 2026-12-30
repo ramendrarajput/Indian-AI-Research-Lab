@@ -266,6 +266,38 @@ class SQLiteAgentDelegationRegistryTests(unittest.TestCase):
         self.assertEqual(result, {"processed": 1, "completed": 1, "failed": 0})
         self.assertEqual(self.registry.pending_budget_revocations(), [])
 
+    def test_outbox_active_lease_blocks_second_worker_and_expiry_recovers_job(self):
+        ledger = SQLiteAgentBudgetLedger(
+            database=self.path.parent / "leased-outbox-budgets.sqlite3"
+        )
+        ledger.register_root(
+            grant_id="budget:leased",
+            budget=AgentResourceBudget(20, 4, 2, 200),
+        )
+        self.registry.bind_orchestration(
+            orchestration_id="orch:leased", agent_id="agent:root",
+            grant_id="grant:root", budget_grant_id="budget:leased",
+            budget_ledger=ledger,
+        )
+        with self.assertRaisesRegex(PermissionError, "durable budget cleanup is queued"):
+            self.registry.revoke_subtree(grant_id="grant:root")
+        with self.registry._connect() as db:
+            db.execute(
+                """UPDATE agent_budget_revocation_outbox
+                   SET claimed_by='worker:other',lease_until=9999999999
+                   WHERE status='pending'"""
+            )
+        blocked = self.registry.process_budget_revocation_outbox(budget_ledger=ledger)
+        self.assertEqual(blocked, {"processed": 0, "completed": 0, "failed": 0})
+        with self.registry._connect() as db:
+            db.execute(
+                """UPDATE agent_budget_revocation_outbox
+                   SET lease_until=0 WHERE status='pending'"""
+            )
+        recovered = self.registry.process_budget_revocation_outbox(budget_ledger=ledger)
+        self.assertEqual(recovered, {"processed": 1, "completed": 1, "failed": 0})
+        self.assertEqual(self.registry.pending_budget_revocations(), [])
+
     def test_orchestration_binding_requires_budget_ledger_for_budget_grant(self):
         with self.assertRaisesRegex(PermissionError, "budget ledger parent verification"):
             self.registry.bind_orchestration(
