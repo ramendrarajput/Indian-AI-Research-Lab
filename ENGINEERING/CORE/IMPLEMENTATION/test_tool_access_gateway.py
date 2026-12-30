@@ -155,7 +155,7 @@ def test_runtime_context_does_not_create_agent_tool_facade_without_gateway():
 
     context = RuntimeContext()
     with pytest.raises(RuntimeError):
-        context.bind_agent_tool_access(agent_id="agent-runtime")
+        context.bind_agent_tool_access(agent=object())
 
 def test_gateway_recursively_freezes_nested_payload_before_handler():
     service = FakeCapabilityService()
