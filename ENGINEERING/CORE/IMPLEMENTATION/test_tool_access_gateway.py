@@ -97,7 +97,8 @@ def test_agent_facade_binds_identity_and_issues_exact_tool_capability():
     agent_tools = gateway.bind_agent(agent_id="agent-bound", agent=agent)
     assert agent_tools.invoke(tool_id="notes.read", payload={"key": "x"}) == "ok"
     assert service.issued == {
-        "agent_id": "agent-bound", "action": "memory.read", "resource": "resource:notes"
+        "agent_id": "agent-bound", "action": "memory.read",
+        "resource": "resource:notes", "agent": agent,
     }
     assert service.calls == [("issued-token", {
         "agent_id": "agent-bound", "action": "memory.read",
@@ -115,6 +116,7 @@ def test_agent_facade_rejects_unknown_tool_without_issuing_capability():
         "notes.read": ToolBinding("notes.read", "memory.read", "resource:notes", lambda _: "ok")
     })
     agent = SimpleNamespace(identity=SimpleNamespace(uid="agent-bound"))
+    service = gateway._capability_service
     service.registered_agent = agent
     agent_tools = gateway.bind_agent(agent_id="agent-bound", agent=agent)
     with pytest.raises(PermissionError):
@@ -126,6 +128,7 @@ def test_agent_facade_rejects_noncanonical_bound_identity():
         "notes.read": ToolBinding("notes.read", "memory.read", "resource:notes", lambda _: "ok")
     })
     agent = SimpleNamespace(identity=SimpleNamespace(uid="agent-spoof"))
+    service = gateway._capability_service
     service.registered_agent = agent
     with pytest.raises(PermissionError):
         gateway.bind_agent(agent_id=" agent-spoof ", agent=agent)
