@@ -117,6 +117,24 @@ The next implementation must not compose `verify_and_consume()` and `AuditSink.a
 
 **Required follow-up:** Add end-to-end tests that bind actual registered Agent objects at each delegation depth, exercise child and grandchild tool calls through the protected BootManager/Tool Gateway, revoke an ancestor while work is in flight, and prove the next side-effect dispatch is denied. Test budget-outbox outage/recovery and process restart against the same durable registry before claiming cross-process revocation completeness.
 
+
+### AR-08 — Runtime operation gateway does not require an explicit Agent/task binding
+
+**Evidence:** `ENGINEERING/AGENTS/ORCHESTRATION/runtime_execution_gateway.py` exposes `RuntimeExecutionGateway.execute(operation_id, execution_id, context, principal, arguments, approval_reference)`. The gateway resolves a bootstrap-registered operation and forwards the operation to `SecureAgentExecutor`, but its public invocation contract does not require an authenticated Agent object/ID, task ID, orchestration ID, or signed delegation grant. The gateway does enforce its registered action/resource through the executor; this finding is specifically about proving which Agent and delegated task are invoking the operation.
+
+**Risk:** A valid Runtime Principal and operation authorization may be insufficient to establish that a particular registered Agent is entitled to invoke that operation on behalf of a particular delegated task. Unless the supplied context is independently authenticated and bound to the Agent/task at a trusted boundary, the gateway contract leaves an identity-propagation gap between Agent delegation and side-effect dispatch.
+
+**Required action:**
+
+1. Introduce an immutable Runtime-issued invocation envelope containing the exact registered Agent identity, task ID, orchestration ID, Principal ID, Runtime session ID, and delegation-grant reference/digest.
+2. Do not accept Agent identity or task scope as caller-authored context claims. Resolve or validate them against the trusted Agent Registry and active delegation registry.
+3. Require the envelope on every operation dispatch and verify the active signed grant, task, Agent, action, resource, Runtime session, and current SAEL policy immediately before the side effect.
+4. Add protected BootManager end-to-end tests for registered Parent, Child, and Grandchild Agents invoking scoped operations through the real RuntimeExecutionGateway.
+5. Add adversarial tests for a different registered Agent, same-ID/different-object spoofing, task substitution, grant substitution, ancestor revocation between planning and dispatch, expired ancestry, and replayed execution IDs.
+6. Keep the current gateway available only under its existing explicitly documented trust assumptions until the new contract is implemented; do not claim that operation-level budget/SAEL checks alone prove delegated Agent identity.
+
+**Status (2026-12-30):** Source-level contract gap recorded. No Agent-bound RuntimeExecutionGateway invocation envelope or protected multi-depth gateway integration test is claimed to exist yet.
+
 ## Positive controls observed
 
 - Protected BootManager requires the complete trusted bootstrap set rather than silently constructing partial security state.
