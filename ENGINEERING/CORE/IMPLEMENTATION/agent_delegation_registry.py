@@ -10,6 +10,7 @@ import hashlib
 import json
 import sqlite3
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -78,9 +79,18 @@ class SQLiteAgentDelegationRegistry:
                     last_error TEXT,
                     created_at TEXT NOT NULL,
                     completed_at TEXT,
+                    claimed_by TEXT,
+                    lease_until REAL,
                     UNIQUE(delegation_root_id,budget_grant_id)
                 )
             """)
+            columns = {row["name"] for row in db.execute(
+                "PRAGMA table_info(agent_budget_revocation_outbox)"
+            ).fetchall()}
+            if "claimed_by" not in columns:
+                db.execute("ALTER TABLE agent_budget_revocation_outbox ADD COLUMN claimed_by TEXT")
+            if "lease_until" not in columns:
+                db.execute("ALTER TABLE agent_budget_revocation_outbox ADD COLUMN lease_until REAL")
             db.execute("""
                 CREATE INDEX IF NOT EXISTS idx_budget_revocation_outbox_pending
                 ON agent_budget_revocation_outbox(status,event_id)
@@ -326,54 +336,82 @@ class SQLiteAgentDelegationRegistry:
 
     def process_budget_revocation_outbox(
         self, *, budget_ledger: object, limit: int = 50,
+        lease_seconds: int = 60,
     ) -> dict[str, int]:
-        """Retry durable budget cleanup jobs; safe to rerun after process restart."""
+        """Claim and process durable cleanup jobs with crash-recoverable leases."""
         if not callable(getattr(budget_ledger, "revoke_subtrees", None)):
             raise TypeError("budget_ledger must support revoke_subtrees")
         if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
             raise ValueError("limit must be a positive integer")
+        if (not isinstance(lease_seconds, int) or isinstance(lease_seconds, bool)
+                or lease_seconds < 1):
+            raise ValueError("lease_seconds must be a positive integer")
+        now = time.time()
+        worker_id = uuid.uuid4().hex
         with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             jobs = db.execute(
                 """SELECT event_id,delegation_root_id,budget_grant_id
                    FROM agent_budget_revocation_outbox
-                   WHERE status='pending' ORDER BY event_id LIMIT ?""",
-                (limit,),
+                   WHERE status='pending'
+                     AND (claimed_by IS NULL OR lease_until IS NULL OR lease_until<=?)
+                   ORDER BY event_id LIMIT ?""",
+                (now, limit),
             ).fetchall()
+            ids = [job["event_id"] for job in jobs]
+            if ids:
+                marks = ",".join("?" for _ in ids)
+                db.execute(
+                    f"""UPDATE agent_budget_revocation_outbox
+                        SET claimed_by=?,lease_until=?
+                        WHERE event_id IN ({marks}) AND status='pending'
+                          AND (claimed_by IS NULL OR lease_until IS NULL OR lease_until<=?)""",
+                    (worker_id, now + lease_seconds, *ids, now),
+                )
+                jobs = db.execute(
+                    f"""SELECT event_id,delegation_root_id,budget_grant_id
+                        FROM agent_budget_revocation_outbox
+                        WHERE event_id IN ({marks}) AND claimed_by=? AND status='pending'
+                        ORDER BY event_id""",
+                    (*ids, worker_id),
+                ).fetchall()
         completed = failed = 0
         for job in jobs:
             try:
-                budget_ledger.revoke_subtrees(
-                    grant_ids=(job["budget_grant_id"],)
-                )
+                budget_ledger.revoke_subtrees(grant_ids=(job["budget_grant_id"],))
             except Exception as exc:
                 with self._connect() as db:
                     db.execute("BEGIN IMMEDIATE")
-                    db.execute(
+                    cursor = db.execute(
                         """UPDATE agent_budget_revocation_outbox
-                           SET attempts=attempts+1,last_error=?
-                           WHERE event_id=? AND status='pending'""",
-                        (f"{type(exc).__name__}: {exc}"[:1000], job["event_id"]),
+                           SET attempts=attempts+1,last_error=?,
+                               claimed_by=NULL,lease_until=NULL
+                           WHERE event_id=? AND claimed_by=? AND status='pending'""",
+                        (f"{type(exc).__name__}: {exc}"[:1000], job["event_id"], worker_id),
                     )
-                    self._append_audit(
-                        db, event_type="BUDGET_REVOCATION_RETRY_FAILED",
-                        grant_id=job["delegation_root_id"], parent_grant_id=None,
-                    )
+                    if cursor.rowcount:
+                        self._append_audit(
+                            db, event_type="BUDGET_REVOCATION_RETRY_FAILED",
+                            grant_id=job["delegation_root_id"], parent_grant_id=None,
+                        )
                 failed += 1
             else:
                 with self._connect() as db:
                     db.execute("BEGIN IMMEDIATE")
-                    db.execute(
+                    cursor = db.execute(
                         """UPDATE agent_budget_revocation_outbox
                            SET status='completed',attempts=attempts+1,
-                               last_error=NULL,completed_at=?
-                           WHERE event_id=? AND status='pending'""",
-                        (_utc_now(), job["event_id"]),
+                               last_error=NULL,completed_at=?,
+                               claimed_by=NULL,lease_until=NULL
+                           WHERE event_id=? AND claimed_by=? AND status='pending'""",
+                        (_utc_now(), job["event_id"], worker_id),
                     )
-                    self._append_audit(
-                        db, event_type="BUDGET_REVOCATION_COMPLETED",
-                        grant_id=job["delegation_root_id"], parent_grant_id=None,
-                    )
-                completed += 1
+                    if cursor.rowcount:
+                        self._append_audit(
+                            db, event_type="BUDGET_REVOCATION_COMPLETED",
+                            grant_id=job["delegation_root_id"], parent_grant_id=None,
+                        )
+                        completed += 1
         return {"processed": len(jobs), "completed": completed, "failed": failed}
 
     def pending_budget_revocations(self) -> list[dict[str, object]]:
