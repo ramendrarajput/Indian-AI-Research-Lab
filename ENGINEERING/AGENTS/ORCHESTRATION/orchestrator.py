@@ -273,7 +273,6 @@ class Orchestrator:
                     capability_service.verify_for_use(
                         capability_token,
                         agent=agent,
-                        delegation_token=delegation_token,
                         **capability_scope,
                     )
                 except Exception:
