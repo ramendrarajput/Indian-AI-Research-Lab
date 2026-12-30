@@ -12,6 +12,8 @@ from ENGINEERING.CORE.IMPLEMENTATION.security_manager import Principal
 class RegistryStub:
     def __init__(self, database):
         self.database = str(database)
+    def assert_registered(self, agent_id, agent):
+        raise PermissionError("No Agent is enrolled in this test registry")
     def assert_active(self, *, session_id, principal_id):
         return None
     def session_authority_epoch(self, principal_id):
@@ -44,7 +46,8 @@ class RuntimeAgentCapabilityBindingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             context = self.build_context(directory)
             service = context.bind_agent_capabilities(
-                authority=AgentCapabilityAuthority(secret=b"z" * 32)
+                authority=AgentCapabilityAuthority(secret=b"z" * 32),
+                agent_registry=registry,
             )
             self.assertIs(context.agent_capability_service, service)
             self.assertIs(context.resolve("agent_capability_service"), service)
