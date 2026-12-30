@@ -38,7 +38,7 @@ def test_gateway_verifies_exact_scope_before_dispatch():
     assert result == "ok"
     assert seen == [{"key": "x"}]
     assert service.calls == [("opaque", {"agent_id": "agent-a",
-                                "action": "memory.read", "resource": "resource:notes"})]
+                                "action": "memory.read", "resource": "resource:notes", "agent": None})]
 
 
 def test_gateway_denies_unknown_tool_without_dispatch():
