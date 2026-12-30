@@ -89,7 +89,13 @@ class ApprovalProvider(Protocol):
     ) -> bool: ...
 
 class SingleUseApprovalProvider(ApprovalProvider, Protocol):
-    """Atomic verifier/consumer for approvals that must never be replayed."""
+    """Trusted atomic approval verifier/consumer.
+
+    Implementations MUST validate issuer, reviewer identity, exact action and
+    resource, issued-at/expiry timestamps, policy version, and revocation
+    state, then atomically mark the approval reference consumed. The operation
+    must be concurrency-safe and fail closed if its backing store is unavailable.
+    """
     def verify_and_consume(
         self, *, principal_id: str, action: str, resource: str, approval_reference: str
     ) -> bool: ...
@@ -248,6 +254,12 @@ class SecurityManager:
             has_policy = any(rule.matches(request) for rule in self._rules)
             if not (has_permission and has_policy):
                 return self._deny(request, "explicit_permission_or_policy_missing")
+
+            if request.action == "agent.learning.promote.knowledge":
+                # Learning promotion must have an externally configured
+                # durable audit sink; the in-memory list is diagnostic only.
+                if self._audit_sink is None:
+                    return self._deny(request, "durable_audit_sink_required")
 
             if request.action in self.HIGH_IMPACT_ACTIONS:
                 provider = self._approval_provider
