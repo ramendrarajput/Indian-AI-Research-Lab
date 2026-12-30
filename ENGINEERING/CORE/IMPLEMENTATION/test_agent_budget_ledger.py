@@ -120,6 +120,30 @@ class AgentBudgetLedgerTests(unittest.TestCase):
             with self.assertRaises(AgentBudgetError):
                 self.ledger.consume(grant_id=grant_id, amount=self.budget(compute=1))
 
+    def test_budget_grant_parent_must_match_expected_delegation_parent(self):
+        self.ledger.allocate_child(
+            parent_grant_id="root", child_grant_id="child",
+            budget=self.budget(compute=10),
+        )
+        self.ledger.assert_parent(
+            grant_id="child", expected_parent_grant_id="root",
+        )
+        with self.assertRaisesRegex(AgentBudgetError, "parent does not match"):
+            self.ledger.assert_parent(
+                grant_id="child", expected_parent_grant_id="other-root",
+            )
+
+    def test_budget_parent_check_rejects_revoked_lineage(self):
+        self.ledger.allocate_child(
+            parent_grant_id="root", child_grant_id="child",
+            budget=self.budget(compute=10),
+        )
+        self.ledger.revoke_subtree(grant_id="root")
+        with self.assertRaisesRegex(AgentBudgetError, "unavailable"):
+            self.ledger.assert_parent(
+                grant_id="child", expected_parent_grant_id="root",
+            )
+
     def test_revoking_unknown_grant_fails_closed(self):
         with self.assertRaises(AgentBudgetError):
             self.ledger.revoke_subtree(grant_id="missing")
