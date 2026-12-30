@@ -69,6 +69,23 @@ class SQLiteAgentDelegationRegistry:
                 )
             """)
             db.execute("""
+                CREATE TABLE IF NOT EXISTS agent_budget_revocation_outbox (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    delegation_root_id TEXT NOT NULL,
+                    budget_grant_id TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK(status IN ('pending','completed')),
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    last_error TEXT,
+                    created_at TEXT NOT NULL,
+                    completed_at TEXT,
+                    UNIQUE(delegation_root_id,budget_grant_id)
+                )
+            """)
+            db.execute("""
+                CREATE INDEX IF NOT EXISTS idx_budget_revocation_outbox_pending
+                ON agent_budget_revocation_outbox(status,event_id)
+            """)
+            db.execute("""
                 CREATE TRIGGER IF NOT EXISTS agent_delegation_audit_no_update
                 BEFORE UPDATE ON agent_delegation_audit
                 BEGIN SELECT RAISE(ABORT, 'delegation audit is append-only'); END
@@ -292,20 +309,83 @@ class SQLiteAgentDelegationRegistry:
                         parent_grant_id=current["parent_grant_id"],
                     )
                     revoked.append(row["grant_id"])
-        if budget_grant_ids:
-            if budget_ledger is None or not callable(
-                getattr(budget_ledger, "revoke_subtrees", None)
-            ):
-                raise PermissionError(
-                    "delegation revoked; budget cleanup required but a multi-subtree ledger is unavailable"
+            for budget_id in budget_grant_ids:
+                db.execute(
+                    """INSERT OR IGNORE INTO agent_budget_revocation_outbox
+                       (delegation_root_id,budget_grant_id,status,attempts,created_at)
+                       VALUES (?,?, 'pending',0,?)""",
+                    (grant_id, budget_id, _utc_now()),
                 )
-            try:
-                budget_ledger.revoke_subtrees(grant_ids=budget_grant_ids)
-            except Exception as exc:
+        if budget_grant_ids:
+            if budget_ledger is None:
                 raise PermissionError(
-                    "delegation revoked; budget cleanup failed closed and must be retried"
-                ) from exc
+                    "delegation revoked; durable budget cleanup is queued"
+                )
+            self.process_budget_revocation_outbox(budget_ledger=budget_ledger)
         return tuple(revoked)
+
+    def process_budget_revocation_outbox(
+        self, *, budget_ledger: object, limit: int = 50,
+    ) -> dict[str, int]:
+        """Retry durable budget cleanup jobs; safe to rerun after process restart."""
+        if not callable(getattr(budget_ledger, "revoke_subtrees", None)):
+            raise TypeError("budget_ledger must support revoke_subtrees")
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
+            raise ValueError("limit must be a positive integer")
+        with self._connect() as db:
+            jobs = db.execute(
+                """SELECT event_id,delegation_root_id,budget_grant_id
+                   FROM agent_budget_revocation_outbox
+                   WHERE status='pending' ORDER BY event_id LIMIT ?""",
+                (limit,),
+            ).fetchall()
+        completed = failed = 0
+        for job in jobs:
+            try:
+                budget_ledger.revoke_subtrees(
+                    grant_ids=(job["budget_grant_id"],)
+                )
+            except Exception as exc:
+                with self._connect() as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    db.execute(
+                        """UPDATE agent_budget_revocation_outbox
+                           SET attempts=attempts+1,last_error=?
+                           WHERE event_id=? AND status='pending'""",
+                        (f"{type(exc).__name__}: {exc}"[:1000], job["event_id"]),
+                    )
+                    self._append_audit(
+                        db, event_type="BUDGET_REVOCATION_RETRY_FAILED",
+                        grant_id=job["delegation_root_id"], parent_grant_id=None,
+                    )
+                failed += 1
+            else:
+                with self._connect() as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    db.execute(
+                        """UPDATE agent_budget_revocation_outbox
+                           SET status='completed',attempts=attempts+1,
+                               last_error=NULL,completed_at=?
+                           WHERE event_id=? AND status='pending'""",
+                        (_utc_now(), job["event_id"]),
+                    )
+                    self._append_audit(
+                        db, event_type="BUDGET_REVOCATION_COMPLETED",
+                        grant_id=job["delegation_root_id"], parent_grant_id=None,
+                    )
+                completed += 1
+        return {"processed": len(jobs), "completed": completed, "failed": failed}
+
+    def pending_budget_revocations(self) -> list[dict[str, object]]:
+        """Return durable pending cleanup work for monitoring/reconciliation."""
+        with self._connect() as db:
+            self._verify_audit(db)
+            return [dict(row) for row in db.execute(
+                """SELECT event_id,delegation_root_id,budget_grant_id,
+                          attempts,last_error,created_at
+                   FROM agent_budget_revocation_outbox
+                   WHERE status='pending' ORDER BY event_id"""
+            ).fetchall()]
 
     def bind_orchestration(
         self, *, orchestration_id: str, agent_id: str, grant_id: str,
