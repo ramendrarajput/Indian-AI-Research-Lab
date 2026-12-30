@@ -198,11 +198,10 @@ class Orchestrator:
                 raise PermissionError("Execution denied: Agent has no canonical AgentIdentity.uid.")
             if not isinstance(capability_token, str) or not capability_token:
                 raise PermissionError("Execution denied: Runtime-bound Agent capability is required.")
-            if getattr(capability_service, "delegation_enabled", False):
-                try:
-                    capability_service.assert_registered_agent(agent)
-                except Exception as exc:
-                    raise PermissionError("Execution denied: Agent is not the trusted registered implementation.") from exc
+            try:
+                capability_service.assert_registered_agent(agent)
+            except Exception as exc:
+                raise PermissionError("Execution denied: Agent is not the trusted registered implementation.") from exc
             if (not isinstance(task_id, str) or not task_id.strip()
                     or task_id != task_id.strip()):
                 raise PermissionError(
@@ -220,7 +219,7 @@ class Orchestrator:
                     raise PermissionError("Execution denied: signed delegation grant is required.")
                 capability_scope["delegation_token"] = delegation_token
             try:
-                capability_service.verify_for_use(capability_token, **capability_scope)
+                capability_service.verify_for_use(capability_token, agent=agent, **capability_scope)
             except Exception as exc:
                 raise PermissionError("Execution denied: Agent capability verification failed.") from exc
 
