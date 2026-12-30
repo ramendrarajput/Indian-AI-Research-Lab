@@ -202,6 +202,16 @@ nav a.ext{color:var(--mute);text-decoration:none;flex:none}
 .nw-empty,.nw-emptybox{color:var(--mute);margin:18px 0}
 .nw-clr{border-color:var(--line);font-size:13px}
 @media(max-width:600px){.nw-sort{width:100%;justify-content:space-between}.nw-sort button{flex:1;padding:6px 4px}}
+.rs-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;margin-top:14px}
+.rs-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.rs-card h3{margin:0;font-size:1.05em;line-height:1.35;overflow-wrap:anywhere}.rs-card h3 a{color:var(--ink);text-decoration:none}.rs-card h3 a:hover{text-decoration:underline}
+.rs-au{font-size:13.5px;color:var(--mute)}
+.rs-abs{overflow-wrap:anywhere}
+.rs-tg{align-self:flex-start;font:inherit;font-size:13px;background:none;border:none;color:var(--teal);cursor:pointer;padding:0}
+.rs-tags{display:flex;flex-wrap:wrap;gap:6px}.rs-tags span{font-size:12px;background:var(--bg2);border-radius:99px;padding:1px 9px;color:var(--mute)}
+.rs-card .nw-ft a{color:var(--teal)}.rs-card .nw-ft .nw-rel{margin-left:0}.rs-card .nw-ft .nw-rel:first-of-type{margin-left:auto}
+.rs-rg{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px;color:var(--mute);margin:6px 0}
+.rs-rg button{font:inherit;font-size:13px;cursor:pointer;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:99px;padding:2px 10px}.rs-rg button.on{background:var(--gold);color:#141a45;font-weight:600}
 .ab-nx{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .ab-chip{background:#fff;border:1px solid rgba(49,51,63,.2);border-radius:999px;padding:6px 14px;font:inherit;font-size:14px;color:#31333f;cursor:pointer;text-align:left}
 .ab-chip:hover{border-color:#ff4b4b;color:#ff4b4b}
@@ -491,7 +501,7 @@ return '<section class="blk" id="demo"><div class="wrap"><h2>▶ '+t("Live Demo"
 var LANG=(localStorage.getItem("brahma_lang")||"hi");
 function t(hi,en){return LANG==="hi"?hi:en}
 
-var PAGES=[["home",{hi:"Home",en:"Home"}],["news",{hi:"AI News",en:"AI News"}],["research",{hi:"Research",en:"Research"}],["engineering",{hi:"Engineering",en:"Engineering"}],["public",{hi:"Public",en:"Public"}],["archive",{hi:"Archive",en:"Archive"}],["docs",{hi:"Docs",en:"Docs"}],["requirements",{hi:"Requirements",en:"Requirements"}],["founder",{hi:"Founder",en:"Founder"}]];
+var PAGES=[["home",{hi:"Home",en:"Home"}],["news",{hi:"AI News",en:"AI News"}],["airesearch",{hi:"AI Research",en:"AI Research"}],["research",{hi:"Research",en:"Research"}],["engineering",{hi:"Engineering",en:"Engineering"}],["public",{hi:"Public",en:"Public"}],["archive",{hi:"Archive",en:"Archive"}],["docs",{hi:"Docs",en:"Docs"}],["requirements",{hi:"Requirements",en:"Requirements"}],["founder",{hi:"Founder",en:"Founder"}]];
 
 function card(title,p,opts){opts=opts||{};var h="";
  if(opts.code)h+="<code>"+opts.code+"</code>";
@@ -786,6 +796,7 @@ blk(t("Judiye","Connect"),t("Updates, demos aur code — sab jagah.","Updates, d
 commentBlk("founder",t("Founder","Founder"));
 
 CONTENT.news=nwPageHTML();
+CONTENT.airesearch=rsPageHTML();
 return CONTENT;
 }
 
@@ -4992,6 +5003,141 @@ function nwInit(){
   pg.addEventListener("click",function(e){var b=e.target.closest("[data-clear]");if(b){NW.st={top:{},read:{},shown:{},N:0};nwSaveSt();NW.focus=null;NW.trail=[];nwRender()}})}
  if(typeof CURRENT!=="undefined"&&CURRENT==="news")nwEnter()}
 
+// =====================================================================================================
+// 🔬 AI RESEARCH — research papers listed live in the browser (no server, no keys)
+//   Sources : Hugging Face Daily Papers (trending arXiv papers)  +  OpenAlex (open scholarly index: latest / most-cited / search)
+//   ML      : "Related papers" = TF-IDF cosine over title+abstract + shared tags + citations + recency + your saves/opens (UCB-ish affinity) + MMR
+//   Honest  : titles/abstracts/authors/citation counts come from the sources as-is; BRAHMA writes none of it and does not peer-review it.
+// =====================================================================================================
+var RS={tab:"trend",cat:"all",range:3,q:"",page:1,items:[],pool:{},loading:false,err:"",more:false,focus:null,trail:[],open:{},idxN:-1,st:null,
+ KEY:"brahma_papers_v1",CK:"brahma_papers_cache_v1",PER:25,MAXP:8,t:0};
+var RS_CATS={
+ llm:{ic:"💬",hi:"Language Models",en:"Language models",q:'"large language model" OR "language models" OR "transformer"'},
+ agent:{ic:"🤖",hi:"Agents aur Reasoning",en:"Agents & reasoning",q:'"AI agent" OR "LLM agents" OR "chain-of-thought" OR "tool use" OR "reasoning"'},
+ cv:{ic:"👁",hi:"Computer Vision",en:"Computer vision",q:'"computer vision" OR "object detection" OR "image segmentation" OR "vision transformer"'},
+ gen:{ic:"🎨",hi:"Generative (Diffusion, Video)",en:"Generative (diffusion, video)",q:'"diffusion model" OR "text-to-image" OR "video generation" OR "generative adversarial"'},
+ rl:{ic:"🎮",hi:"Reinforcement Learning",en:"Reinforcement learning",q:'"reinforcement learning" OR "policy optimization" OR "RLHF"'},
+ robot:{ic:"🦾",hi:"Robotics",en:"Robotics",q:'"robot learning" OR "robotic manipulation" OR "embodied AI"'},
+ safe:{ic:"🛡",hi:"Safety aur Alignment",en:"Safety & alignment",q:'"AI safety" OR "alignment" OR "interpretability" OR "adversarial robustness"'},
+ nlp:{ic:"🗣",hi:"NLP, Speech aur Indic",en:"NLP, speech & Indic",q:'"natural language processing" OR "speech recognition" OR "machine translation" OR "Indic languages" OR "Hindi"'},
+ sci:{ic:"🧬",hi:"AI for Science",en:"AI for science",q:'"AlphaFold" OR "protein" OR "scientific discovery" OR "physics-informed neural" OR "AI for science"'},
+ eff:{ic:"⚡",hi:"Efficiency aur Systems",en:"Efficiency & systems",q:'"quantization" OR "model compression" OR "efficient inference" OR "mixture of experts" OR "distillation"'},
+ graph:{ic:"🕸",hi:"Graph, Data aur Theory",en:"Graph, data & theory",q:'"graph neural network" OR "federated learning" OR "generalization" OR "optimization theory"'}};
+var RS_ALLQ='"artificial intelligence" OR "machine learning" OR "deep learning" OR "neural network"';
+function rsLoadSt(){if(RS.st)return;try{RS.st=JSON.parse(localStorage.getItem(RS.KEY)||"{}")}catch(e){RS.st={}}RS.st.saved=RS.st.saved||{};RS.st.tag=RS.st.tag||{};RS.st.seen=RS.st.seen||{}}
+function rsSaveSt(){try{localStorage.setItem(RS.KEY,JSON.stringify(RS.st))}catch(e){}}
+function rsCatLabel(k){var o=RS_CATS[k];return o?o.ic+" "+(LANG==="hi"?o.hi:o.en):k}
+function rsNormTitle(s){return String(s).toLowerCase().replace(/[^a-z0-9]+/g," ").trim()}
+function rsAbs(inv){if(!inv||typeof inv!=="object")return "";var a=[],k,i;for(k in inv){var p=inv[k];if(!Array.isArray(p))continue;for(i=0;i<p.length;i++)a[p[i]]=k}return a.filter(function(x){return x!=null}).join(" ").slice(0,1400)}
+function rsFromOA(w){if(!w||!w.display_name)return null;var pl=w.primary_location||{},src=(pl.source&&pl.source.display_name)||"",land=nwSafeUrl(pl.landing_page_url||"")||nwSafeUrl(w.doi||""),pdf=nwSafeUrl(pl.pdf_url||"")||nwSafeUrl((w.open_access&&w.open_access.oa_url)||""),
+ au=(w.authorships||[]).map(function(a){return a&&a.author&&a.author.display_name}).filter(Boolean),tags=(w.topics||w.concepts||[]).slice(0,3).map(function(c){return c.display_name}).filter(Boolean),
+ id="oa:"+String(w.id||w.display_name).split("/").pop();
+ if(!land&&!pdf)return null;
+ return {id:id,title:String(w.display_name).replace(/<[^>]+>/g,""),au:au,d:w.publication_date||"",cc:w.cited_by_count||0,abs:rsAbs(w.abstract_inverted_index),url:land||pdf,pdf:pdf,venue:src,src:"openalex",tags:tags,arx:/arxiv\.org/.test(land||"")?land:"",up:0}}
+function rsFromHF(r){var p=r&&r.paper?r.paper:r;if(!p||!p.title)return null;var id=p.id||"";if(!/^[0-9]{4}\.[0-9]{4,6}(v\d+)?$|^[a-z\-]+\/[0-9]{7}$/i.test(id))id="";
+ var au=(p.authors||[]).map(function(a){return a&&a.name}).filter(Boolean);
+ return {id:"hf:"+(id||rsNormTitle(p.title).slice(0,40)),title:String(r.title||p.title).replace(/<[^>]+>/g,"").replace(/\s+/g," ").trim(),au:au,d:String(p.publishedAt||r.publishedAt||"").slice(0,10),cc:0,abs:String(p.summary||r.summary||"").replace(/\s+/g," ").slice(0,1400),
+  url:id?"https://arxiv.org/abs/"+id:(nwSafeUrl(p.projectPage||"")||"https://huggingface.co/papers"),pdf:id?"https://arxiv.org/pdf/"+id:"",venue:"arXiv",src:"hf",tags:(p.ai_keywords||[]).slice(0,3),arx:id?"https://arxiv.org/abs/"+id:"",up:p.upvotes||r.upvotes||0,hfu:id?"https://huggingface.co/papers/"+id:""}}
+function rsDateMinus(days){var d=new Date(Date.now()-days*86400000);return d.toISOString().slice(0,10)}
+function rsOAUrl(page){
+ var q=RS.q.trim(),base=q?(/["()]| OR | AND /.test(q)?q:'"'+q.replace(/"/g,"")+'"'+" "+RS_ALLQ.replace(/ OR /g," OR ")):(RS.cat!=="all"?RS_CATS[RS.cat].q:RS_ALLQ),srch=q?(q.replace(/"/g,"")+" AND ("+RS_ALLQ+")"):base,
+  from=RS.tab==="latest"?rsDateMinus(120):rsDateMinus(Math.round(RS.range*365)),sort=RS.tab==="latest"?"publication_date:desc":RS.tab==="cited"?"cited_by_count:desc":"";
+ if(q&&RS.cat!=="all")srch=q.replace(/"/g,"")+" AND ("+RS_CATS[RS.cat].q+")";
+ return "https://api.openalex.org/works?search="+encodeURIComponent(srch)+"&filter="+encodeURIComponent("from_publication_date:"+from+",has_abstract:true,type:article|preprint")+(sort?"&sort="+sort:"")+"&per-page="+RS.PER+"&page="+page+"&select="+encodeURIComponent("id,display_name,publication_date,cited_by_count,authorships,doi,primary_location,open_access,abstract_inverted_index,topics")}
+function rsKey(){return [RS.tab,RS.cat,(RS.tab==="cited"||(RS.q&&RS.tab!=="latest"&&RS.tab!=="trend"))?RS.range:0,RS.q.trim().toLowerCase()].join("|")}
+function rsCacheGet(){try{var c=JSON.parse(localStorage.getItem(RS.CK)||"{}");return c[rsKey()]||null}catch(e){return null}}
+function rsCachePut(){try{var c=JSON.parse(localStorage.getItem(RS.CK)||"{}");c[rsKey()]={t:Date.now(),items:RS.items.slice(0,50).map(function(x){var y={};for(var k in x)y[k]=x[k];y.abs=(x.abs||"").slice(0,600);delete y.tk;delete y.v;delete y.vn;return y})};var ks=Object.keys(c);if(ks.length>8){ks.sort(function(a,b){return c[a].t-c[b].t}).slice(0,ks.length-8).forEach(function(k){delete c[k]})}localStorage.setItem(RS.CK,JSON.stringify(c))}catch(e){}}
+function rsMerge(list,append){var seen={};(append?RS.items:[]).forEach(function(x){seen[rsNormTitle(x.title)]=1});var out=append?RS.items.slice():[];
+ list.forEach(function(x){if(!x)return;var k=rsNormTitle(x.title);if(seen[k])return;seen[k]=1;out.push(x);RS.pool[x.id]=x});RS.items=out}
+function rsLoad(more){
+ if(RS.loading)return;rsLoadSt();
+ if(RS.tab==="saved"){RS.items=Object.keys(RS.st.saved).map(function(k){return RS.st.saved[k]}).sort(function(a,b){return (b.savedAt||0)-(a.savedAt||0)});RS.items.forEach(function(x){RS.pool[x.id]=x});RS.err="";RS.more=false;rsRender();return}
+ if(typeof OFF!=="undefined"&&OFF.on){var c=rsCacheGet();if(c&&!more){RS.items=c.items;RS.t=c.t;c.items.forEach(function(x){RS.pool[x.id]=x})}RS.err="offline";RS.more=false;rsRender();return}
+ if(!more){RS.page=1;RS.items=[]}else RS.page++;
+ RS.loading=true;RS.err="";rsRender();
+ var p;
+ if(RS.tab==="trend"){p=nwFetchJson("https://huggingface.co/api/daily_papers?limit=60",10000).then(function(j){var L=(Array.isArray(j)?j:[]).map(rsFromHF).filter(Boolean),q=RS.q.trim().toLowerCase();
+   if(RS.cat!=="all"){var re=new RegExp("("+RS_CATS[RS.cat].q.replace(/"/g,"").split(" OR ").map(function(s){return s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}).join("|")+")","i");L=L.filter(function(x){return re.test(x.title+" "+x.abs)})}
+   if(q)L=L.filter(function(x){return (x.title+" "+x.abs).toLowerCase().indexOf(q)>=0});
+   L.sort(function(a,b){return b.up-a.up});RS.more=false;return L})}
+ else p=nwFetchJson(rsOAUrl(RS.page),12000).then(function(j){var L=((j&&j.results)||[]).map(rsFromOA).filter(Boolean);RS.more=((j&&j.results)||[]).length>=RS.PER&&RS.page<RS.MAXP;return L});
+ p.then(function(L){rsMerge(L,!!more);RS.t=Date.now();RS.err=RS.items.length?"":"empty";if(RS.items.length)rsCachePut()},function(){var c=rsCacheGet();if(c&&!more){RS.items=c.items;RS.t=c.t;c.items.forEach(function(x){RS.pool[x.id]=x});RS.err="stale"}else{RS.err=RS.items.length?"stale":"net"};RS.more=false}).then(function(){RS.loading=false;rsRender()})}
+// ---- ML: related papers ----
+var RS_STOP=("the a an of in on to for and or is are was were be been it its this that with from by as at we you your our their they he she not no how why what when who which can will more most than into out over about up one two via using use used show new based paper papers propose proposed present presents approach method methods results result model models learning large data task tasks performance state art novel study work also however between these those such both each other our can show shown demonstrate demonstrates achieve achieves across while without within through towards toward").split(" ").reduce(function(o,w){o[w]=1;return o},{});
+function rsToks(s){return (String(s).toLowerCase().match(/[a-z][a-z0-9\-]{2,}/g)||[]).filter(function(w){return !RS_STOP[w]&&!/^\d+$/.test(w)})}
+function rsBuildIdx(){var P=Object.keys(RS.pool).map(function(k){return RS.pool[k]}),df={},N=P.length;
+ P.forEach(function(x){x.tk=rsToks(x.title+" "+x.title+" "+(x.abs||"")+" "+(x.tags||[]).join(" "));var s={};x.tk.forEach(function(w){if(!s[w]){s[w]=1;df[w]=(df[w]||0)+1}})});
+ var idf={};Object.keys(df).forEach(function(w){idf[w]=Math.log((N+1)/(df[w]+.5))+1});
+ P.forEach(function(x){var v={};x.tk.forEach(function(w){v[w]=(v[w]||0)+idf[w]});var s=0,k;for(k in v)s+=v[k]*v[k];x.vn=Math.sqrt(s)||1;x.v=v});RS.idxN=N;RS.P=P}
+function rsCos(a,b){var s=0,k;for(k in a.v)if(b.v[k])s+=a.v[k]*b.v[k];return s/(a.vn*b.vn)}
+function rsTagAff(x){rsLoadSt();var tot=0,k;for(k in RS.st.tag)tot+=RS.st.tag[k];var s=0;(x.tags||[]).forEach(function(t){s+=(RS.st.tag[t]||0)});return s/(tot+4)}
+function rsRelated(f,k){if(RS.idxN!==Object.keys(RS.pool).length)rsBuildIdx();
+ var maxC=1;RS.P.forEach(function(x){if(x.cc>maxC)maxC=x.cc});var C=[];
+ var fn=rsNormTitle(f.title);RS.P.forEach(function(c){if(c.id===f.id||rsNormTitle(c.title)===fn)return;var cos=rsCos(f,c),jt=0;(c.tags||[]).forEach(function(t){if((f.tags||[]).indexOf(t)>=0)jt++});
+  var rec=c.d&&f.d?Math.exp(-Math.abs(Date.parse(c.d)-Date.parse(f.d))/(120*86400000)):0;
+  var s=cos+.12*Math.min(2,jt)+.1*Math.log1p(c.cc||0)/Math.log1p(maxC)+.08*(rec||0)+.25*rsTagAff(c)+(RS.st.saved[c.id]?-.05:0)+.02*Math.log1p(c.up||0);C.push({it:c,s:s,cos:cos})});
+ var pick=[];while(pick.length<(k||5)&&C.length){var bi=-1,bs=-1e9;C.forEach(function(c,i){var red=0;pick.forEach(function(p){var x=rsCos(c.it,p.it);if(x>red)red=x});var sc=.72*c.s-.28*red;if(sc>bs){bs=sc;bi=i}});if(bi<0)break;pick.push(C.splice(bi,1)[0])}
+ pick.forEach(function(p){var sh=[],w;for(w in f.v)if(p.it.v[w])sh.push([w,f.v[w]*p.it.v[w]]);sh.sort(function(a,b){return b[1]-a[1]});p.why=sh.slice(0,3).map(function(x){return x[0]})});return pick}
+// ---- render ----
+function rsAuth(x){var a=x.au||[];if(!a.length)return "";return a.slice(0,4).join(", ")+(a.length>4?" +"+(a.length-4):"")}
+function rsCard(x){var sv=RS.st.saved[x.id],op=RS.open[x.id],abs=x.abs||"";
+ return '<article class="rs-card'+(RS.focus&&RS.focus.id===x.id?" nw-on":"")+(RS.st.seen[x.id]?" nw-read":"")+'" data-id="'+nwX(x.id)+'">'+
+  '<div class="nw-meta"><span class="nw-tp">'+nwX(x.src==="hf"?"🤗 Daily Papers":"OpenAlex")+'</span>'+(x.venue?'<span>'+nwX(x.venue)+'</span>':"")+(x.d?'<span>'+nwX(x.d)+'</span>':"")+(x.up?'<span>👍 '+x.up+'</span>':"")+(x.cc?'<span>📑 '+x.cc+' '+t("citations","citations")+'</span>':"")+'</div>'+
+  '<h3><a href="'+nwX(x.url)+'" target="_blank" rel="noopener noreferrer" data-ropen="'+nwX(x.id)+'">'+nwX(x.title)+'</a></h3>'+
+  (x.au&&x.au.length?'<div class="rs-au">'+nwX(rsAuth(x))+'</div>':"")+
+  (abs?'<p class="nw-ds rs-abs">'+nwX(op||abs.length<=260?abs:abs.slice(0,260)+"…")+'</p>'+(abs.length>260?'<button type="button" class="rs-tg" data-rtoggle="'+nwX(x.id)+'">'+(op?t("Kam dikhayein ▴","Show less ▴"):t("Poora abstract ▾","Full abstract ▾"))+'</button>':""):"")+
+  ((x.tags&&x.tags.length)?'<div class="rs-tags">'+x.tags.map(function(g){return '<span>'+nwX(g)+'</span>'}).join("")+'</div>':"")+
+  '<div class="nw-ft"><a href="'+nwX(x.url)+'" target="_blank" rel="noopener noreferrer" data-ropen="'+nwX(x.id)+'">'+t("Paper ↗","Paper ↗")+'</a>'+(x.pdf?'<a href="'+nwX(x.pdf)+'" target="_blank" rel="noopener noreferrer" data-ropen="'+nwX(x.id)+'">PDF ↗</a>':"")+(x.hfu?'<a href="'+nwX(x.hfu)+'" target="_blank" rel="noopener noreferrer">🤗 ↗</a>':"")+
+  '<button type="button" class="nw-rel" data-rsave="'+nwX(x.id)+'">'+(sv?"★ "+t("Saved","Saved"):"☆ "+t("Save","Save"))+'</button><button type="button" class="nw-rel rs-m0" data-rcite="'+nwX(x.id)+'">'+t("Cite","Cite")+'</button><button type="button" class="nw-rel rs-m0" data-rrel="'+nwX(x.id)+'">'+t("Milte-julte ▸","Related ▸")+'</button></div></article>'}
+function rsPanel(){var f=RS.focus;if(!f)return "";var R=rsRelated(f,5);
+ return '<div class="nw-panel"><div class="nw-ph"><b>🧠 '+t("Agle related papers","Next related papers")+'</b>'+(RS.trail.length?'<button type="button" class="nw-back" data-rback="1">← '+t("Peeche","Back")+'</button>':"")+'<button type="button" class="nw-x" data-rclose="1" aria-label="close">✕</button></div>'+
+  '<div class="nw-fc"><a href="'+nwX(f.url)+'" target="_blank" rel="noopener noreferrer" data-ropen="'+nwX(f.id)+'">'+nwX(f.title)+'</a></div>'+
+  (R.length?'<ol class="nw-rl">'+R.map(function(p){return '<li><button type="button" class="nw-ri" data-rrel="'+nwX(p.it.id)+'"><span class="nw-rt">'+nwX(p.it.title)+'</span><span class="nw-rw">'+(p.why.length?t("milte shabd: ","shared terms: ")+nwX(p.why.join(", "))+" · ":"")+Math.round(Math.max(0,Math.min(1,p.cos))*100)+"% "+t("samanta","similar")+(p.it.d?" · "+nwX(p.it.d):"")+(p.it.cc?" · 📑 "+p.it.cc:"")+'</span></button></li>'}).join("")+'</ol>':'<p class="nw-empty">'+t("Abhi tulna ke liye aur papers load nahi hain — \"Aur dikhayein\" ya doosra tab kholiye.","Not enough loaded papers to compare yet — load more or open another tab.")+'</p>')+
+  '<p class="nw-note">'+t("TF-IDF (title+abstract) samanta, saajhe tags, citations, naya-pan, aur aapke save/open (sirf aapke browser me) + MMR vividhta se chune gaye.","Ranked by TF-IDF (title+abstract) similarity, shared tags, citations, freshness and your saves/opens (kept only in your browser) + MMR diversity.")+'</p></div>'}
+function rsStatus(){var s="";if(RS.loading)s='<span class="nw-spin"></span> '+t("Papers la raha hu…","Fetching papers…");
+ else if(RS.err==="offline")s="📴 "+t("Offline — saved/cached papers","Offline — saved/cached papers only");
+ else if(RS.err==="net")s="⚠ "+t("Source tak pahunch nahi paya.","Could not reach the paper sources.");
+ else if(RS.err==="stale")s="⚠ "+t("Naya data nahi aaya — saved data dikha raha hu.","Could not refresh — showing saved data.");
+ else if(RS.err==="empty")s=t("Is khoj me koi paper nahi mila.","No papers found for this search.");
+ if(RS.t&&!RS.loading&&RS.tab!=="saved")s+=(s?" · ":"")+t("Update: ","Updated: ")+nwAgo(RS.t);return s}
+function rsRender(){var root=document.getElementById("rsRoot");if(!root)return;rsLoadSt();
+ var nS=Object.keys(RS.st.saved).length;
+ var h='<form class="nw-bar" id="rsForm"><input id="rsQ" class="nw-q" type="search" placeholder="'+nwX(t("Paper khojein (jaise: diffusion, RLHF, Hindi ASR)…","Search papers (e.g. diffusion, RLHF, Hindi ASR)…"))+'" value="'+nwX(RS.q)+'" autocomplete="off"><button type="submit" class="nw-rf">🔎 '+t("Khojein","Search")+'</button>'+
+  '<div class="nw-sort" role="tablist">'+[["trend","🔥",t("Trending","Trending")],["latest","🆕",t("Latest","Latest")],["cited","🏆",t("Most cited","Most cited")],["saved","★",t("Saved","Saved")+" "+nS]].map(function(x){return '<button type="button" data-rtab="'+x[0]+'" class="'+(RS.tab===x[0]?"on":"")+'">'+x[1]+" "+x[2]+'</button>'}).join("")+'</div></form>'+
+  (RS.tab!=="saved"?'<div class="nw-chips"><button type="button" data-rcat="all" class="'+(RS.cat==="all"?"on":"")+'">'+t("Sab AI","All AI")+'</button>'+Object.keys(RS_CATS).map(function(k){return '<button type="button" data-rcat="'+k+'" class="'+(RS.cat===k?"on":"")+'">'+nwX(rsCatLabel(k))+'</button>'}).join("")+'</div>':"")+
+  (RS.tab==="cited"||(RS.q&&RS.tab!=="latest"&&RS.tab!=="trend")?'<div class="rs-rg">'+t("Avadhi:","Period:")+" "+[1,3,5,10].map(function(y){return '<button type="button" data-rrange="'+y+'" class="'+(RS.range===y?"on":"")+'">'+t("pichhle "+y+" saal","last "+y+" y")+'</button>'}).join("")+'</div>':"")+
+  '<div class="nw-st">'+rsStatus()+(RS.items.length?' · '+RS.items.length+' papers':"")+'</div>';
+ h+=rsPanel();
+ if(RS.items.length)h+='<div class="rs-list">'+RS.items.map(rsCard).join("")+'</div>'+(RS.more&&!RS.loading?'<p style="text-align:center"><button type="button" class="nw-rf" data-rmore="1">'+t("Aur dikhayein ▾","Load more ▾")+'</button></p>':"");
+ else if(!RS.loading)h+='<div class="nw-emptybox"><p>'+(RS.tab==="saved"?t("Abhi koi paper save nahi hai. Kisi card par ☆ Save dabaiye.","No saved papers yet. Press ☆ Save on any card."):t("Papers abhi load nahi hue. Phir koshish karein ya seedha dekhein:","Papers did not load. Try again or browse directly:"))+'</p><p><a href="https://huggingface.co/papers" target="_blank" rel="noopener noreferrer">Hugging Face Papers ↗</a> · <a href="https://arxiv.org/list/cs.AI/recent" target="_blank" rel="noopener noreferrer">arXiv cs.AI ↗</a> · <a href="https://openalex.org/" target="_blank" rel="noopener noreferrer">OpenAlex ↗</a></p></div>';
+ root.innerHTML=h}
+function rsCite(x){var a=(x.au||[]),au=a.length>3?a.slice(0,3).join(", ")+" et al.":a.join(", ");return (au?au+" ":"")+"("+(x.d||"").slice(0,4)+"). "+x.title+". "+(x.venue?x.venue+". ":"")+x.url}
+function rsCopy(txt,btn){function ok(){var o=btn.textContent;btn.textContent="✓ "+t("Copy ho gaya","Copied");setTimeout(function(){btn.textContent=o},1400)}
+ if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(txt).then(ok,function(){rsCopyOld(txt);ok()})}else{rsCopyOld(txt);ok()}}
+function rsCopyOld(txt){var ta=document.createElement("textarea");ta.value=txt;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();try{document.execCommand("copy")}catch(e){}document.body.removeChild(ta)}
+function rsTrack(x,w){rsLoadSt();RS.st.seen[x.id]=Date.now();(x.tags||[]).forEach(function(g){RS.st.tag[g]=(RS.st.tag[g]||0)+w});var k=Object.keys(RS.st.seen);if(k.length>400){k.sort(function(a,b){return RS.st.seen[a]-RS.st.seen[b]}).slice(0,100).forEach(function(z){delete RS.st.seen[z]})}rsSaveSt()}
+function rsPageHTML(){return ph("PAPERS/",t("AI Research","AI Research"),t("AI se jude research papers ek jagah — Hugging Face Daily Papers (trending) aur OpenAlex (latest, most-cited, search). Paper kholiye ya save kijiye, ML milte-julte agle papers dikhayega.","AI research papers in one place — Hugging Face Daily Papers (trending) and OpenAlex (latest, most cited, search). Open or save a paper and ML suggests the next related papers."))+
+ '<div class="wrap"><div id="rsRoot" class="nw-root"></div><p class="nw-fine">'+t("Dhyan dein: sabhi papers ka title, abstract, lekhak aur citation count source se jaisa hai waisa dikhaya jata hai — BRAHMA inhe likhta, peer-review ya sahi/galat nahi thehraata; preprints ko review nahi kiya gaya hota. \"Saari\" research ek page me nahi ho sakti (lakhon papers hain), isliye category, avadhi aur khoj se chhaanteen. Aapke khoj-shabd OpenAlex/Hugging Face ko bheje jaate hain taaki wo results de sakein; save, opens aur ruchi sirf aapke browser me rehti hai.","Note: titles, abstracts, authors and citation counts are shown exactly as the sources provide them — BRAHMA does not write, peer-review or fact-check them, and preprints are not peer-reviewed. \"All\" AI research cannot fit one page (it is millions of papers), so narrow it by category, period and search. Your search words are sent to OpenAlex / Hugging Face so they can return results; saves, opens and interests stay in your browser.")+'</p><p class="nw-fine"><button type="button" class="nw-clr" data-rclear="1">🗑 '+t("Saved papers aur ruchi saaf karein","Clear saved papers & interests")+'</button></p></div>'}
+function rsById(id){return RS.pool[id]||RS.st&&RS.st.saved[id]||null}
+function rsInit(){var pg=document.getElementById("pg-airesearch");if(!pg)return;rsLoadSt();rsRender();var root=document.getElementById("rsRoot");
+ if(!root.__rs){root.__rs=1;
+  root.addEventListener("click",function(e){var b=e.target.closest("button,a");if(!b)return;var g=function(k){return b.getAttribute(k)};
+   if(b.hasAttribute("data-ropen")){var x=rsById(g("data-ropen"));if(x)rsTrack(x,1);return}
+   if(b.hasAttribute("data-rtoggle")){RS.open[g("data-rtoggle")]=!RS.open[g("data-rtoggle")];rsRender();return}
+   if(b.hasAttribute("data-rsave")){var s=rsById(g("data-rsave"));if(s){if(RS.st.saved[s.id]){delete RS.st.saved[s.id]}else{var c={};for(var k in s)if(k!=="tk"&&k!=="v"&&k!=="vn")c[k]=s[k];c.savedAt=Date.now();RS.st.saved[s.id]=c;rsTrack(s,2)}rsSaveSt();if(RS.tab==="saved")rsLoad(false);else rsRender()}return}
+   if(b.hasAttribute("data-rcite")){var z=rsById(g("data-rcite"));if(z)rsCopy(rsCite(z),b);return}
+   if(b.hasAttribute("data-rrel")){var f=rsById(g("data-rrel"));if(f){if(RS.focus&&RS.focus.id!==f.id)RS.trail.push(RS.focus.id);RS.focus=f;rsTrack(f,.6);rsRender();var p=root.querySelector(".nw-panel");if(p&&p.scrollIntoView)p.scrollIntoView({block:"nearest",behavior:"smooth"})}return}
+   if(b.hasAttribute("data-rback")){var id=RS.trail.pop();RS.focus=id?rsById(id):null;rsRender();return}
+   if(b.hasAttribute("data-rclose")){RS.focus=null;RS.trail=[];rsRender();return}
+   if(b.hasAttribute("data-rtab")){RS.tab=g("data-rtab");if(RS.tab==="saved")RS.q="";rsLoad(false);return}
+   if(b.hasAttribute("data-rcat")){RS.cat=g("data-rcat");rsLoad(false);return}
+   if(b.hasAttribute("data-rrange")){RS.range=+g("data-rrange");rsLoad(false);return}
+   if(b.hasAttribute("data-rmore")){rsLoad(true);return}});
+  root.addEventListener("submit",function(e){e.preventDefault();var v=document.getElementById("rsQ").value;RS.q=v.slice(0,120);if(RS.tab==="saved")RS.tab=RS.q?"cited":"trend";rsLoad(false)});
+  pg.addEventListener("click",function(e){var b=e.target.closest("[data-rclear]");if(b){RS.st={saved:{},tag:{},seen:{}};rsSaveSt();RS.focus=null;RS.trail=[];if(RS.tab==="saved")rsLoad(false);else rsRender()}})}
+ if(typeof CURRENT!=="undefined"&&CURRENT==="airesearch")rsEnter()}
+function rsEnter(){rsLoadSt();if(!RS.items.length&&!RS.loading)rsLoad(false)}
+
 // ---------- OFFLINE VOICE ENGINE: Whisper running inside the page (transformers.js, ONNX/WASM). Downloaded ONCE while online, then works with zero internet ----------
 var VXA={pipe:null,loading:null,KEY:"brahma_asr_ready",MODEL:"Xenova/whisper-base",LIB:"https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2",MB:80};
 function vxaReady(){try{return localStorage.getItem(VXA.KEY)===VXA.MODEL}catch(e){return false}}
@@ -5185,6 +5331,7 @@ function renderPages(){
  safePageInit("voice interface",vxInit);
  safePageInit("offline support",offInit);
  safePageInit("AI news",nwInit);
+ safePageInit("AI research",rsInit);
 }
 function go(id){if(!CONTENT[id])id="home";CURRENT=id;
  document.querySelectorAll(".page").forEach(function(p){p.classList.toggle("on",p.id=="pg-"+id)});
@@ -5194,6 +5341,7 @@ function go(id){if(!CONTENT[id])id="home";CURRENT=id;
  recordView(id);
  loadGiscus(id);
  if(id==="news"&&typeof nwEnter==="function")nwEnter();
+ if(id==="airesearch"&&typeof rsEnter==="function")rsEnter();
 }
 function setLang(l){LANG=l;localStorage.setItem("brahma_lang",l);renderNav();renderPages();go(CURRENT);}
 document.querySelectorAll("#langsw button").forEach(function(b){b.onclick=function(){setLang(b.getAttribute("data-l"))}});
