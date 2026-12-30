@@ -432,6 +432,10 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
             runtime.bind_runtime_execution_gateway(
                 gateway=gateway, stop_controller=stop, budget_ledger=ledger,
             )
+            capability_service = runtime.bind_agent_capabilities(
+                authority=AgentCapabilityAuthority(secret=b"r" * 32),
+                agent_registry=runtime.agent_registry,
+            )
 
             class GatewayAgent(RecordingAgent):
                 def plan(self, **kwargs):
@@ -444,8 +448,19 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
                     raise AssertionError("Agent.execute must not run when Runtime gateway is bound")
 
             agent = GatewayAgent()
+            self.register_agent(runtime, agent)
             orchestrator = self.build_orchestrator(runtime, principal)
-            result = orchestrator.execute_pipeline(agent)
+            capability_token = capability_service.issue(
+                agent_id=agent.identity.uid,
+                action="agent.execute",
+                resource=self.RESOURCE,
+                task_id="task:gateway-e2e",
+                agent=agent,
+            )
+            result = orchestrator.execute_pipeline(
+                agent, capability_token=capability_token,
+                task_id="task:gateway-e2e",
+            )
 
             self.assertEqual(result.execution, 42)
             self.assertEqual(calls, [42])
