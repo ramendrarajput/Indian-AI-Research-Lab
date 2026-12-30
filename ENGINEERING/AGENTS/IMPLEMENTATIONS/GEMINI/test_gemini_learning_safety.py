@@ -37,6 +37,26 @@ class GeminiLearningSafetyTests(unittest.TestCase):
     def test_validate_rejects_empty_proposal(self):
         self.assertFalse(self.learning.validate(LearningResult()))
 
+    def test_validate_rejects_malformed_status_without_raising(self):
+        for status in ("created", None, object()):
+            with self.subTest(status=status):
+                proposal = LearningResult(knowledge=["Candidate improvement"])
+                proposal.status = status
+                self.assertFalse(self.learning.validate(proposal))
+
+    def test_validate_rejects_malformed_knowledge_fields(self):
+        malformed_fields = (
+            ("knowledge", "not-a-list"),
+            ("improvements", [""]),
+            ("updated_capabilities", [None]),
+            ("updated_constraints", [42]),
+        )
+        for field, value in malformed_fields:
+            with self.subTest(field=field, value=value):
+                proposal = LearningResult(knowledge=["Candidate improvement"])
+                setattr(proposal, field, value)
+                self.assertFalse(self.learning.validate(proposal))
+
 
 if __name__ == "__main__":
     unittest.main()
