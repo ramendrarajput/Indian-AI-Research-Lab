@@ -66,6 +66,7 @@ class BootManager:
         tool_bindings=None,
         runtime_execution_gateway=None,
         emergency_stop_controller=None,
+        agent_registry=None,
     ) -> None:
         self.context = None
         self._session_registry = session_registry
@@ -88,6 +89,7 @@ class BootManager:
         self._tool_bindings = tool_bindings
         self._runtime_execution_gateway = runtime_execution_gateway
         self._emergency_stop_controller = emergency_stop_controller
+        self._agent_registry = agent_registry
         if runtime_execution_gateway is not None:
             if emergency_stop_controller is None or agent_budget_ledger is None:
                 raise ValueError(
@@ -205,6 +207,7 @@ class BootManager:
                     runtime_execution_gateway=self._runtime_execution_gateway,
                     emergency_stop_controller=self._emergency_stop_controller,
                     agent_budget_ledger=self._agent_budget_ledger,
+                    agent_registry=self._agent_registry,
                 )
             else:
                 self.context = RuntimeBuilder().build()
