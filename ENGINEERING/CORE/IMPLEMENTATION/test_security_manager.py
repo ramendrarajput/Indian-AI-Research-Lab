@@ -195,8 +195,16 @@ class SecurityManagerTests(unittest.TestCase):
         }
 
         class Approver:
+            consumed = False
+
             def verify(self, **kwargs):
                 return kwargs == expected
+
+            def verify_and_consume(self, **kwargs):
+                if self.consumed or kwargs != expected:
+                    return False
+                self.consumed = True
+                return True
 
         principal = Principal(
             "operator:reviewer",
@@ -226,6 +234,14 @@ class SecurityManagerTests(unittest.TestCase):
         ))
         self.assertTrue(accepted.allowed)
         self.assertFalse(substituted.allowed)
+        replayed = manager.authorize(AuthorizationRequest(
+            principal,
+            "agent.learning.promote.knowledge",
+            "learning-proposal:sha256:abc123",
+            "signed-learning-approval",
+        ))
+        self.assertFalse(replayed.allowed)
+        self.assertEqual(replayed.reason, "human_approval_not_valid")
         self.assertEqual(substituted.reason, "explicit_permission_or_policy_missing")
 
     def test_audit_records_are_created(self):
