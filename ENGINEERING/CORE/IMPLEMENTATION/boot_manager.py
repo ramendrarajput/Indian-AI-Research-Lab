@@ -325,7 +325,7 @@ class BootManager:
             raise RuntimeError("Protected Runtime has no valid session identifier.")
         registry.revoke(session_id=session_id, reason=reason)
 
-    def execute_agent(self, *, agent, observation, objective):
+    def execute_agent(self, *, agent, observation, objective, delegation_token=None):
         """Execute an Agent through the trusted Runtime capability boundary.
 
         This API is available only when BootManager completed protected
@@ -360,18 +360,25 @@ class BootManager:
         # A Runtime-owned registry must enroll the exact Agent object before use.
         # This is deliberately not an auto-registration path.
         service.assert_registered_agent(agent)
-        task_id = str(uuid4())
+        task_id = (service.resolve_agent_task(delegation_token, agent=agent)
+                    if service.delegation_enabled else str(uuid4()))
         token = service.issue(
             agent_id=agent_id,
             action="agent.execute",
             resource=self._execution_resource,
             task_id=task_id,
+            delegation_token=delegation_token,
             agent=agent,
         )
         orchestrator.initialize(observation=observation, objective=objective)
         if context.resolve("tool_access_gateway") is not None:
-            orchestrator.context.tool_access = context.bind_agent_tool_access(agent=agent)
-        return orchestrator.execute_pipeline(agent, capability_token=token, task_id=task_id)
+            orchestrator.context.tool_access = context.bind_agent_tool_access(
+                agent=agent, task_id=task_id, delegation_token=delegation_token,
+            )
+        return orchestrator.execute_pipeline(
+            agent, capability_token=token, task_id=task_id,
+            delegation_token=delegation_token,
+        )
 
     # =========================================================================
 
