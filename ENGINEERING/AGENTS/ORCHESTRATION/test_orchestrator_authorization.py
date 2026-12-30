@@ -65,17 +65,23 @@ class ExecutionAuthorizationTests(unittest.TestCase):
         class Gateway:
             def __init__(self):
                 self.calls = []
+                self.bound_service = None
+            def is_bound_to_agent_capability_service(self, service):
+                return self.bound_service is service
             def execute(self, **kwargs):
                 self.calls.append(kwargs)
                 return 5
 
         agent = PlannedAgent()
         gateway = Gateway()
+        capability_service = object()
+        gateway.bound_service = capability_service
         principal = Principal("principal:runtime", frozenset({"tool.calculate"}), authenticated=True)
         orchestrator = Orchestrator(
             execution_authorizer=lambda **kwargs: True,
             runtime_execution_gateway=gateway,
             execution_principal=principal,
+            agent_capability_service=capability_service,
         )
         orchestrator.initialize(observation="test", objective="calculate")
         result = orchestrator.execute_pipeline(agent)
