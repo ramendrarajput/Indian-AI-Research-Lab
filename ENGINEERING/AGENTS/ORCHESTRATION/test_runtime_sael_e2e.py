@@ -429,8 +429,13 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
 
             self.assertEqual(result.execution, 42)
             self.assertEqual(calls, [42])
-            self.assertEqual(manager.audit_records()[-1].action, "tool.calculate")
-            self.assertEqual(manager.audit_records()[-1].resource, "calculator:add")
+            tool_records = [
+                record for record in manager.audit_records()
+                if record.action == "tool.calculate"
+                and record.resource == "calculator:add"
+            ]
+            self.assertEqual(len(tool_records), 1)
+            self.assertTrue(tool_records[0].allowed)
             self.assertEqual(ledger.snapshot(grant_id="budget:runtime")["used"]["tool_calls"], 1)
 
 
