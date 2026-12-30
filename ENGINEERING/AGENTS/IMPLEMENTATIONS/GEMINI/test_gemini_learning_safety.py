@@ -74,6 +74,7 @@ class GeminiLearningSafetyTests(unittest.TestCase):
                 resource,
             )],
             approval_provider=ApprovalProvider(),
+            audit_sink=lambda record: None,
         )
         manager.initialize()
         self.assertTrue(self.learning.authorize_knowledge_promotion(
@@ -130,6 +131,7 @@ class GeminiLearningSafetyTests(unittest.TestCase):
                 "operator:reviewer", "agent.learning.promote.knowledge", resource
             )],
             approval_provider=OneTimeProvider(),
+            audit_sink=lambda record: None,
         )
         manager.initialize()
         kwargs = {
@@ -162,6 +164,7 @@ class GeminiLearningSafetyTests(unittest.TestCase):
                 "operator:reviewer", "agent.learning.promote.knowledge", resource
             )],
             approval_provider=VerifyOnlyProvider(),
+            audit_sink=lambda record: None,
         )
         manager.initialize()
         self.assertFalse(self.learning.authorize_knowledge_promotion(
