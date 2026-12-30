@@ -157,14 +157,8 @@ def test_runtime_context_binds_gateway_only_after_security_dependencies_exist():
     class RegisteredAgent:
         identity = SimpleNamespace(uid="agent-runtime")
 
-    class TrustedRegistryCapabilityService:
-        def assert_registered_agent(self, agent):
-            if agent is not registered_agent:
-                raise PermissionError("Agent object is not registered")
-            return agent.identity.uid
-
     registered_agent = RegisteredAgent()
-    context.agent_capability_service = TrustedRegistryCapabilityService()
+    context.agent_capability_service.registered_agent = registered_agent
     assert context.bind_agent_tool_access(agent=registered_agent).registered_tool_ids == ("notes.read",)
     with pytest.raises(PermissionError):
         context.bind_agent_tool_access(agent=RegisteredAgent())
