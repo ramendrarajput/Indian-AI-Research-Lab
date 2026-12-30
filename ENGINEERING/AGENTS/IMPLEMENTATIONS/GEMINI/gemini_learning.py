@@ -30,6 +30,7 @@ Author:
 from __future__ import annotations
 
 from google import genai
+from math import isfinite
 
 from ...CORE.agent_learning import (
     AgentLearning,
@@ -138,8 +139,29 @@ class GeminiLearning(AgentLearning):
         self,
         learning: LearningResult,
     ) -> bool:
+        """Validate a learning proposal before it can be reviewed."""
 
-        return learning is not None
+        if not isinstance(learning, LearningResult):
+            return False
+
+        confidence = learning.confidence
+        if (
+            isinstance(confidence, bool)
+            or not isinstance(confidence, (int, float))
+            or not isfinite(confidence)
+            or not 0.0 <= confidence <= 1.0
+        ):
+            return False
+
+        if learning.status.value != "created":
+            return False
+
+        return bool(
+            learning.knowledge
+            or learning.improvements
+            or learning.updated_capabilities
+            or learning.updated_constraints
+        )
 
     # =========================================================================
     # Apply Learning
@@ -151,10 +173,10 @@ class GeminiLearning(AgentLearning):
         *,
         memory=None,
     ) -> bool:
-        """
-        Apply learned knowledge.
+        """Refuse implicit self-modification until approval is implemented.
 
-        MVP implementation.
+        Model-generated learning is a proposal. It must not mutate Agent or
+        Runtime behaviour merely because an LLM returned a response.
         """
 
-        return True
+        return False
