@@ -71,3 +71,10 @@ ALTER TABLE brahma_learning_audit_outbox
 CREATE INDEX IF NOT EXISTS brahma_learning_outbox_claim_idx
     ON brahma_learning_audit_outbox(next_attempt_at, event_id)
     WHERE delivery_status IN ('PENDING','FAILED');
+
+-- Explicit terminal state after the configured retry budget is exhausted.
+ALTER TABLE brahma_learning_audit_outbox
+    DROP CONSTRAINT IF EXISTS brahma_learning_audit_outbox_delivery_status_check;
+ALTER TABLE brahma_learning_audit_outbox
+    ADD CONSTRAINT brahma_learning_audit_outbox_delivery_status_check
+    CHECK (delivery_status IN ('PENDING','DELIVERED','FAILED','DEAD'));
