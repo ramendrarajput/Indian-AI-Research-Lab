@@ -203,7 +203,7 @@ class SQLiteAgentDelegationRegistryTests(unittest.TestCase):
             grant_id="grant:root", budget_grant_id="budget:retry-root",
             budget_ledger=ledger,
         )
-        with self.assertRaisesRegex(PermissionError, "cleanup required"):
+        with self.assertRaisesRegex(PermissionError, "durable budget cleanup is queued"):
             self.registry.revoke_subtree(grant_id="grant:root")
         with self.assertRaisesRegex(PermissionError, "inactive"):
             self.registry.resolve_active(grant_id="grant:root")
@@ -212,6 +212,59 @@ class SQLiteAgentDelegationRegistryTests(unittest.TestCase):
         )
         with self.assertRaises(AgentBudgetError):
             ledger.snapshot(grant_id="budget:retry-root")
+
+    def test_budget_revocation_outbox_survives_restart_and_reconciles(self):
+        ledger = SQLiteAgentBudgetLedger(
+            database=self.path.parent / "outbox-budgets.sqlite3"
+        )
+        ledger.register_root(
+            grant_id="budget:outbox-root",
+            budget=AgentResourceBudget(20, 4, 2, 200),
+        )
+        self.registry.bind_orchestration(
+            orchestration_id="orch:outbox-root", agent_id="agent:root",
+            grant_id="grant:root", budget_grant_id="budget:outbox-root",
+            budget_ledger=ledger,
+        )
+        with self.assertRaisesRegex(PermissionError, "durable budget cleanup is queued"):
+            self.registry.revoke_subtree(grant_id="grant:root")
+        pending = self.registry.pending_budget_revocations()
+        self.assertEqual(len(pending), 1)
+        restarted = SQLiteAgentDelegationRegistry(database=self.path)
+        result = restarted.process_budget_revocation_outbox(budget_ledger=ledger)
+        self.assertEqual(result, {"processed": 1, "completed": 1, "failed": 0})
+        self.assertEqual(restarted.pending_budget_revocations(), [])
+        with self.assertRaises(AgentBudgetError):
+            ledger.snapshot(grant_id="budget:outbox-root")
+
+    def test_budget_revocation_outbox_retries_failure_and_records_attempt(self):
+        ledger = SQLiteAgentBudgetLedger(
+            database=self.path.parent / "outbox-retry-budgets.sqlite3"
+        )
+        ledger.register_root(
+            grant_id="budget:outbox-retry",
+            budget=AgentResourceBudget(20, 4, 2, 200),
+        )
+        self.registry.bind_orchestration(
+            orchestration_id="orch:outbox-retry", agent_id="agent:root",
+            grant_id="grant:root", budget_grant_id="budget:outbox-retry",
+            budget_ledger=ledger,
+        )
+        with self.assertRaisesRegex(PermissionError, "durable budget cleanup is queued"):
+            self.registry.revoke_subtree(grant_id="grant:root")
+        class FailingLedger:
+            def revoke_subtrees(self, *, grant_ids):
+                raise RuntimeError("temporary ledger outage")
+        result = self.registry.process_budget_revocation_outbox(
+            budget_ledger=FailingLedger()
+        )
+        self.assertEqual(result, {"processed": 1, "completed": 0, "failed": 1})
+        pending = self.registry.pending_budget_revocations()
+        self.assertEqual(pending[0]["attempts"], 1)
+        self.assertIn("temporary ledger outage", pending[0]["last_error"])
+        result = self.registry.process_budget_revocation_outbox(budget_ledger=ledger)
+        self.assertEqual(result, {"processed": 1, "completed": 1, "failed": 0})
+        self.assertEqual(self.registry.pending_budget_revocations(), [])
 
     def test_orchestration_binding_requires_budget_ledger_for_budget_grant(self):
         with self.assertRaisesRegex(PermissionError, "budget ledger parent verification"):
