@@ -67,6 +67,14 @@ jobs:
         run: |
           python -m unittest -v ENGINEERING.AGENTS.IMPLEMENTATIONS.GEMINI.test_gemini_learning_safety
 
+      - name: Run Learning approval ledger unit tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_learning_approval_ledger
+
+      - name: Run real PostgreSQL Learning approval integration tests
+        run: |
+          python -m unittest -v ENGINEERING.CORE.IMPLEMENTATION.test_learning_approval_postgres_integration
+
       - name: Compile Agentic AI and SAEL modules
         run: |
           python -m compileall -q ENGINEERING/AGENTS/ORCHESTRATION
