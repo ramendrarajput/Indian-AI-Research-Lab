@@ -13,6 +13,7 @@ from ENGINEERING.CORE.IMPLEMENTATION.boot_manager import BootManager
 from ENGINEERING.CORE.IMPLEMENTATION.runtime_session_registry import RuntimeSessionLeaseIssuer, RuntimeSessionRegistry
 from ENGINEERING.CORE.IMPLEMENTATION.security_manager import Principal, PolicyRule, SecurityManager
 from ENGINEERING.CORE.IMPLEMENTATION.startup_sequence import StartupSequence as RealStartupSequence
+from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_registry import OrchestrationRegistry
 
 
 class Signer:
@@ -50,6 +51,7 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
             principal_id=self.principal.principal_id,
             lifetime_seconds=300,
         )
+        self.agent_registry = OrchestrationRegistry()
         self.manager = BootManager(
             session_registry=self.registry,
             session_lease=self.lease,
@@ -57,6 +59,7 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
             authenticated_principal=self.principal,
             capability_authority=AgentCapabilityAuthority(secret=b"c" * 32),
             execution_resource="brahma:runtime:primary",
+            agent_registry=self.agent_registry,
             security_manager=SecurityManager(rules=[PolicyRule(
                 principal_id=self.principal.principal_id,
                 action="agent.execute",
@@ -72,6 +75,7 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
         agent = type("Agent", (), {
             "identity": type("Identity", (), {"uid": "agent:policy-revoked"})()
         })()
+        self.agent_registry.register(agent.identity.uid, agent)
         with (
             patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.StartupSequence") as startup,
             patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.Orchestrator.from_runtime_context") as factory,
@@ -98,6 +102,7 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
         agent = type("Agent", (), {
             "identity": type("Identity", (), {"uid": "agent:revoked-session"})()
         })()
+        self.agent_registry.register(agent.identity.uid, agent)
         with (
             patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.StartupSequence") as startup,
             patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.Orchestrator.from_runtime_context") as factory,
@@ -121,6 +126,7 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
         agent = type("Agent", (), {
             "identity": type("Identity", (), {"uid": "agent:scope-mismatch"})()
         })()
+        self.agent_registry.register(agent.identity.uid, agent)
         class RejectingOrchestrator:
             def initialize(self, **kwargs):
                 pass
@@ -149,6 +155,7 @@ class ProtectedBootManagerRollbackTests(unittest.TestCase):
         agent = type("Agent", (), {
             "identity": type("Identity", (), {"uid": "agent:gateway-required"})()
         })()
+        self.agent_registry.register(agent.identity.uid, agent)
 
         with (
             patch("ENGINEERING.CORE.IMPLEMENTATION.boot_manager.StartupSequence") as startup,
