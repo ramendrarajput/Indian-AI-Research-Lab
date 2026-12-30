@@ -159,6 +159,49 @@ nav a.ext{color:var(--mute);text-decoration:none;flex:none}
 .ab-srb,.ab-cp{background:none;border:1px solid rgba(49,51,63,.2);border-radius:999px;padding:1px 10px;font:inherit;font-size:12px;color:#6b6f7b;cursor:pointer}
 .ab-srb:hover,.ab-cp:hover{color:#ff4b4b;border-color:#ff4b4b}.ab-cp{margin-left:auto}
 .fq-lb{width:100%;font-size:12px;opacity:.7;font-weight:600}
+.nw-root{margin-top:18px}
+.nw-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.nw-q{flex:1 1 220px;min-width:0;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-size:16px}
+.nw-sort{display:flex;gap:2px;background:var(--bg2);border-radius:99px;padding:3px}
+.nw-sort button,.nw-chips button,.nw-kw button,.nw-rf,.nw-rel,.nw-back,.nw-x,.nw-clr{font:inherit;font-size:14px;cursor:pointer;color:var(--ink);background:none;border:1px solid transparent;border-radius:99px;padding:5px 12px;line-height:1.3}
+.nw-sort button.on,.nw-chips button.on{background:var(--gold);color:#141a45;font-weight:600}
+.nw-rf,.nw-chips button,.nw-kw button,.nw-rel,.nw-back,.nw-x{border-color:var(--line);background:var(--card)}
+.nw-rf:disabled{opacity:.5;cursor:wait}
+.nw-st{margin:10px 0 6px;font-size:14px;color:var(--mute)}
+.nw-spin{display:inline-block;width:12px;height:12px;border:2px solid var(--line);border-top-color:var(--gold);border-radius:50%;animation:nwsp .8s linear infinite;vertical-align:-1px}
+@keyframes nwsp{to{transform:rotate(360deg)}}
+.nw-mix{display:flex;height:8px;border-radius:9px;overflow:hidden;margin:8px 0;gap:2px}
+.nw-seg{display:block;min-width:4px}
+.nw-c0{background:#39c5b4}.nw-c1{background:#f5b21a}.nw-c2{background:#e0679a}.nw-c3{background:#8a7be8}.nw-c4{background:#5aa9f0}.nw-c5{background:#7fcf6a}.nw-c6{background:#f08a5a}.nw-c7{background:#d95c5c}.nw-c8{background:#c8b04a}.nw-c9{background:#ff9933}
+.nw-chips,.nw-kw{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;align-items:center}
+.nw-kw>span{font-size:14px;color:var(--mute)}
+.nw-kw button{padding:2px 10px;font-size:13px}
+.nw-hint,.nw-note,.nw-fine{font-size:14px;color:var(--mute);line-height:1.5}
+.nw-hint{background:var(--bg2);border-radius:10px;padding:8px 12px;margin:8px 0}
+.nw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;margin-top:14px}
+.nw-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.nw-card.nw-on{border-color:var(--gold);box-shadow:0 0 0 2px color-mix(in srgb,var(--gold) 35%,transparent)}
+.nw-card.nw-read h3 a{color:var(--mute)}
+.nw-hero{grid-column:1/-1;border-left:5px solid var(--gold)}
+.nw-hero h3{font-size:1.45em}
+.nw-card h3{margin:0;font-size:1.05em;line-height:1.35;overflow-wrap:anywhere}
+.nw-card h3 a{color:var(--ink);text-decoration:none}.nw-card h3 a:hover{text-decoration:underline}
+.nw-meta,.nw-ft{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:var(--mute);align-items:center}
+.nw-tp{background:var(--bg2);border-radius:99px;padding:1px 10px;color:var(--ink)}
+.nw-ds{margin:0;font-size:15px;color:var(--mute);line-height:1.5}
+.nw-ft{margin-top:auto}.nw-dom{overflow-wrap:anywhere}
+.nw-rel{margin-left:auto;padding:3px 10px;font-size:13px}
+.nw-dc{color:var(--teal)}
+.nw-panel{margin-top:14px;background:var(--bg2);border:1px solid var(--gold);border-radius:14px;padding:14px 16px}
+.nw-ph{display:flex;gap:8px;align-items:center}.nw-ph b{flex:1}
+.nw-fc{margin:6px 0 10px;font-size:15px;color:var(--mute);overflow-wrap:anywhere}.nw-fc a{color:var(--ink)}
+.nw-rl{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.nw-ri{width:100%;text-align:left;font:inherit;cursor:pointer;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--ink);display:flex;flex-direction:column;gap:2px}
+.nw-ri:hover{border-color:var(--gold)}
+.nw-rt{font-weight:600;font-size:15px;overflow-wrap:anywhere}.nw-rw{font-size:12.5px;color:var(--mute)}
+.nw-empty,.nw-emptybox{color:var(--mute);margin:18px 0}
+.nw-clr{border-color:var(--line);font-size:13px}
+@media(max-width:600px){.nw-sort{width:100%;justify-content:space-between}.nw-sort button{flex:1;padding:6px 4px}}
 .ab-nx{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .ab-chip{background:#fff;border:1px solid rgba(49,51,63,.2);border-radius:999px;padding:6px 14px;font:inherit;font-size:14px;color:#31333f;cursor:pointer;text-align:left}
 .ab-chip:hover{border-color:#ff4b4b;color:#ff4b4b}
@@ -448,7 +491,7 @@ return '<section class="blk" id="demo"><div class="wrap"><h2>▶ '+t("Live Demo"
 var LANG=(localStorage.getItem("brahma_lang")||"hi");
 function t(hi,en){return LANG==="hi"?hi:en}
 
-var PAGES=[["home",{hi:"Home",en:"Home"}],["research",{hi:"Research",en:"Research"}],["engineering",{hi:"Engineering",en:"Engineering"}],["public",{hi:"Public",en:"Public"}],["archive",{hi:"Archive",en:"Archive"}],["docs",{hi:"Docs",en:"Docs"}],["requirements",{hi:"Requirements",en:"Requirements"}],["founder",{hi:"Founder",en:"Founder"}]];
+var PAGES=[["home",{hi:"Home",en:"Home"}],["news",{hi:"AI News",en:"AI News"}],["research",{hi:"Research",en:"Research"}],["engineering",{hi:"Engineering",en:"Engineering"}],["public",{hi:"Public",en:"Public"}],["archive",{hi:"Archive",en:"Archive"}],["docs",{hi:"Docs",en:"Docs"}],["requirements",{hi:"Requirements",en:"Requirements"}],["founder",{hi:"Founder",en:"Founder"}]];
 
 function card(title,p,opts){opts=opts||{};var h="";
  if(opts.code)h+="<code>"+opts.code+"</code>";
@@ -742,6 +785,7 @@ CONTENT.founder=ph(t("Founder","Founder"),"Ramendra Singh Rajput",t("Government 
 blk(t("Judiye","Connect"),t("Updates, demos aur code — sab jagah.","Updates, demos and code — everywhere."),soc())+
 commentBlk("founder",t("Founder","Founder"));
 
+CONTENT.news=nwPageHTML();
 return CONTENT;
 }
 
@@ -3258,40 +3302,10 @@ var AB_AGENT={mode:"auto",active:"auto"};
 var AB_REMOTE={url:"",token:"",connected:false,loading:false};
 var AB_AI={key:"",freeUsed:(function(){try{return Math.min(3,Math.max(0,parseInt(sessionStorage.getItem("brahma_free_preview_used")||"0",10)||0))}catch(e){return 0}})(),freeLimit:3,model:"gemini-3.5-flash-lite",pendingTask:null,loading:false,abort:null};
 function abRemoteStatus(message,ok){var el=document.getElementById("abRemoteStatus");if(el){el.textContent=message;el.style.color=ok?"#286a45":"#9a5a22"}}
-function abRemoteConnect(){var u=document.getElementById("abRemoteUrl"),k=document.getElementById("abRemoteKey");var url=(u&&u.value||"").trim().replace(/\/$/,""),token=(k&&k.value||"").trim();if(!(url.indexOf("https://")===0||url.indexOf("http://")===0)||!token){abRemoteStatus("Enter a valid API URL and bearer token.",false);return}if(location.protocol==="https:"&&url.indexOf("http://")===0&&url.indexOf("http://localhost")!==0&&url.indexOf("http://127.0.0.1")!==0){abRemoteStatus("HTTPS pages require an HTTPS API endpoint.",false);return}AB_REMOTE.url=url;AB_REMOTE.token=token;AB_REMOTE.connected=false;abRemoteStatus("Authenticating with BRAHMA Runtime…",true);fetch(url+"/v1/usage",{headers:{"Authorization":"Bearer "+token}}).then(function(r){return r.json().then(function(x){if(!r.ok)throw new Error(x.detail||("Authentication failed ("+r.status+")"));return x})}).then(function(x){AB_REMOTE.connected=true;abRemoteStatus("Authenticated. Live specialist execution enabled.",true);var el=document.getElementById("abUsageStatus");if(el)el.textContent="Free allowance: "+x.used_units+"/"+x.daily_units+" units used · "+x.remaining_units+" remaining · single 1 unit / multi-agent 3 units · resets "+new Date(x.reset_at).toLocaleString()+" (UTC). "+x.billing_note;abAgentRender()}).catch(function(e){AB_REMOTE.connected=false;AB_REMOTE.token="";abRemoteStatus("Authentication failed: "+String(e.message||e)+". Use the exact BRAHMA_AGENT_API_KEY from Render.",false);abAgentRender()})}
+function abRemoteConnect(){var u=document.getElementById("abRemoteUrl"),k=document.getElementById("abRemoteKey");var url=(u&&u.value||"").trim().replace(/\/$/,""),token=(k&&k.value||"").trim();if(!(url.indexOf("https://")===0||url.indexOf("http://")===0)||!token){abRemoteStatus("Enter a valid API URL and bearer token.",false);return}if(location.protocol==="https:"&&url.indexOf("http://")===0&&url.indexOf("http://localhost")!==0&&url.indexOf("http://127.0.0.1")!==0){abRemoteStatus("HTTPS pages require an HTTPS API endpoint.",false);return}AB_REMOTE.url=url;AB_REMOTE.token=token;AB_REMOTE.connected=true;abRemoteStatus("Testing API…",true);fetch(url+"/health",{headers:{"Authorization":"Bearer "+token}}).then(function(r){if(!r.ok)throw new Error("Health check failed ("+r.status+")");return r.json()}).then(function(){abRemoteStatus("API reachable. Live specialist execution enabled.",true);abUsageRefresh()}).catch(function(){AB_REMOTE.connected=false;AB_REMOTE.token="";abRemoteStatus("Could not verify API. Check URL, token, CORS and server.",false)})}
 function abUsageRefresh(){if(!AB_REMOTE.connected||!AB_REMOTE.token)return;fetch(AB_REMOTE.url+"/v1/usage",{headers:{"Authorization":"Bearer "+AB_REMOTE.token}}).then(function(r){return r.json().then(function(x){if(!r.ok)throw new Error(x.detail||("API error "+r.status));return x})}).then(function(x){var el=document.getElementById("abUsageStatus");if(el)el.textContent="Free allowance: "+x.used_units+"/"+x.daily_units+" units used · "+x.remaining_units+" remaining · single 1 unit / multi-agent 3 units · resets "+new Date(x.reset_at).toLocaleString()+" (UTC). "+x.billing_note}).catch(function(e){var el=document.getElementById("abUsageStatus");if(el)el.textContent="Usage status unavailable: "+String(e.message||e)})}
 function abRemoteDisconnect(){AB_REMOTE.token="";AB_REMOTE.url="";AB_REMOTE.connected=false;abApprovalClear();var k=document.getElementById("abRemoteKey");if(k)k.value="";abRemoteStatus("Disconnected. Website demo mode is active.",true)}
-function abRemoteAsk(q,label){
- if(AB.busy||AB_REMOTE.loading)return;
- if(!AB_REMOTE.connected||!AB_REMOTE.token){abRemoteStatus("Runtime is not authenticated. Connect again before running an agent.",false);return}
- if(AB_AI.key&&AB_REMOTE.url.indexOf("https://")!==0){abApprovalStatus("abGeminiKeyStatus","For security, a personal API key can only be sent to a connected HTTPS BRAHMA backend. No key was sent.",false);return}
- var selected=AB_AGENT.active==="auto"?"auto":AB_AGENT.active;
- var wel=abLogEl().querySelector(".ab-wel");if(wel)wel.remove();
- AB.msgs.push({r:"u",tx:label||q});abAddUser(label||q);abSave();
- var i=AB.msgs.length,node=abAddAsst(i),st=node.querySelector(".ab-st"),tx=node.querySelector(".ab-tx");
- AB.busy=true;AB_REMOTE.loading=true;abSetBtn();
- st.textContent="Connecting to BRAHMA Runtime and executing "+abAgentName(selected)+"…";
- var controller=typeof AbortController!=="undefined"?new AbortController():null;
- var timer=setTimeout(function(){if(controller)controller.abort()},120000);
- var headers={"Authorization":"Bearer "+AB_REMOTE.token,"Content-Type":"application/json"};
- if(AB_AI.key)headers["X-Google-API-Key"]=AB_AI.key;
- fetch(AB_REMOTE.url+"/v1/agent-team/run",{method:"POST",headers:headers,signal:controller?controller.signal:undefined,body:JSON.stringify({task:q,agent_id:selected,collaborate:false,workflow:(document.getElementById("abMultiAgent")&&document.getElementById("abMultiAgent").checked)?"multi_agent":"single"})})
- .then(function(r){return r.json().catch(function(){return {detail:"The Runtime returned a non-JSON response (HTTP "+r.status+")."}}).then(function(x){if(!r.ok){var d=x.detail||("API error "+r.status);throw new Error(typeof d==="string"?d:JSON.stringify(d))}return x})})
- .then(function(data){
-  var body;
-  if(data.workflow==="multi_agent"){body="**Multi-Agent Collaboration Result**\n\n**Goal:** "+data.goal+"\n\n"+(data.steps||[]).map(function(step){return "**Step "+step.index+": "+step.title+" — "+abAgentName(step.agent_id)+"**\n"+step.answer}).join("\n\n")+"\n\n**Independent final review**\n"+data.final_review}
-  else{body="**"+(data.selected_agent_name||abAgentName(data.selected_agent||selected))+"**\n\n"+(data.answer||"No answer returned.");if(data.review)body+="\n\n**Independent review — "+(data.reviewer_name||"Research Agent")+"**\n\n"+data.review}
-  AB_AGENT.active=data.selected_agent||selected;abAgentRender();
-  if(data.usage){var us=document.getElementById("abUsageStatus");if(us)us.textContent="This request: "+data.usage.reserved_units+" unit(s) · remaining this day: "+data.usage.remaining_units+" · provider: "+data.usage.provider+" · reset: "+new Date(data.usage.reset_at).toLocaleString()}
-  AB.msgs.push({r:"a",tx:body,md:"BRAHMA Agent Team",src:[],nx:[],kind:"chat",via:"Runtime API"});abSave();st.style.display="none";tx.innerHTML=abMd(body);abFoot(node,i,false)
- })
- .catch(function(e){
-  var detail=e&&e.name==="AbortError"?"Request timed out after 120 seconds. The server may still be processing; check Render service logs and do not repeatedly resubmit.":(e&&e.message||"Agent API unavailable.");
-  var body="**Agent API unavailable:** "+String(detail)+"\n\nThe website did not receive a successful agent response. Check the Runtime connection and Render logs before retrying.";
-  AB.msgs.push({r:"a",tx:body,md:"BRAHMA",src:[],nx:[],kind:"fb",via:"API error"});abSave();st.style.display="none";tx.innerHTML=abMd(body);abFoot(node,i,false)
- })
- .finally(function(){clearTimeout(timer);AB.busy=false;AB_REMOTE.loading=false;AB.cur=null;abSetBtn();abScroll(true)})
-}
+function abRemoteAsk(q,label){if(AB.busy||AB_REMOTE.loading)return;if(AB_AI.key&&AB_REMOTE.url.indexOf("https://")!==0){abApprovalStatus("abGeminiKeyStatus","For security, a personal API key can only be sent to a connected HTTPS BRAHMA backend. No key was sent.",false);return}var selected=AB_AGENT.mode;var wel=abLogEl().querySelector(".ab-wel");if(wel)wel.remove();AB.msgs.push({r:"u",tx:label||q});abAddUser(label||q);abSave();var i=AB.msgs.length,node=abAddAsst(i),st=node.querySelector(".ab-st"),tx=node.querySelector(".ab-tx");AB.busy=true;AB_REMOTE.loading=true;abSetBtn();st.textContent="🤖 BRAHMA Agent Team is working…";fetch(AB_REMOTE.url+"/v1/agent-team/run",{method:"POST",headers:(function(){var h={"Authorization":"Bearer "+AB_REMOTE.token,"Content-Type":"application/json"};if(AB_AI.key)h["X-Google-API-Key"]=AB_AI.key;return h})(),body:JSON.stringify({task:q,agent_id:selected,collaborate:false,workflow:(document.getElementById("abMultiAgent")&&document.getElementById("abMultiAgent").checked)?"multi_agent":"single"})}).then(function(r){if(!r.ok)return r.json().catch(function(){return {}}).then(function(x){throw new Error(x.detail||("API error "+r.status))});return r.json()}).then(function(data){var body;if(data.workflow==="multi_agent"){body="**Multi-Agent Collaboration Result**\\n\\n**Goal:** "+data.goal+"\\n\\n"+(data.steps||[]).map(function(step){return "**Step "+step.index+": "+step.title+" — "+abAgentName(step.agent_id)+"**\\n"+step.answer}).join("\\n\\n")+"\\n\\n**Independent final review**\\n"+data.final_review}else{body="**"+(data.selected_agent_name||abAgentName(data.selected_agent||"research"))+"**\\n\\n"+(data.answer||"No answer returned.");if(data.review)body+="\\n\\n**Independent review — "+(data.reviewer_name||"Research Agent")+"**\\n\\n"+data.review}AB_AGENT.active=data.selected_agent||AB_AGENT.active;abAgentRender();if(data.usage){var us=document.getElementById("abUsageStatus");if(us)us.textContent="This request: "+data.usage.reserved_units+" unit(s) · remaining this day: "+data.usage.remaining_units+" · provider: "+data.usage.provider+" · reset: "+new Date(data.usage.reset_at).toLocaleString();}AB.msgs.push({r:"a",tx:body,md:"BRAHMA Agent Team",src:[],nx:[],kind:"chat",via:"Runtime API"});abSave();st.style.display="none";tx.innerHTML=abMd(body);abFoot(node,i,false)}).catch(function(e){var detail=e&&e.message||"Agent API unavailable.";if(detail.indexOf("[object Object]")>=0)detail="The API rejected the request. Check the usage panel and backend response.";if(detail.indexOf("FREE_BUDGET_EXHAUSTED")>=0||detail.indexOf("free daily allowance")>=0){AB_AI.pendingTask={q:q,label:label||""};abKeyPanel(true);var ks=document.getElementById("abGeminiKeyStatus");if(ks)ks.textContent="Free allowance exhausted or insufficient. Add your own Google AI Studio API key above to retry this request through the connected backend."}var body="**Agent API unavailable:** "+String(detail)+"\\n\\nThe remote task was not completed.";AB.msgs.push({r:"a",tx:body,md:"BRAHMA",src:[],nx:[],kind:"fb",via:"API error"});abSave();st.style.display="none";tx.innerHTML=abMd(body);abFoot(node,i,false)}).finally(function(){AB.busy=false;AB_REMOTE.loading=false;AB.cur=null;abSetBtn();abScroll(true)})}
 
 var AB_APPROVAL={adminKey:"",busy:false};
 function abApprovalStatus(id,message,ok){var el=document.getElementById(id);if(el){el.textContent=message;el.style.color=ok?"#286a45":"#9a5a22"}}
@@ -3404,7 +3418,7 @@ function abAgentPick(q){
  return best
 }
 function abAgentName(id){var a=AB_AGENTS.filter(function(x){return x[0]===id})[0];return a?a[2]:"Research Agent"}
-function abAgentRender(){var sel=document.getElementById("abAgentSel"),st=document.getElementById("abAgentStatus");if(sel)sel.value=AB_AGENT.mode;if(st){var a=AB_AGENTS.filter(function(x){return x[0]===AB_AGENT.active})[0]||AB_AGENTS[0];var mode=AB_AI.key?"Live Gemini specialist execution":(AB_REMOTE.connected?"Connected BRAHMA Runtime · server-side Gemini key":"Limited free knowledge preview "+AB_AI.freeUsed+"/"+AB_AI.freeLimit);st.innerHTML="<strong>"+a[1]+" "+a[2]+"</strong> · "+(AB_AGENT.mode==="auto"?"Auto intent routing":"Manually selected")+"<br>"+mode+(AB_AI.key?" · personal key held in this tab only":(AB_REMOTE.connected?"":" · API key required for generative specialist work"))}var grid=document.getElementById("abAgentGrid");if(grid)grid.querySelectorAll("[data-agent]").forEach(function(b){b.classList.toggle("on",b.getAttribute("data-agent")===AB_AGENT.active)})}
+function abAgentRender(){var sel=document.getElementById("abAgentSel"),st=document.getElementById("abAgentStatus");if(sel)sel.value=AB_AGENT.mode;if(st){var a=AB_AGENTS.filter(function(x){return x[0]===AB_AGENT.active})[0]||AB_AGENTS[0];var mode=AB_AI.key?"Live Gemini specialist execution":(AB_REMOTE.connected?"Connected BRAHMA Runtime":"Limited free knowledge preview "+AB_AI.freeUsed+"/"+AB_AI.freeLimit);st.innerHTML="<strong>"+a[1]+" "+a[2]+"</strong> · "+(AB_AGENT.mode==="auto"?"Auto intent routing":"Manually selected")+"<br>"+mode+(AB_AI.key?" · key held in this tab only":" · API key required for generative specialist work")}var grid=document.getElementById("abAgentGrid");if(grid)grid.querySelectorAll("[data-agent]").forEach(function(b){b.classList.toggle("on",b.getAttribute("data-agent")===AB_AGENT.active)})}
 function abAgentRoute(q){AB_AGENT.active=AB_AGENT.mode==="auto"?abAgentPick(q):AB_AGENT.mode;abAgentRender();return AB_AGENT.active}
 var AB_KB=[];
 function abK(s){return s.split("|").map(function(x){var i=x.lastIndexOf(":");return (i>0&&!isNaN(+x.slice(i+1)))?[x.slice(0,i),+x.slice(i+1)]:[x,1]})}
@@ -4808,6 +4822,176 @@ function fqFor(i){
  var d=FQ.st.d[dom]=FQ.st.d[dom]||{n:0,c:0};d.n++;fqSave();abSave();return res}
 function fqClick(id,dom){fqLoad();if(id.indexOf("dyn:")!==0){var s=FQ.st.i[id]=FQ.st.i[id]||{n:1,c:0};s.c++}var d=FQ.st.d[dom||"general"]=FQ.st.d[dom||"general"]||{n:1,c:0};d.c++;fqSave()}
 
+// =====================================================================================================
+// 📰 AI NEWS — live headlines straight from public, CORS-open APIs (Hacker News/Algolia + DEV). No server, no keys.
+//   Smart display : HN-gravity trending score, auto topic tags, trending keywords, topic mix bar, "For you" re-ranking
+//   ML            : TF-IDF cosine + topic affinity + recency + popularity + click-learning (UCB) + MMR diversity  -> "Next related news"
+//   Honest        : headlines are community-ranked; summaries only where the source gives one; nothing is written by BRAHMA.
+// =====================================================================================================
+var NW={items:[],t:0,loading:false,err:"",sort:"trend",topic:"all",q:"",focus:null,trail:[],src:{hn:0,dev:0},init:false,
+ st:null,KEY:"brahma_news_v1",CK:"brahma_news_cache_v1"};
+function nwX(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}
+function nwSafeUrl(u){try{var x=new URL(u);return (x.protocol==="https:"||x.protocol==="http:")?x.href:""}catch(e){return ""}}
+function nwLoadSt(){if(NW.st)return;try{NW.st=JSON.parse(localStorage.getItem(NW.KEY)||"{}")}catch(e){NW.st={}}NW.st.top=NW.st.top||{};NW.st.read=NW.st.read||{};NW.st.shown=NW.st.shown||{};NW.st.N=NW.st.N||0}
+function nwSaveSt(){try{var r=NW.st.read,k=Object.keys(r);if(k.length>400){k.sort(function(a,b){return r[a]-r[b]}).slice(0,k.length-300).forEach(function(x){delete r[x]})}localStorage.setItem(NW.KEY,JSON.stringify(NW.st))}catch(e){}}
+// ---- topics (bilingual labels + weighted keyword lexicon) ----
+var NW_TOPICS={
+ llm:{ic:"💬",hi:"LLM aur Chatbots",en:"LLMs & chatbots",re:/\b(llm|llms|gpt|chatgpt|openai|claude|gemini|llama|mistral|grok|deepseek|qwen|chatbot|language model|foundation model|prompt|context window|reasoning model|fine-?tun\w*|rag|token\w*|copilot)\b/i},
+ agents:{ic:"🤖",hi:"AI Agents",en:"AI agents",re:/\b(agent|agents|agentic|tool use|mcp|autonomous|workflow|computer use|assistant)\b/i},
+ media:{ic:"🎨",hi:"Image, Video, Voice",en:"Image, video & voice",re:/\b(image|images|video|diffusion|sora|veo|midjourney|stable diffusion|text-to-\w+|speech|voice|tts|audio|music|generative art|deepfake|multimodal|vision)\b/i},
+ robot:{ic:"🦾",hi:"Robotics",en:"Robotics",re:/\b(robot|robots|robotics|humanoid|drone|self-driving|autonomous vehicle|waymo|tesla optimus)\b/i},
+ chips:{ic:"🧱",hi:"Chips aur Infra",en:"Chips & infrastructure",re:/\b(nvidia|gpu|gpus|tpu|chip|chips|cuda|datacenter|data center|inference|training cluster|hbm|amd|h100|b200|blackwell|compute|energy|power grid)\b/i},
+ research:{ic:"🔬",hi:"Research aur Papers",en:"Research & papers",re:/\b(paper|arxiv|research|researchers|benchmark|study|dataset|neural|transformer|attention|scaling law|alignment research|interpretab\w*|reinforcement learning|deepmind|sota)\b/i},
+ oss:{ic:"🧩",hi:"Open Source",en:"Open source",re:/\b(open[- ]source|open[- ]weights?|github|hugging ?face|apache|mit license|ollama|llama\.cpp|library|framework|sdk|pytorch|tensorflow|vllm)\b/i},
+ policy:{ic:"⚖️",hi:"Niyam aur Safety",en:"Policy & safety",re:/\b(regulat\w*|law|laws|policy|ban|eu ai act|safety|copyright|lawsuit|sued|court|ethic\w*|bias|privacy|governance|congress|senate|government|jailbreak|misuse)\b/i},
+ biz:{ic:"💼",hi:"Business aur Funding",en:"Business & funding",re:/\b(funding|raises?|raised|valuation|startup|acquires?|acquisition|ipo|revenue|billion|million|investors?|layoffs?|hiring|jobs?|enterprise|pricing|launch(es|ed)?|partnership)\b/i},
+ india:{ic:"🇮🇳",hi:"India AI",en:"India AI",re:/\b(india|indian|indic|hindi|bharat|bengaluru|bangalore|isro|sarvam|krutrim|bhashini|reliance jio)\b/i}};
+var NW_STRONG=/\b(ai|a\.i\.|llms?|gpt-?\d*|chatgpt|openai|anthropic|claude|gemini|deepmind|mistral|llama|deepseek|qwen|grok|copilot|machine learning|deep learning|neural net\w*|generative|diffusion|chatbots?|agentic|ai agents?|language models?|transformers?|nvidia|hugging ?face|stable diffusion|midjourney|sora|robotics|humanoid|reinforcement learning|foundation models?|inference|fine-?tun\w*|rag|mcp)\b/i;
+function nwTopic(it){var txt=it.title+" "+(it.tags||"")+" "+(it.desc||"").slice(0,200),best="",bs=0,k;
+ for(k in NW_TOPICS){var m=txt.match(new RegExp(NW_TOPICS[k].re.source,"gi")),sc=m?m.length+(NW_TOPICS[k].re.test(it.title)?1:0):0;if(sc>bs){bs=sc;best=k}}
+ return best||"research"}
+function nwTopicLabel(k){var o=NW_TOPICS[k];return o?o.ic+" "+(LANG==="hi"?o.hi:o.en):k}
+// ---- fetch ----
+function nwHost(u){try{return new URL(u).hostname.replace(/^www\./,"")}catch(e){return ""}}
+function nwFetchJson(url,ms){return new Promise(function(res,rej){var c=typeof AbortController!=="undefined"?new AbortController():null,tm=setTimeout(function(){if(c)c.abort();rej(new Error("timeout"))},ms||9000);
+ fetch(url,{signal:c?c.signal:undefined,credentials:"omit",referrerPolicy:"no-referrer"}).then(function(r){clearTimeout(tm);if(!r.ok)throw new Error("HTTP "+r.status);return r.json()}).then(res,function(e){clearTimeout(tm);rej(e)})})}
+function nwFetchAll(){
+ var since=Math.floor(Date.now()/1000)-7*86400,hn=["artificial intelligence","LLM","OpenAI Anthropic DeepMind","machine learning","AI agents"].map(function(q){
+  return nwFetchJson("https://hn.algolia.com/api/v1/search?tags=story&hitsPerPage=40&query="+encodeURIComponent(q)+"&numericFilters="+encodeURIComponent("created_at_i>"+since+",points>8")).then(function(j){return {ok:1,hits:j.hits||[]}},function(){return {ok:0,hits:[]}})});
+ var dev=["ai","machinelearning","llm"].map(function(tg){return nwFetchJson("https://dev.to/api/articles?per_page=30&top=7&tag="+tg).then(function(j){return {ok:1,arts:Array.isArray(j)?j:[]}},function(){return {ok:0,arts:[]}})});
+ return Promise.all(hn.concat(dev)).then(function(R){
+  var okN=R.filter(function(r){return r.ok}).length;if(!okN)throw new Error("network");
+  var seen={},out=[],nH=0,nD=0;
+  function add(it){var key=(it.url||it.title).toLowerCase().replace(/^https?:\/\/(www\.)?/,"").replace(/[#?].*$/,"").replace(/\/$/,""),k2=it.title.toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+   if(seen[key]||seen["t:"+k2]){var o=seen[key]||seen["t:"+k2];if(it.pts>o.pts){o.pts=it.pts;o.com=Math.max(o.com,it.com)}return}
+   seen[key]=it;seen["t:"+k2]=it;out.push(it);if(it.src==="hn")nH++;else nD++}
+  R.slice(0,hn.length).forEach(function(r){r.hits.forEach(function(h){if(!h||!h.title)return;var u=nwSafeUrl(h.url)||("https://news.ycombinator.com/item?id="+h.objectID);
+   if(!NW_STRONG.test(h.title))return;
+   add({id:"hn"+h.objectID,title:String(h.title),url:u,dom:nwHost(h.url||"")||"news.ycombinator.com",src:"hn",pts:h.points||0,com:h.num_comments||0,t:(h.created_at_i||0)*1000,disc:"https://news.ycombinator.com/item?id="+h.objectID,desc:"",tags:""})})});
+  R.slice(hn.length).forEach(function(r){r.arts.forEach(function(a){if(!a||!a.title)return;var u=nwSafeUrl(a.url);if(!u)return;
+   if(!NW_STRONG.test(a.title+" "+(a.tag_list||[]).join(" ")+" "+(a.description||"")))return;
+   add({id:"dv"+a.id,title:String(a.title),url:u,dom:nwHost(a.url),src:"dev",pts:a.positive_reactions_count||a.public_reactions_count||0,com:a.comments_count||0,t:Date.parse(a.published_at||a.created_at||"")||0,disc:"",desc:String(a.description||"").slice(0,220),tags:(a.tag_list||[]).join(" ")})})});
+  out.forEach(function(it){it.topic=nwTopic(it)});
+  NW.src={hn:nH,dev:nD};return out})}
+function nwLoadCache(){try{var c=JSON.parse(localStorage.getItem(NW.CK)||"null");if(c&&c.items&&c.items.length){NW.items=c.items;NW.t=c.t||0;NW.src=c.src||NW.src;return true}}catch(e){}return false}
+function nwSaveCache(){try{localStorage.setItem(NW.CK,JSON.stringify({t:NW.t,items:NW.items.slice(0,160),src:NW.src}))}catch(e){}}
+function nwRefresh(force){
+ if(NW.loading)return;
+ if(typeof OFF!=="undefined"&&OFF.on){NW.err="offline";nwRender();return}
+ if(!force&&NW.items.length&&Date.now()-NW.t<10*60000){nwRender();return}
+ NW.loading=true;NW.err="";nwRender();
+ nwFetchAll().then(function(items){if(items.length){NW.items=items;NW.t=Date.now();nwSaveCache();NW.err=""}else NW.err="empty"},function(e){NW.err=NW.items.length?"stale":"net"}).then(function(){NW.loading=false;nwRender()})}
+function nwEnter(){nwLoadSt();if(!NW.items.length)nwLoadCache();nwRefresh(false)}
+// ---- ML: TF-IDF + cosine ----
+var NW_STOP=("the a an of in on to for and or is are was were be been it its this that with from by as at we you your our their they he she i my me not no new how why what when who which can will just more most than into out over about up one two via using use used show hn ask vs per all any has have had do does did but if so too very also may now get gets got make makes made like first best top year years day days week today says said say ai llm llms model models people want need long still back time work works working built building build over after before off only than then them these those here there where while without within between against being other another each every both few many much such own same some").split(" ").reduce(function(o,w){o[w]=1;return o},{});
+function nwToks(s){return (String(s).toLowerCase().match(/[a-z][a-z0-9\-\.]{1,}/g)||[]).map(function(w){return w.replace(/[\.\-]+$/,"")}).filter(function(w){return w.length>2&&!NW_STOP[w]&&!/^\d+$/.test(w)})}
+function nwBuildIdx(){
+ var df={},N=NW.items.length;
+ NW.items.forEach(function(it){it.tk=nwToks(it.title+" "+it.title+" "+(it.desc||"")+" "+(it.tags||"")+" "+it.dom);var seen={};it.tk.forEach(function(w){if(!seen[w]){seen[w]=1;df[w]=(df[w]||0)+1}})});
+ NW.df=df;NW.idf={};Object.keys(df).forEach(function(w){NW.idf[w]=Math.log((N+1)/(df[w]+.5))+1});
+ NW.items.forEach(function(it){var v={};it.tk.forEach(function(w){v[w]=(v[w]||0)+NW.idf[w]});var s=0,k;for(k in v)s+=v[k]*v[k];it.vn=Math.sqrt(s)||1;it.v=v});
+ NW.idxN=N}
+function nwCos(a,b){var s=0,k,va=a.v,vb=b.v;for(k in va)if(vb[k])s+=va[k]*vb[k];return s/(a.vn*b.vn)}
+function nwAge(it){return Math.max(0,(Date.now()-it.t)/3600000)}
+function nwTrend(it){return (it.pts+1+.5*Math.sqrt(it.com))/Math.pow(nwAge(it)+2,1.5)}
+function nwAff(topic){nwLoadSt();var tot=0,k;for(k in NW.st.top)tot+=NW.st.top[k].c||0;return ((NW.st.top[topic]||{}).c||0)/(tot+3)}
+function nwBandit(topic){nwLoadSt();var s=NW.st.top[topic]||{n:0,c:0};return .35*((s.c+1)/(s.n+2))+.12*Math.sqrt(Math.log(NW.st.N+2)/(s.n+1))}
+function nwRelated(f,k){
+ if(NW.idxN!==NW.items.length)nwBuildIdx();
+ var maxP=1;NW.items.forEach(function(x){if(x.pts>maxP)maxP=x.pts});
+ var C=[];NW.items.forEach(function(c){if(c.id===f.id)return;
+  var cos=nwCos(f,c),same=c.topic===f.topic?1:0,rec=Math.exp(-Math.abs(c.t-f.t)/(48*3600000)),pop=Math.log1p(c.pts)/Math.log1p(maxP);
+  var s=1.0*cos+.18*same+.1*rec+.14*pop+.2*nwAff(c.topic)+.08*nwBandit(c.topic)+(NW.st.read[c.id]?-.12:0);
+  C.push({it:c,s:s,cos:cos})});
+ var pick=[];
+ while(pick.length<(k||5)&&C.length){var bi=-1,bs=-1e9;
+  C.forEach(function(c,i){var red=0;pick.forEach(function(p){var x=nwCos(c.it,p.it);if(x>red)red=x});var sc=.72*c.s-.28*red;if(sc>bs){bs=sc;bi=i}});
+  if(bi<0)break;pick.push(C.splice(bi,1)[0])}
+ pick.forEach(function(p){var sh=[],w;for(w in f.v)if(p.it.v[w])sh.push([w,f.v[w]*p.it.v[w]]);sh.sort(function(a,b){return b[1]-a[1]});p.why=sh.slice(0,3).map(function(x){return x[0]});p.same=p.it.topic===f.topic});
+ return pick}
+// ---- smart derived views ----
+function nwKeywords(){
+ if(NW.idxN!==NW.items.length)nwBuildIdx();
+ var BAN={openai:0,anthropic:0},arr=[];Object.keys(NW.df).forEach(function(w){if(NW.df[w]>=2&&!/^(github|com|org|blog|news|www|html|http|https)$/.test(w)){arr.push([w,NW.df[w]*NW.idf[w]])}});
+ arr.sort(function(a,b){return b[1]-a[1]});return arr.slice(0,10).map(function(x){return x[0]})}
+function nwView(){
+ var q=NW.q.trim().toLowerCase(),L=NW.items.filter(function(it){return (NW.topic==="all"||it.topic===NW.topic)&&(!q||(it.title+" "+(it.desc||"")+" "+it.dom+" "+(it.tags||"")).toLowerCase().indexOf(q)>=0)});
+ if(NW.sort==="latest")L.sort(function(a,b){return b.t-a.t});
+ else if(NW.sort==="you")L.sort(function(a,b){return nwTrend(b)*(1+4*nwAff(b.topic))-nwTrend(a)*(1+4*nwAff(a.topic))});
+ else L.sort(function(a,b){return nwTrend(b)-nwTrend(a)});
+ return L}
+function nwAgo(ms){var h=(Date.now()-ms)/3600000;if(!ms||h<0)return "";if(h<1/60)return t("abhi abhi","just now");if(h<1)return t(Math.max(1,Math.round(h*60))+" min pehle",Math.max(1,Math.round(h*60))+"m ago");if(h<24)return t(Math.round(h)+" ghante pehle",Math.round(h)+"h ago");var d=Math.round(h/24);return t(d+" din pehle",d+"d ago")}
+// ---- render ----
+function nwCard(it,hero){
+ var read=NW.st.read[it.id]?" nw-read":"",fl=NW.focus&&NW.focus.id===it.id?" nw-on":"";
+ return '<article class="nw-card'+(hero?" nw-hero":"")+read+fl+'" data-id="'+nwX(it.id)+'">'+
+  '<div class="nw-meta"><span class="nw-tp">'+nwX(nwTopicLabel(it.topic))+'</span><span>'+(it.src==="hn"?"Hacker News":"DEV")+'</span><span>'+nwX(nwAgo(it.t))+'</span></div>'+
+  '<h3><a href="'+nwX(it.url)+'" target="_blank" rel="noopener noreferrer" data-open="'+nwX(it.id)+'">'+nwX(it.title)+'</a></h3>'+
+  (it.desc?'<p class="nw-ds">'+nwX(it.desc)+'</p>':"")+
+  '<div class="nw-ft"><span class="nw-dom">'+nwX(it.dom)+'</span><span>▲ '+it.pts+'</span><span>💬 '+it.com+'</span>'+
+  '<button type="button" class="nw-rel" data-rel="'+nwX(it.id)+'">'+t("Isse jude ▸","Related ▸")+'</button>'+
+  (it.disc?'<a class="nw-dc" href="'+nwX(it.disc)+'" target="_blank" rel="noopener noreferrer" data-open="'+nwX(it.id)+'">'+t("Charcha ↗","Discussion ↗")+'</a>':"")+'</div></article>'}
+function nwFocusPanel(){
+ var f=NW.focus;if(!f)return "";var R=nwRelated(f,5);
+ var h='<div class="nw-panel"><div class="nw-ph"><b>🧠 '+t("Agli related khabrein","Next related news")+'</b>'+
+  (NW.trail.length?'<button type="button" class="nw-back" data-back="1">← '+t("Peeche","Back")+'</button>':"")+'<button type="button" class="nw-x" data-close="1" aria-label="close">✕</button></div>'+
+  '<div class="nw-fc">'+nwX(nwTopicLabel(f.topic))+' · <a href="'+nwX(f.url)+'" target="_blank" rel="noopener noreferrer" data-open="'+nwX(f.id)+'">'+nwX(f.title)+'</a></div>'+
+  '<ol class="nw-rl">'+R.map(function(p,i){return '<li><button type="button" class="nw-ri" data-rel="'+nwX(p.it.id)+'"><span class="nw-rt">'+nwX(p.it.title)+'</span><span class="nw-rw">'+
+   (p.why.length?t("milte shabd: ","shared words: ")+nwX(p.why.join(", "))+" · ":"")+(p.same?t("wahi vishay · ","same topic · "):"")+Math.round(Math.max(0,Math.min(1,p.cos))*100)+"% "+t("samanta","similar")+" · "+nwX(nwAgo(p.it.t))+'</span></button></li>'}).join("")+'</ol>'+
+  '<p class="nw-note">'+t("Ye suggestion TF-IDF samanta + vishay + naya-pan + lokpriyata + aapke clicks (sirf aapke browser me) + MMR vividhta se chune gaye hain.","Suggestions are ranked by TF-IDF similarity + topic + freshness + popularity + your clicks (kept only in your browser) + MMR diversity.")+'</p></div>';
+ return h}
+function nwStatus(){
+ var s="";
+ if(NW.loading)s='<span class="nw-spin"></span> '+t("Taaza khabrein la raha hu…","Fetching fresh headlines…");
+ else if(NW.err==="offline")s="📴 "+t("Offline — ","Offline — ")+(NW.items.length?t("pichhli baar ki khabrein dikha raha hu","showing the last saved headlines"):t("saved khabrein nahi hain","no saved headlines"));
+ else if(NW.err==="net")s="⚠ "+t("Internet ya source tak pahunch nahi paya.","Could not reach the news sources.");
+ else if(NW.err==="stale")s="⚠ "+t("Naya data nahi aa paya — pichhla saved data dikha raha hu.","Could not refresh — showing the last saved data.");
+ else if(NW.err==="empty")s=t("Abhi koi AI khabar nahi mili.","No AI stories found right now.");
+ if(NW.t&&!NW.loading)s+=(s?" · ":"")+t("Update: ","Updated: ")+nwAgo(NW.t);
+ return s}
+function nwRender(){
+ var root=document.getElementById("nwRoot");if(!root)return;nwLoadSt();
+ if(NW.items.length&&NW.idxN!==NW.items.length)nwBuildIdx();
+ var L=nwView(),cnt={};NW.items.forEach(function(it){cnt[it.topic]=(cnt[it.topic]||0)+1});
+ var h='<div class="nw-bar"><input id="nwQ" class="nw-q" type="search" placeholder="'+nwX(t("Khabar khojein (jaise: agent, nvidia, india)…","Search headlines (e.g. agent, nvidia, india)…"))+'" value="'+nwX(NW.q)+'" autocomplete="off">'+
+  '<div class="nw-sort" role="tablist">'+[["trend","🔥",t("Trending","Trending")],["latest","🕒",t("Latest","Latest")],["you","✨",t("Aapke liye","For you")]].map(function(x){return '<button type="button" data-sort="'+x[0]+'" class="'+(NW.sort===x[0]?"on":"")+'">'+x[1]+" "+x[2]+'</button>'}).join("")+'</div>'+
+  '<button type="button" class="nw-rf" data-refresh="1"'+(NW.loading?" disabled":"")+'>⟳ '+t("Refresh","Refresh")+'</button></div>'+
+  '<div class="nw-st">'+nwStatus()+(NW.items.length?' · '+NW.items.length+' '+t("khabrein","stories")+' ('+NW.src.hn+' HN, '+NW.src.dev+' DEV)':"")+'</div>';
+ if(NW.items.length){
+  var tot=NW.items.length;
+  h+='<div class="nw-mix" title="'+nwX(t("Vishay ka mix","Topic mix"))+'">'+Object.keys(NW_TOPICS).filter(function(k){return cnt[k]}).map(function(k){return '<i style="flex:'+cnt[k]+'" class="nw-seg nw-c'+Object.keys(NW_TOPICS).indexOf(k)+'"></i>'}).join("")+'</div>';
+  h+='<div class="nw-chips"><button type="button" data-topic="all" class="'+(NW.topic==="all"?"on":"")+'">'+t("Sab","All")+' '+tot+'</button>'+Object.keys(NW_TOPICS).filter(function(k){return cnt[k]}).sort(function(a,b){return cnt[b]-cnt[a]}).map(function(k){return '<button type="button" data-topic="'+k+'" class="'+(NW.topic===k?"on":"")+'">'+nwX(nwTopicLabel(k))+' '+cnt[k]+'</button>'}).join("")+'</div>';
+  var kw=nwKeywords();if(kw.length)h+='<div class="nw-kw"><span>🔑 '+t("Trending shabd:","Trending words:")+'</span>'+kw.map(function(w){return '<button type="button" data-kw="'+nwX(w)+'">'+nwX(w)+'</button>'}).join("")+'</div>';
+  if(NW.sort==="you"&&!Object.keys(NW.st.top).length)h+='<div class="nw-hint">✨ '+t("Kuch khabrein kholiye ya \"Isse jude\" dabaiye — phir ye list aapki ruchi ke hisaab se badlegi (data sirf aapke browser me).","Open a few stories or press \"Related\" — this list will then adapt to your interests (data stays in your browser).")+'</div>';
+  h+=nwFocusPanel();
+  if(!L.length)h+='<p class="nw-empty">'+t("Is filter me koi khabar nahi.","No stories match this filter.")+'</p>';
+  else h+='<div class="nw-grid">'+L.slice(0,60).map(function(it,i){return nwCard(it,i===0&&!NW.q&&NW.topic==="all"&&!NW.focus)}).join("")+'</div>'}
+ else if(!NW.loading){h+='<div class="nw-emptybox"><p>'+(NW.err==="offline"?t("Offline hone par pehle se saved khabrein hi dikh sakti hain, aur abhi koi saved nahi hai. Internet aane par ye section khud bhar jayega.","While offline only previously saved headlines can be shown, and none are saved yet. This section fills in once you are online."):t("Khabrein abhi load nahi hui. Phir se koshish karein ya seedha in sources par dekhein:","Headlines did not load. Try again, or browse the sources directly:"))+'</p><p><a href="https://news.ycombinator.com/" target="_blank" rel="noopener noreferrer">Hacker News ↗</a> · <a href="https://dev.to/t/ai" target="_blank" rel="noopener noreferrer">DEV #ai ↗</a> · <a href="https://news.google.com/search?q=artificial%20intelligence" target="_blank" rel="noopener noreferrer">Google News ↗</a></p></div>'}
+ root.innerHTML=h;
+ var q=document.getElementById("nwQ");if(q&&NW._refocus){q.focus();q.setSelectionRange(q.value.length,q.value.length);NW._refocus=false}}
+function nwTrack(it,kind){nwLoadSt();var s=NW.st.top[it.topic]=NW.st.top[it.topic]||{n:0,c:0};s.c+=kind==="open"?1:.6;s.n+=1;NW.st.N++;NW.st.read[it.id]=Date.now();nwSaveSt()}
+function nwById(id){for(var i=0;i<NW.items.length;i++)if(NW.items[i].id===id)return NW.items[i];return null}
+function nwPageHTML(){
+ return ph("NEWS/",t("AI News","AI News"),t("AI ki taaza khabrein — Hacker News aur DEV se seedha aapke browser me. Khabar kholiye, ML agli related khabrein dikhayega.","Fresh AI headlines pulled straight into your browser from Hacker News and DEV. Open a story and ML suggests the next related news."))+
+ '<div class="wrap"><div id="nwRoot" class="nw-root"></div><p class="nw-fine">'+t("Dhyan dein: ye khabrein community-ranked hain (Hacker News, DEV) — BRAHMA inhe likhta ya sahi/galat nahi thehraata. Sirf headline, source aur (jahan source ne di ho) chhota vivaran dikhaya jata hai; poori baat source par padhein. Khoj-shabd nahi bheje jaate; sirf hn.algolia.com aur dev.to ko public feed ka request jata hai, aapka padhne ka itihas sirf aapke browser me rehta hai.","Note: these stories are community-ranked (Hacker News, DEV) — BRAHMA does not write or fact-check them. Only the headline, source and (where the source provides one) a short description are shown; read the full story at the source. Your search words are never sent; only a public-feed request goes to hn.algolia.com and dev.to, and your reading history stays in your browser.")+'</p><p class="nw-fine"><button type="button" class="nw-clr" data-clear="1">🗑 '+t("Meri ruchi/itihas saaf karein","Clear my interests & history")+'</button></p></div>'}
+function nwInit(){
+ var pg=document.getElementById("pg-news");if(!pg)return;nwLoadSt();
+ if(!NW.items.length)nwLoadCache();
+ var root=document.getElementById("nwRoot");nwRender();
+ if(!root.__nw){root.__nw=1;
+  root.addEventListener("click",function(e){var b=e.target.closest("button,a");if(!b)return;
+   if(b.hasAttribute("data-open")){var it=nwById(b.getAttribute("data-open"));if(it){nwTrack(it,"open");var c=b.closest(".nw-card");if(c)c.classList.add("nw-read")}return}
+   if(b.hasAttribute("data-rel")){var f=nwById(b.getAttribute("data-rel"));if(f){if(NW.focus&&NW.focus.id!==f.id)NW.trail.push(NW.focus.id);NW.focus=f;nwTrack(f,"rel");nwRender();var p=root.querySelector(".nw-panel");if(p&&p.scrollIntoView)p.scrollIntoView({block:"nearest",behavior:"smooth"})}return}
+   if(b.hasAttribute("data-back")){var id=NW.trail.pop();NW.focus=id?nwById(id):null;nwRender();return}
+   if(b.hasAttribute("data-close")){NW.focus=null;NW.trail=[];nwRender();return}
+   if(b.hasAttribute("data-sort")){NW.sort=b.getAttribute("data-sort");nwRender();return}
+   if(b.hasAttribute("data-topic")){NW.topic=b.getAttribute("data-topic");nwRender();return}
+   if(b.hasAttribute("data-kw")){NW.q=b.getAttribute("data-kw");nwRender();return}
+   if(b.hasAttribute("data-refresh")){nwRefresh(true);return}});
+  root.addEventListener("input",function(e){if(e.target.id==="nwQ"){NW.q=e.target.value;NW._refocus=true;nwRender()}});
+  pg.addEventListener("click",function(e){var b=e.target.closest("[data-clear]");if(b){NW.st={top:{},read:{},shown:{},N:0};nwSaveSt();NW.focus=null;NW.trail=[];nwRender()}})}
+ if(typeof CURRENT!=="undefined"&&CURRENT==="news")nwEnter()}
+
 // ---------- OFFLINE VOICE ENGINE: Whisper running inside the page (transformers.js, ONNX/WASM). Downloaded ONCE while online, then works with zero internet ----------
 var VXA={pipe:null,loading:null,KEY:"brahma_asr_ready",MODEL:"Xenova/whisper-base",LIB:"https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2",MB:80};
 function vxaReady(){try{return localStorage.getItem(VXA.KEY)===VXA.MODEL}catch(e){return false}}
@@ -5000,6 +5184,7 @@ function renderPages(){
  safePageInit("BRAHMA chat",abInit);
  safePageInit("voice interface",vxInit);
  safePageInit("offline support",offInit);
+ safePageInit("AI news",nwInit);
 }
 function go(id){if(!CONTENT[id])id="home";CURRENT=id;
  document.querySelectorAll(".page").forEach(function(p){p.classList.toggle("on",p.id=="pg-"+id)});
@@ -5008,6 +5193,7 @@ function go(id){if(!CONTENT[id])id="home";CURRENT=id;
  window.scrollTo({top:0,behavior:"instant"});
  recordView(id);
  loadGiscus(id);
+ if(id==="news"&&typeof nwEnter==="function")nwEnter();
 }
 function setLang(l){LANG=l;localStorage.setItem("brahma_lang",l);renderNav();renderPages();go(CURRENT);}
 document.querySelectorAll("#langsw button").forEach(function(b){b.onclick=function(){setLang(b.getAttribute("data-l"))}});
