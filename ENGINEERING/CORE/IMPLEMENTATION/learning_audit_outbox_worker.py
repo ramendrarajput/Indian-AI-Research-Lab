@@ -102,11 +102,15 @@ class LearningAuditOutboxWorker:
                 """UPDATE brahma_learning_audit_outbox
                    SET delivery_status=CASE WHEN attempts >= %s THEN 'DEAD' ELSE 'FAILED' END,
                        last_error=%s,
-                       next_attempt_at=%s, lease_token=NULL, lease_expires_at=NULL
+                       next_attempt_at=%s + (
+                           LEAST(%s, %s * POWER(2, GREATEST(attempts - 1, 0)))
+                           * INTERVAL '1 second'
+                       ),
+                       lease_token=NULL, lease_expires_at=NULL
                    WHERE event_id=%s AND lease_token=%s
                      AND delivery_status <> 'DELIVERED'""",
-                (self._max_attempts, error[:2000],
-                 now + timedelta(seconds=self._retry_delay_for_event(event_id)),
+                (self._max_attempts, error[:2000], now,
+                 self._max_retry_seconds, self._base_retry_seconds,
                  event_id, token),
             )
             conn.commit()
@@ -115,11 +119,6 @@ class LearningAuditOutboxWorker:
             raise
         finally:
             conn.close()
-
-    def _retry_delay_for_event(self, event_id: str) -> int:
-        # Stable bounded delay; the DB attempt count is authoritative for
-        # claiming. A deterministic base delay avoids introducing hidden RNG.
-        return min(self._base_retry_seconds, self._max_retry_seconds)
 
     def run_once(self, *, now: datetime | None = None) -> OutboxDelivery | None:
         instant = now or datetime.now(timezone.utc)
