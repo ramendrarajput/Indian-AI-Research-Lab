@@ -270,32 +270,47 @@ class SQLiteAgentBudgetLedger:
             if row is None or row["parent_grant_id"] != expected_parent_grant_id:
                 raise AgentBudgetError("budget grant parent does not match delegation lineage")
 
-    def revoke_subtree(self, *, grant_id: str) -> list[str]:
-        """Atomically revoke a grant and every descendant budget record."""
-        if not isinstance(grant_id, str) or not grant_id.strip():
-            raise AgentBudgetError("grant_id must be non-empty")
+    def revoke_subtrees(self, *, grant_ids: tuple[str, ...] | list[str]) -> list[str]:
+        """Atomically revoke the union of multiple budget subtrees in one ledger."""
+        if (not isinstance(grant_ids, (tuple, list)) or not grant_ids
+                or any(not isinstance(item, str) or not item.strip() for item in grant_ids)):
+            raise AgentBudgetError("grant_ids must contain non-empty identifiers")
+        roots = tuple(dict.fromkeys(grant_ids))
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             self._verify_audit(db)
-            rows = db.execute("""
-                WITH RECURSIVE subtree(grant_id) AS (
-                    SELECT grant_id FROM agent_budgets WHERE grant_id=?
-                    UNION ALL
-                    SELECT child.grant_id FROM agent_budgets child
-                    JOIN subtree parent ON child.parent_grant_id=parent.grant_id
-                )
-                SELECT grant_id FROM subtree ORDER BY grant_id
-            """, (grant_id,)).fetchall()
-            if not rows:
-                raise AgentBudgetError("budget grant not found")
+            placeholders = ",".join("?" for _ in roots)
+            found = db.execute(
+                f"SELECT grant_id FROM agent_budgets WHERE grant_id IN ({placeholders})",
+                roots,
+            ).fetchall()
+            if len(found) != len(roots):
+                raise AgentBudgetError("one or more budget grants were not found")
+            rows = db.execute(
+                f"""WITH RECURSIVE subtree(grant_id) AS (
+                       SELECT grant_id FROM agent_budgets WHERE grant_id IN ({placeholders})
+                       UNION
+                       SELECT child.grant_id FROM agent_budgets child
+                       JOIN subtree parent ON child.parent_grant_id=parent.grant_id
+                   )
+                   SELECT grant_id FROM subtree ORDER BY grant_id""",
+                roots,
+            ).fetchall()
             revoked = [row["grant_id"] for row in rows]
-            placeholders = ",".join("?" for _ in revoked)
+            marks = ",".join("?" for _ in revoked)
             db.execute(
-                f"UPDATE agent_budgets SET status='revoked' WHERE grant_id IN ({placeholders})",
+                f"UPDATE agent_budgets SET status='revoked' WHERE grant_id IN ({marks})",
                 revoked,
             )
-            self._audit(db, "SUBTREE_REVOKED", grant_id, {"revoked_count": len(revoked)})
+            self._audit(
+                db, "SUBTREES_REVOKED", ",".join(roots),
+                {"revoked_count": len(revoked), "root_count": len(roots)},
+            )
             return revoked
+
+    def revoke_subtree(self, *, grant_id: str) -> list[str]:
+        """Atomically revoke a grant and every descendant budget record."""
+        return self.revoke_subtrees(grant_ids=(grant_id,))
 
     def audit_events(self) -> list[dict[str, object]]:
         with self._connect() as db:
