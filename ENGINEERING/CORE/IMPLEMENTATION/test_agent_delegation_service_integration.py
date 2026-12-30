@@ -77,6 +77,7 @@ class DelegationServiceIntegrationTests(unittest.TestCase):
         capability = self.service.issue(
             agent_id="agent:child", action="memory.read",
             resource="memory:public", task_id="task:one",
+            delegation_token=self.child_token,
         )
         verified = self.service.verify_for_use(
             capability, agent_id="agent:child", action="memory.read",
@@ -88,6 +89,43 @@ class DelegationServiceIntegrationTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "revoked"):
             self.service.verify_for_use(
                 capability, agent_id="agent:child", action="memory.read",
+                resource="memory:public", task_id="task:one",
+                delegation_token=self.child_token,
+            )
+
+    def test_configured_registry_denies_capability_issuance_without_delegation_token(self):
+        self.service.register_root_delegation(self.root_token)
+        with self.assertRaisesRegex(PermissionError, "signed active delegation grant"):
+            self.service.issue(
+                agent_id="agent:parent", action="memory.read",
+                resource="memory:public", task_id="task:one",
+            )
+
+    def test_capability_issuance_rejects_scope_wider_than_active_grant(self):
+        self.service.register_root_delegation(self.root_token)
+        self.service.register_child_delegation(
+            parent_signed_grant=self.root_token,
+            child_signed_grant=self.child_token,
+            max_depth=3,
+        )
+        with self.assertRaisesRegex(PermissionError, "does not authorize capability issuance"):
+            self.service.issue(
+                agent_id="agent:child", action="agent.delegate",
+                resource="agent:child", task_id="task:one",
+                delegation_token=self.child_token,
+            )
+
+    def test_revoked_delegation_cannot_mint_new_capability(self):
+        self.service.register_root_delegation(self.root_token)
+        self.service.register_child_delegation(
+            parent_signed_grant=self.root_token,
+            child_signed_grant=self.child_token,
+            max_depth=3,
+        )
+        self.registry.revoke_subtree(grant_id="grant:root")
+        with self.assertRaisesRegex(PermissionError, "revoked"):
+            self.service.issue(
+                agent_id="agent:child", action="memory.read",
                 resource="memory:public", task_id="task:one",
                 delegation_token=self.child_token,
             )
