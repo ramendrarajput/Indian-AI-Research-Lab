@@ -244,12 +244,13 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
         runtime, manager, principal = self.build_runtime()
         service = self.bind_capability_service(runtime, principal, manager)
         agent = RecordingAgent("agent:recording")
+        self.register_agent(runtime, agent)
         orchestrator = self.build_orchestrator(runtime, principal)
         token = service.issue(
             agent_id=agent.identity.uid,
             action="agent.execute",
             resource=self.RESOURCE,
-            task_id="task:alpha",
+            task_id="task:alpha", agent=agent,
         )
         with self.assertRaisesRegex(PermissionError, "canonical task_id is required"):
             orchestrator.execute_pipeline(agent, capability_token=token)
@@ -281,6 +282,7 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
         runtime, manager, principal = self.build_runtime()
         service = self.bind_capability_service(runtime, principal, manager)
         agent = RecordingAgent("agent:recording")
+        self.register_agent(runtime, agent)
         token = service.issue(
             agent_id=agent.identity.uid,
             action="agent.execute",
