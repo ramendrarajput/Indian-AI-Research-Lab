@@ -1,0 +1,42 @@
+import unittest
+
+from ENGINEERING.AGENTS.CORE.agent_learning import LearningResult, LearningStatus
+from ENGINEERING.AGENTS.IMPLEMENTATIONS.GEMINI.gemini_learning import GeminiLearning
+from ENGINEERING.AGENTS.IMPLEMENTATIONS.GEMINI.gemini_response_adapter import (
+    GeminiResponse,
+    GeminiResponseAdapter,
+)
+
+
+class GeminiLearningSafetyTests(unittest.TestCase):
+    def setUp(self):
+        self.learning = GeminiLearning(client=None, configuration=None)
+
+    def test_model_output_is_created_proposal_not_applied_learning(self):
+        result = GeminiResponseAdapter().to_learning(
+            GeminiResponse(text="Candidate improvement")
+        )
+        self.assertEqual(result.status, LearningStatus.CREATED)
+        self.assertTrue(self.learning.validate(result))
+
+    def test_apply_refuses_implicit_self_modification(self):
+        proposal = LearningResult(knowledge=["Candidate improvement"])
+        self.assertTrue(self.learning.validate(proposal))
+        self.assertFalse(self.learning.apply(proposal))
+        self.assertEqual(proposal.status, LearningStatus.CREATED)
+
+    def test_validate_rejects_invalid_confidence(self):
+        for confidence in (-0.1, 1.1, float("nan"), float("inf"), True):
+            with self.subTest(confidence=confidence):
+                proposal = LearningResult(
+                    knowledge=["Candidate improvement"],
+                    confidence=confidence,
+                )
+                self.assertFalse(self.learning.validate(proposal))
+
+    def test_validate_rejects_empty_proposal(self):
+        self.assertFalse(self.learning.validate(LearningResult()))
+
+
+if __name__ == "__main__":
+    unittest.main()
