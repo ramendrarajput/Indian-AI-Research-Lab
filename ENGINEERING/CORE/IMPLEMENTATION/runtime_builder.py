@@ -320,10 +320,12 @@ class RuntimeBuilder:
         context.configuration = {}
 
     def _build_registries(self, context: RuntimeContext) -> None:
+        from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_registry import OrchestrationRegistry
         context.service_registry = None
         context.tool_registry = None
         context.provider_registry = None
-        context.agent_registry = None
+        # A per-Runtime registry prevents global Agent state from crossing sessions.
+        context.agent_registry = OrchestrationRegistry()
         context.workflow_registry = None
         context.plugin_registry = None
 
