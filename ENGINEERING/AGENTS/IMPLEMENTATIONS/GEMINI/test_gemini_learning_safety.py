@@ -51,6 +51,8 @@ class GeminiLearningSafetyTests(unittest.TestCase):
         )
 
         class ApprovalProvider:
+            consumed = False
+
             def verify(self, **kwargs):
                 return (
                     kwargs["principal_id"] == "operator:reviewer"
@@ -58,6 +60,12 @@ class GeminiLearningSafetyTests(unittest.TestCase):
                     and kwargs["resource"] == resource
                     and kwargs["approval_reference"] == "signed-reference"
                 )
+
+            def verify_and_consume(self, **kwargs):
+                if self.consumed or not self.verify(**kwargs):
+                    return False
+                self.consumed = True
+                return True
 
         manager = SecurityManager(
             rules=[PolicyRule(
