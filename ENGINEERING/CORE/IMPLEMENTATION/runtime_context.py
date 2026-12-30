@@ -451,6 +451,18 @@ class RuntimeContext:
             delegation_registry=delegation_registry,
             agent_registry=agent_registry,
         )
+        gateway = self.runtime_execution_gateway
+        if gateway is not None:
+            binder = getattr(gateway, "bind_agent_capability_service", None)
+            if not callable(binder):
+                raise PermissionError(
+                    "Runtime execution gateway cannot bind the trusted AgentCapabilityService."
+                )
+            binder(
+                service=service, principal=principal,
+                session_registry=self.session_registry,
+                session_id=self.metadata.session_id,
+            )
         self.agent_capability_service = service
         self.agent_delegation_registry = delegation_registry
         self.register("agent_capability_service", service)
