@@ -161,7 +161,9 @@ class GeminiResponseAdapter:
 
         result = LearningResult()
 
-        result.status = LearningStatus.APPLIED
+        # Model-generated knowledge is a proposal, not an applied change.
+        # Promotion requires a separate validation and approval path.
+        result.status = LearningStatus.CREATED
 
         result.add_knowledge(response.text)
 
