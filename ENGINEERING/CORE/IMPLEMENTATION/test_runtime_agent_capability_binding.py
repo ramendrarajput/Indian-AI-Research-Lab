@@ -40,6 +40,10 @@ class RuntimeAgentCapabilityBindingTests(unittest.TestCase):
             authenticated_principal=principal, session_id="runtime-1",
         )
         context.security_manager.initialize()
+        class TrustedAgentRegistry:
+            def assert_registered(self, agent_id, agent):
+                raise PermissionError("Agent is not enrolled in this bootstrap test")
+        context.agent_registry = TrustedAgentRegistry()
         return context
 
     def test_capability_service_binds_only_after_trusted_runtime_bootstrap(self):
@@ -63,7 +67,7 @@ class RuntimeAgentCapabilityBindingTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             context.bind_agent_capabilities(
                 authority=AgentCapabilityAuthority(secret=b"z" * 32),
-                agent_registry=object(),
+                agent_registry=type("TrustedAgentRegistry", (), {"assert_registered": lambda self, agent_id, agent: None})(),
             )
 
 
