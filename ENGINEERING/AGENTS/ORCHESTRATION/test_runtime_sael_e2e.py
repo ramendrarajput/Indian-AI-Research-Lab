@@ -202,6 +202,8 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "capability is required"):
             orchestrator.execute_pipeline(agent)
         self.assertEqual(agent.execution_calls, 0)
+        # A denied execution cancels its orchestration context; use a fresh run context.
+        orchestrator = self.build_orchestrator(runtime, principal)
 
         token = service.issue(
             agent_id=agent.identity.uid,
@@ -233,6 +235,8 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
                 agent, capability_token=token, task_id="task:beta"
             )
         self.assertEqual(agent.execution_calls, 0)
+        # Failed authorization is terminal for this orchestration context.
+        orchestrator = self.build_orchestrator(runtime, principal)
 
         result = orchestrator.execute_pipeline(
             agent, capability_token=token, task_id="task:alpha"
