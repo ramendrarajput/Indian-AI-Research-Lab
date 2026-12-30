@@ -41,8 +41,11 @@ class RuntimeAgentCapabilityBindingTests(unittest.TestCase):
         )
         context.security_manager.initialize()
         class TrustedAgentRegistry:
+            def __init__(self):
+                self.registered = {}
             def assert_registered(self, agent_id, agent):
-                raise PermissionError("Agent is not enrolled in this bootstrap test")
+                if self.registered.get(agent_id) is not agent:
+                    raise PermissionError("Agent is not enrolled in this bootstrap test")
         context.agent_registry = TrustedAgentRegistry()
         return context
 
@@ -55,10 +58,18 @@ class RuntimeAgentCapabilityBindingTests(unittest.TestCase):
             )
             self.assertIs(context.agent_capability_service, service)
             self.assertIs(context.resolve("agent_capability_service"), service)
+            agent = type("Agent", (), {"identity": type("Identity", (), {"uid": "agent:one"})()})()
+            context.agent_registry.registered["agent:one"] = agent
             token = service.issue(
-                agent_id="agent:one", action="memory.read", resource="memory:public",
+                agent_id="agent:one", action="memory.read",
+                resource="memory:public", agent=agent,
             )
             self.assertTrue(token)
+            with self.assertRaises(PermissionError):
+                service.issue(
+                    agent_id="agent:unregistered", action="memory.read",
+                    resource="memory:public", agent=agent,
+                )
 
     def test_binding_without_trusted_session_fails_closed(self):
         from ENGINEERING.CORE.IMPLEMENTATION.runtime_context import RuntimeContext
