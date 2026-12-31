@@ -6,7 +6,7 @@ The current quota is a **request-unit budget**, not an exact Gemini token meter,
 
 - Default multi-agent orchestration allowance: 5 units per UTC day (`BRAHMA_AGENT_FREE_DAILY_UNITS`).
 - Single-specialist workflow: 0 units and is not restricted by the daily unit budget.
-- Multi-agent workflow: 3 units and is subject to the shared daily allowance.
+- Multi-agent workflow: 1 unit and is subject to the shared daily allowance.
 - The website's local knowledge-base preview has no browser-side three-request cap.
 - Units are reserved atomically before provider execution. Failed attempts are not refunded, preventing retry loops from bypassing the allowance.
 - Usage is isolated by the authenticated principal identifier. In the current bootstrap API all browser clients authenticate as the same `web-agent-client` principal, so the free allowance is **shared by all clients using that API credential**. It is not yet a per-person account quota. Do not claim otherwise.
@@ -32,7 +32,7 @@ The user key is not persisted or written to audit events. The browser holds it i
 
 The Agent Team section in `index.html` displays live free usage after backend connection, refreshes it at connection, and shows units consumed on successful requests. When the server returns the free-budget-exhausted code, the page opens the BYOK key panel. The personal key is sent to the backend only as `X-Google-API-Key` over HTTPS, then used only for that request. It is not saved in browser storage.
 
-The website's local knowledge-base mode is unlimited by a browser-side daily request counter. It is a local static knowledge feature, not a live LLM. A connected single-specialist Gemini request is not charged against the daily request-unit allowance; multi-agent orchestration alone consumes 3 units per run from the default 5-unit daily allowance. The API still enforces its per-IP rate limit, and Google provider quotas, availability and billing still apply. This does not promise unlimited free Gemini inference.
+The website's local knowledge-base mode is unlimited by a browser-side daily request counter. It is a local static knowledge feature, not a live LLM. A connected single-specialist Gemini request is not charged against the daily request-unit allowance; multi-agent orchestration alone consumes 1 unit per run from the default 5-unit daily allowance. The API still enforces its per-IP rate limit, and Google provider quotas, availability and billing still apply. This does not promise unlimited free Gemini inference.
 
 ## Tests
 
