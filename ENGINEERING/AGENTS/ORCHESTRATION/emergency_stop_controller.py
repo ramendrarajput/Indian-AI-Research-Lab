@@ -421,6 +421,27 @@ class EmergencyStopController:
             raise TypeError("protected operation must be callable")
         with self._lock:
             self.assert_running(orchestration_id=orchestration_id)
+            if self._durable_store is not None:
+                admit = getattr(self._durable_store, "admit_dispatch", None)
+                if not callable(admit):
+                    raise EmergencyStopError(
+                        "durable store lacks atomic dispatch admission; execution denied"
+                    )
+                lineage = [orchestration_id]
+                cursor = orchestration_id
+                while cursor in self._parents:
+                    cursor = self._parents[cursor]
+                    lineage.append(cursor)
+                try:
+                    admitted = admit(scopes=("*", *lineage))
+                except Exception as exc:
+                    raise EmergencyStopError(
+                        "durable dispatch admission unavailable; execution denied"
+                    ) from exc
+                if admitted is not True:
+                    raise EmergencyStopError(
+                        "durable emergency stop is active; dispatch denied"
+                    )
         return operation()
 
     def consume_budget(self, *, orchestration_id: str, amount: Any) -> dict[str, int]:
