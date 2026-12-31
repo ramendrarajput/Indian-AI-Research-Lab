@@ -148,6 +148,8 @@ class RuntimeExecutionGateway:
             )
         except Exception as exc:
             raise SecureExecutionError("Runtime invocation envelope verification failed") from exc
+        if getattr(principal, "principal_id", None) != invocation["principal_id"]:
+            raise SecureExecutionError("Runtime invocation Principal mismatch")
         return self.__executor.execute(
             execution_id=execution_id,
             context=context,
