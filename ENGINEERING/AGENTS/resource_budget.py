@@ -18,7 +18,7 @@ from uuid import uuid4
 
 
 FREE_DAILY_UNITS = int(os.getenv("BRAHMA_AGENT_FREE_DAILY_UNITS", "5"))
-WORKFLOW_UNITS = {"single": 1, "multi_agent": 3}
+WORKFLOW_UNITS = {"single": 0, "multi_agent": 3}
 
 
 class BudgetExceeded(PermissionError):
@@ -88,7 +88,7 @@ class UsageLedger:
             "unit_costs": dict(WORKFLOW_UNITS),
             "reset_at": reset_at,
             "byok_available": True,
-            "billing_note": "Usage units are request-budget estimates, not provider token or currency charges.",
+            "billing_note": "Only multi-agent orchestration consumes the daily free allowance (3 units per run; 5 units/day by default). Single-specialist runs are not daily-unit limited. Provider quotas, rate limits and billing still apply.",
         }
 
     def reserve(self, principal_id: str, workflow: str, *, byok: bool = False) -> dict[str, Any]:
