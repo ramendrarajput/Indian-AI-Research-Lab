@@ -647,5 +647,63 @@ class EmergencyStopControllerTests(unittest.TestCase):
         with self.assertRaises(EmergencyStopError):
             self.controller.assert_running(orchestration_id=context.orchestration_id)
 
+
+    def test_stop_linearizes_after_inflight_protected_dispatch(self):
+        import threading
+        import time
+
+        context = OrchestrationContext()
+        controller = EmergencyStopController(
+            authorize_stop=lambda **_: True,
+            authorize_resume=lambda **_: True,
+        )
+        controller.register(context)
+        operation_started = threading.Event()
+        release_operation = threading.Event()
+        stop_returned = threading.Event()
+        outcomes = []
+
+        def protected_operation():
+            operation_started.set()
+            if not release_operation.wait(timeout=3):
+                raise AssertionError("test operation release timed out")
+            return "completed"
+
+        def dispatch():
+            outcomes.append(controller.execute_if_running(
+                orchestration_id=context.orchestration_id,
+                operation=protected_operation,
+            ))
+
+        def stop():
+            controller.request_stop(
+                orchestration_id=context.orchestration_id,
+                reason="deterministic race test",
+            )
+            stop_returned.set()
+
+        worker = threading.Thread(target=dispatch)
+        worker.start()
+        self.assertTrue(operation_started.wait(timeout=2))
+        stopper = threading.Thread(target=stop)
+        stopper.start()
+        time.sleep(0.05)
+        self.assertFalse(
+            stop_returned.is_set(),
+            "STOP must not report completion while protected dispatch is in flight",
+        )
+        release_operation.set()
+        worker.join(timeout=2)
+        stopper.join(timeout=2)
+        self.assertFalse(worker.is_alive())
+        self.assertFalse(stopper.is_alive())
+        self.assertEqual(outcomes, ["completed"])
+        self.assertTrue(stop_returned.is_set())
+        with self.assertRaises(EmergencyStopError):
+            controller.execute_if_running(
+                orchestration_id=context.orchestration_id,
+                operation=lambda: self.fail("operation dispatched after STOP"),
+            )
+
 if __name__ == "__main__":
     unittest.main()
