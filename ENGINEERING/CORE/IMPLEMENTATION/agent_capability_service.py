@@ -2,10 +2,30 @@
 from __future__ import annotations
 
 from typing import Any
+from dataclasses import dataclass
+import hashlib
+import json
+import secrets
+from threading import RLock
 
 from .agent_capability import AgentCapability, AgentCapabilityAuthority, CapabilityError
 from .security_manager import AuthorizationRequest, Principal
 from .agent_delegation_grant import validate_child_grant
+
+
+@dataclass(frozen=True)
+class RuntimeInvocationEnvelope:
+    """Opaque, one-use attribution issued by the trusted Runtime capability service."""
+    nonce: str
+    agent_id: str
+    task_id: str
+    orchestration_id: str
+    principal_id: str
+    runtime_session_id: str
+    operation_id: str
+    arguments_digest: str
+    delegation_grant_id: str | None
+    delegation_token_digest: str | None
 
 
 class AgentCapabilityService:
@@ -41,6 +61,9 @@ class AgentCapabilityService:
             raise TypeError("agent_registry must provide assert_registered()")
         self._delegation_registry = delegation_registry
         self._agent_registry = agent_registry
+        self._invocation_lock = RLock()
+        # nonce -> (exact envelope object, exact Agent, capability token, delegation token)
+        self._pending_invocations: dict[str, tuple[RuntimeInvocationEnvelope, Any, str, str | None]] = {}
 
     def _authorize_live(
         self, *, action: str, resource: str,
@@ -213,6 +236,119 @@ class AgentCapabilityService:
         )
 
 
+
+
+    @staticmethod
+    def _canonical_arguments_digest(arguments: Any) -> str:
+        if not isinstance(arguments, dict) and not hasattr(arguments, "items"):
+            raise PermissionError("Invocation arguments must be a JSON mapping")
+        try:
+            encoded = json.dumps(
+                dict(arguments), sort_keys=True, separators=(",", ":"),
+                ensure_ascii=False, allow_nan=False,
+            ).encode("utf-8")
+        except (TypeError, ValueError) as exc:
+            raise PermissionError("Invocation arguments must be canonical JSON") from exc
+        return hashlib.sha256(encoded).hexdigest()
+
+    def issue_execution_envelope(
+        self, *, agent: Any, capability_token: str, task_id: str,
+        delegation_token: str | None, orchestration_id: str,
+        operation_id: str, arguments: Any,
+    ) -> RuntimeInvocationEnvelope:
+        """Issue one-use execution attribution after rechecking all live Runtime authority."""
+        agent_id = self.assert_registered_agent(agent)
+        if any(not isinstance(value, str) or not value.strip()
+               for value in (task_id, orchestration_id, operation_id)):
+            raise PermissionError("Invocation task, orchestration and operation IDs are required")
+        self.verify_for_use(
+            capability_token, agent_id=agent_id, action="agent.execute",
+            resource=self._capability_resource_for_envelope(operation_id),
+            task_id=task_id, delegation_token=delegation_token, agent=agent,
+        )
+        grant_id = None
+        delegation_digest = None
+        if self._delegation_registry is not None:
+            if not isinstance(delegation_token, str) or not delegation_token:
+                raise PermissionError("A signed delegation grant is required")
+            grant = self._authority.verify_delegation_grant(delegation_token)
+            active = self._delegation_registry.resolve_active(grant_id=grant.grant_id)
+            if active != grant:
+                raise PermissionError("Delegation grant is not the active durable grant")
+            grant_id = grant.grant_id
+            delegation_digest = hashlib.sha256(delegation_token.encode("utf-8")).hexdigest()
+        envelope = RuntimeInvocationEnvelope(
+            nonce=secrets.token_urlsafe(32), agent_id=agent_id, task_id=task_id,
+            orchestration_id=orchestration_id,
+            principal_id=self._principal.principal_id,
+            runtime_session_id=self._session_id, operation_id=operation_id,
+            arguments_digest=self._canonical_arguments_digest(arguments),
+            delegation_grant_id=grant_id,
+            delegation_token_digest=delegation_digest,
+        )
+        with self._invocation_lock:
+            self._pending_invocations[envelope.nonce] = (
+                envelope, agent, capability_token, delegation_token,
+            )
+        return envelope
+
+    def _capability_resource_for_envelope(self, operation_id: str) -> str:
+        # The Orchestrator's capability resource is the Runtime task scope, not
+        # the Gateway operation's implementation resource.
+        resource = getattr(self, "_execution_capability_resource", None)
+        if not isinstance(resource, str) or not resource.strip():
+            raise PermissionError("Runtime execution capability resource is not configured")
+        return resource
+
+    def consume_execution_envelope(
+        self, envelope: RuntimeInvocationEnvelope, *, agent: Any,
+        orchestration_id: str, operation_id: str, arguments: Any,
+    ) -> dict[str, Any]:
+        """Validate and consume the exact issued envelope once, immediately before dispatch."""
+        if not isinstance(envelope, RuntimeInvocationEnvelope):
+            raise PermissionError("A Runtime-issued invocation envelope is required")
+        digest = self._canonical_arguments_digest(arguments)
+        with self._invocation_lock:
+            pending = self._pending_invocations.get(envelope.nonce)
+            if pending is None or pending[0] is not envelope:
+                raise PermissionError("Invocation envelope is unknown, forged, or already consumed")
+            _, registered_agent, capability_token, delegation_token = pending
+            if agent is not registered_agent or envelope.agent_id != self.assert_registered_agent(agent):
+                raise PermissionError("Invocation envelope Agent identity mismatch")
+            if (envelope.orchestration_id != orchestration_id
+                    or envelope.operation_id != operation_id
+                    or envelope.arguments_digest != digest
+                    or envelope.principal_id != self._principal.principal_id
+                    or envelope.runtime_session_id != self._session_id):
+                raise PermissionError("Invocation envelope scope mismatch")
+            self.verify_for_use(
+                capability_token, agent_id=envelope.agent_id,
+                action="agent.execute",
+                resource=self._capability_resource_for_envelope(operation_id),
+                task_id=envelope.task_id, delegation_token=delegation_token,
+                agent=agent,
+            )
+            if self._delegation_registry is not None:
+                if not isinstance(delegation_token, str):
+                    raise PermissionError("Delegation grant is unavailable")
+                grant = self._authority.verify_delegation_grant(delegation_token)
+                active = self._delegation_registry.resolve_active(grant_id=grant.grant_id)
+                if (active != grant or grant.grant_id != envelope.delegation_grant_id
+                        or hashlib.sha256(delegation_token.encode("utf-8")).hexdigest()
+                        != envelope.delegation_token_digest):
+                    raise PermissionError("Invocation delegation grant changed or was revoked")
+            del self._pending_invocations[envelope.nonce]
+        return {
+            "agent_id": envelope.agent_id,
+            "task_id": envelope.task_id,
+            "orchestration_id": envelope.orchestration_id,
+            "principal_id": envelope.principal_id,
+            "runtime_session_id": envelope.runtime_session_id,
+            "delegation_grant_id": envelope.delegation_grant_id,
+            "delegation_token_digest": envelope.delegation_token_digest,
+            "operation_id": envelope.operation_id,
+            "arguments_digest": envelope.arguments_digest,
+        }
 
     @property
     def delegation_enabled(self) -> bool:
