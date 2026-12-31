@@ -39,7 +39,23 @@ class SecureAgentExecutor:
                 principal_id TEXT NOT NULL, action TEXT NOT NULL, resource TEXT NOT NULL,
                 request_digest TEXT NOT NULL,
                 status TEXT NOT NULL CHECK(status IN ('started','completed','failed','denied','uncertain')),
-                result_digest TEXT, error_code TEXT)""")
+                result_digest TEXT, error_code TEXT,
+                agent_id TEXT, task_id TEXT, runtime_session_id TEXT,
+                delegation_grant_id TEXT, delegation_token_digest TEXT,
+                operation_id TEXT, arguments_digest TEXT)""")
+            # Additive migration: existing rows remain explicitly unattributed (NULL).
+            existing = {row[1] for row in db.execute(
+                "PRAGMA table_info(secure_execution_journal)"
+            ).fetchall()}
+            for column in (
+                "agent_id", "task_id", "runtime_session_id",
+                "delegation_grant_id", "delegation_token_digest",
+                "operation_id", "arguments_digest",
+            ):
+                if column not in existing:
+                    db.execute(
+                        f"ALTER TABLE secure_execution_journal ADD COLUMN {column} TEXT"
+                    )
 
     def is_bound_to_security_manager(self, security_manager: Any) -> bool:
         """Verify RuntimeBuilder supplied the exact Kernel SecurityManager."""
@@ -79,11 +95,38 @@ class SecureAgentExecutor:
             digest = self._digest({"orchestration_id": orchestration_id, "principal_id": principal_id, "action": action, "resource": resource, "amount": amount.to_dict(), "fingerprint": request_fingerprint})
         except (TypeError, ValueError) as exc:
             raise SecureExecutionError("request fingerprint must contain canonical JSON values") from exc
+        invocation = request_fingerprint.get("runtime_invocation") if isinstance(request_fingerprint, dict) else None
+        attribution = (None,) * 7
+        if invocation is not None:
+            if not isinstance(invocation, dict):
+                raise SecureExecutionError("runtime invocation attribution must be a mapping")
+            fields = (
+                "agent_id", "task_id", "runtime_session_id",
+                "delegation_grant_id", "delegation_token_digest",
+                "operation_id", "arguments_digest",
+            )
+            if any(not isinstance(invocation.get(key), str) or not invocation[key].strip()
+                   for key in ("agent_id", "task_id", "runtime_session_id", "operation_id", "arguments_digest")):
+                raise SecureExecutionError("runtime invocation attribution is incomplete")
+            if invocation.get("delegation_grant_id") is None and invocation.get("delegation_token_digest") is not None:
+                raise SecureExecutionError("delegation attribution is inconsistent")
+            if invocation.get("delegation_grant_id") is not None and (
+                not isinstance(invocation.get("delegation_grant_id"), str)
+                or not isinstance(invocation.get("delegation_token_digest"), str)
+                or not invocation["delegation_token_digest"].strip()
+            ):
+                raise SecureExecutionError("delegation attribution is incomplete")
+            attribution = tuple(invocation.get(key) for key in fields)
         # Atomically claim the ID before budget charge or external effects.
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             try:
-                db.execute("INSERT INTO secure_execution_journal (execution_id,orchestration_id,principal_id,action,resource,request_digest,status) VALUES (?,?,?,?,?,?,?)", (execution_id, orchestration_id, principal_id, action, resource, digest, "started"))
+                db.execute("""INSERT INTO secure_execution_journal
+                    (execution_id,orchestration_id,principal_id,action,resource,request_digest,status,
+                     agent_id,task_id,runtime_session_id,delegation_grant_id,
+                     delegation_token_digest,operation_id,arguments_digest)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (execution_id, orchestration_id, principal_id, action, resource, digest, "started", *attribution))
             except sqlite3.IntegrityError as exc:
                 row = db.execute("SELECT request_digest FROM secure_execution_journal WHERE execution_id=?", (execution_id,)).fetchone()
                 if row and row[0] != digest:
