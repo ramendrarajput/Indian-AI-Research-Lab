@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import sqlite3
+from threading import RLock
 from pathlib import Path
 from typing import Protocol
 
@@ -198,6 +199,8 @@ class RuntimeSessionRegistry:
             raise ValueError("busy_timeout_seconds must be greater than 0 and at most 60.")
         self._busy_timeout_seconds = float(busy_timeout_seconds)
         self._busy_timeout_ms = int(self._busy_timeout_seconds * 1000)
+        self._terminal_listener_lock = RLock()
+        self._terminal_listeners: dict[str, list] = {}
         Path(self._database).parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as connection:
             connection.row_factory = sqlite3.Row
@@ -549,6 +552,31 @@ class RuntimeSessionRegistry:
             raise TypeError("Runtime session clock must return an integer Unix timestamp.")
         return value
 
+    def register_terminal_listener(self, *, session_id: str, callback) -> None:
+        """Register a process-local callback for a session's terminal transition.
+
+        Durable session state remains authoritative across processes. Listeners
+        only eagerly burn local pending work; every consumer must still call
+        assert_active() before dispatch.
+        """
+        if not isinstance(session_id, str) or not session_id.strip():
+            raise ValueError("session_id is required.")
+        if not callable(callback):
+            raise TypeError("terminal callback must be callable.")
+        with self._terminal_listener_lock:
+            self._terminal_listeners.setdefault(session_id, []).append(callback)
+
+    def _notify_terminal(self, *, session_id: str, event: str) -> None:
+        with self._terminal_listener_lock:
+            callbacks = tuple(self._terminal_listeners.pop(session_id, ()))
+        for callback in callbacks:
+            try:
+                callback(session_id=session_id, event=event)
+            except Exception:
+                # Durable terminal state already committed. Callback failure
+                # cannot restore authority; consumers recheck the registry.
+                continue
+
     def register(self, lease: RuntimeSessionLease, signature: bytes) -> None:
         payload = lease.canonical_bytes()
         if lease.issuer != self._issuer:
@@ -649,6 +677,7 @@ class RuntimeSessionRegistry:
                                      ).fetchone()[0], "detail": None},
                         )
                     connection.commit()
+                    self._notify_terminal(session_id=session_id, event="EXPIRED")
                     return False
                 connection.commit()
                 return True
@@ -694,7 +723,10 @@ class RuntimeSessionRegistry:
                                  "lease_digest": session_row[1], "detail": reason},
                     )
                 connection.commit()
-                return cursor.rowcount == 1
+                revoked = cursor.rowcount == 1
+                if revoked:
+                    self._notify_terminal(session_id=session_id, event="REVOKED")
+                return revoked
             except Exception:
                 connection.rollback()
                 raise
