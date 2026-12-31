@@ -154,7 +154,9 @@ class SecureAgentExecutor:
             self._finish(execution_id, "denied", error_code=type(exc).__name__)
             raise SecureExecutionError("STOP, SAEL, or budget gate denied execution") from exc
         try:
-            result = operation()
+            result = self._stop.execute_if_running(
+                orchestration_id=orchestration_id, operation=operation,
+            )
         except BaseException as exc:
             # The side effect may have happened before the error; never auto-replay.
             self._finish(execution_id, "uncertain", error_code=type(exc).__name__)
