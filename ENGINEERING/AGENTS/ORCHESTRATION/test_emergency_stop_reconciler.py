@@ -38,6 +38,57 @@ class EmergencyStopReconcilerTests(unittest.TestCase):
         second=reconciler.reconcile()
         self.assertEqual(second["completed"],["root"])
         self.assertEqual(self.store.pending_budget_revocations(),())
+    def test_dispatch_reconcile_requires_verifiable_provider_evidence(self):
+        self.store.admit_dispatch(scopes=("*", "worker-a"), execution_id="exec-unknown")
+        without_verifier=EmergencyStopReconciler(
+            durable_store=self.store, budget_ledger=self.ledger,
+        ).reconcile()
+        self.assertEqual(
+            without_verifier["dispatch_results"],
+            [{"execution_id": "exec-unknown", "outcome": "verification_required"}],
+        )
+        self.assertEqual(len(self.store.unresolved_dispatches()), 1)
+
+    def test_verified_completed_dispatch_is_recorded_without_replay(self):
+        self.store.admit_dispatch(scopes=("*", "worker-a"), execution_id="exec-done")
+        calls=[]
+        def verifier(**kwargs):
+            calls.append(kwargs["execution_id"])
+            return {"outcome": "completed", "evidence_ref": "provider:receipt:123"}
+        result=EmergencyStopReconciler(
+            durable_store=self.store, budget_ledger=self.ledger,
+            outcome_verifier=verifier,
+        ).reconcile()
+        self.assertEqual(calls, ["exec-done"])
+        self.assertEqual(result["dispatch_results"][0]["outcome"], "completed")
+        self.assertEqual(self.store.unresolved_dispatches(), ())
+        self.assertEqual(self.store.dispatch_reconciliations()[0]["evidence_ref"], "provider:receipt:123")
+
+    def test_verified_not_executed_permits_retry_decision_but_never_replays(self):
+        self.store.admit_dispatch(scopes=("*", "worker-a"), execution_id="exec-not-run")
+        called=[]
+        def verifier(**kwargs):
+            return {"outcome": "not_executed", "evidence_ref": "provider:lookup:456"}
+        result=EmergencyStopReconciler(
+            durable_store=self.store, budget_ledger=self.ledger,
+            outcome_verifier=verifier,
+        ).reconcile()
+        self.assertEqual(result["dispatch_results"][0]["retry_permitted"], "true")
+        self.assertEqual(called, [])
+        self.assertEqual(self.store.unresolved_dispatches(), ())
+        self.assertEqual(self.store.dispatch_reconciliations()[0]["outcome"], "not_executed")
+
+    def test_unknown_or_missing_evidence_never_marks_execution_completed(self):
+        self.store.admit_dispatch(scopes=("*", "worker-a"), execution_id="exec-no-proof")
+        def verifier(**kwargs):
+            return {"outcome": "completed", "evidence_ref": ""}
+        result=EmergencyStopReconciler(
+            durable_store=self.store, budget_ledger=self.ledger,
+            outcome_verifier=verifier,
+        ).reconcile()
+        self.assertEqual(len(result["failed"]), 1)
+        self.assertEqual(len(self.store.unresolved_dispatches()), 1)
+
     def test_stop_and_outbox_are_committed_together(self):
         self.store.set_state(scope="*",stopped=True,reason="all agents",budget_grant_ids=("root",))
         self.assertTrue(self.store.is_stopped(scope="*"))
