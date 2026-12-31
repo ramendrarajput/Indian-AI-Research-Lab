@@ -4,9 +4,10 @@
 
 The current quota is a **request-unit budget**, not an exact Gemini token meter, currency billing meter or user identity system. It is a conservative free-service guardrail.
 
-- Default free allowance: 5 units per UTC day (`BRAHMA_AGENT_FREE_DAILY_UNITS`).
-- Single-specialist workflow: 1 unit.
-- Multi-agent workflow: 3 units.
+- Default multi-agent orchestration allowance: 5 units per UTC day (`BRAHMA_AGENT_FREE_DAILY_UNITS`).
+- Single-specialist workflow: 0 units and is not restricted by the daily unit budget.
+- Multi-agent workflow: 3 units and is subject to the shared daily allowance.
+- The website's local knowledge-base preview has no browser-side three-request cap.
 - Units are reserved atomically before provider execution. Failed attempts are not refunded, preventing retry loops from bypassing the allowance.
 - Usage is isolated by the authenticated principal identifier. In the current bootstrap API all browser clients authenticate as the same `web-agent-client` principal, so the free allowance is **shared by all clients using that API credential**. It is not yet a per-person account quota. Do not claim otherwise.
 - A BYOK request uses the caller-supplied Google AI Studio key for that request and does not consume the server free allowance. Provider billing, model quotas and key validity remain controlled by Google.
@@ -15,7 +16,7 @@ The current quota is a **request-unit budget**, not an exact Gemini token meter,
 
 - `GET /v1/usage` — authenticated free usage balance and UTC reset time.
 - `POST /v1/agent-team/run` — reserves units before execution; optional `X-Google-API-Key` header selects a caller-supplied key for this request.
-- Insufficient free units return HTTP 429 with `code=FREE_BUDGET_EXHAUSTED`, remaining/required units, reset time and BYOK availability.
+- Insufficient orchestration units return HTTP 429 with `code=FREE_BUDGET_EXHAUSTED`, remaining/required units, reset time and BYOK availability.
 
 The user key is not persisted or written to audit events. The browser holds it in page memory and clears the input after submission. Only use the BYOK path over HTTPS. The server constructs a request-scoped Gemini client; it does not replace the shared server client.
 
@@ -31,7 +32,7 @@ The user key is not persisted or written to audit events. The browser holds it i
 
 The Agent Team section in `index.html` displays live free usage after backend connection, refreshes it at connection, and shows units consumed on successful requests. When the server returns the free-budget-exhausted code, the page opens the BYOK key panel. The personal key is sent to the backend only as `X-Google-API-Key` over HTTPS, then used only for that request. It is not saved in browser storage.
 
-The website's existing three-request knowledge preview is a separate static-site feature. It is not the backend Gemini free allowance. The backend quota applies only to requests sent to the connected API.
+The website's local knowledge-base mode is unlimited by a browser-side daily request counter. It is a local static knowledge feature, not a live LLM. A connected single-specialist Gemini request is not charged against the daily request-unit allowance; multi-agent orchestration alone consumes 3 units per run from the default 5-unit daily allowance. The API still enforces its per-IP rate limit, and Google provider quotas, availability and billing still apply. This does not promise unlimited free Gemini inference.
 
 ## Tests
 
