@@ -299,6 +299,43 @@ class SecureAgentExecutorTests(unittest.TestCase):
             })
         self.assertEqual(calls, ["called"])
 
+    def test_execution_audit_chain_records_start_and_completion(self):
+        self.executor.execute(
+            execution_id="audit-chain-exec",
+            context=self.context,
+            principal=self.principal,
+            action="tool.calculate",
+            resource="calculator:add",
+            amount=AgentResourceBudget(1, 1, 0, 0),
+            operation=lambda: {"result": 5},
+            request_fingerprint={"left": 2, "right": 3},
+        )
+        events = self.executor.audit_events()
+        self.assertEqual([event["event_type"] for event in events], ["STARTED", "COMPLETED"])
+        self.assertEqual(events[0]["execution_id"], "audit-chain-exec")
+        self.assertEqual(events[1]["previous_digest"], events[0]["event_digest"])
+
+    def test_execution_audit_chain_detects_tampering(self):
+        self.executor.execute(
+            execution_id="audit-tamper-exec",
+            context=self.context,
+            principal=self.principal,
+            action="tool.calculate",
+            resource="calculator:add",
+            amount=AgentResourceBudget(1, 1, 0, 0),
+            operation=lambda: {"result": 5},
+            request_fingerprint={"left": 2, "right": 3},
+        )
+        with self.executor._connect() as db:
+            db.execute(
+                "DROP TRIGGER secure_execution_audit_no_update"
+            )
+            db.execute(
+                "UPDATE secure_execution_audit_events SET event_payload='{}' WHERE event_id=1"
+            )
+        with self.assertRaises(SecureExecutionError):
+            self.executor.audit_events()
+
     def test_uncertain_operation_is_not_replayed(self):
         calls = []
         def fail_after_possible_side_effect():
