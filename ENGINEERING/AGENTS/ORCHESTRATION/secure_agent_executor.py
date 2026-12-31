@@ -82,7 +82,7 @@ class SecureAgentExecutor:
         raw = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
         return hashlib.sha256(raw).hexdigest()
 
-    def execute(self, *, execution_id: str, context: Any, principal: Any, action: str, resource: str, amount: AgentResourceBudget, operation: Callable[[], Any], approval_reference: str | None = None, request_fingerprint: Any = None) -> Any:
+    def execute(self, *, execution_id: str, context: Any, principal: Any, action: str, resource: str, amount: AgentResourceBudget, operation: Callable[[], Any], approval_reference: str | None = None, request_fingerprint: Any = None, provider: str | None = None, idempotency_key: str | None = None) -> Any:
         if any(not isinstance(v, str) or not v.strip() for v in (execution_id, action, resource)):
             raise ValueError("execution_id, action and resource are required")
         if not callable(operation) or not isinstance(amount, AgentResourceBudget):
@@ -95,6 +95,13 @@ class SecureAgentExecutor:
             digest = self._digest({"orchestration_id": orchestration_id, "principal_id": principal_id, "action": action, "resource": resource, "amount": amount.to_dict(), "fingerprint": request_fingerprint})
         except (TypeError, ValueError) as exc:
             raise SecureExecutionError("request fingerprint must contain canonical JSON values") from exc
+        if (provider is None) != (idempotency_key is None):
+            raise SecureExecutionError("provider and idempotency_key must be supplied together")
+        if provider is not None and any(
+            not isinstance(value, str) or not value.strip()
+            for value in (provider, idempotency_key)
+        ):
+            raise SecureExecutionError("provider and idempotency_key must be non-empty strings")
         invocation = request_fingerprint.get("runtime_invocation") if isinstance(request_fingerprint, dict) else None
         attribution = (None,) * 7
         if invocation is not None:
@@ -157,6 +164,9 @@ class SecureAgentExecutor:
             result = self._stop.execute_if_running(
                 orchestration_id=orchestration_id, operation=operation,
                 execution_id=execution_id,
+                provider=provider,
+                idempotency_key=idempotency_key,
+                payload_digest=digest if provider is not None else None,
             )
         except BaseException as exc:
             # The side effect may have happened before the error; never auto-replay.
