@@ -86,6 +86,12 @@ class ExecutionAuthorizationTests(unittest.TestCase):
                 if scope["task_id"] != "task:one":
                     raise PermissionError("invalid task scope")
                 return True
+            def issue_execution_envelope(self, **kwargs):
+                if kwargs["agent"] is not candidate_agent:
+                    raise PermissionError("invalid envelope Agent")
+                if kwargs["capability_resource"] != "task:calculator":
+                    raise PermissionError("invalid envelope resource")
+                return {"test_envelope": True, "operation_id": kwargs["operation_id"]}
 
         agent = PlannedAgent()
         agent.identity = SimpleNamespace(uid="agent:planned-test")
@@ -111,6 +117,8 @@ class ExecutionAuthorizationTests(unittest.TestCase):
         self.assertEqual(gateway.calls[0]["operation_id"], "calculator.add")
         self.assertEqual(gateway.calls[0]["arguments"], {"left": 2, "right": 3})
         self.assertIs(gateway.calls[0]["principal"], principal)
+        self.assertEqual(gateway.calls[0]["invocation_envelope"], {"test_envelope": True, "operation_id": "calculator.add"})
+        self.assertIs(gateway.calls[0]["agent"], agent)
 
     def test_runtime_gateway_rejects_unstructured_agent_plan(self):
         from ENGINEERING.CORE.IMPLEMENTATION.security_manager import Principal
