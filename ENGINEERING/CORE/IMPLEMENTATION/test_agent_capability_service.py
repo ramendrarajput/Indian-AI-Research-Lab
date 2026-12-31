@@ -14,6 +14,15 @@ class Registry:
     def __init__(self):
         self.active = True
         self.calls = []
+        self.listeners = {}
+
+    def register_terminal_listener(self, *, session_id, callback):
+        self.listeners.setdefault(session_id, []).append(callback)
+
+    def terminate(self, *, session_id, event="REVOKED"):
+        self.active = False
+        for callback in tuple(self.listeners.pop(session_id, ())):
+            callback(session_id=session_id, event=event)
 
     def assert_active(self, *, session_id, principal_id):
         self.calls.append((session_id, principal_id))
@@ -92,6 +101,24 @@ class AgentCapabilityServiceTests(unittest.TestCase):
         self.assertEqual(attribution["task_id"], "task:envelope")
         with self.assertRaisesRegex(PermissionError, "unknown, forged, or already consumed"):
             service.consume_execution_envelope(envelope, **consume_kwargs)
+
+
+    def test_runtime_session_revocation_eagerly_burns_pending_envelope(self):
+        service, agent, issue_kwargs = self._envelope_fixture()
+        envelope = service.issue_execution_envelope(**issue_kwargs)
+        self.assertEqual(len(service._pending_invocations), 1)
+
+        self.registry.terminate(session_id="runtime-session", event="REVOKED")
+
+        self.assertEqual(len(service._pending_invocations), 0)
+        with self.assertRaisesRegex(
+            PermissionError, "unknown, forged, or already consumed"
+        ):
+            service.consume_execution_envelope(
+                envelope, agent=agent, orchestration_id="orch:envelope",
+                operation_id="calculator.add", arguments={"left": 2, "right": 3},
+            )
+
 
     def test_concurrent_invocation_envelope_consumption_has_exactly_one_winner(self):
         from concurrent.futures import ThreadPoolExecutor
