@@ -93,6 +93,30 @@ class AgentCapabilityServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "unknown, forged, or already consumed"):
             service.consume_execution_envelope(envelope, **consume_kwargs)
 
+    def test_concurrent_invocation_envelope_consumption_has_exactly_one_winner(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        service, agent, issue_kwargs = self._envelope_fixture()
+        envelope = service.issue_execution_envelope(**issue_kwargs)
+        barrier = Barrier(2)
+
+        def consume():
+            barrier.wait(timeout=5)
+            try:
+                return service.consume_execution_envelope(
+                    envelope, agent=agent, orchestration_id="orch:envelope",
+                    operation_id="calculator.add", arguments={"left": 2, "right": 3},
+                )
+            except PermissionError:
+                return None
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: consume(), range(2)))
+        winners = [result for result in results if result is not None]
+        self.assertEqual(len(winners), 1)
+        self.assertEqual(winners[0]["agent_id"], "agent:envelope")
+
     def test_runtime_invocation_envelope_rechecks_session_before_consumption(self):
         service, agent, issue_kwargs = self._envelope_fixture()
         envelope = service.issue_execution_envelope(**issue_kwargs)
