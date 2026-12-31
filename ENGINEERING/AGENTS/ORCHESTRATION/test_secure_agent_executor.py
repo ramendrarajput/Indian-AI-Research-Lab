@@ -299,6 +299,51 @@ class SecureAgentExecutorTests(unittest.TestCase):
             })
         self.assertEqual(calls, ["called"])
 
+    def test_start_journal_and_audit_event_commit_atomically(self):
+        with self.executor._connect() as db:
+            db.execute("""
+                CREATE TRIGGER reject_start_audit
+                BEFORE INSERT ON secure_execution_audit_events
+                WHEN NEW.event_type = 'STARTED'
+                BEGIN SELECT RAISE(ABORT, 'forced audit append failure'); END
+            """)
+        calls = []
+        with self.assertRaises(SecureExecutionError):
+            self.execute("exec:atomic-start", lambda: calls.append("ran"))
+        self.assertEqual(calls, [])
+        self.assertIsNone(self.executor.execution_status("exec:atomic-start"))
+        with self.executor._connect() as db:
+            count = db.execute(
+                "SELECT COUNT(*) FROM secure_execution_audit_events"
+            ).fetchone()[0]
+        self.assertEqual(count, 0)
+
+    def test_finish_journal_and_audit_event_commit_atomically(self):
+        with self.executor._connect() as db:
+            db.execute("""
+                CREATE TRIGGER reject_completed_audit
+                BEFORE INSERT ON secure_execution_audit_events
+                WHEN NEW.event_type = 'COMPLETED'
+                BEGIN SELECT RAISE(ABORT, 'forced audit append failure'); END
+            """)
+        calls = []
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.execute("exec:atomic-finish", lambda: calls.append("ran") or 7)
+        self.assertEqual(calls, ["ran"])
+        # The operation may have happened, so the durable journal remains
+        # started and cannot be replayed when its audit completion failed.
+        self.assertEqual(self.executor.execution_status("exec:atomic-finish"), "started")
+        with self.executor._connect() as db:
+            events = db.execute(
+                "SELECT event_type FROM secure_execution_audit_events"
+            ).fetchall()
+            status = db.execute(
+                "SELECT status FROM secure_execution_journal WHERE execution_id=?",
+                ("exec:atomic-finish",),
+            ).fetchone()[0]
+        self.assertEqual([row[0] for row in events], ["STARTED"])
+        self.assertEqual(status, "started")
+
     def test_execution_audit_chain_records_start_and_completion(self):
         self.executor.execute(
             execution_id="audit-chain-exec",
