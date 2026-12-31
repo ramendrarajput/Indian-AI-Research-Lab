@@ -39,6 +39,10 @@ class SQLiteEmergencyStopStore:
                 status TEXT NOT NULL CHECK(status IN ('active','returned','uncertain')),
                 admitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 finished_at TEXT)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS dispatch_reconciliation (
+                execution_id TEXT PRIMARY KEY, outcome TEXT NOT NULL
+                    CHECK(outcome IN ('completed','not_executed','unknown')),
+                evidence_ref TEXT NOT NULL, reconciled_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
             # Event digests are finalized with one UPDATE inside the same
             # transaction that inserted the event. Permit that one-time
             # blank-to-digest transition, but reject every later mutation.
@@ -206,6 +210,36 @@ class SQLiteEmergencyStopStore:
             return tuple(dict(row) for row in db.execute(
                 "SELECT execution_id,scopes_json,status,admitted_at "
                 "FROM dispatch_leases WHERE status='active' ORDER BY admitted_at,execution_id"
+            ))
+
+    def record_dispatch_reconciliation(
+        self, *, execution_id: str, outcome: str, evidence_ref: str,
+    ) -> None:
+        if outcome not in ("completed", "not_executed", "unknown"):
+            raise DurableEmergencyStopError("invalid dispatch reconciliation outcome")
+        if not isinstance(evidence_ref, str) or not evidence_ref.strip():
+            raise DurableEmergencyStopError("provider evidence reference is required")
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            lease = db.execute(
+                "SELECT status FROM dispatch_leases WHERE execution_id=?",
+                (execution_id,),
+            ).fetchone()
+            if lease is None or lease["status"] not in ("returned", "uncertain"):
+                raise DurableEmergencyStopError("dispatch lease must be finalized before reconciliation")
+            try:
+                db.execute(
+                    "INSERT INTO dispatch_reconciliation(execution_id,outcome,evidence_ref) VALUES(?,?,?)",
+                    (execution_id, outcome, evidence_ref.strip()),
+                )
+            except sqlite3.IntegrityError as exc:
+                raise DurableEmergencyStopError("dispatch reconciliation already recorded") from exc
+
+    def dispatch_reconciliations(self) -> tuple[dict[str, object], ...]:
+        with self._connect() as db:
+            return tuple(dict(row) for row in db.execute(
+                "SELECT execution_id,outcome,evidence_ref,reconciled_at "
+                "FROM dispatch_reconciliation ORDER BY reconciled_at,execution_id"
             ))
 
     def is_stopped(self, *, scope: str) -> bool:
