@@ -31,7 +31,8 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
         )
         self.controller.register(self.context, budget_grant_id="budget:root")
         self.security = SecurityManager(rules=[
-            PolicyRule(principal_id="principal:gateway", action="tool.calculate", resource="calculator:add")
+            PolicyRule(principal_id="principal:gateway", action="tool.calculate", resource="calculator:add"),
+            PolicyRule(principal_id="principal:gateway", action="agent.execute", resource="task:gateway"),
         ])
         self.security.initialize()
         self.principal = Principal(
@@ -59,9 +60,6 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
             session_registry=self.session_registry,
             session_id="runtime-session",
             agent_registry=self.agent_registry,
-        )
-        self.security._rules.append(
-            PolicyRule(principal_id="principal:gateway", action="agent.execute", resource="task:gateway")
         )
         self.capability_token = self.capability_service.issue(
             agent_id=self.agent.identity.uid, action="agent.execute",
