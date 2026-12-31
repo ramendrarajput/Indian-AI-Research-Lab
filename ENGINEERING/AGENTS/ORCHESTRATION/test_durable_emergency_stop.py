@@ -43,6 +43,19 @@ class DurableEmergencyStopTests(unittest.TestCase):
         self.assertEqual(pending[0]["status"], "pending")
         self.assertEqual(pending[0]["attempts"], 0)
 
+    def test_dispatch_admission_is_shared_across_store_instances(self):
+        other = SQLiteEmergencyStopStore(database=self.path)
+        scopes = ("*", "parent", "child")
+        self.assertTrue(self.store.admit_dispatch(scopes=scopes))
+        other.set_state(scope="parent", stopped=True, reason="remote worker stop")
+        self.assertFalse(self.store.admit_dispatch(scopes=scopes))
+        self.assertFalse(other.admit_dispatch(scopes=scopes))
+
+    def test_global_stop_blocks_dispatch_admission_for_every_scope(self):
+        other = SQLiteEmergencyStopStore(database=self.path)
+        self.store.set_state(scope="*", stopped=True, reason="global incident")
+        self.assertFalse(other.admit_dispatch(scopes=("*", "worker-a")))
+
     def test_invalid_state_input_fails_closed(self):
         with self.assertRaises(DurableEmergencyStopError):
             self.store.set_state(scope="",stopped=True,reason="x")
