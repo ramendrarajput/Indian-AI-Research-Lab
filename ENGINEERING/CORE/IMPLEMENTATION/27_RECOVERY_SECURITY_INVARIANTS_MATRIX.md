@@ -60,3 +60,11 @@ Agents should receive only scoped capabilities, never direct access to privilege
 
 **Project BRAHMA — Indian AI Research Lab**  
 *Architecture becomes software here.*
+
+| REC-16 | A duplicate protected execution ID is never dispatched again after a prior durable claim, including when the prior process crashed with status `started`. | `SecureAgentExecutor.execute` atomic journal claim and duplicate-ID rejection. | `test_started_journal_record_from_crashed_process_is_not_replayed`, duplicate execution, and uncertain-operation regression tests. | The journal is local SQLite; startup ownership/fencing, cross-host coordination, provider idempotency, and operator-controlled cross-system reconciliation remain separate deployment/integration requirements. |
+
+### Protected execution crash-recovery boundary
+
+The Secure Agent Executor's `started` row is deliberately treated as an ambiguous outcome after process death. The current regression test simulates that condition by reopening the same SQLite journal with a fresh executor and verifies that the operation callback is not invoked a second time. The row remains `started` in this test; it is not evidence that an external operation definitely did or did not occur.
+
+Do not interpret this as distributed exactly-once execution. A provider-side idempotency contract, independently verifiable outcome receipt, explicit operator authorization, and an atomic reconciliation path are still required before safely resolving an ambiguous external side effect. See `ENGINEERING/CORE/KERNEL/16_FAILURE_RECOVERY.md`.
