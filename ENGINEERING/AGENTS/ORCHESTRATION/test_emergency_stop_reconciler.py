@@ -78,6 +78,22 @@ class EmergencyStopReconcilerTests(unittest.TestCase):
         self.assertEqual(self.store.unresolved_dispatches(), ())
         self.assertEqual(self.store.dispatch_reconciliations()[0]["outcome"], "not_executed")
 
+    def test_reconciliation_finalization_is_atomic_and_rejects_second_verdict(self):
+        self.store.admit_dispatch(scopes=("*", "worker-a"), execution_id="exec-atomic")
+        self.store.finalize_dispatch_reconciliation(
+            execution_id="exec-atomic", outcome="completed",
+            evidence_ref="provider:receipt:atomic",
+        )
+        self.assertEqual(self.store.unresolved_dispatches(), ())
+        self.assertEqual(
+            self.store.dispatch_reconciliations()[0]["outcome"], "completed"
+        )
+        with self.assertRaises(Exception):
+            self.store.finalize_dispatch_reconciliation(
+                execution_id="exec-atomic", outcome="unknown",
+                evidence_ref="provider:receipt:conflict",
+            )
+
     def test_unknown_or_missing_evidence_never_marks_execution_completed(self):
         self.store.admit_dispatch(scopes=("*", "worker-a"), execution_id="exec-no-proof")
         def verifier(**kwargs):
