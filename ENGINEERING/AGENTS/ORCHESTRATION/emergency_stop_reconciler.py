@@ -62,19 +62,20 @@ class EmergencyStopReconciler:
                 if not isinstance(execution_id, str) or not execution_id.strip():
                     raise EmergencyStopReconciliationError("lease contains invalid execution identity")
                 try:
+                    from ENGINEERING.AGENTS.ORCHESTRATION.provider_evidence import VerifiedProviderEvidence
                     verdict = self._verify_outcome(
                         execution_id=execution_id,
                         scopes_json=lease.get("scopes_json"),
                         admitted_at=lease.get("admitted_at"),
                     )
-                    if not isinstance(verdict, dict):
-                        raise EmergencyStopReconciliationError("provider verifier returned no structured evidence")
-                    outcome = verdict.get("outcome")
-                    evidence_ref = verdict.get("evidence_ref")
-                    if outcome not in ("completed", "not_executed", "unknown"):
-                        raise EmergencyStopReconciliationError("provider outcome is not explicitly verified")
-                    if not isinstance(evidence_ref, str) or not evidence_ref.strip():
-                        raise EmergencyStopReconciliationError("provider evidence reference is missing")
+                    if not isinstance(verdict, VerifiedProviderEvidence):
+                        raise EmergencyStopReconciliationError(
+                            "provider verifier must return authenticated VerifiedProviderEvidence"
+                        )
+                    if verdict.execution_id != execution_id:
+                        raise EmergencyStopReconciliationError("provider evidence execution identity mismatch")
+                    outcome = verdict.outcome
+                    evidence_ref = verdict.evidence_ref
                     self._store.finalize_dispatch_reconciliation(
                         execution_id=execution_id,
                         outcome=outcome,
