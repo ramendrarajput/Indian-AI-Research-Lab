@@ -156,6 +156,7 @@ class SecureAgentExecutor:
         try:
             result = self._stop.execute_if_running(
                 orchestration_id=orchestration_id, operation=operation,
+                execution_id=execution_id,
             )
         except BaseException as exc:
             # The side effect may have happened before the error; never auto-replay.
