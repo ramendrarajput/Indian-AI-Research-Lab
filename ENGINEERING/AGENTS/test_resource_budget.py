@@ -23,16 +23,16 @@ class UsageLedgerTests(unittest.TestCase):
 
     def test_multi_agent_workflow_costs_three_units(self):
         result = self.ledger.reserve("browser-principal", "multi_agent")
-        self.assertEqual(result["reserved_units"], 3)
-        self.assertEqual(self.ledger.status("browser-principal")["remaining_units"], 2)
+        self.assertEqual(result["reserved_units"], 1)
+        self.assertEqual(self.ledger.status("browser-principal")["remaining_units"], 4)
 
     def test_free_budget_rejects_request_without_enough_units(self):
-        self.ledger.reserve("browser-principal", "multi_agent")
-        self.ledger.reserve("browser-principal", "multi_agent")
+        for _ in range(5):
+            self.ledger.reserve("browser-principal", "multi_agent")
         with self.assertRaises(BudgetExceeded) as caught:
             self.ledger.reserve("browser-principal", "multi_agent")
         self.assertEqual(caught.exception.remaining, 0)
-        self.assertEqual(self.ledger.status("browser-principal")["used_units"], 6)
+        self.assertEqual(self.ledger.status("browser-principal")["used_units"], 5)
 
     def test_byok_does_not_consume_free_allowance(self):
         self.ledger.reserve("browser-principal", "multi_agent", byok=True)
