@@ -352,6 +352,20 @@ class AgentCapabilityService:
             "capability_resource": envelope.capability_resource,
         }
 
+    def invalidate_pending_invocations(self, *, reason: str) -> int:
+        """Burn every unconsumed Runtime invocation envelope.
+
+        This is a trusted control-plane hook for Runtime shutdown, session
+        revocation, or an administrative authority-change workflow. It does
+        not restore or reissue any capability.
+        """
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError("invalidation reason is required")
+        with self._invocation_lock:
+            count = len(self._pending_invocations)
+            self._pending_invocations.clear()
+            return count
+
     @property
     def delegation_enabled(self) -> bool:
         return self._delegation_registry is not None
