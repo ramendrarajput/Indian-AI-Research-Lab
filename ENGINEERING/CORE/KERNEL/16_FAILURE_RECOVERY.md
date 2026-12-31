@@ -782,3 +782,49 @@ Reliability is the certainty of recovery."*
 
 **Project BRAHMA**
 **Core Failure Recovery Model**
+
+
+# Protected Execution Crash Recovery
+
+The generic retry strategy above does **not** authorize replay of a protected Agent operation whose external outcome may be unknown. A network timeout, process crash, lost provider response, or Runtime restart can occur after a provider has applied a side effect but before BRAHMA records completion.
+
+The Secure Agent Executor therefore treats its durable execution claim as a no-replay boundary:
+
+| Journal state | Meaning | Recovery behavior |
+|---|---|---|
+| `started` | Execution ID was claimed; the external outcome may be unknown after a crash. | Deny reuse of the same execution ID. Do not automatically dispatch the operation again. |
+| `completed` | Operation returned and its canonical result digest was recorded. | Return status from the journal; do not repeat the side effect. |
+| `failed` | Reserved for a failure known to have occurred before an external side effect could happen, where the caller can prove that condition. | Any retry must use a separately authorized attempt and a reviewed idempotency policy. |
+| `denied` | STOP, SAEL, or budget authorization denied the attempt. | Do not execute. A new attempt requires fresh authorization. |
+| `uncertain` | The operation may have taken effect, but completion could not be safely established. | Quarantine for reconciliation; never auto-replay. |
+
+## Required state discipline
+
+1. Claim a unique execution ID durably before budget consumption or provider dispatch.
+2. Bind the claim to the canonical request fingerprint, Runtime identity, operation, arguments digest, and capability resource.
+3. Treat an exception after dispatch begins as an uncertain outcome unless the provider contract proves no side effect occurred.
+4. A duplicate execution ID is rejected even when the previous journal row remains `started` after process death.
+5. Reconciliation must use an independently verifiable provider receipt or status query bound to the same operation and idempotency key. A status query must be read-only.
+6. Any transition out of an uncertain state requires explicit, authorized reconciliation and durable audit evidence. An Agent must not approve its own recovery.
+7. If the provider offers no reliable idempotency or outcome evidence, keep the execution quarantined and require human/operator resolution; do not guess.
+
+## Important implementation boundary
+
+The current Secure Agent Executor journal is SQLite-backed and enforces duplicate-ID rejection and no-replay behavior. The separate verified task-recovery subsystem supplies signed evidence, operator approval, revocation fencing, and reconciliation transactions for task state. These are related controls, but they are not yet a single atomic transaction spanning the Secure Agent Executor journal and every external provider. Do not claim distributed exactly-once execution, multi-host atomicity, or automatic recovery of an external side effect from these controls alone.
+
+## Recovery state flow
+
+```text
+PENDING
+  -> STARTED (durable execution claim)
+      -> COMPLETED (canonical result persisted)
+      -> DENIED (authorization/STOP/budget gate denied)
+      -> UNCERTAIN (dispatch outcome cannot be proven)
+
+STARTED after process restart -> RECONCILIATION REQUIRED
+UNCERTAIN                  -> RECONCILIATION REQUIRED
+RECONCILIATION REQUIRED    -> operator/evidence-controlled resolution only
+
+No automatic transition from STARTED or UNCERTAIN back to executable work.
+```
+
