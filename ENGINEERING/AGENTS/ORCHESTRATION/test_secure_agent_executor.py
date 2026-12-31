@@ -7,6 +7,7 @@ from pathlib import Path
 from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_context import OrchestrationContext
 from ENGINEERING.AGENTS.ORCHESTRATION.emergency_stop_controller import EmergencyStopController
 from ENGINEERING.AGENTS.ORCHESTRATION.secure_agent_executor import SecureAgentExecutor, SecureExecutionError
+from ENGINEERING.AGENTS.ORCHESTRATION.durable_emergency_stop import SQLiteEmergencyStopStore
 from ENGINEERING.CORE.IMPLEMENTATION.agent_budget_ledger import AgentResourceBudget, SQLiteAgentBudgetLedger
 from ENGINEERING.CORE.IMPLEMENTATION.security_manager import Principal, PolicyRule, SecurityManager
 
@@ -21,10 +22,12 @@ class SecureAgentExecutorTests(unittest.TestCase):
             budget=AgentResourceBudget(100, 100, 100, 100000),
         )
         self.context = OrchestrationContext(orchestration_id="orch:secure-test")
+        self.stop_store = SQLiteEmergencyStopStore(database=root / "stop.sqlite")
         self.controller = EmergencyStopController(
             authorize_stop=lambda **_: True,
             authorize_resume=lambda **_: True,
             budget_ledger=self.ledger,
+            durable_store=self.stop_store,
         )
         self.controller.register(self.context, budget_grant_id="budget:root")
         self.security = SecurityManager(rules=[
@@ -271,6 +274,30 @@ class SecureAgentExecutorTests(unittest.TestCase):
             )
         self.assertEqual(calls, [])
         self.assertEqual(restarted.execution_status(execution_id), "started")
+
+    def test_secure_execution_reserves_provider_key_before_operation(self):
+        calls = []
+        kwargs = dict(
+            execution_id="exec:provider-idempotency",
+            context=self.context,
+            principal=self.principal,
+            action="tool.calculate",
+            resource="calculator:add",
+            amount=AgentResourceBudget(1, 1, 0, 0),
+            operation=lambda: calls.append("called") or {"ok": True},
+            request_fingerprint={"left": 2, "right": 3},
+            provider="test-provider",
+            idempotency_key="provider-key-001",
+        )
+        self.assertEqual(self.executor.execute(**kwargs), {"ok": True})
+        self.assertEqual(calls, ["called"])
+        with self.assertRaises(SecureExecutionError):
+            self.executor.execute(**{
+                **kwargs,
+                "execution_id": "exec:provider-idempotency-duplicate",
+                "operation": lambda: calls.append("duplicate"),
+            })
+        self.assertEqual(calls, ["called"])
 
     def test_uncertain_operation_is_not_replayed(self):
         calls = []
