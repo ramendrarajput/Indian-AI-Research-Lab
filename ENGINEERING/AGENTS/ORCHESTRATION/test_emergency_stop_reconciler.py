@@ -21,7 +21,7 @@ class EmergencyStopReconcilerTests(unittest.TestCase):
         adapter = HMACProviderEvidenceAdapter(provider="test-provider", secret=b"x" * 32)
         payload = {
             "execution_id": execution_id, "provider": "test-provider",
-            "idempotency_key": execution_id,
+            "key_id": "default", "idempotency_key": execution_id,
             "provider_request_id": "request-" + execution_id,
             "outcome": outcome, "evidence_ref": evidence_ref,
         }
@@ -89,6 +89,7 @@ class EmergencyStopReconcilerTests(unittest.TestCase):
         result=EmergencyStopReconciler(
             durable_store=self.store, budget_ledger=self.ledger,
             outcome_verifier=verifier,
+            evidence_adapter=HMACProviderEvidenceAdapter(provider="test-provider", secret=b"x" * 32),
         ).reconcile()
         self.assertEqual(result["dispatch_results"][0]["retry_permitted"], "true")
         self.assertEqual(called, [])
@@ -118,6 +119,7 @@ class EmergencyStopReconcilerTests(unittest.TestCase):
         result=EmergencyStopReconciler(
             durable_store=self.store, budget_ledger=self.ledger,
             outcome_verifier=verifier,
+            evidence_adapter=HMACProviderEvidenceAdapter(provider="test-provider", secret=b"x" * 32),
         ).reconcile()
         self.assertEqual(len(result["failed"]), 1)
         self.assertEqual(len(self.store.unresolved_dispatches()), 1)
@@ -127,7 +129,7 @@ class EmergencyStopReconcilerTests(unittest.TestCase):
         adapter = HMACProviderEvidenceAdapter(provider="test-provider", secret=b"s" * 32)
         payload = {
             "execution_id": "exec-auth", "provider": "test-provider",
-            "idempotency_key": "exec-auth", "provider_request_id": "request-exec-auth",
+            "key_id": "default", "idempotency_key": "exec-auth", "provider_request_id": "request-exec-auth",
             "outcome": "completed", "evidence_ref": "provider:receipt:auth",
         }
         signature = adapter.sign_for_testing(payload)
@@ -154,7 +156,7 @@ class EmergencyStopReconcilerTests(unittest.TestCase):
             outcome_verifier=lambda **_: {
                 "payload": {
                     "execution_id": "exec-raw", "provider": "test-provider",
-                    "idempotency_key": "exec-raw",
+                    "key_id": "default", "idempotency_key": "exec-raw",
                     "provider_request_id": "request-exec-raw",
                     "outcome": "completed", "evidence_ref": "untrusted:raw",
                 },
@@ -166,6 +168,42 @@ class EmergencyStopReconcilerTests(unittest.TestCase):
         ).reconcile()
         self.assertEqual(len(result["failed"]), 1)
         self.assertEqual(len(self.store.unresolved_dispatches()), 1)
+
+
+    def test_provider_key_rotation_accepts_old_and_new_keys_and_rejects_unknown_key(self):
+        adapter = HMACProviderEvidenceAdapter(
+            provider="test-provider",
+            keys={"old": b"o" * 32, "new": b"n" * 32},
+            active_key_id="new",
+        )
+        old_payload = {
+            "execution_id": "exec-old-key", "provider": "test-provider",
+            "key_id": "old", "idempotency_key": "exec-old-key",
+            "provider_request_id": "request-old", "outcome": "completed",
+            "evidence_ref": "provider:old",
+        }
+        old_sig = adapter.sign_for_testing(old_payload)
+        self.assertEqual(adapter.verify(
+            payload=old_payload, signature=old_sig,
+            expected_execution_id="exec-old-key",
+            expected_idempotency_key="exec-old-key",
+        ).key_id, "old")
+        unknown = dict(old_payload, key_id="retired")
+        with self.assertRaises(ValueError):
+            adapter.verify(
+                payload=unknown, signature=old_sig,
+                expected_execution_id="exec-old-key",
+                expected_idempotency_key="exec-old-key",
+            )
+
+    def test_durable_dispatch_lease_rejects_replay_after_reconciliation(self):
+        self.store.admit_dispatch(scopes=("*", "worker-a"), execution_id="exec-replay")
+        self.store.finalize_dispatch_reconciliation(
+            execution_id="exec-replay", outcome="completed",
+            evidence_ref="provider:receipt:replay",
+        )
+        with self.assertRaises(Exception):
+            self.store.admit_dispatch(scopes=("*", "worker-a"), execution_id="exec-replay")
 
     def test_stop_and_outbox_are_committed_together(self):
         self.store.set_state(scope="*",stopped=True,reason="all agents",budget_grant_ids=("root",))
