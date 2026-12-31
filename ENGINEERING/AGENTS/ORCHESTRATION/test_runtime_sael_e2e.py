@@ -91,11 +91,11 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
     def register_agent(self, runtime, agent):
         runtime.agent_registry.register(agent.identity.uid, agent)
 
-    def build_orchestrator(self, runtime, principal):
+    def build_orchestrator(self, runtime, principal, *, resource=None):
         orchestrator = Orchestrator.from_runtime_context(
             runtime,
             principal=principal,
-            resource=self.RESOURCE,
+            resource=resource or self.RESOURCE,
             pipeline=EXECUTION_PIPELINE,
         )
         orchestrator.initialize(observation="test observation", objective="test objective")
@@ -398,6 +398,7 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
             # Build immutable SAEL policy rules before Runtime binding.
             manager = SecurityManager(rules=[
                 PolicyRule(self.PRINCIPAL_ID, "agent.execute", self.RESOURCE),
+                PolicyRule(self.PRINCIPAL_ID, "agent.execute", "calculator:add"),
                 PolicyRule(self.PRINCIPAL_ID, "tool.calculate", "calculator:add"),
             ])
             manager.initialize()
@@ -449,11 +450,13 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
 
             agent = GatewayAgent()
             self.register_agent(runtime, agent)
-            orchestrator = self.build_orchestrator(runtime, principal)
+            orchestrator = self.build_orchestrator(
+                runtime, principal, resource="calculator:add"
+            )
             capability_token = capability_service.issue(
                 agent_id=agent.identity.uid,
                 action="agent.execute",
-                resource=self.RESOURCE,
+                resource="calculator:add",
                 task_id="task:gateway-e2e",
                 agent=agent,
             )
