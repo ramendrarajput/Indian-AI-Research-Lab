@@ -115,4 +115,27 @@ class DurableEmergencyStopTests(unittest.TestCase):
     def test_invalid_state_input_fails_closed(self):
         with self.assertRaises(DurableEmergencyStopError):
             self.store.set_state(scope="",stopped=True,reason="x")
+
+    def test_concurrent_workers_cannot_reserve_same_provider_key(self):
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+        stores = [SQLiteEmergencyStopStore(database=self.path) for _ in range(2)]
+        barrier = threading.Barrier(2)
+        def attempt(index):
+            barrier.wait(timeout=5)
+            try:
+                return stores[index].admit_dispatch(
+                    scopes=("*", "worker"),
+                    execution_id=f"concurrent-exec-{index}",
+                    provider="concurrent-provider",
+                    idempotency_key="same-provider-key",
+                    payload_digest="d" * 64,
+                )
+            except DurableEmergencyStopError:
+                return False
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(attempt, (0, 1)))
+        self.assertEqual(sorted(outcomes), [False, True])
+        self.assertEqual(len(self.store.unresolved_dispatches()), 1)
+
 if __name__=="__main__": unittest.main()
