@@ -315,6 +315,38 @@ class SecureAgentExecutorTests(unittest.TestCase):
         self.assertEqual(events[0]["execution_id"], "audit-chain-exec")
         self.assertEqual(events[1]["previous_digest"], events[0]["event_digest"])
 
+    def test_execution_audit_records_agent_and_delegation_attribution(self):
+        self.executor.execute(
+            execution_id="audit-attribution-exec",
+            context=self.context,
+            principal=self.principal,
+            action="tool.calculate",
+            resource="calculator:add",
+            amount=AgentResourceBudget(1, 1, 0, 0),
+            operation=lambda: {"result": 5},
+            request_fingerprint={
+                "left": 2,
+                "right": 3,
+                "runtime_invocation": {
+                    "agent_id": "agent-a",
+                    "task_id": "task-a",
+                    "runtime_session_id": "session-a",
+                    "delegation_grant_id": "grant-a",
+                    "delegation_token_digest": "f" * 64,
+                    "operation_id": "operation-a",
+                    "arguments_digest": "a" * 64,
+                    "orchestration_id": self.context.orchestration_id,
+                    "principal_id": self.principal.principal_id,
+                    "capability_resource": "calculator:add",
+                },
+            },
+        )
+        started = self.executor.audit_events()[0]["event_payload"]
+        self.assertEqual(started["agent_id"], "agent-a")
+        self.assertEqual(started["task_id"], "task-a")
+        self.assertEqual(started["delegation_grant_id"], "grant-a")
+        self.assertEqual(started["operation_id"], "operation-a")
+
     def test_execution_audit_chain_detects_tampering(self):
         self.executor.execute(
             execution_id="audit-tamper-exec",
