@@ -14,7 +14,8 @@ class EmergencyStopReconciler:
     """
     def __init__(
         self, *, durable_store: Any, budget_ledger: Any,
-        outcome_verifier: Callable[..., dict[str, str]] | None = None,
+        outcome_verifier: Callable[..., dict[str, object]] | None = None,
+        evidence_adapter: Any | None = None,
     ):
         required_store = (
             "pending_budget_revocations", "mark_budget_revocation_completed",
@@ -28,9 +29,14 @@ class EmergencyStopReconciler:
             raise TypeError("budget_ledger must expose revoke_subtree()")
         if outcome_verifier is not None and not callable(outcome_verifier):
             raise TypeError("outcome_verifier must be callable")
+        if outcome_verifier is not None and not callable(getattr(evidence_adapter, "verify", None)):
+            raise TypeError("an authenticated evidence_adapter.verify() is required")
+        if outcome_verifier is None and evidence_adapter is not None:
+            raise TypeError("evidence_adapter requires an outcome_verifier")
         self._store = durable_store
         self._ledger = budget_ledger
         self._verify_outcome = outcome_verifier
+        self._evidence_adapter = evidence_adapter
 
     def reconcile(self) -> dict[str, object]:
         completed: list[str] = []
@@ -62,18 +68,23 @@ class EmergencyStopReconciler:
                 if not isinstance(execution_id, str) or not execution_id.strip():
                     raise EmergencyStopReconciliationError("lease contains invalid execution identity")
                 try:
-                    from ENGINEERING.AGENTS.ORCHESTRATION.provider_evidence import VerifiedProviderEvidence
-                    verdict = self._verify_outcome(
+                    envelope = self._verify_outcome(
                         execution_id=execution_id,
                         scopes_json=lease.get("scopes_json"),
                         admitted_at=lease.get("admitted_at"),
                     )
-                    if not isinstance(verdict, VerifiedProviderEvidence):
+                    if not isinstance(envelope, dict):
                         raise EmergencyStopReconciliationError(
-                            "provider verifier must return authenticated VerifiedProviderEvidence"
+                            "provider lookup must return a signed evidence envelope"
                         )
-                    if verdict.execution_id != execution_id:
-                        raise EmergencyStopReconciliationError("provider evidence execution identity mismatch")
+                    payload = envelope.get("payload")
+                    signature = envelope.get("signature")
+                    verdict = self._evidence_adapter.verify(
+                        payload=payload,
+                        signature=signature,
+                        expected_execution_id=execution_id,
+                        expected_idempotency_key=execution_id,
+                    )
                     outcome = verdict.outcome
                     evidence_ref = verdict.evidence_ref
                     self._store.finalize_dispatch_reconciliation(
