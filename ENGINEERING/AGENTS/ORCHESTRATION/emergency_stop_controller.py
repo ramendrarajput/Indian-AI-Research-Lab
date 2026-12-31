@@ -407,7 +407,7 @@ class EmergencyStopController:
                     "budget authority is inactive or unverifiable; execution denied"
                 ) from exc
 
-    def execute_if_running(self, *, orchestration_id: str, operation: Callable[[], Any], execution_id: str | None = None) -> Any:
+    def execute_if_running(self, *, orchestration_id: str, operation: Callable[[], Any], execution_id: str | None = None, provider: str | None = None, idempotency_key: str | None = None, payload_digest: str | None = None) -> Any:
         """Atomically admit a protected dispatch against process-local STOP.
 
         Admission is the linearization point: if STOP acquires the controller
@@ -437,7 +437,7 @@ class EmergencyStopController:
                         "durable execution requires a canonical execution_id"
                     )
                 try:
-                    admitted = admit(scopes=("*", *lineage), execution_id=execution_id)
+                    admitted = admit(scopes=("*", *lineage), execution_id=execution_id, provider=provider, idempotency_key=idempotency_key, payload_digest=payload_digest)
                 except Exception as exc:
                     raise EmergencyStopError(
                         "durable dispatch admission unavailable; execution denied"
