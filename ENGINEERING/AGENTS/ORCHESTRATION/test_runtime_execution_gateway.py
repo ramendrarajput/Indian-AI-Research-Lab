@@ -32,7 +32,7 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
         self.controller.register(self.context, budget_grant_id="budget:root")
         self.security = SecurityManager(rules=[
             PolicyRule(principal_id="principal:gateway", action="tool.calculate", resource="calculator:add"),
-            PolicyRule(principal_id="principal:gateway", action="agent.execute", resource="task:gateway"),
+            PolicyRule(principal_id="principal:gateway", action="agent.execute", resource="calculator:add"),
         ])
         self.security.initialize()
         self.principal = Principal(
@@ -63,7 +63,7 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
         )
         self.capability_token = self.capability_service.issue(
             agent_id=self.agent.identity.uid, action="agent.execute",
-            resource="task:gateway", task_id="task:gateway", agent=self.agent,
+            resource="calculator:add", task_id="task:gateway", agent=self.agent,
         )
 
     def _execute(self, **kwargs):
@@ -82,7 +82,7 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
             orchestration_id=kwargs["context"].orchestration_id,
             operation_id=kwargs["operation_id"],
             arguments=kwargs["arguments"],
-            capability_resource="task:gateway",
+            capability_resource="calculator:add",
         )
         return self.gateway.execute(
             **kwargs, invocation_envelope=envelope, agent=self.agent,
