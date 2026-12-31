@@ -3,6 +3,7 @@ import tempfile, unittest
 from pathlib import Path
 from ENGINEERING.AGENTS.ORCHESTRATION.durable_emergency_stop import SQLiteEmergencyStopStore
 from ENGINEERING.AGENTS.ORCHESTRATION.emergency_stop_reconciler import EmergencyStopReconciler
+from ENGINEERING.AGENTS.ORCHESTRATION.provider_evidence import HMACProviderEvidenceAdapter
 from ENGINEERING.CORE.IMPLEMENTATION.agent_budget_ledger import AgentResourceBudget, SQLiteAgentBudgetLedger, AgentBudgetError
 
 class EmergencyStopReconcilerTests(unittest.TestCase):
@@ -15,6 +16,20 @@ class EmergencyStopReconcilerTests(unittest.TestCase):
         self.ledger.register_root(grant_id="root",budget=budget)
         self.ledger.allocate_child(parent_grant_id="root",child_grant_id="child",budget=AgentResourceBudget(5,2,2,100))
     def tearDown(self): self.temp.cleanup()
+
+    def _verified(self, execution_id, outcome, evidence_ref):
+        adapter = HMACProviderEvidenceAdapter(provider="test-provider", secret=b"x" * 32)
+        payload = {
+            "execution_id": execution_id, "provider": "test-provider",
+            "idempotency_key": execution_id,
+            "provider_request_id": "request-" + execution_id,
+            "outcome": outcome, "evidence_ref": evidence_ref,
+        }
+        return adapter.verify(
+            payload=payload, signature=adapter.sign_for_testing(payload),
+            expected_execution_id=execution_id,
+            expected_idempotency_key=execution_id,
+        )
     def test_outbox_survives_restart_and_revokes_entire_subtree(self):
         self.store.set_state(scope="orch-1",stopped=True,reason="incident",budget_grant_ids=("root",))
         reopened=SQLiteEmergencyStopStore(database=self.store.database)
@@ -54,7 +69,7 @@ class EmergencyStopReconcilerTests(unittest.TestCase):
         calls=[]
         def verifier(**kwargs):
             calls.append(kwargs["execution_id"])
-            return {"outcome": "completed", "evidence_ref": "provider:receipt:123"}
+            return self._verified(kwargs["execution_id"], "completed", "provider:receipt:123")
         result=EmergencyStopReconciler(
             durable_store=self.store, budget_ledger=self.ledger,
             outcome_verifier=verifier,
@@ -68,7 +83,7 @@ class EmergencyStopReconcilerTests(unittest.TestCase):
         self.store.admit_dispatch(scopes=("*", "worker-a"), execution_id="exec-not-run")
         called=[]
         def verifier(**kwargs):
-            return {"outcome": "not_executed", "evidence_ref": "provider:lookup:456"}
+            return self._verified(kwargs["execution_id"], "not_executed", "provider:lookup:456")
         result=EmergencyStopReconciler(
             durable_store=self.store, budget_ledger=self.ledger,
             outcome_verifier=verifier,
@@ -101,6 +116,42 @@ class EmergencyStopReconcilerTests(unittest.TestCase):
         result=EmergencyStopReconciler(
             durable_store=self.store, budget_ledger=self.ledger,
             outcome_verifier=verifier,
+        ).reconcile()
+        self.assertEqual(len(result["failed"]), 1)
+        self.assertEqual(len(self.store.unresolved_dispatches()), 1)
+
+
+    def test_provider_evidence_signature_and_execution_binding_are_enforced(self):
+        adapter = HMACProviderEvidenceAdapter(provider="test-provider", secret=b"s" * 32)
+        payload = {
+            "execution_id": "exec-auth", "provider": "test-provider",
+            "idempotency_key": "exec-auth", "provider_request_id": "request-exec-auth",
+            "outcome": "completed", "evidence_ref": "provider:receipt:auth",
+        }
+        signature = adapter.sign_for_testing(payload)
+        verified = adapter.verify(
+            payload=payload, signature=signature,
+            expected_execution_id="exec-auth", expected_idempotency_key="exec-auth",
+        )
+        self.assertEqual(verified.execution_id, "exec-auth")
+        with self.assertRaises(ValueError):
+            adapter.verify(
+                payload=payload, signature="0" * 64,
+                expected_execution_id="exec-auth", expected_idempotency_key="exec-auth",
+            )
+        with self.assertRaises(ValueError):
+            adapter.verify(
+                payload=payload, signature=signature,
+                expected_execution_id="another-execution", expected_idempotency_key="exec-auth",
+            )
+
+    def test_reconciler_rejects_untyped_untrusted_verifier_result(self):
+        self.store.admit_dispatch(scopes=("*", "worker-a"), execution_id="exec-raw")
+        result = EmergencyStopReconciler(
+            durable_store=self.store, budget_ledger=self.ledger,
+            outcome_verifier=lambda **_: {
+                "outcome": "completed", "evidence_ref": "untrusted:raw",
+            },
         ).reconcile()
         self.assertEqual(len(result["failed"]), 1)
         self.assertEqual(len(self.store.unresolved_dispatches()), 1)
