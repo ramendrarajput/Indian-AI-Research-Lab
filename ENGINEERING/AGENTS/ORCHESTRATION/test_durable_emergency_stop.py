@@ -8,6 +8,21 @@ def _admit_from_child_process(database, result_queue):
     result_queue.put(store.admit_dispatch(scopes=("*", "worker-child")))
 
 
+def _admit_provider_key_from_child_process(database, result_queue):
+    store = SQLiteEmergencyStopStore(database=database)
+    try:
+        result = store.admit_dispatch(
+            scopes=("*", "worker-child"),
+            execution_id="child-process-exec",
+            provider="cross-process-provider",
+            idempotency_key="cross-process-key",
+            payload_digest="e" * 64,
+        )
+    except DurableEmergencyStopError:
+        result = False
+    result_queue.put(result)
+
+
 class DurableEmergencyStopTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
@@ -136,6 +151,29 @@ class DurableEmergencyStopTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             outcomes = list(pool.map(attempt, (0, 1)))
         self.assertEqual(sorted(outcomes), [False, True])
+        self.assertEqual(len(self.store.unresolved_dispatches()), 1)
+
+
+    def test_same_provider_key_is_rejected_across_os_processes(self):
+        import multiprocessing
+        ctx = multiprocessing.get_context("spawn")
+        result_queue = ctx.Queue()
+        self.assertTrue(self.store.admit_dispatch(
+            scopes=("*", "worker-parent"),
+            execution_id="parent-process-exec",
+            provider="cross-process-provider",
+            idempotency_key="cross-process-key",
+            payload_digest="e" * 64,
+        ))
+        process = ctx.Process(
+            target=_admit_provider_key_from_child_process,
+            args=(str(self.path), result_queue),
+        )
+        process.start()
+        process.join(timeout=10)
+        self.assertFalse(process.is_alive(), "child process admission timed out")
+        self.assertEqual(process.exitcode, 0)
+        self.assertFalse(result_queue.get(timeout=2))
         self.assertEqual(len(self.store.unresolved_dispatches()), 1)
 
 if __name__=="__main__": unittest.main()
