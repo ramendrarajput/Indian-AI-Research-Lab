@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from ENGINEERING.AGENTS.ORCHESTRATION.orchestration_context import OrchestrationContext
-from ENGINEERING.AGENTS.ORCHESTRATION.emergency_stop_controller import EmergencyStopController
+from ENGINEERING.AGENTS.ORCHESTRATION.emergency_stop_controller import EmergencyStopController, EmergencyStopError
 from ENGINEERING.AGENTS.ORCHESTRATION.secure_agent_executor import SecureAgentExecutor, SecureExecutionError
 from ENGINEERING.AGENTS.ORCHESTRATION.durable_emergency_stop import SQLiteEmergencyStopStore
 from ENGINEERING.CORE.IMPLEMENTATION.agent_budget_ledger import AgentResourceBudget, SQLiteAgentBudgetLedger
@@ -291,7 +291,7 @@ class SecureAgentExecutorTests(unittest.TestCase):
         )
         self.assertEqual(self.executor.execute(**kwargs), {"ok": True})
         self.assertEqual(calls, ["called"])
-        with self.assertRaises(SecureExecutionError):
+        with self.assertRaises(EmergencyStopError):
             self.executor.execute(**{
                 **kwargs,
                 "execution_id": "exec:provider-idempotency-duplicate",
