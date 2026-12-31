@@ -235,6 +235,32 @@ class SQLiteEmergencyStopStore:
             except sqlite3.IntegrityError as exc:
                 raise DurableEmergencyStopError("dispatch reconciliation already recorded") from exc
 
+    def finalize_dispatch_reconciliation(
+        self, *, execution_id: str, outcome: str, evidence_ref: str,
+    ) -> None:
+        """Atomically finalize an active lease and persist its provider verdict."""
+        if outcome not in ("completed", "not_executed", "unknown"):
+            raise DurableEmergencyStopError("invalid dispatch reconciliation outcome")
+        if not isinstance(evidence_ref, str) or not evidence_ref.strip():
+            raise DurableEmergencyStopError("provider evidence reference is required")
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            lease = db.execute(
+                "SELECT status FROM dispatch_leases WHERE execution_id=?",
+                (execution_id,),
+            ).fetchone()
+            if lease is None or lease["status"] != "active":
+                raise DurableEmergencyStopError("active dispatch lease not found")
+            db.execute(
+                "UPDATE dispatch_leases SET status=?,finished_at=CURRENT_TIMESTAMP "
+                "WHERE execution_id=? AND status='active'",
+                ("returned" if outcome == "completed" else "uncertain", execution_id),
+            )
+            db.execute(
+                "INSERT INTO dispatch_reconciliation(execution_id,outcome,evidence_ref) VALUES(?,?,?)",
+                (execution_id, outcome, evidence_ref.strip()),
+            )
+
     def dispatch_reconciliations(self) -> tuple[dict[str, object], ...]:
         with self._connect() as db:
             return tuple(dict(row) for row in db.execute(
