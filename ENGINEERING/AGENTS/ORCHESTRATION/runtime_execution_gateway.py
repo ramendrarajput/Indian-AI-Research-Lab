@@ -123,8 +123,9 @@ class RuntimeExecutionGateway:
         self, *, operation_id: str, execution_id: str, context: Any,
         principal: Any, arguments: Mapping[str, Any],
         approval_reference: str | None = None,
+        invocation_envelope: Any = None, agent: Any = None,
     ) -> Any:
-        """Execute a registered capability; caller cannot supply a callable."""
+        """Execute a registered capability only with a consumed Runtime invocation envelope."""
         if not isinstance(operation_id, str) or not operation_id.strip():
             raise ValueError("operation_id must be non-empty")
         with self.__lock:
@@ -135,6 +136,18 @@ class RuntimeExecutionGateway:
             raise SecureExecutionError("operation is not registered")
         action, resource, budget, handler = spec
         safe_arguments = self._arguments_digest(arguments)
+        with self.__lock:
+            capability_service = self.__agent_capability_service
+        if capability_service is None:
+            raise SecureExecutionError("Runtime Agent identity verifier is not bound")
+        try:
+            invocation = capability_service.consume_execution_envelope(
+                invocation_envelope, agent=agent,
+                orchestration_id=getattr(context, "orchestration_id", None),
+                operation_id=operation_id, arguments=safe_arguments,
+            )
+        except Exception as exc:
+            raise SecureExecutionError("Runtime invocation envelope verification failed") from exc
         return self.__executor.execute(
             execution_id=execution_id,
             context=context,
@@ -144,5 +157,5 @@ class RuntimeExecutionGateway:
             amount=budget,
             operation=lambda: handler(**safe_arguments),
             approval_reference=approval_reference,
-            request_fingerprint={"operation_id": operation_id, "arguments": safe_arguments},
+            request_fingerprint={"operation_id": operation_id, "arguments": safe_arguments, "runtime_invocation": invocation},
         )
