@@ -408,19 +408,20 @@ class EmergencyStopController:
                 ) from exc
 
     def execute_if_running(self, *, orchestration_id: str, operation: Callable[[], Any]) -> Any:
-        """Linearize protected dispatch against STOP within this process.
+        """Atomically admit a protected dispatch against process-local STOP.
 
-        The controller lock is held from the final stop-state check through
-        operation dispatch/completion. A concurrent STOP therefore either
-        linearizes before dispatch (and denies it) or after this operation
-        finishes. This does not forcibly interrupt an operation already
-        running and is not a distributed lock.
+        Admission is the linearization point: if STOP acquires the controller
+        lock first, dispatch is denied; if admission wins first, that operation
+        is already in flight and STOP may signal cooperative cancellation.
+        The lock is deliberately released before calling user code so STOP is
+        never blocked for the lifetime of an operation. This is process-local,
+        not a distributed dispatch transaction or forced interruption.
         """
         if not callable(operation):
             raise TypeError("protected operation must be callable")
         with self._lock:
             self.assert_running(orchestration_id=orchestration_id)
-            return operation()
+        return operation()
 
     def consume_budget(self, *, orchestration_id: str, amount: Any) -> dict[str, int]:
         """Charge the registered Agent budget only after all execution gates pass."""
