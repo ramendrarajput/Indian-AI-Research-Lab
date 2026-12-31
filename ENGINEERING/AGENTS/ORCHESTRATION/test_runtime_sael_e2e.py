@@ -472,6 +472,23 @@ class RuntimeSaelOrchestratorE2ETests(unittest.TestCase):
             self.assertEqual(len(tool_records), 1)
             self.assertTrue(tool_records[0].allowed)
             self.assertEqual(ledger.snapshot(grant_id="budget:runtime")["used"]["tool_calls"], 1)
+            # Verify the actual Runtime -> SAEL -> Gateway path persisted the
+            # consumed envelope attribution, not merely an in-memory fingerprint.
+            import sqlite3
+            with sqlite3.connect(root / "execution.sqlite") as db:
+                journal = db.execute(
+                    "SELECT agent_id,task_id,runtime_session_id,operation_id,"
+                    "arguments_digest,delegation_grant_id,delegation_token_digest "
+                    "FROM secure_execution_journal"
+                ).fetchone()
+            self.assertIsNotNone(journal)
+            self.assertEqual(journal[0], agent.identity.uid)
+            self.assertEqual(journal[1], "task:gateway-e2e")
+            self.assertTrue(journal[2])
+            self.assertEqual(journal[3], "calculator.add")
+            self.assertRegex(journal[4], r"^[0-9a-f]{64}$")
+            self.assertIsNone(journal[5])
+            self.assertIsNone(journal[6])
 
 
 
