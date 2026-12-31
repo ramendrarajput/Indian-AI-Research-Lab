@@ -65,6 +65,20 @@ class AgentCapabilityService:
         self._invocation_lock = RLock()
         # nonce -> (exact envelope object, exact Agent, capability token, delegation token)
         self._pending_invocations: dict[str, tuple[RuntimeInvocationEnvelope, Any, str, str | None]] = {}
+        register_listener = getattr(session_registry, "register_terminal_listener", None)
+        if callable(register_listener):
+            register_listener(
+                session_id=session_id,
+                callback=self._on_runtime_session_terminal,
+            )
+
+    def _on_runtime_session_terminal(self, *, session_id: str, event: str) -> None:
+        """Eagerly burn this service's pending envelopes on session termination."""
+        if session_id != self._session_id:
+            return
+        self.invalidate_pending_invocations(
+            reason=f"runtime_session_{event.lower()}",
+        )
 
     def _authorize_live(
         self, *, action: str, resource: str,
