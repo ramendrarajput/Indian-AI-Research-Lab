@@ -37,7 +37,7 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
         self.security.initialize()
         self.principal = Principal(
             principal_id="principal:gateway",
-            permissions=frozenset({"tool.calculate"}),
+            permissions=frozenset({"tool.calculate", "agent.execute"}),
             authenticated=True,
         )
         executor = SecureAgentExecutor(
