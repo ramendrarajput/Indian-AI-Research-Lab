@@ -25,11 +25,10 @@ class EmergencyStopReconcilerTests(unittest.TestCase):
             "provider_request_id": "request-" + execution_id,
             "outcome": outcome, "evidence_ref": evidence_ref,
         }
-        return adapter.verify(
-            payload=payload, signature=adapter.sign_for_testing(payload),
-            expected_execution_id=execution_id,
-            expected_idempotency_key=execution_id,
-        )
+        return {
+            "payload": payload,
+            "signature": adapter.sign_for_testing(payload),
+        }
     def test_outbox_survives_restart_and_revokes_entire_subtree(self):
         self.store.set_state(scope="orch-1",stopped=True,reason="incident",budget_grant_ids=("root",))
         reopened=SQLiteEmergencyStopStore(database=self.store.database)
@@ -73,6 +72,9 @@ class EmergencyStopReconcilerTests(unittest.TestCase):
         result=EmergencyStopReconciler(
             durable_store=self.store, budget_ledger=self.ledger,
             outcome_verifier=verifier,
+            evidence_adapter=HMACProviderEvidenceAdapter(
+                provider="test-provider", secret=b"x" * 32,
+            ),
         ).reconcile()
         self.assertEqual(calls, ["exec-done"])
         self.assertEqual(result["dispatch_results"][0]["outcome"], "completed")
@@ -150,8 +152,17 @@ class EmergencyStopReconcilerTests(unittest.TestCase):
         result = EmergencyStopReconciler(
             durable_store=self.store, budget_ledger=self.ledger,
             outcome_verifier=lambda **_: {
-                "outcome": "completed", "evidence_ref": "untrusted:raw",
+                "payload": {
+                    "execution_id": "exec-raw", "provider": "test-provider",
+                    "idempotency_key": "exec-raw",
+                    "provider_request_id": "request-exec-raw",
+                    "outcome": "completed", "evidence_ref": "untrusted:raw",
+                },
+                "signature": "0" * 64,
             },
+            evidence_adapter=HMACProviderEvidenceAdapter(
+                provider="test-provider", secret=b"x" * 32,
+            ),
         ).reconcile()
         self.assertEqual(len(result["failed"]), 1)
         self.assertEqual(len(self.store.unresolved_dispatches()), 1)
