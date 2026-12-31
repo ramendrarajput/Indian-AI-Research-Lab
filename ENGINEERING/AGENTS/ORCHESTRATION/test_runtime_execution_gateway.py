@@ -153,7 +153,7 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
             handler=lambda left, right: calls.append(left + right) or left + right,
         )
         self.gateway.seal()
-        result = self.gateway.execute(
+        result = self._execute(
             operation_id="calculator.add",
             execution_id="gateway:1",
             context=self.context,
@@ -178,7 +178,7 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
             amount=AgentResourceBudget(0, 100, 0, 0),
         )
         with self.assertRaises(SecureExecutionError):
-            self.gateway.execute(
+            self._execute(
                 operation_id="calculator.add",
                 execution_id="gateway:budget-exhausted",
                 context=self.context,
@@ -202,7 +202,7 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
             reason="operator emergency stop test",
         )
         with self.assertRaises(SecureExecutionError):
-            self.gateway.execute(
+            self._execute(
                 operation_id="calculator.add",
                 execution_id="gateway:stopped",
                 context=self.context,
@@ -229,9 +229,9 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
             principal=self.principal,
             arguments={"left": 4, "right": 6},
         )
-        self.assertEqual(self.gateway.execute(**kwargs), 10)
+        self.assertEqual(self._execute(**kwargs), 10)
         with self.assertRaisesRegex(SecureExecutionError, "duplicate or previously attempted"):
-            self.gateway.execute(**kwargs)
+            self._execute(**kwargs)
         self.assertEqual(calls, [10])
         self.assertEqual(self.gateway.execution_status("gateway:replay"), "completed")
 
@@ -255,10 +255,10 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
             arguments={"left": 4, "right": 6},
         )
         with self.assertRaisesRegex(RuntimeError, "provider response lost"):
-            self.gateway.execute(**kwargs)
+            self._execute(**kwargs)
         self.assertEqual(self.gateway.execution_status("gateway:uncertain"), "uncertain")
         with self.assertRaises(SecureExecutionError):
-            self.gateway.execute(**kwargs)
+            self._execute(**kwargs)
         self.assertEqual(calls, [10])
 
     def test_execution_id_collision_with_changed_arguments_is_denied(self):
@@ -277,9 +277,9 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
             context=self.context,
             principal=self.principal,
         )
-        self.gateway.execute(**base, arguments={"left": 1, "right": 2})
+        self._execute(**base, arguments={"left": 1, "right": 2})
         with self.assertRaisesRegex(SecureExecutionError, "execution ID collision"):
-            self.gateway.execute(**base, arguments={"left": 9, "right": 9})
+            self._execute(**base, arguments={"left": 9, "right": 9})
         self.assertEqual(calls, [3])
 
     def test_unregistered_operation_is_denied(self):
@@ -292,7 +292,7 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
         )
         self.gateway.seal()
         with self.assertRaisesRegex(SecureExecutionError, "not registered"):
-            self.gateway.execute(
+            self._execute(
                 operation_id="filesystem.delete",
                 execution_id="gateway:unknown",
                 context=self.context,
@@ -328,7 +328,7 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
         )
         self.gateway.seal()
         with self.assertRaisesRegex(SecureExecutionError, "canonical JSON"):
-            self.gateway.execute(
+            self._execute(
                 operation_id="calculator.add",
                 execution_id="gateway:opaque",
                 context=self.context,
