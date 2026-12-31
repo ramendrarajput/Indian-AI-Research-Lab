@@ -389,5 +389,64 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
         )
 
 
+    def test_control_plane_invalidation_burns_all_pending_envelopes(self):
+        self.gateway.register_operation(
+            operation_id="calculator.add",
+            action="tool.calculate",
+            resource="calculator:add",
+            budget=AgentResourceBudget(1, 1, 0, 0),
+            handler=lambda left, right: left + right,
+        )
+        self.gateway.seal()
+        self.gateway.bind_agent_capability_service(
+            service=self.capability_service,
+            principal=self.principal,
+            session_registry=self.session_registry,
+            session_id="runtime-session",
+        )
+        envelopes = [
+            self.capability_service.issue_execution_envelope(
+                agent=self.agent,
+                capability_token=self.capability_token,
+                task_id="task:gateway",
+                delegation_token=None,
+                orchestration_id=self.context.orchestration_id,
+                operation_id="calculator.add",
+                arguments={"left": value, "right": 1},
+                capability_resource="calculator:add",
+            )
+            for value in (10, 20)
+        ]
+
+        self.assertEqual(
+            self.capability_service.invalidate_pending_invocations(
+                reason="runtime_session_revoked"
+            ),
+            2,
+        )
+        self.assertEqual(
+            self.capability_service.invalidate_pending_invocations(
+                reason="repeated_session_revocation"
+            ),
+            0,
+        )
+        for index, (envelope, value) in enumerate(zip(envelopes, (10, 20))):
+            with self.assertRaisesRegex(
+                SecureExecutionError, "Runtime invocation envelope verification failed"
+            ):
+                self.gateway.execute(
+                    operation_id="calculator.add",
+                    execution_id=f"gateway:invalidated:{index}",
+                    context=self.context,
+                    principal=self.principal,
+                    arguments={"left": value, "right": 1},
+                    invocation_envelope=envelope,
+                    agent=self.agent,
+                )
+            self.assertIsNone(
+                self.gateway.execution_status(f"gateway:invalidated:{index}")
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
