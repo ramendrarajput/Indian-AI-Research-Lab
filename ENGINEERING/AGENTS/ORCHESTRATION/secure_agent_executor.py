@@ -215,9 +215,25 @@ class SecureAgentExecutor:
                     (execution_id, orchestration_id, principal_id, action, resource, digest, "started", *attribution))
                 self._append_audit_event(
                     db, execution_id=execution_id, event_type="STARTED",
-                    payload={"orchestration_id": orchestration_id, "principal_id": principal_id,
-                             "action": action, "resource": resource, "request_digest": digest,
-                             "provider": provider},
+                    payload={
+                        "orchestration_id": orchestration_id,
+                        "principal_id": principal_id,
+                        "action": action,
+                        "resource": resource,
+                        "request_digest": digest,
+                        "provider": provider,
+                        "provider_idempotency_key_digest": (
+                            hashlib.sha256(idempotency_key.encode("utf-8")).hexdigest()
+                            if idempotency_key is not None else None
+                        ),
+                        "agent_id": attribution[0],
+                        "task_id": attribution[1],
+                        "runtime_session_id": attribution[2],
+                        "delegation_grant_id": attribution[3],
+                        "delegation_token_digest": attribution[4],
+                        "operation_id": attribution[5],
+                        "arguments_digest": attribution[6],
+                    },
                 )
             except sqlite3.IntegrityError as exc:
                 row = db.execute("SELECT request_digest FROM secure_execution_journal WHERE execution_id=?", (execution_id,)).fetchone()
