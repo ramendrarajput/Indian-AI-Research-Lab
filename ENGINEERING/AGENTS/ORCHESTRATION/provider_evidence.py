@@ -13,6 +13,7 @@ class ProviderEvidenceError(ValueError):
 class VerifiedProviderEvidence:
     execution_id: str
     provider: str
+    key_id: str
     idempotency_key: str
     provider_request_id: str
     outcome: str
@@ -26,16 +27,32 @@ class HMACProviderEvidenceAdapter:
     This verifies authenticity/integrity only when the secret is securely
     provisioned and rotated; it does not fetch provider data itself.
     """
-    _FIELDS = ("execution_id", "provider", "idempotency_key",
+    _FIELDS = ("execution_id", "provider", "key_id", "idempotency_key",
                "provider_request_id", "outcome", "evidence_ref")
     _OUTCOMES = {"completed", "not_executed", "unknown"}
 
-    def __init__(self, *, provider: str, secret: bytes):
+    def __init__(
+        self, *, provider: str, secret: bytes | None = None,
+        keys: Mapping[str, bytes] | None = None, active_key_id: str = "default",
+    ):
         if not isinstance(provider, str) or not provider.strip():
             raise ProviderEvidenceError("provider identity is required")
-        if not isinstance(secret, bytes) or len(secret) < 32:
-            raise ProviderEvidenceError("provider evidence secret must be at least 32 bytes")
-        self._provider, self._secret = provider.strip(), secret
+        keyring = dict(keys or {})
+        if secret is not None:
+            if keyring:
+                raise ProviderEvidenceError("provide either secret or keys, not both")
+            keyring = {"default": secret}
+        if not keyring or any(
+            not isinstance(k, str) or not k.strip()
+            or not isinstance(v, bytes) or len(v) < 32
+            for k, v in keyring.items()
+        ):
+            raise ProviderEvidenceError("keyring requires named secrets of at least 32 bytes")
+        if active_key_id not in keyring:
+            raise ProviderEvidenceError("active key ID is not present in keyring")
+        self._provider = provider.strip()
+        self._keys = keyring
+        self._active_key_id = active_key_id
 
     @classmethod
     def canonical_payload(cls, payload: Mapping[str, str]) -> bytes:
@@ -49,7 +66,12 @@ class HMACProviderEvidenceAdapter:
         return json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
 
     def sign_for_testing(self, payload: Mapping[str, str]) -> str:
-        return hmac.new(self._secret, self.canonical_payload(payload), hashlib.sha256).hexdigest()
+        key_id = payload.get("key_id", self._active_key_id)
+        if key_id not in self._keys:
+            raise ProviderEvidenceError("unknown signing key ID")
+        signed = dict(payload)
+        signed["key_id"] = key_id
+        return hmac.new(self._keys[key_id], self.canonical_payload(signed), hashlib.sha256).hexdigest()
 
     def verify(self, *, payload: Mapping[str, str], signature: str,
                expected_execution_id: str, expected_idempotency_key: str) -> VerifiedProviderEvidence:
@@ -62,7 +84,11 @@ class HMACProviderEvidenceAdapter:
             raise ProviderEvidenceError("idempotency key mismatch")
         if not isinstance(signature, str) or not signature.strip():
             raise ProviderEvidenceError("provider signature is required")
-        expected = hmac.new(self._secret, canonical, hashlib.sha256).hexdigest()
+        key_id = payload.get("key_id")
+        secret = self._keys.get(key_id)
+        if secret is None:
+            raise ProviderEvidenceError("provider evidence key ID is not trusted")
+        expected = hmac.new(secret, canonical, hashlib.sha256).hexdigest()
         if not hmac.compare_digest(expected, signature.strip().lower()):
             raise ProviderEvidenceError("provider evidence signature verification failed")
         data = json.loads(canonical.decode())
