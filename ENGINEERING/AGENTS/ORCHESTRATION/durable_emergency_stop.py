@@ -43,6 +43,11 @@ class SQLiteEmergencyStopStore:
                 execution_id TEXT PRIMARY KEY, outcome TEXT NOT NULL
                     CHECK(outcome IN ('completed','not_executed','unknown')),
                 evidence_ref TEXT NOT NULL, reconciled_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS dispatch_idempotency (
+                provider TEXT NOT NULL, idempotency_key TEXT NOT NULL,
+                execution_id TEXT NOT NULL UNIQUE, payload_digest TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY(provider, idempotency_key))""")
             # Event digests are finalized with one UPDATE inside the same
             # transaction that inserted the event. Permit that one-time
             # blank-to-digest transition, but reject every later mutation.
@@ -153,12 +158,17 @@ class SQLiteEmergencyStopStore:
                 raise DurableEmergencyStopError("pending budget revocation not found")
             db.execute("UPDATE pending_budget_revocations SET attempts=attempts+1,last_error=? WHERE grant_id=?", (error[:1000], grant_id))
 
-    def admit_dispatch(self, *, scopes: tuple[str, ...], execution_id: str | None = None) -> bool:
-        """Atomically admit work and persist its lease before external dispatch.
+    def admit_dispatch(
+        self, *, scopes: tuple[str, ...], execution_id: str | None = None,
+        provider: str | None = None, idempotency_key: str | None = None,
+        payload_digest: str | None = None,
+    ) -> bool:
+        """Atomically admit work, reserve provider idempotency, and persist its lease.
 
-        BEGIN IMMEDIATE serializes admission with STOP across processes sharing
-        this database. The lease is durable: a process crash leaves it active
-        for explicit reconciliation, never automatic replay.
+        When provider idempotency metadata is supplied, the provider/key pair
+        is unique across execution IDs. A duplicate key is rejected even when
+        a caller generates a fresh execution ID. The payload digest is retained
+        to distinguish accidental key reuse for a different request.
         """
         if (not isinstance(scopes, (tuple, list)) or not scopes
                 or any(not isinstance(scope, str) or not scope.strip()
@@ -169,6 +179,17 @@ class SQLiteEmergencyStopStore:
             not isinstance(execution_id, str) or not execution_id.strip()
         ):
             raise DurableEmergencyStopError("execution_id must be a non-empty string")
+        idempotency_values = (provider, idempotency_key, payload_digest)
+        if any(value is not None for value in idempotency_values):
+            if (not isinstance(execution_id, str) or not execution_id.strip()
+                    or any(not isinstance(value, str) or not value.strip()
+                           for value in idempotency_values)):
+                raise DurableEmergencyStopError(
+                    "execution_id, provider, idempotency_key and payload_digest are required together"
+                )
+            if (len(payload_digest) != 64
+                    or any(ch not in "0123456789abcdef" for ch in payload_digest.lower())):
+                raise DurableEmergencyStopError("payload_digest must be a SHA-256 hex digest")
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             self._verify(db)
@@ -180,6 +201,25 @@ class SQLiteEmergencyStopStore:
             ).fetchone()
             if row is not None:
                 return False
+            if provider is not None:
+                existing = db.execute(
+                    "SELECT execution_id,payload_digest FROM dispatch_idempotency "
+                    "WHERE provider=? AND idempotency_key=?",
+                    (provider, idempotency_key),
+                ).fetchone()
+                if existing is not None:
+                    if existing["payload_digest"] != payload_digest:
+                        raise DurableEmergencyStopError(
+                            "provider idempotency key was reused with a different payload"
+                        )
+                    raise DurableEmergencyStopError(
+                        "provider idempotency key already reserved; duplicate dispatch denied"
+                    )
+                db.execute(
+                    "INSERT INTO dispatch_idempotency(provider,idempotency_key,execution_id,payload_digest) "
+                    "VALUES(?,?,?,?)",
+                    (provider, idempotency_key, execution_id, payload_digest.lower()),
+                )
             if execution_id is not None:
                 try:
                     db.execute(
