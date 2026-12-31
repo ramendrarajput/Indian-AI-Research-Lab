@@ -407,7 +407,7 @@ class EmergencyStopController:
                     "budget authority is inactive or unverifiable; execution denied"
                 ) from exc
 
-    def execute_if_running(self, *, orchestration_id: str, operation: Callable[[], Any]) -> Any:
+    def execute_if_running(self, *, orchestration_id: str, operation: Callable[[], Any], execution_id: str | None = None) -> Any:
         """Atomically admit a protected dispatch against process-local STOP.
 
         Admission is the linearization point: if STOP acquires the controller
@@ -432,8 +432,12 @@ class EmergencyStopController:
                 while cursor in self._parents:
                     cursor = self._parents[cursor]
                     lineage.append(cursor)
+                if not isinstance(execution_id, str) or not execution_id.strip():
+                    raise EmergencyStopError(
+                        "durable execution requires a canonical execution_id"
+                    )
                 try:
-                    admitted = admit(scopes=("*", *lineage))
+                    admitted = admit(scopes=("*", *lineage), execution_id=execution_id)
                 except Exception as exc:
                     raise EmergencyStopError(
                         "durable dispatch admission unavailable; execution denied"
@@ -442,7 +446,19 @@ class EmergencyStopController:
                     raise EmergencyStopError(
                         "durable emergency stop is active; dispatch denied"
                     )
-        return operation()
+        try:
+            result = operation()
+        except BaseException:
+            if self._durable_store is not None:
+                self._durable_store.finish_dispatch(
+                    execution_id=execution_id, status="uncertain",
+                )
+            raise
+        if self._durable_store is not None:
+            self._durable_store.finish_dispatch(
+                execution_id=execution_id, status="returned",
+            )
+        return result
 
     def consume_budget(self, *, orchestration_id: str, amount: Any) -> dict[str, int]:
         """Charge the registered Agent budget only after all execution gates pass."""
