@@ -20,6 +20,7 @@ class EmergencyStopReconciler:
             "pending_budget_revocations", "mark_budget_revocation_completed",
             "mark_budget_revocation_failed", "unresolved_dispatches",
             "finish_dispatch", "record_dispatch_reconciliation",
+            "finalize_dispatch_reconciliation",
         )
         if any(not callable(getattr(durable_store, name, None)) for name in required_store):
             raise TypeError("durable_store lacks required reconciliation APIs")
@@ -74,11 +75,7 @@ class EmergencyStopReconciler:
                         raise EmergencyStopReconciliationError("provider outcome is not explicitly verified")
                     if not isinstance(evidence_ref, str) or not evidence_ref.strip():
                         raise EmergencyStopReconciliationError("provider evidence reference is missing")
-                    self._store.finish_dispatch(
-                        execution_id=execution_id,
-                        status="returned" if outcome == "completed" else "uncertain",
-                    )
-                    self._store.record_dispatch_reconciliation(
+                    self._store.finalize_dispatch_reconciliation(
                         execution_id=execution_id,
                         outcome=outcome,
                         evidence_ref=evidence_ref,
