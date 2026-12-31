@@ -225,6 +225,53 @@ class SecureAgentExecutorTests(unittest.TestCase):
         with self.assertRaises(SecureExecutionError):
             self.execute("exec:opaque-result", lambda: 123)
 
+    def test_started_journal_record_from_crashed_process_is_not_replayed(self):
+        # Simulate a process crash after the durable claim committed but before
+        # the operation outcome could be recorded.
+        execution_id = "exec:crash-recovery"
+        amount = AgentResourceBudget(1, 1, 0, 0)
+        fingerprint = {"left": 2, "right": 3}
+        digest = self.executor._digest({
+            "orchestration_id": self.context.orchestration_id,
+            "principal_id": self.principal.principal_id,
+            "action": "tool.calculate",
+            "resource": "calculator:add",
+            "amount": amount.to_dict(),
+            "fingerprint": fingerprint,
+        })
+        with sqlite3.connect(Path(self.temp.name) / "execution.sqlite") as db:
+            db.execute(
+                """INSERT INTO secure_execution_journal
+                (execution_id,orchestration_id,principal_id,action,resource,
+                 request_digest,status)
+                VALUES (?,?,?,?,?,?,?)""",
+                (execution_id, self.context.orchestration_id,
+                 self.principal.principal_id, "tool.calculate",
+                 "calculator:add", digest, "started"),
+            )
+        # A fresh executor instance represents Runtime restart and reopening
+        # the same durable journal after the prior process disappeared.
+        restarted = SecureAgentExecutor(
+            security_manager=self.security,
+            stop_controller=self.controller,
+            budget_ledger=self.ledger,
+            journal_path=Path(self.temp.name) / "execution.sqlite",
+        )
+        calls = []
+        with self.assertRaisesRegex(SecureExecutionError, "replay denied"):
+            restarted.execute(
+                execution_id=execution_id,
+                context=self.context,
+                principal=self.principal,
+                action="tool.calculate",
+                resource="calculator:add",
+                amount=amount,
+                operation=lambda: calls.append("must-not-run"),
+                request_fingerprint=fingerprint,
+            )
+        self.assertEqual(calls, [])
+        self.assertEqual(restarted.execution_status(execution_id), "started")
+
     def test_uncertain_operation_is_not_replayed(self):
         calls = []
         def fail_after_possible_side_effect():
