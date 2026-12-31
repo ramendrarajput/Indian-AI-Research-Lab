@@ -117,6 +117,62 @@ class AgentCapabilityServiceTests(unittest.TestCase):
         self.assertEqual(len(winners), 1)
         self.assertEqual(winners[0]["agent_id"], "agent:envelope")
 
+    def test_revoked_durable_delegation_blocks_previously_issued_envelope(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_grant import AgentDelegationGrant
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_registry import SQLiteAgentDelegationRegistry
+
+        class AgentRegistry:
+            def assert_registered(self, agent_id, candidate):
+                if agent_id != "agent:delegated" or candidate is not agent:
+                    raise PermissionError("unregistered Agent")
+
+        agent = SimpleNamespace(identity=SimpleNamespace(uid="agent:delegated"))
+        grant = AgentDelegationGrant(
+            grant_id="grant:revocation-test", parent_grant_id=None,
+            principal_id=self.principal.principal_id, parent_agent_id=None,
+            child_agent_id="agent:delegated", task_id="task:revocation",
+            actions=("agent.execute",), resources=("task:calculator",),
+            issued_at=400, expires_at=900, depth=0, can_delegate=False,
+        )
+        signed_grant = self.authority.sign_delegation_grant(grant)
+        with tempfile.TemporaryDirectory() as directory:
+            registry = SQLiteAgentDelegationRegistry(
+                database=Path(directory) / "delegations.sqlite"
+            )
+            with patch("ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_registry.time.time", return_value=500):
+                registry.register_root(grant)
+                service = AgentCapabilityService(
+                    authority=self.authority, principal=self.principal,
+                    security_manager=self.security, session_registry=self.registry,
+                    session_id="runtime-session", delegation_registry=registry,
+                    agent_registry=AgentRegistry(),
+                )
+                capability = self.authority.issue(
+                    principal_id=self.principal.principal_id,
+                    agent_id="agent:delegated", action="agent.execute",
+                    resource="task:calculator", task_id="task:revocation",
+                )
+                envelope = service.issue_execution_envelope(
+                    agent=agent, capability_token=capability,
+                    task_id="task:revocation", delegation_token=signed_grant,
+                    orchestration_id="orch:revocation",
+                    operation_id="calculator.add",
+                    arguments={"left": 7, "right": 8},
+                    capability_resource="task:calculator",
+                )
+                registry.revoke_subtree(grant_id=grant.grant_id)
+                with self.assertRaisesRegex(PermissionError, "revoked or missing"):
+                    service.consume_execution_envelope(
+                        envelope, agent=agent,
+                        orchestration_id="orch:revocation",
+                        operation_id="calculator.add",
+                        arguments={"left": 7, "right": 8},
+                    )
+
     def test_runtime_invocation_envelope_rechecks_session_before_consumption(self):
         service, agent, issue_kwargs = self._envelope_fixture()
         envelope = service.issue_execution_envelope(**issue_kwargs)
