@@ -369,12 +369,30 @@ class Orchestrator:
                         raise PermissionError(
                             "Execution denied: Runtime gateway lacks the exact bound Agent identity verifier."
                         )
+                    if capability_service is None:
+                        raise PermissionError("Execution denied: Runtime Agent capability service is unavailable.")
+                    if not isinstance(task_id, str) or not task_id.strip():
+                        raise PermissionError("Execution denied: canonical Runtime task_id is required.")
+                    if not isinstance(self.capability_resource, str) or not self.capability_resource.strip():
+                        raise PermissionError("Execution denied: Runtime capability resource is unavailable.")
+                    invocation_envelope = capability_service.issue_execution_envelope(
+                        agent=agent,
+                        capability_token=capability_token,
+                        task_id=task_id,
+                        delegation_token=delegation_token,
+                        orchestration_id=self.context.orchestration_id,
+                        operation_id=operation_id,
+                        arguments=arguments,
+                        capability_resource=self.capability_resource,
+                    )
                     self.context.execution = gateway.execute(
                         operation_id=operation_id,
                         execution_id=str(uuid4()),
                         context=self.context,
                         principal=self.execution_principal,
                         arguments=arguments,
+                        invocation_envelope=invocation_envelope,
+                        agent=agent,
                     )
                 else:
                     self.context.execution = agent.execute(
