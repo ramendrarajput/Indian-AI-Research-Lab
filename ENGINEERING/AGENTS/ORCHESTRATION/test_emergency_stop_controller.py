@@ -648,9 +648,8 @@ class EmergencyStopControllerTests(unittest.TestCase):
             self.controller.assert_running(orchestration_id=context.orchestration_id)
 
 
-    def test_stop_linearizes_after_inflight_protected_dispatch(self):
+    def test_stop_does_not_wait_for_admitted_operation_and_blocks_new_dispatch(self):
         import threading
-        import time
 
         context = OrchestrationContext()
         controller = EmergencyStopController(
@@ -687,23 +686,21 @@ class EmergencyStopControllerTests(unittest.TestCase):
         self.assertTrue(operation_started.wait(timeout=2))
         stopper = threading.Thread(target=stop)
         stopper.start()
-        time.sleep(0.05)
-        self.assertFalse(
-            stop_returned.is_set(),
-            "STOP must not report completion while protected dispatch is in flight",
+        self.assertTrue(
+            stop_returned.wait(timeout=2),
+            "STOP must signal cancellation without waiting for in-flight user code",
         )
+        with self.assertRaises(EmergencyStopError):
+            controller.execute_if_running(
+                orchestration_id=context.orchestration_id,
+                operation=lambda: self.fail("operation admitted after STOP"),
+            )
         release_operation.set()
         worker.join(timeout=2)
         stopper.join(timeout=2)
         self.assertFalse(worker.is_alive())
         self.assertFalse(stopper.is_alive())
         self.assertEqual(outcomes, ["completed"])
-        self.assertTrue(stop_returned.is_set())
-        with self.assertRaises(EmergencyStopError):
-            controller.execute_if_running(
-                orchestration_id=context.orchestration_id,
-                operation=lambda: self.fail("operation dispatched after STOP"),
-            )
 
 if __name__ == "__main__":
     unittest.main()
