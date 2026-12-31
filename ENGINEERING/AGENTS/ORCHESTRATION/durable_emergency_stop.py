@@ -34,6 +34,11 @@ class SQLiteEmergencyStopStore:
                 grant_id TEXT PRIMARY KEY, requested_by_scope TEXT NOT NULL,
                 reason TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('pending','completed')),
                 attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '')""")
+            db.execute("""CREATE TABLE IF NOT EXISTS dispatch_leases (
+                execution_id TEXT PRIMARY KEY, scopes_json TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('active','returned','uncertain')),
+                admitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                finished_at TEXT)""")
             # Event digests are finalized with one UPDATE inside the same
             # transaction that inserted the event. Permit that one-time
             # blank-to-digest transition, but reject every later mutation.
@@ -144,19 +149,22 @@ class SQLiteEmergencyStopStore:
                 raise DurableEmergencyStopError("pending budget revocation not found")
             db.execute("UPDATE pending_budget_revocations SET attempts=attempts+1,last_error=? WHERE grant_id=?", (error[:1000], grant_id))
 
-    def admit_dispatch(self, *, scopes: tuple[str, ...]) -> bool:
-        """Atomically admit work only if none of its scopes is durably stopped.
+    def admit_dispatch(self, *, scopes: tuple[str, ...], execution_id: str | None = None) -> bool:
+        """Atomically admit work and persist its lease before external dispatch.
 
-        BEGIN IMMEDIATE serializes this decision with set_state() across
-        independent processes sharing this SQLite database. A successful
-        return is the dispatch-admission linearization point; work admitted
-        before a later STOP may still be in flight.
+        BEGIN IMMEDIATE serializes admission with STOP across processes sharing
+        this database. The lease is durable: a process crash leaves it active
+        for explicit reconciliation, never automatic replay.
         """
         if (not isinstance(scopes, (tuple, list)) or not scopes
                 or any(not isinstance(scope, str) or not scope.strip()
                        for scope in scopes)
                 or len(set(scopes)) != len(scopes)):
             raise DurableEmergencyStopError("dispatch scopes must be unique non-empty strings")
+        if execution_id is not None and (
+            not isinstance(execution_id, str) or not execution_id.strip()
+        ):
+            raise DurableEmergencyStopError("execution_id must be a non-empty string")
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             self._verify(db)
@@ -166,7 +174,39 @@ class SQLiteEmergencyStopStore:
                 f"WHERE stopped=1 AND scope IN ({placeholders}) LIMIT 1",
                 tuple(scopes),
             ).fetchone()
-            return row is None
+            if row is not None:
+                return False
+            if execution_id is not None:
+                try:
+                    db.execute(
+                        "INSERT INTO dispatch_leases(execution_id,scopes_json,status) VALUES(?,?, 'active')",
+                        (execution_id, json.dumps(list(scopes), separators=(",", ":"))),
+                    )
+                except sqlite3.IntegrityError as exc:
+                    raise DurableEmergencyStopError(
+                        "execution already has a durable dispatch lease; replay denied"
+                    ) from exc
+            return True
+
+    def finish_dispatch(self, *, execution_id: str, status: str) -> None:
+        if status not in ("returned", "uncertain"):
+            raise DurableEmergencyStopError("dispatch completion status is invalid")
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            cur = db.execute(
+                "UPDATE dispatch_leases SET status=?,finished_at=CURRENT_TIMESTAMP "
+                "WHERE execution_id=? AND status='active'",
+                (status, execution_id),
+            )
+            if cur.rowcount != 1:
+                raise DurableEmergencyStopError("active dispatch lease not found")
+
+    def unresolved_dispatches(self) -> tuple[dict[str, object], ...]:
+        with self._connect() as db:
+            return tuple(dict(row) for row in db.execute(
+                "SELECT execution_id,scopes_json,status,admitted_at "
+                "FROM dispatch_leases WHERE status='active' ORDER BY admitted_at,execution_id"
+            ))
 
     def is_stopped(self, *, scope: str) -> bool:
         with self._connect() as db:
