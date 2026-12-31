@@ -2209,3 +2209,16 @@ Security review found that SecureAgentExecutor previously checked only that its 
 EmergencyStopController now exposes is_bound_to_budget_ledger(), an identity check for trusted bootstrap wiring. SecureAgentExecutor requires the exact same ledger instance to be bound to the controller and requires the expected consume()/snapshot() interface. A regression test proves that a separately initialized ledger is rejected at construction.
 
 This is an in-process dependency-wiring invariant; it does not establish isolation against hostile code already executing inside the Python process. Runtime bootstrap still must keep the controller, ledger and executor handles private to trusted infrastructure.
+
+## Runtime Invocation Envelope: security regression coverage
+
+The Runtime capability boundary issues opaque, one-use invocation envelopes bound to the registered Agent object, task, orchestration, Principal, Runtime session, operation, canonical argument digest, and capability resource. The Gateway must consume the exact issued envelope immediately before dispatch.
+
+Regression coverage in `ENGINEERING/CORE/IMPLEMENTATION/test_agent_capability_service.py` exercises:
+
+- **Replay rejection:** a consumed envelope cannot be consumed again.
+- **Runtime session revocation:** a session revoked after envelope issuance blocks consumption.
+- **Concurrent consumption:** two simultaneous consumers of the same envelope must produce exactly one winner.
+- **Durable delegation revocation:** revoking the signed grant in `SQLiteAgentDelegationRegistry` after envelope issuance must cause consumption to fail closed.
+
+These are automated regression tests, not a claim of formal verification or proof against every concurrency/interleaving scenario. CI status must be checked for the exact commit before marking the tests passed. The current persistence implementation for delegation is SQLite; this documentation does not imply PostgreSQL-backed delegation storage.
