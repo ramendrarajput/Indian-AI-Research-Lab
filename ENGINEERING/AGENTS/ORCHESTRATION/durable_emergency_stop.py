@@ -144,6 +144,30 @@ class SQLiteEmergencyStopStore:
                 raise DurableEmergencyStopError("pending budget revocation not found")
             db.execute("UPDATE pending_budget_revocations SET attempts=attempts+1,last_error=? WHERE grant_id=?", (error[:1000], grant_id))
 
+    def admit_dispatch(self, *, scopes: tuple[str, ...]) -> bool:
+        """Atomically admit work only if none of its scopes is durably stopped.
+
+        BEGIN IMMEDIATE serializes this decision with set_state() across
+        independent processes sharing this SQLite database. A successful
+        return is the dispatch-admission linearization point; work admitted
+        before a later STOP may still be in flight.
+        """
+        if (not isinstance(scopes, (tuple, list)) or not scopes
+                or any(not isinstance(scope, str) or not scope.strip()
+                       for scope in scopes)
+                or len(set(scopes)) != len(scopes)):
+            raise DurableEmergencyStopError("dispatch scopes must be unique non-empty strings")
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._verify(db)
+            placeholders = ",".join("?" for _ in scopes)
+            row = db.execute(
+                f"SELECT scope FROM emergency_stop_state "
+                f"WHERE stopped=1 AND scope IN ({placeholders}) LIMIT 1",
+                tuple(scopes),
+            ).fetchone()
+            return row is None
+
     def is_stopped(self, *, scope: str) -> bool:
         with self._connect() as db:
             self._verify(db)
