@@ -1,5 +1,6 @@
 """Focused tests for the unified secure Agent execution boundary."""
 import tempfile
+import sqlite3
 import unittest
 from pathlib import Path
 
@@ -79,6 +80,73 @@ class SecureAgentExecutorTests(unittest.TestCase):
         self.assertEqual(result, 5)
         self.assertEqual(calls, ["ran"])
         self.assertEqual(self.executor.execution_status("exec:1"), "completed")
+
+    def test_verified_runtime_attribution_is_persisted_as_distinct_journal_fields(self):
+        invocation = {
+            "agent_id": "agent:alpha",
+            "task_id": "task:42",
+            "orchestration_id": self.context.orchestration_id,
+            "principal_id": self.principal.principal_id,
+            "runtime_session_id": "session:active",
+            "delegation_grant_id": "grant:root",
+            "delegation_token_digest": "a" * 64,
+            "operation_id": "calculator:add",
+            "arguments_digest": "b" * 64,
+            "capability_resource": "calculator:add",
+        }
+        self.executor.execute(
+            execution_id="exec:attributed", context=self.context,
+            principal=self.principal, action="tool.calculate",
+            resource="calculator:add", amount=AgentResourceBudget(1, 1, 0, 0),
+            operation=lambda: 5,
+            request_fingerprint={"runtime_invocation": invocation},
+        )
+        with sqlite3.connect(Path(self.temp.name) / "execution.sqlite") as db:
+            row = db.execute(
+                "SELECT agent_id,task_id,runtime_session_id,delegation_grant_id,"
+                "delegation_token_digest,operation_id,arguments_digest "
+                "FROM secure_execution_journal WHERE execution_id=?",
+                ("exec:attributed",),
+            ).fetchone()
+        self.assertEqual(row, (
+            "agent:alpha", "task:42", "session:active", "grant:root",
+            "a" * 64, "calculator:add", "b" * 64,
+        ))
+
+    def test_legacy_journal_schema_migrates_without_inventing_attribution(self):
+        legacy_path = Path(self.temp.name) / "legacy.sqlite"
+        with sqlite3.connect(legacy_path) as db:
+            db.execute("""CREATE TABLE secure_execution_journal (
+                execution_id TEXT PRIMARY KEY, orchestration_id TEXT NOT NULL,
+                principal_id TEXT NOT NULL, action TEXT NOT NULL, resource TEXT NOT NULL,
+                request_digest TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('started','completed','failed','denied','uncertain')),
+                result_digest TEXT, error_code TEXT)""")
+            db.execute(
+                "INSERT INTO secure_execution_journal VALUES (?,?,?,?,?,?,?,?,?)",
+                ("exec:legacy", "orch:legacy", "principal:legacy", "tool.read",
+                 "resource:legacy", "digest", "completed", None, None),
+            )
+        migrated = SecureAgentExecutor(
+            security_manager=self.security, stop_controller=self.controller,
+            budget_ledger=self.ledger, journal_path=legacy_path,
+        )
+        with sqlite3.connect(legacy_path) as db:
+            columns = {row[1] for row in db.execute(
+                "PRAGMA table_info(secure_execution_journal)"
+            )}
+            row = db.execute(
+                "SELECT agent_id,task_id,runtime_session_id,operation_id,arguments_digest "
+                "FROM secure_execution_journal WHERE execution_id=?",
+                ("exec:legacy",),
+            ).fetchone()
+        self.assertTrue({
+            "agent_id", "task_id", "runtime_session_id",
+            "delegation_grant_id", "delegation_token_digest",
+            "operation_id", "arguments_digest",
+        }.issubset(columns))
+        self.assertEqual(row, (None, None, None, None, None))
+        self.assertIsNone(migrated.execution_status("exec:legacy"))
 
     def test_duplicate_execution_id_is_rejected_without_second_side_effect(self):
         calls = []
