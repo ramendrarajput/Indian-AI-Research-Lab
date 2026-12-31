@@ -146,7 +146,7 @@ class SecureAgentExecutorTests(unittest.TestCase):
             "operation_id", "arguments_digest",
         }.issubset(columns))
         self.assertEqual(row, (None, None, None, None, None))
-        self.assertIsNone(migrated.execution_status("exec:legacy"))
+        self.assertEqual(migrated.execution_status("exec:legacy"), "completed")
 
     def test_duplicate_execution_id_is_rejected_without_second_side_effect(self):
         calls = []
