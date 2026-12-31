@@ -113,6 +113,46 @@ class SecureAgentExecutorTests(unittest.TestCase):
             "a" * 64, "calculator:add", "b" * 64,
         ))
 
+    def test_runtime_attribution_must_match_execution_principal_and_orchestration(self):
+        invocation = {
+            "agent_id": "agent:alpha",
+            "task_id": "task:42",
+            "orchestration_id": self.context.orchestration_id,
+            "principal_id": self.principal.principal_id,
+            "runtime_session_id": "session:active",
+            "delegation_grant_id": None,
+            "delegation_token_digest": None,
+            "operation_id": "calculator:add",
+            "arguments_digest": "b" * 64,
+            "capability_resource": "calculator:add",
+        }
+        calls = []
+        for field, value, message in (
+            ("principal_id", "principal:attacker", "Principal attribution mismatch"),
+            ("orchestration_id", "orch:other", "orchestration attribution mismatch"),
+            ("capability_resource", "calculator:delete", "capability resource mismatch"),
+            ("operation_id", "calculator:delete", "operation attribution mismatch"),
+        ):
+            tampered = dict(invocation)
+            tampered[field] = value
+            with self.subTest(field=field):
+                with self.assertRaisesRegex(SecureExecutionError, message):
+                    self.executor.execute(
+                        execution_id=f"exec:tampered:{field}",
+                        context=self.context, principal=self.principal,
+                        action="tool.calculate", resource="calculator:add",
+                        amount=AgentResourceBudget(1, 1, 0, 0),
+                        operation=lambda: calls.append("ran"),
+                        request_fingerprint={
+                            "operation_id": "calculator:add",
+                            "runtime_invocation": tampered,
+                        },
+                    )
+                self.assertIsNone(
+                    self.executor.execution_status(f"exec:tampered:{field}")
+                )
+        self.assertEqual(calls, [])
+
     def test_legacy_journal_schema_migrates_without_inventing_attribution(self):
         legacy_path = Path(self.temp.name) / "legacy.sqlite"
         with sqlite3.connect(legacy_path) as db:
