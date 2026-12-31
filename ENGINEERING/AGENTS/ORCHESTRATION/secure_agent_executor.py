@@ -105,9 +105,23 @@ class SecureAgentExecutor:
                 "delegation_grant_id", "delegation_token_digest",
                 "operation_id", "arguments_digest",
             )
+            required_identity = (
+                "agent_id", "task_id", "runtime_session_id",
+                "operation_id", "arguments_digest", "orchestration_id",
+                "principal_id", "capability_resource",
+            )
             if any(not isinstance(invocation.get(key), str) or not invocation[key].strip()
-                   for key in ("agent_id", "task_id", "runtime_session_id", "operation_id", "arguments_digest")):
+                   for key in required_identity):
                 raise SecureExecutionError("runtime invocation attribution is incomplete")
+            if invocation["orchestration_id"] != orchestration_id:
+                raise SecureExecutionError("runtime invocation orchestration attribution mismatch")
+            if invocation["principal_id"] != principal_id:
+                raise SecureExecutionError("runtime invocation Principal attribution mismatch")
+            if invocation["capability_resource"] != resource:
+                raise SecureExecutionError("runtime invocation capability resource mismatch")
+            if isinstance(request_fingerprint, dict) and request_fingerprint.get("operation_id") is not None:
+                if request_fingerprint["operation_id"] != invocation["operation_id"]:
+                    raise SecureExecutionError("runtime invocation operation attribution mismatch")
             if invocation.get("delegation_grant_id") is None and invocation.get("delegation_token_digest") is not None:
                 raise SecureExecutionError("delegation attribution is inconsistent")
             if invocation.get("delegation_grant_id") is not None and (
