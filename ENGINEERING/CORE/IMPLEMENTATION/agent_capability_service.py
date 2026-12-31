@@ -315,22 +315,29 @@ class AgentCapabilityService:
                     or envelope.principal_id != self._principal.principal_id
                     or envelope.runtime_session_id != self._session_id):
                 raise PermissionError("Invocation envelope scope mismatch")
-            self.verify_for_use(
-                capability_token, agent_id=envelope.agent_id,
-                action="agent.execute",
-                resource=envelope.capability_resource,
-                task_id=envelope.task_id, delegation_token=delegation_token,
-                agent=agent,
-            )
-            if self._delegation_registry is not None:
-                if not isinstance(delegation_token, str):
-                    raise PermissionError("Delegation grant is unavailable")
-                grant = self._authority.verify_delegation_grant(delegation_token)
-                active = self._delegation_registry.resolve_active(grant_id=grant.grant_id)
-                if (active != grant or grant.grant_id != envelope.delegation_grant_id
-                        or hashlib.sha256(delegation_token.encode("utf-8")).hexdigest()
-                        != envelope.delegation_token_digest):
-                    raise PermissionError("Invocation delegation grant changed or was revoked")
+            try:
+                self.verify_for_use(
+                    capability_token, agent_id=envelope.agent_id,
+                    action="agent.execute",
+                    resource=envelope.capability_resource,
+                    task_id=envelope.task_id, delegation_token=delegation_token,
+                    agent=agent,
+                )
+                if self._delegation_registry is not None:
+                    if not isinstance(delegation_token, str):
+                        raise PermissionError("Delegation grant is unavailable")
+                    grant = self._authority.verify_delegation_grant(delegation_token)
+                    active = self._delegation_registry.resolve_active(grant_id=grant.grant_id)
+                    if (active != grant or grant.grant_id != envelope.delegation_grant_id
+                            or hashlib.sha256(delegation_token.encode("utf-8")).hexdigest()
+                            != envelope.delegation_token_digest):
+                        raise PermissionError("Invocation delegation grant changed or was revoked")
+            except Exception:
+                # A failed live authorization check permanently burns this
+                # pending envelope. It must never become usable if authority
+                # or delegation state changes later in the Runtime lifetime.
+                del self._pending_invocations[envelope.nonce]
+                raise
             del self._pending_invocations[envelope.nonce]
         return {
             "agent_id": envelope.agent_id,
