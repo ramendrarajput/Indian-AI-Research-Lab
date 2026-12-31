@@ -42,6 +42,7 @@ class EmergencyStopController:
         self._children: dict[str, set[str]] = {}
         self._budget_grants: dict[str, str] = {}
         self._contexts: dict[str, Any] = {}
+        self._capability_services: dict[str, Any] = {}
         self._stopped: dict[str, str] = {}
         self._global_reason: str | None = None
         self._events: list[EmergencyStopEvent] = []
@@ -60,13 +61,20 @@ class EmergencyStopController:
 
     def register(self, context: Any, *, budget_grant_id: str | None = None,
                  agent_id: str | None = None, delegation_grant_id: str | None = None,
-                 parent_orchestration_id: str | None = None) -> None:
+                 parent_orchestration_id: str | None = None,
+                 capability_service: Any = None) -> None:
         key = getattr(context, "orchestration_id", None)
         token = getattr(context, "cancellation_token", None)
         if not isinstance(key, str) or not key.strip():
             raise EmergencyStopError("context has no canonical orchestration_id")
         if not callable(getattr(token, "cancel", None)):
             raise EmergencyStopError("context has no cooperative cancellation token")
+        if capability_service is not None and not callable(
+            getattr(capability_service, "invalidate_pending_invocations", None)
+        ):
+            raise EmergencyStopError(
+                "capability_service must provide invalidate_pending_invocations()"
+            )
         if budget_grant_id is not None and (not isinstance(budget_grant_id, str) or not budget_grant_id.strip()):
             raise EmergencyStopError("budget_grant_id must be canonical and non-empty")
         if budget_grant_id is not None and self._budget_ledger is None:
@@ -139,6 +147,8 @@ class EmergencyStopController:
                         "durable orchestration lineage binding failed; registration denied"
                     ) from exc
             self._contexts[key] = context
+            if capability_service is not None:
+                self._capability_services[key] = capability_service
             if parent_orchestration_id is not None:
                 self._parents[key] = parent_orchestration_id
                 self._children.setdefault(parent_orchestration_id, set()).add(key)
@@ -296,6 +306,17 @@ class EmergencyStopController:
                 self._events.append(EmergencyStopEvent(key, "STOP", reason.strip()))
 
         failures = []
+        # Burn all one-use invocation envelopes before durable revocation work.
+        # Cancellation is already signalled, so callback failures remain fail-closed.
+        for key, _context in targets:
+            service = self._capability_services.get(key)
+            if service is not None:
+                try:
+                    service.invalidate_pending_invocations(
+                        reason=f"emergency_stop:{reason.strip()}"
+                    )
+                except Exception as exc:
+                    failures.append((f"pending invocation invalidation {key}", exc))
         if self._durable_store is not None:
             try:
                 for key, _context in targets:
