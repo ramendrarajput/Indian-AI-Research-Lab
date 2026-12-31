@@ -335,5 +335,59 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
             )
 
 
+    def test_revoked_authority_after_envelope_issue_blocks_dispatch(self):
+        calls = []
+        self.gateway.register_operation(
+            operation_id="calculator.add",
+            action="tool.calculate",
+            resource="calculator:add",
+            budget=AgentResourceBudget(1, 1, 0, 0),
+            handler=lambda left, right: calls.append(left + right) or left + right,
+        )
+        self.gateway.seal()
+        self.gateway.bind_agent_capability_service(
+            service=self.capability_service,
+            principal=self.principal,
+            session_registry=self.session_registry,
+            session_id="runtime-session",
+        )
+        envelope = self.capability_service.issue_execution_envelope(
+            agent=self.agent,
+            capability_token=self.capability_token,
+            task_id="task:gateway",
+            delegation_token=None,
+            orchestration_id=self.context.orchestration_id,
+            operation_id="calculator.add",
+            arguments={"left": 7, "right": 8},
+            capability_resource="calculator:add",
+        )
+
+        # Revoke after the one-use envelope exists but before the Gateway
+        # consumes it. Live policy must be checked again at dispatch time.
+        self.security.revoke_authority(
+            principal_id=self.principal.principal_id,
+            action="agent.execute",
+            resource="calculator:add",
+            reason="revoke_after_envelope_issue",
+        )
+        with self.assertRaisesRegex(
+            SecureExecutionError, "Runtime invocation envelope verification failed"
+        ):
+            self.gateway.execute(
+                operation_id="calculator.add",
+                execution_id="gateway:revoked-before-dispatch",
+                context=self.context,
+                principal=self.principal,
+                arguments={"left": 7, "right": 8},
+                invocation_envelope=envelope,
+                agent=self.agent,
+            )
+
+        self.assertEqual(calls, [])
+        self.assertIsNone(
+            self.gateway.execution_status("gateway:revoked-before-dispatch")
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
