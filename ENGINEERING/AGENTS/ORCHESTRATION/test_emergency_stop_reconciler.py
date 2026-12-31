@@ -209,4 +209,40 @@ class EmergencyStopReconcilerTests(unittest.TestCase):
         self.store.set_state(scope="*",stopped=True,reason="all agents",budget_grant_ids=("root",))
         self.assertTrue(self.store.is_stopped(scope="*"))
         self.assertEqual([x["grant_id"] for x in self.store.pending_budget_revocations()],["root"])
+
+    def test_provider_idempotency_key_rejects_new_execution_and_payload_conflict(self):
+        digest = "a" * 64
+        self.assertTrue(self.store.admit_dispatch(
+            scopes=("*", "worker-a"), execution_id="exec-idem-1",
+            provider="test-provider", idempotency_key="idem-123",
+            payload_digest=digest,
+        ))
+        with self.assertRaises(Exception):
+            self.store.admit_dispatch(
+                scopes=("*", "worker-a"), execution_id="exec-idem-2",
+                provider="test-provider", idempotency_key="idem-123",
+                payload_digest=digest,
+            )
+        with self.assertRaises(Exception):
+            self.store.admit_dispatch(
+                scopes=("*", "worker-a"), execution_id="exec-idem-3",
+                provider="test-provider", idempotency_key="idem-123",
+                payload_digest="b" * 64,
+            )
+        self.assertEqual(len(self.store.unresolved_dispatches()), 1)
+
+    def test_provider_idempotency_reservation_survives_store_restart(self):
+        self.store.admit_dispatch(
+            scopes=("*", "worker-a"), execution_id="exec-idem-restart",
+            provider="test-provider", idempotency_key="idem-restart",
+            payload_digest="c" * 64,
+        )
+        reopened = SQLiteEmergencyStopStore(database=self.store.database)
+        with self.assertRaises(Exception):
+            reopened.admit_dispatch(
+                scopes=("*", "worker-a"), execution_id="exec-idem-restart-2",
+                provider="test-provider", idempotency_key="idem-restart",
+                payload_digest="c" * 64,
+            )
+
 if __name__=="__main__": unittest.main()
