@@ -24,6 +24,7 @@ class RuntimeInvocationEnvelope:
     runtime_session_id: str
     operation_id: str
     arguments_digest: str
+    capability_resource: str
     delegation_grant_id: str | None
     delegation_token_digest: str | None
 
@@ -254,16 +255,16 @@ class AgentCapabilityService:
     def issue_execution_envelope(
         self, *, agent: Any, capability_token: str, task_id: str,
         delegation_token: str | None, orchestration_id: str,
-        operation_id: str, arguments: Any,
+        operation_id: str, arguments: Any, capability_resource: str,
     ) -> RuntimeInvocationEnvelope:
         """Issue one-use execution attribution after rechecking all live Runtime authority."""
         agent_id = self.assert_registered_agent(agent)
         if any(not isinstance(value, str) or not value.strip()
-               for value in (task_id, orchestration_id, operation_id)):
+               for value in (task_id, orchestration_id, operation_id, capability_resource)):
             raise PermissionError("Invocation task, orchestration and operation IDs are required")
         self.verify_for_use(
             capability_token, agent_id=agent_id, action="agent.execute",
-            resource=self._capability_resource_for_envelope(operation_id),
+            resource=capability_resource,
             task_id=task_id, delegation_token=delegation_token, agent=agent,
         )
         grant_id = None
@@ -283,6 +284,7 @@ class AgentCapabilityService:
             principal_id=self._principal.principal_id,
             runtime_session_id=self._session_id, operation_id=operation_id,
             arguments_digest=self._canonical_arguments_digest(arguments),
+            capability_resource=capability_resource,
             delegation_grant_id=grant_id,
             delegation_token_digest=delegation_digest,
         )
@@ -291,14 +293,6 @@ class AgentCapabilityService:
                 envelope, agent, capability_token, delegation_token,
             )
         return envelope
-
-    def _capability_resource_for_envelope(self, operation_id: str) -> str:
-        # The Orchestrator's capability resource is the Runtime task scope, not
-        # the Gateway operation's implementation resource.
-        resource = getattr(self, "_execution_capability_resource", None)
-        if not isinstance(resource, str) or not resource.strip():
-            raise PermissionError("Runtime execution capability resource is not configured")
-        return resource
 
     def consume_execution_envelope(
         self, envelope: RuntimeInvocationEnvelope, *, agent: Any,
@@ -324,7 +318,7 @@ class AgentCapabilityService:
             self.verify_for_use(
                 capability_token, agent_id=envelope.agent_id,
                 action="agent.execute",
-                resource=self._capability_resource_for_envelope(operation_id),
+                resource=envelope.capability_resource,
                 task_id=envelope.task_id, delegation_token=delegation_token,
                 agent=agent,
             )
@@ -348,6 +342,7 @@ class AgentCapabilityService:
             "delegation_token_digest": envelope.delegation_token_digest,
             "operation_id": envelope.operation_id,
             "arguments_digest": envelope.arguments_digest,
+            "capability_resource": envelope.capability_resource,
         }
 
     @property
