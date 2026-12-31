@@ -43,6 +43,21 @@ class SecureAgentExecutor:
                 agent_id TEXT, task_id TEXT, runtime_session_id TEXT,
                 delegation_grant_id TEXT, delegation_token_digest TEXT,
                 operation_id TEXT, arguments_digest TEXT)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS secure_execution_audit_events (
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                execution_id TEXT NOT NULL,
+                event_type TEXT NOT NULL CHECK(event_type IN ('STARTED','COMPLETED','DENIED','UNCERTAIN')),
+                event_payload TEXT NOT NULL,
+                previous_digest TEXT NOT NULL,
+                event_digest TEXT NOT NULL)""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS secure_execution_audit_no_update
+                BEFORE UPDATE ON secure_execution_audit_events BEGIN
+                    SELECT RAISE(ABORT, 'secure execution audit is append-only');
+                END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS secure_execution_audit_no_delete
+                BEFORE DELETE ON secure_execution_audit_events BEGIN
+                    SELECT RAISE(ABORT, 'secure execution audit is append-only');
+                END""")
             # Additive migration: existing rows remain explicitly unattributed (NULL).
             existing = {row[1] for row in db.execute(
                 "PRAGMA table_info(secure_execution_journal)"
@@ -56,6 +71,56 @@ class SecureAgentExecutor:
                     db.execute(
                         f"ALTER TABLE secure_execution_journal ADD COLUMN {column} TEXT"
                     )
+
+    def _append_audit_event(self, db, *, execution_id: str, event_type: str, payload: dict[str, Any]) -> None:
+        row = db.execute(
+            "SELECT event_digest FROM secure_execution_audit_events ORDER BY event_id DESC LIMIT 1"
+        ).fetchone()
+        previous = row[0] if row else "0" * 64
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        event = {
+            "execution_id": execution_id,
+            "event_type": event_type,
+            "event_payload": encoded,
+            "previous_digest": previous,
+        }
+        digest = hashlib.sha256(
+            json.dumps(event, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        db.execute(
+            "INSERT INTO secure_execution_audit_events "
+            "(execution_id,event_type,event_payload,previous_digest,event_digest) VALUES (?,?,?,?,?)",
+            (execution_id, event_type, encoded, previous, digest),
+        )
+
+    def audit_events(self) -> tuple[dict[str, Any], ...]:
+        """Return the verified append-only execution audit chain."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT event_id,execution_id,event_type,event_payload,previous_digest,event_digest "
+                "FROM secure_execution_audit_events ORDER BY event_id"
+            ).fetchall()
+        previous = "0" * 64
+        result = []
+        for row in rows:
+            payload = {
+                "execution_id": row[1],
+                "event_type": row[2],
+                "event_payload": row[3],
+                "previous_digest": previous,
+            }
+            expected = hashlib.sha256(
+                json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            ).hexdigest()
+            if row[4] != previous or row[5] != expected:
+                raise SecureExecutionError("secure execution audit chain integrity verification failed")
+            result.append({
+                "event_id": row[0], "execution_id": row[1], "event_type": row[2],
+                "event_payload": json.loads(row[3]), "previous_digest": row[4],
+                "event_digest": row[5],
+            })
+            previous = expected
+        return tuple(result)
 
     def is_bound_to_security_manager(self, security_manager: Any) -> bool:
         """Verify RuntimeBuilder supplied the exact Kernel SecurityManager."""
@@ -148,6 +213,12 @@ class SecureAgentExecutor:
                      delegation_token_digest,operation_id,arguments_digest)
                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (execution_id, orchestration_id, principal_id, action, resource, digest, "started", *attribution))
+                self._append_audit_event(
+                    db, execution_id=execution_id, event_type="STARTED",
+                    payload={"orchestration_id": orchestration_id, "principal_id": principal_id,
+                             "action": action, "resource": resource, "request_digest": digest,
+                             "provider": provider},
+                )
             except sqlite3.IntegrityError as exc:
                 row = db.execute("SELECT request_digest FROM secure_execution_journal WHERE execution_id=?", (execution_id,)).fetchone()
                 if row and row[0] != digest:
@@ -188,6 +259,10 @@ class SecureAgentExecutor:
             cur = db.execute("UPDATE secure_execution_journal SET status=?,result_digest=?,error_code=? WHERE execution_id=? AND status='started'", (status, result_digest, error_code, execution_id))
             if cur.rowcount != 1:
                 raise SecureExecutionError("execution journal transition failed closed")
+            self._append_audit_event(
+                db, execution_id=execution_id, event_type=status.upper(),
+                payload={"result_digest": result_digest, "error_code": error_code},
+            )
 
     def execution_status(self, execution_id: str) -> str | None:
         with self._connect() as db:
