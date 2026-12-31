@@ -71,6 +71,42 @@ class DurableEmergencyStopTests(unittest.TestCase):
         self.assertEqual(process.exitcode, 0)
         self.assertFalse(result_queue.get(timeout=2))
 
+    def test_dispatch_lease_is_durable_and_crash_remains_unresolved(self):
+        self.assertTrue(self.store.admit_dispatch(
+            scopes=("*", "worker-a"), execution_id="exec-crashed"
+        ))
+        reopened = SQLiteEmergencyStopStore(database=self.path)
+        leases = reopened.unresolved_dispatches()
+        self.assertEqual(len(leases), 1)
+        self.assertEqual(leases[0]["execution_id"], "exec-crashed")
+        self.assertEqual(leases[0]["status"], "active")
+        with self.assertRaisesRegex(DurableEmergencyStopError, "replay denied"):
+            reopened.admit_dispatch(
+                scopes=("*", "worker-a"), execution_id="exec-crashed"
+            )
+
+    def test_dispatch_lease_completion_removes_it_from_unresolved_set(self):
+        self.store.admit_dispatch(
+            scopes=("*", "worker-a"), execution_id="exec-returned"
+        )
+        self.store.finish_dispatch(
+            execution_id="exec-returned", status="returned"
+        )
+        self.assertEqual(self.store.unresolved_dispatches(), ())
+
+    def test_dispatch_lease_uncertain_state_is_not_auto_replayed(self):
+        self.store.admit_dispatch(
+            scopes=("*", "worker-a"), execution_id="exec-uncertain"
+        )
+        self.store.finish_dispatch(
+            execution_id="exec-uncertain", status="uncertain"
+        )
+        self.assertEqual(self.store.unresolved_dispatches(), ())
+        with self.assertRaisesRegex(DurableEmergencyStopError, "replay denied"):
+            self.store.admit_dispatch(
+                scopes=("*", "worker-a"), execution_id="exec-uncertain"
+            )
+
     def test_global_stop_blocks_dispatch_admission_for_every_scope(self):
         other = SQLiteEmergencyStopStore(database=self.path)
         self.store.set_state(scope="*", stopped=True, reason="global incident")
