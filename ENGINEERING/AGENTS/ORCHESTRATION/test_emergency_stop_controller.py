@@ -594,5 +594,58 @@ class EmergencyStopControllerTests(unittest.TestCase):
         with self.assertRaisesRegex(EmergencyStopError, "status is unknown"):
             controller.status_snapshot()
 
+
+    def test_emergency_stop_invalidates_pending_capabilities_for_target(self):
+        class CapabilityService:
+            def __init__(self):
+                self.reasons = []
+            def invalidate_pending_invocations(self, *, reason):
+                self.reasons.append(reason)
+                return 3
+
+        service = CapabilityService()
+        context = OrchestrationContext()
+        self.controller.register(context, capability_service=service)
+        self.controller.request_stop(
+            orchestration_id=context.orchestration_id,
+            reason="operator incident",
+        )
+        self.assertTrue(context.cancellation_requested)
+        self.assertEqual(service.reasons, ["emergency_stop:operator incident"])
+
+    def test_global_emergency_stop_invalidates_each_registered_capability_service(self):
+        class CapabilityService:
+            def __init__(self):
+                self.calls = []
+            def invalidate_pending_invocations(self, *, reason):
+                self.calls.append(reason)
+                return 1
+
+        first_service, second_service = CapabilityService(), CapabilityService()
+        first, second = OrchestrationContext(), OrchestrationContext()
+        self.controller.register(first, capability_service=first_service)
+        self.controller.register(second, capability_service=second_service)
+        self.controller.request_stop(orchestration_id="*", reason="global incident")
+        self.assertEqual(first_service.calls, ["emergency_stop:global incident"])
+        self.assertEqual(second_service.calls, ["emergency_stop:global incident"])
+        self.assertTrue(first.cancellation_requested)
+        self.assertTrue(second.cancellation_requested)
+
+    def test_emergency_stop_invalidation_failure_is_reported_after_cancellation(self):
+        class BrokenCapabilityService:
+            def invalidate_pending_invocations(self, *, reason):
+                raise OSError("capability store unavailable")
+
+        context = OrchestrationContext()
+        self.controller.register(context, capability_service=BrokenCapabilityService())
+        with self.assertRaisesRegex(EmergencyStopError, "durable revocation steps failed"):
+            self.controller.request_stop(
+                orchestration_id=context.orchestration_id,
+                reason="invalidation failure",
+            )
+        self.assertTrue(context.cancellation_requested)
+        with self.assertRaises(EmergencyStopError):
+            self.controller.assert_running(orchestration_id=context.orchestration_id)
+
 if __name__ == "__main__":
     unittest.main()
