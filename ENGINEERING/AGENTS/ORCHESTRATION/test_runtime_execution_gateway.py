@@ -325,7 +325,7 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
             handler=lambda left: left,
         )
         self.gateway.seal()
-        with self.assertRaisesRegex(SecureExecutionError, "canonical JSON"):
+        with self.assertRaisesRegex(PermissionError, "canonical JSON"):
             self._execute(
                 operation_id="calculator.add",
                 execution_id="gateway:opaque",
