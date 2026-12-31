@@ -407,6 +407,21 @@ class EmergencyStopController:
                     "budget authority is inactive or unverifiable; execution denied"
                 ) from exc
 
+    def execute_if_running(self, *, orchestration_id: str, operation: Callable[[], Any]) -> Any:
+        """Linearize protected dispatch against STOP within this process.
+
+        The controller lock is held from the final stop-state check through
+        operation dispatch/completion. A concurrent STOP therefore either
+        linearizes before dispatch (and denies it) or after this operation
+        finishes. This does not forcibly interrupt an operation already
+        running and is not a distributed lock.
+        """
+        if not callable(operation):
+            raise TypeError("protected operation must be callable")
+        with self._lock:
+            self.assert_running(orchestration_id=orchestration_id)
+            return operation()
+
     def consume_budget(self, *, orchestration_id: str, amount: Any) -> dict[str, int]:
         """Charge the registered Agent budget only after all execution gates pass."""
         self.assert_running(orchestration_id=orchestration_id)
