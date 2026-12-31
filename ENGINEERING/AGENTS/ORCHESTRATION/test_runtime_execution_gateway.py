@@ -46,6 +46,49 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
             journal_path=root / "execution.sqlite",
         )
         self.gateway = RuntimeExecutionGateway(secure_executor=executor)
+        self.agent = SimpleNamespace(identity=SimpleNamespace(uid="agent:gateway-test"))
+        self.session_registry = SimpleNamespace(assert_active=lambda **_: None)
+        self.agent_registry = SimpleNamespace(assert_registered=lambda agent_id, agent: (
+            None if agent_id == self.agent.identity.uid and agent is self.agent
+            else (_ for _ in ()).throw(PermissionError("unregistered Agent"))
+        ))
+        self.capability_service = AgentCapabilityService(
+            authority=AgentCapabilityAuthority(secret=b"g" * 32),
+            principal=self.principal,
+            security_manager=self.security,
+            session_registry=self.session_registry,
+            session_id="runtime-session",
+            agent_registry=self.agent_registry,
+        )
+        self.security._rules.append(
+            PolicyRule(principal_id="principal:gateway", action="agent.execute", resource="task:gateway")
+        )
+        self.capability_token = self.capability_service.issue(
+            agent_id=self.agent.identity.uid, action="agent.execute",
+            resource="task:gateway", task_id="task:gateway", agent=self.agent,
+        )
+
+    def _execute(self, **kwargs):
+        if not self.gateway.is_bound_to_agent_capability_service(self.capability_service):
+            self.gateway.bind_agent_capability_service(
+                service=self.capability_service,
+                principal=self.principal,
+                session_registry=self.session_registry,
+                session_id="runtime-session",
+            )
+        envelope = self.capability_service.issue_execution_envelope(
+            agent=self.agent,
+            capability_token=self.capability_token,
+            task_id="task:gateway",
+            delegation_token=None,
+            orchestration_id=kwargs["context"].orchestration_id,
+            operation_id=kwargs["operation_id"],
+            arguments=kwargs["arguments"],
+            capability_resource="task:gateway",
+        )
+        return self.gateway.execute(
+            **kwargs, invocation_envelope=envelope, agent=self.agent,
+        )
 
     def tearDown(self):
         self.temp.cleanup()
