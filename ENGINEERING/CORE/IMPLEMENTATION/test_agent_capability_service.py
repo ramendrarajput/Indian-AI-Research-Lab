@@ -50,6 +50,59 @@ class AgentCapabilityServiceTests(unittest.TestCase):
         )
         self.scope = dict(agent_id="agent:one", action="memory.read", resource="memory:public")
 
+    def _envelope_fixture(self):
+        from types import SimpleNamespace
+
+        class AgentRegistry:
+            def __init__(self, agent):
+                self.agent = agent
+            def assert_registered(self, agent_id, candidate):
+                if agent_id != "agent:envelope" or candidate is not self.agent:
+                    raise PermissionError("unregistered Agent")
+
+        agent = SimpleNamespace(identity=SimpleNamespace(uid="agent:envelope"))
+        service = AgentCapabilityService(
+            authority=self.authority, principal=self.principal,
+            security_manager=self.security, session_registry=self.registry,
+            session_id="runtime-session", agent_registry=AgentRegistry(agent),
+        )
+        token = self.authority.issue(
+            principal_id=self.principal.principal_id,
+            agent_id="agent:envelope", action="agent.execute",
+            resource="task:calculator", task_id="task:envelope",
+        )
+        kwargs = dict(
+            agent=agent, capability_token=token, task_id="task:envelope",
+            delegation_token=None, orchestration_id="orch:envelope",
+            operation_id="calculator.add",
+            arguments={"left": 2, "right": 3},
+            capability_resource="task:calculator",
+        )
+        return service, agent, kwargs
+
+    def test_runtime_invocation_envelope_is_one_use_and_replay_is_rejected(self):
+        service, agent, issue_kwargs = self._envelope_fixture()
+        envelope = service.issue_execution_envelope(**issue_kwargs)
+        consume_kwargs = dict(
+            agent=agent, orchestration_id="orch:envelope",
+            operation_id="calculator.add", arguments={"left": 2, "right": 3},
+        )
+        attribution = service.consume_execution_envelope(envelope, **consume_kwargs)
+        self.assertEqual(attribution["agent_id"], "agent:envelope")
+        self.assertEqual(attribution["task_id"], "task:envelope")
+        with self.assertRaisesRegex(PermissionError, "unknown, forged, or already consumed"):
+            service.consume_execution_envelope(envelope, **consume_kwargs)
+
+    def test_runtime_invocation_envelope_rechecks_session_before_consumption(self):
+        service, agent, issue_kwargs = self._envelope_fixture()
+        envelope = service.issue_execution_envelope(**issue_kwargs)
+        self.registry.active = False
+        with self.assertRaisesRegex(PermissionError, "session revoked"):
+            service.consume_execution_envelope(
+                envelope, agent=agent, orchestration_id="orch:envelope",
+                operation_id="calculator.add", arguments={"left": 2, "right": 3},
+            )
+
     def test_issue_requires_live_session_and_sael_allow(self):
         token = self.service.issue(**self.scope)
         self.assertTrue(token)
