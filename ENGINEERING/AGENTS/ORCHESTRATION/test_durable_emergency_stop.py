@@ -3,6 +3,11 @@ import sqlite3, tempfile, unittest
 from pathlib import Path
 from ENGINEERING.AGENTS.ORCHESTRATION.durable_emergency_stop import SQLiteEmergencyStopStore, DurableEmergencyStopError
 
+def _admit_from_child_process(database, result_queue):
+    store = SQLiteEmergencyStopStore(database=database)
+    result_queue.put(store.admit_dispatch(scopes=("*", "worker-child")))
+
+
 class DurableEmergencyStopTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
@@ -50,6 +55,21 @@ class DurableEmergencyStopTests(unittest.TestCase):
         other.set_state(scope="parent", stopped=True, reason="remote worker stop")
         self.assertFalse(self.store.admit_dispatch(scopes=scopes))
         self.assertFalse(other.admit_dispatch(scopes=scopes))
+
+    def test_global_stop_is_visible_to_separate_process(self):
+        import multiprocessing
+        self.store.set_state(scope="*", stopped=True, reason="cross-process incident")
+        ctx = multiprocessing.get_context("spawn")
+        result_queue = ctx.Queue()
+        process = ctx.Process(
+            target=_admit_from_child_process,
+            args=(str(self.path), result_queue),
+        )
+        process.start()
+        process.join(timeout=10)
+        self.assertFalse(process.is_alive(), "child process admission timed out")
+        self.assertEqual(process.exitcode, 0)
+        self.assertFalse(result_queue.get(timeout=2))
 
     def test_global_stop_blocks_dispatch_admission_for_every_scope(self):
         other = SQLiteEmergencyStopStore(database=self.path)
