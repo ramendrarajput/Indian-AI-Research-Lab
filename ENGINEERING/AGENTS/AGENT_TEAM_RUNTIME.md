@@ -175,3 +175,13 @@ New regression tests cover duplicate titles, duplicate tasks, aggregate task-siz
 - Reviewer instructions require separation of supported statements, agent assertions, assumptions and unknowns; identification of gaps, contradictions and unsupported claims; and explicit remaining uncertainty. The reviewer must not invent citations, measurements, sources or completed actions.
 - Hashes provide output-integrity references only. They do not prove that a model statement is true, and no external source checking is implemented by this milestone.
 - Regression tests assert provenance fields, hash shape and the non-verified status.
+
+
+## M1 — Bounded adaptive revision loop (2027-01-01)
+
+- Reviewer decisions use a strict JSON contract: accept or revise, rationale, and (for revise) one allowlisted specialist plus one focused task.
+- The engine performs at most one targeted revision, then asks the reviewer to reassess once.
+- If the second review still requests revision, the result is returned with review_status=revision_limit_reached; no further agent call is made.
+- Revision tasks are limited to an allowlisted specialist and 3,000 characters. Malformed decisions, unknown IDs and invalid tasks fail closed.
+- This is a bounded model-directed correction cycle, not proof of factual correctness. No tools, external side effects, new permissions or approval bypass are introduced.
+- Regression tests cover accept, one revision, stop-after-one-revision, unknown specialist rejection and malformed reviewer output.
