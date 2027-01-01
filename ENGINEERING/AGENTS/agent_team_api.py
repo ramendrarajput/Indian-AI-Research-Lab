@@ -40,6 +40,12 @@ class TeamRunRequest(BaseModel):
     workflow: Literal["single", "multi_agent"] = "single"
 
 
+class MemoryGovernanceRequest(BaseModel):
+    run_id: str = Field(min_length=1, max_length=80)
+    state: Literal["active", "quarantined", "deactivated"]
+    reason: str = Field(min_length=1, max_length=240)
+
+
 class RunFeedbackRequest(BaseModel):
     run_id: str = Field(min_length=1, max_length=80)
     rating: Literal["helpful", "unhelpful"]
@@ -320,6 +326,26 @@ def create_app(*, service=None, api_key: str | None = None, admin_key: str | Non
             return result
         except ApprovalError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post("/v1/experience/governance")
+    def govern_experience(payload: MemoryGovernanceRequest, x_admin_key: str | None = Header(default=None)):
+        authorize_admin(x_admin_key)
+        try:
+            execution_authority.audit.verify()
+            return execution_authority.audit.set_experience_state(
+                payload.run_id, payload.state, payload.reason, "authenticated_admin"
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.get("/v1/experience/governance/{run_id}")
+    def experience_governance_status(run_id: str, x_admin_key: str | None = Header(default=None)):
+        authorize_admin(x_admin_key)
+        try:
+            execution_authority.audit.verify()
+            return execution_authority.audit.get_experience_state(run_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.post("/v1/experience/feedback")
     def record_experience_feedback(payload: RunFeedbackRequest, authorization: str | None = Header(default=None)):
