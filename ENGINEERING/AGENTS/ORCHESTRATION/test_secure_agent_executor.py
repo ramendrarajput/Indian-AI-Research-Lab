@@ -344,6 +344,33 @@ class SecureAgentExecutorTests(unittest.TestCase):
         self.assertEqual([row[0] for row in events], ["STARTED"])
         self.assertEqual(status, "started")
 
+    def test_signed_audit_checkpoint_verifies_and_detects_tampering(self):
+        self.execute("exec:checkpoint", lambda: 9)
+        key = b"k" * 32
+        checkpoint = self.executor.create_audit_checkpoint(key)
+        self.assertTrue(self.executor.verify_audit_checkpoint(checkpoint, key))
+        self.assertFalse(self.executor.verify_audit_checkpoint(checkpoint, b"x" * 32))
+        changed = {**checkpoint, "event_count": checkpoint["event_count"] + 1}
+        self.assertFalse(self.executor.verify_audit_checkpoint(changed, key))
+
+    def test_unresolved_execution_query_surfaces_started_and_uncertain_only(self):
+        self.execute("exec:checkpoint-completed", lambda: 9)
+        self.execute("exec:checkpoint-uncertain", lambda: (_ for _ in ()).throw(RuntimeError("lost")))
+        with sqlite3.connect(Path(self.temp.name) / "execution.sqlite") as db:
+            db.execute(
+                "INSERT INTO secure_execution_journal "
+                "(execution_id,orchestration_id,principal_id,action,resource,request_digest,status) "
+                "VALUES (?,?,?,?,?,?,?)",
+                ("exec:checkpoint-started", self.context.orchestration_id,
+                 self.principal.principal_id, "tool.calculate", "calculator:add",
+                 "digest", "started"),
+            )
+        unresolved = self.executor.unresolved_executions()
+        self.assertEqual(
+            {row["execution_id"] for row in unresolved},
+            {"exec:checkpoint-started", "exec:checkpoint-uncertain"},
+        )
+
     def test_execution_audit_chain_records_start_and_completion(self):
         self.executor.execute(
             execution_id="audit-chain-exec",
