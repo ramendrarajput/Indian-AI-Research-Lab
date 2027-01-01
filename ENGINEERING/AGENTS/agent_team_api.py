@@ -46,6 +46,13 @@ class MemoryGovernanceRequest(BaseModel):
     reason: str = Field(min_length=1, max_length=240)
 
 
+class VerifiedKnowledgeRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    statement: str = Field(min_length=1, max_length=3000)
+    source_ref: str = Field(min_length=1, max_length=500)
+    evidence_summary: str = Field(min_length=1, max_length=1200)
+    review_due: str = Field(min_length=10, max_length=10)
+
 class RunFeedbackRequest(BaseModel):
     run_id: str = Field(min_length=1, max_length=80)
     rating: Literal["helpful", "unhelpful"]
@@ -346,6 +353,24 @@ def create_app(*, service=None, api_key: str | None = None, admin_key: str | Non
             return execution_authority.audit.get_experience_state(run_id)
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/v1/knowledge/verified")
+    def approve_verified_knowledge(payload: VerifiedKnowledgeRequest, x_admin_key: str | None = Header(default=None)):
+        authorize_admin(x_admin_key)
+        try:
+            execution_authority.audit.verify()
+            return execution_authority.audit.approve_knowledge_entry(payload.title, payload.statement, payload.source_ref, payload.evidence_summary, payload.review_due, "authenticated_admin")
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.get("/v1/knowledge/verified")
+    def list_verified_knowledge(limit: int = 50, x_admin_key: str | None = Header(default=None)):
+        authorize_admin(x_admin_key)
+        try:
+            execution_authority.audit.verify()
+            return {"entries": execution_authority.audit.list_verified_knowledge(limit)}
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.post("/v1/experience/feedback")
     def record_experience_feedback(payload: RunFeedbackRequest, authorization: str | None = Header(default=None)):
