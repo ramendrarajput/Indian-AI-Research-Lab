@@ -240,3 +240,14 @@ The first memory slice reuses the existing tamper-evident SQLite AuditLedger rat
 - Default state is active for legacy completed experiences. No content is promoted to verified knowledge; all recalled records continue to carry may_be_used_as_verified_knowledge=false.
 - This governs metadata-only episodic records. It does not delete raw prompts or model outputs because those are not stored by this ledger, and it is not a verified knowledge registry.
 - Tests cover quarantine/release, terminal deactivation, invalid state/unknown run and hash-chain integrity.
+
+
+## M1 — Memory quarantine enforcement and verified knowledge registry (2027-01-01)
+
+- Normal exact-task episodic recall excludes quarantined and deactivated experiences; only active records can be returned to the agent execution path.
+- Added admin-only POST /v1/knowledge/verified and GET /v1/knowledge/verified endpoints. Both verify audit-chain integrity before operating.
+- Knowledge entries require a title, statement, source reference, evidence summary, and future ISO review date. Approval is an explicit authenticated-admin action.
+- The append-only audit event stores the approved statement, source/evidence metadata, approver label, review date and SHA-256 content digest.
+- Registry listing is admin-only. The agent runtime does not yet consume this registry; approved entries are not silently injected into prompts or memory recall.
+- This initial registry is append-only. Versioned correction, expiry enforcement and review workflow are future work; review_due is metadata and does not automatically expire entries.
+- Tests cover exclusion of quarantined/deactivated episodic records, explicit approval, listing and invalid review dates.
