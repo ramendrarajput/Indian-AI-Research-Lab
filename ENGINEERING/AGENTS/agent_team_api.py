@@ -155,7 +155,7 @@ class AgentTeamService:
 
         def review(original_task: str, evidence: str) -> str:
             reviewer_task = (
-                "Independently review the agent outputs against the original request. Identify gaps, contradictions, unsupported claims, safety concerns and missing deliverables; then provide a concise corrected synthesis. Do not claim unverified actions or tests.\n\n"
+                "Independently review the agent outputs against the original request. Separate directly supported statements, agent assertions, assumptions and unknowns. Identify gaps, contradictions, unsupported claims, safety concerns and missing deliverables. For each important conclusion, state which specialist output supports it; if no support exists, label it unverified. Do not invent citations, sources, measurements, actions or tests. Provide a concise corrected synthesis and explicit remaining uncertainties. Do not claim unverified actions or tests.\n\n"
                 "ORIGINAL REQUEST:\n" + original_task + "\n\nAGENT OUTPUTS:\n" + evidence
             )
             return _extract_answer(self._build_agent(planner_profile, reviewer_task, user_api_key).run(reviewer_task))
