@@ -341,6 +341,8 @@ def create_app(*, service=None, api_key: str | None = None, admin_key: str | Non
         if not limiter.allow(client_ip):
             raise HTTPException(status_code=429, detail="Rate limit exceeded.")
         run_id = str(uuid4())
+        task_sha256 = __import__("hashlib").sha256(payload.task.encode("utf-8")).hexdigest()
+        prior_experiences = execution_authority.audit.find_prior_experiences(task_sha256, limit=5)
         user_api_key = (x_google_api_key or "").strip() or None
         if user_api_key and len(user_api_key) > 512:
             raise HTTPException(status_code=422, detail="User API key is too long.")
@@ -383,8 +385,17 @@ def create_app(*, service=None, api_key: str | None = None, admin_key: str | Non
                 "selected_agent": response.get("selected_agent"),
                 "subtask_count": len(response.get("steps", [])),
                 "status": "completed",
+                "task_sha256": task_sha256,
+                "review_status": response.get("review_status"),
             })
             response["run_id"] = run_id
+            response["experience_memory"] = {
+                "scope": "shared_api_client_exact_task_hash",
+                "prior_matching_runs": len(prior_experiences),
+                "prior_outcomes": prior_experiences,
+                "raw_prompts_stored": False,
+                "semantic_similarity_used": False,
+            }
             response["usage"] = {
                 "provider": reservation["provider"],
                 "reserved_units": reservation["reserved_units"],
