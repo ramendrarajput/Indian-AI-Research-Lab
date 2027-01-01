@@ -252,6 +252,7 @@ nav a.ext{color:var(--mute);text-decoration:none;flex:none}
 @media(max-width:600px){.otd-top{padding:14px}.otd-yr{flex-basis:62px;font-size:17px}.otd-row{padding:10px}.otd-list{padding-left:12px}}
 @media(prefers-reduced-motion:reduce){.otd-row{transition:none}}
 
+.qt-man{margin:0 0 14px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px}.qt-man label{display:block;font-weight:600;font-size:14px;margin-bottom:8px}.qt-mr{display:flex;gap:8px}.qt-mr input{flex:1;min-width:0;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:12px;padding:10px 12px;font:inherit;font-size:15px;min-height:44px}.qt-gen{border:0;background:var(--gold);color:#141a45;font:inherit;font-weight:700;border-radius:12px;padding:0 18px;cursor:pointer;min-height:44px}.qt-er{color:#b3261e;font-size:13px;margin-top:8px}@media(max-width:480px){.qt-mr{flex-direction:column}.qt-gen{padding:10px}}
 .qt-act{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
 .qt-act button{background:var(--card);border-color:var(--line)}.qt-act .qt-new{background:var(--gold);color:#141a45;font-weight:700;border-color:var(--gold)}.qt-act button:disabled{opacity:.5;cursor:wait}
 .qt-gr{font-size:14px;color:var(--mute);line-height:1.55;background:var(--bg2);border-radius:12px;padding:10px 14px;display:grid;gap:5px}
@@ -5371,12 +5372,109 @@ function qtGround(q){var th=LANG==="hi"?q.theme.hi:q.theme.en,src=q.src==="githu
  return '<div class="qt-gr"><div>🧬 '+t("Is quote ka vishay: ","Theme of this quote: ")+'<b>'+nwX(th)+'</b> · '+t("aadhaar: ","based on: ")+(link?'<a href="'+nwX(link)+'" target="_blank" rel="noopener noreferrer">'+nwX(src)+' ↗</a>':nwX(src))+'</div>'+
   (q.anchor?'<div class="qt-an">📎 “'+nwX(q.anchor.t)+'”'+(q.anchor.p&&q.anchor.p!=="site"?' <span>— '+nwX(q.anchor.p)+'</span>':"")+'</div>':"")+
   (top?'<div class="qt-sg">'+t("Repo ke sanket: ","Repo signals: ")+nwX(top)+'</div>':"")+'</div>'}
+// ---- manual quote generation (user word / sentence -> quote in the same format) ----
+var QT_BAD=/fuck|shit|bitch|bastard|slut|nigg|rape|madarchod|maderchod|behenchod|bhenchod|chutiya|randi|gandu|harami|मादरचोद|बहनचोद|चूतिया|रंडी|गांडू|हरामी/i;
+var QT_LEX=[ // general concept words: regex (English / Hinglish / Devanagari), en, hi
+ [/courage|brave|bravery|himmat|hinmat|himat|saahas|sahas|hausla|hauslaa|हिम्मत|साहस|हौसला|बहादुरी/i,"courage","साहस"],
+ [/hope|umeed|ummeed|asha\b|aasha|उम्मीद|आशा/i,"hope","आशा"],
+ [/love|pyar|pyaar|prem|mohabbat|प्यार|प्रेम|मोहब्बत/i,"love","प्रेम"],
+ [/friend|dost|dosti|yaar|दोस्त|दोस्ती|मित्र/i,"friendship","दोस्ती"],
+ [/success|safalta|kamyabi|kaamyabi|सफलता|कामयाबी/i,"success","सफलता"],
+ [/hard ?work|mehnat|parishram|मेहनत|परिश्रम/i,"hard work","मेहनत"],
+ [/patience|dhairya|sabr|धैर्य|सब्र/i,"patience","धैर्य"],
+ [/\btime\b|waqt|vakt|samay|वक़्त|वक्त|समय/i,"time","समय"],
+ [/freedom|azadi|aazadi|swatantrata|आज़ादी|आजादी|स्वतंत्रता/i,"freedom","आज़ादी"],
+ [/peace|shanti|shaanti|sukoon|शांति|सुकून/i,"peace","शांति"],
+ [/nature|prakriti|प्रकृति|कुदरत/i,"nature","प्रकृति"],
+ [/mother|\bmaa\b|\bmaan\b|\bmummy\b|माँ|मां|माता/i,"motherhood","माँ"],
+ [/discipline|anushasan|अनुशासन/i,"discipline","अनुशासन"],
+ [/honest|imaandari|imandari|eimaandari|ईमानदारी|सच्चाई|\btruth\b|\bsach\b|सच/i,"honesty","ईमानदारी"],
+ [/team ?work|teamwork|sahyog|saath|sangathan|सहयोग|टीमवर्क|साथ/i,"teamwork","सहयोग"],
+ [/dream|sapna|sapne|khwab|सपना|सपने|ख़्वाब/i,"dreams","सपने"],
+ [/fail(ure)?|asafalta|haar\b|हार|असफलता/i,"failure","असफलता"],
+ [/confidence|aatmavishwas|atmavishwas|आत्मविश्वास|भरोसा|bharosa/i,"confidence","आत्मविश्वास"],
+ [/kindness|daya|dayaa|karuna|दया|करुणा/i,"kindness","दया"],
+ [/change|badlav|badlaav|parivartan|बदलाव|परिवर्तन/i,"change","बदलाव"],
+ [/\blife\b|zindagi|jindagi|jeevan|ज़िंदगी|जिंदगी|जीवन/i,"life","जीवन"],
+ [/leader|netritv|netritva|नेतृत्व/i,"leadership","नेतृत्व"],
+ [/creativ|rachnatmak|रचनात्मकता|सृजन/i,"creativity","रचनात्मकता"],
+ [/happiness|happy|khushi|khushiyan|ख़ुशी|खुशी/i,"happiness","ख़ुशी"],
+ [/health|sehat|swasthya|सेहत|स्वास्थ्य/i,"health","सेहत"],
+ [/farmer|kisan|kisaan|किसान/i,"farmers","किसान"],
+ [/youth|yuva|yuvaa|युवा|नौजवान/i,"youth","युवा"],
+ [/women|woman|nari|mahila|नारी|महिला|स्त्री/i,"women","नारी शक्ति"],
+ [/teacher|guru|shikshak|गुरु|शिक्षक/i,"teachers","गुरु"],
+ [/water|\bjal\b|\bpani\b|पानी|जल/i,"water","जल"],
+ [/environment|paryavaran|पर्यावरण|\btree|\bped\b|पेड़/i,"environment","पर्यावरण"],
+ [/sacrifice|tyag|balidan|त्याग|बलिदान/i,"sacrifice","त्याग"],
+ [/unity|ekta|एकता/i,"unity","एकता"],
+ [/gratitude|kritagya|shukr|कृतज्ञता|शुक्रिया/i,"gratitude","कृतज्ञता"],
+ [/india|bharat|hindustan|भारत|हिंदुस्तान|हिन्दुस्तान/i,"India","भारत"],
+ [/technology|tech\b|taknik|takneek|तकनीक/i,"technology","तकनीक"],
+ [/\bmoney\b|paisa|paise|dhan\b|पैसा|धन/i,"wealth","धन"],
+ [/\bfear\b|darr\b|dar\b|डर|भय/i,"fear","डर"],
+ [/struggle|sangharsh|संघर्ष/i,"struggle","संघर्ष"],
+ [/beginning|shuruat|shuruaat|start\b|शुरुआत/i,"beginnings","शुरुआत"],
+ [/family|parivar|privar|परिवार/i,"family","परिवार"],
+ [/\bhonour\b|respect|izzat|samman|सम्मान|इज़्ज़त/i,"respect","सम्मान"],
+ [/focus|ekagrata|lakshya|goal|लक्ष्य|एकाग्रता/i,"focus","लक्ष्य"],
+ [/\bjustice\b|nyay|nyaay|न्याय/i,"justice","न्याय"],
+ [/inspiration|prerna|प्रेरणा/i,"inspiration","प्रेरणा"],
+ [/strength|shakti|taqat|taakat|ताक़त|ताकत|शक्ति/i,"strength","शक्ति"]];
+var QT_STOP=/^(a|an|the|is|are|was|of|to|in|on|for|and|or|with|about|my|me|i|we|you|it|this|that|quote|quotes|write|generate|make|banao|likho|par|pe|ka|ki|ke|ko|se|me|mein|hai|hain|ek|aur|ya|ye|yeh|wo|woh|kya|kaise|ko|liye|पर|का|की|के|को|से|में|है|हैं|एक|और|या|यह|वह|कि|जो|तो|भी|ही)$/i;
+var QT_FT=[
+ {en:"{W} — not a destination, but a road you choose every day.",hi:"{W}: कोई मंज़िल नहीं, रोज़ चुना जाने वाला रास्ता।"},
+ {en:"{W} begins with one small step and ends in a big change.",hi:"{W} की शुरुआत एक छोटे क़दम से होती है, और अंजाम बड़ा बदलाव होता है।"},
+ {en:"Where there is {W}, the road to {B} opens.",hi:"जहाँ {W} है, वहाँ {B} का रास्ता खुलता है।"},
+ {en:"The real test of {W} comes on hard days, not easy ones.",hi:"{W} की असली परीक्षा आसान दिनों में नहीं, कठिन दिनों में होती है।"},
+ {en:"{W} is not taught; it is lived.",hi:"{W} सिखाया नहीं जाता, जिया जाता है।"},
+ {en:"Behind every great story is a small beginning of {W}.",hi:"हर बड़ी कहानी के पीछे {W} की एक छोटी-सी शुरुआत होती है।"},
+ {en:"Keep {W} beside you, and the path to {B} will open itself.",hi:"{W} का साथ रखिए, {B} की राह ख़ुद खुल जाएगी।"},
+ {en:"Tomorrow's {W} is built from today's small decisions.",hi:"{W} का कल आज के छोटे फ़ैसलों से बनता है।"},
+ {en:"{W} is the light that shows the way even through hard roads.",hi:"{W} वह रोशनी है, जो कठिन रास्तों में भी राह दिखाती है।"},
+ {en:"The truth of {W} shows not in display, but in small everyday acts.",hi:"{W} की सच्चाई दिखावे में नहीं, रोज़ के छोटे कामों में झलकती है।"},
+ {en:"Whoever understands {W} finds a way through every difficulty.",hi:"{W} की समझ रखने वाला हर मुश्किल का हल ढूँढ ही लेता है।"},
+ {en:"Light one lamp of {W}, and the darkness around will lift by itself.",hi:"{W} का एक दीया जलाइए, आसपास का अँधेरा ख़ुद छँट जाएगा।"},
+ {en:"Patience and {W} — the strongest companions of every journey.",hi:"धैर्य और {W} — हर सफ़र के सबसे मज़बूत साथी।"},
+ {en:"The strength of {W} lies in consistency, not in noise.",hi:"{W} की ताक़त शोर में नहीं, निरंतरता में है।"}];
+function qtKeyword(inp){
+ for(var i=0;i<QT_LEX.length;i++)if(QT_LEX[i][0].test(inp))return {en:QT_LEX[i][1],hi:QT_LEX[i][2],known:true};
+ var toks=inp.replace(/[“”"'‘’।!?.,;:()\[\]{}]/g," ").split(/\s+/).filter(function(w){return w&&!QT_STOP.test(w)});
+ if(!toks.length)toks=inp.split(/\s+/);
+ var words=inp.replace(/[“”"'‘’।!?.,;:()\[\]{}]/g," ").split(/\s+/).filter(Boolean);while(words.length&&QT_STOP.test(words[words.length-1]))words.pop();
+ var w=words.length&&words.length<=4?words.join(" "):toks.slice().sort(function(a,b){return b.length-a.length})[0];
+ return {en:w,hi:w,known:false}}
+function qtManual(raw){
+ var inp=String(raw||"").replace(/\s+/g," ").trim().slice(0,120);if(!inp)return null;if(QT_BAD.test(inp))return {bad:1};
+ var lex=null,i;for(i=0;i<QT_LEX.length;i++)if(QT_LEX[i][0].test(inp)){lex=true;break}
+ var theme=null;if(!lex)QT_C.some(function(c){if(c.re.test(inp)){theme=c;return true}});
+ var seen={};QT.hist.forEach(function(k){seen[k]=1});var q=null,tries=0,pal=(QT.pal=(QT.pal+1+Math.floor(Math.random()*(QT_PAL.length-1)))%QT_PAL.length);
+ if(theme){ // BRAHMA concept: full engine, same templates as auto quotes
+  while(!q&&tries++<40){var en,hi,key;if(Math.random()<.4){var cand=QT_S.filter(function(s){return s[0]===theme.id&&!seen["s"+QT_S.indexOf(s)]});if(!cand.length)continue;var sg=qtPick(cand);key="s"+QT_S.indexOf(sg);en=sg[1];hi=sg[2]}
+   else{var okT=[];QT_T.forEach(function(x,j){if(!x.ok||x.ok.split(" ").indexOf(theme.id)>=0)okT.push(j)});var ti=qtPick(okT),B=qtPick(QT_B);key="t"+ti+theme.id+B.en;if(seen[key])continue;en=qtCap(qtFmt(QT_T[ti],theme,B,false));hi=qtFmt(QT_T[ti],theme,B,true);if(/\{[A-Za-z]+\}/.test(en+hi))continue}
+   q={key:key,en:en,hi:hi,pal:pal,man:{inp:inp,mode:"theme",th:theme}}}
+  if(!q)q={key:"m"+Date.now(),en:QT_S[0][1],hi:QT_S[0][2],pal:pal,man:{inp:inp,mode:"theme",th:theme}}}
+ else{var kw=qtKeyword(inp),ord=[];QT_FT.forEach(function(x,j){ord.push(j)});ord.sort(function(){return Math.random()-.5});
+  var pick=ord[0],j;for(j=0;j<ord.length;j++){if(!seen["f"+ord[j]+kw.en]){pick=ord[j];break}}
+  var Bq=qtPick(QT_B),T=QT_FT[pick];
+  q={key:"f"+pick+kw.en,en:qtCap(T.en.replace(/\{W\}/g,kw.en).replace(/\{B\}/g,Bq.en)),hi:T.hi.replace(/\{W\}/g,kw.hi).replace(/\{B\}/g,Bq.o),pal:pal,man:{inp:inp,mode:"word",kw:kw}}}
+ return q}
+function qtManGround(q){var m=q.man,h='<div class="qt-gr"><div>✍️ '+t("Aapke input se banaya gaya: ","Generated from your input: ")+'<b>“'+nwX(m.inp)+'”</b></div>';
+ if(m.mode==="theme")h+='<div class="qt-sg">'+t("BRAHMA vishay: ","BRAHMA theme: ")+nwX(LANG==="hi"?m.th.hi:m.th.en)+'</div>';
+ else h+='<div class="qt-sg">'+t("Mukhya shabd: ","Keyword: ")+nwX(m.kw.known?(LANG==="hi"?m.kw.hi:m.kw.en):m.kw.en)+(m.kw.known?"":" · "+t("is shabd ka anuvaad mere paas nahi, isliye dono bhasha me wahi shabd rakha hai","no translation on hand for this word, so it is kept as-is in both languages"))+'</div>';
+ return h+'</div>'}
+function qtDoManual(){var inp=document.getElementById("qtIn"),v=inp?inp.value:"";QT.inp=v;var q=qtManual(v);
+ if(!q){QT.msg=t("Pehle koi shabd, vichar ya vakya likhein.","Please type a word, idea or sentence first.");qtRender();return}
+ if(q.bad){QT.msg=t("Is shabd par quote nahi banaya ja sakta. Koi aur shabd ya vichar likhein.","I can't make a quote on that. Please try another word or idea.");qtRender();return}
+ QT.msg="";QT.hist.push(q.key);QT.cur=q;qtSave();qtRender()}
+
 function qtRender(){var root=document.getElementById("qtRoot");if(!root)return;qtLoad();var q=QT.cur;
  var pal=QT_PAL[(q?q.pal:0)%QT_PAL.length],isFav=q&&QT.fav.some(function(f){return f.key===q.key});
  var h='<div class="qt-seg" role="tablist">'+[["hi","हिन्दी"],["en","English"],["both",t("दोनों","Both")]].map(function(x){return '<button type="button" data-ql="'+x[0]+'" class="'+(QT.lang===x[0]?"on":"")+'">'+x[1]+'</button>'}).join("")+'</div>';
+ h+='<form class="qt-man" id="qtForm" autocomplete="off"><label for="qtIn">✍️ '+t("Apna quote banwayein — koi shabd, vichar ya vakya likhein","Make your own quote — type a word, idea or sentence")+'</label><div class="qt-mr"><input id="qtIn" type="text" maxlength="120" value="'+esc(QT.inp||"")+'" placeholder="'+t("jaise: himmat, teamwork, ‘mehnat ka phal’, ‘time is money’","e.g. courage, teamwork, ‘hard work pays’, ‘life’")+'"><button type="submit" class="qt-gen">⚡ '+t("Generate","Generate")+'</button></div>'+(QT.msg?'<div class="qt-er" role="alert">'+nwX(QT.msg)+'</div>':"")+'</form>';
  h+='<div class="qt-card'+(QT.busy?" qt-busy":"")+'" id="qtCard" style="--q1:'+pal[0]+';--q2:'+pal[1]+';--q3:'+pal[2]+'"><div class="qt-qm" aria-hidden="true">❝</div>'+(q?qtText(q):'<div class="qt-t">…</div>')+'<div class="qt-by"><small><i>Project BRAHMA</i> · <i>INDIAN AI RESEARCH LAB</i> · <i>Founder : Ramendra Singh Rajput</i></small></div></div>';
  h+='<div class="qt-act"><button type="button" class="qt-new" data-qnew="1"'+(QT.busy?" disabled":"")+'>✨ '+t("Naya quote","New quote")+'</button><button type="button" data-qcopy="1">📋 '+t("Copy","Copy")+'</button>'+(navigator.share?'<button type="button" data-qshare="1">📤 '+t("Share","Share")+'</button>':"")+'<button type="button" data-qpng="1">🖼 '+t("Image (PNG)","Image (PNG)")+'</button><button type="button" data-qfav="1">'+(isFav?"★ ":"☆ ")+t("Pasand","Favourite")+'</button></div>';
- if(q)h+=qtGround(q);
+ if(q)h+=q.man?qtManGround(q):qtGround(q);
  if(QT.fav.length)h+='<h3 class="qt-h">★ '+t("Pasandida quotes","Favourite quotes")+' ('+QT.fav.length+')</h3><ul class="qt-fl">'+QT.fav.map(function(f,i){return '<li><span lang="'+(QT.lang==="en"?"en":"hi")+'">'+nwX(QT.lang==="en"?f.en:f.hi)+'</span><button type="button" data-qrm="'+i+'" aria-label="remove">✕</button></li>'}).join("")+'</ul>';
  root.innerHTML=h}
 function qtPlain(q){var L=QT.lang;return (L==="en"?q.en:L==="hi"?q.hi:q.hi+"\n"+q.en)+"\n— Project BRAHMA · INDIAN AI RESEARCH LAB · Founder : Ramendra Singh Rajput"}
@@ -5393,7 +5491,7 @@ function qtPng(){var q=QT.cur;if(!q)return;var W=1080,H=1350,c=document.createEl
 function qtPageHTML(){return ph("QUOTES/",t("Project BRAHMA Quotes","Project BRAHMA Quotes"),t("Har baar tab kholne par ek naya quote — BRAHMA ke GitHub content ke vishayon par aadharit, Hindi aur English dono me.","A fresh quote every time you open this tab — themed on what BRAHMA's GitHub content actually talks about, in Hindi and English."))+
  '<div class="wrap"><div id="qtRoot" class="qt-root"></div><p class="nw-fine">'+t("Pardarshita: ye quotes BRAHMA ke apne quote-engine se bante hain (haath se likhe signature quotes + vyakaran-jaanch wale templates) — koi LLM nahi. Neeche ka naam (founder aur project) sirf brand-byline hai; quote ka text engine ne swayam banaya hai. Vishay is par chuna jata hai ki GitHub repo (README/docs) me kaun si baatein zyada hain; neeche dikhai gayi line wahi hai jisse vishay juda. GitHub tak na pahunch paye to site ka BRAHMA knowledge use hota hai. Pasandida quotes sirf aapke browser me save hote hain.","Transparency: these quotes come from BRAHMA's own quote engine (hand-written signature quotes + grammar-aware templates) — no LLM. The name shown (founder and project) is the brand byline only; the text itself is composed by the engine. The theme is chosen by what the GitHub repo (README/docs) talks about most; the line shown under the card is the one the theme was tied to. If GitHub is unreachable, the site's built-in BRAHMA knowledge is used. Favourites are stored only in your browser.")+'</p></div>'}
 function qtInit(){var pg=document.getElementById("pg-quotes");if(!pg)return;qtLoad();qtRender();var root=document.getElementById("qtRoot");
- if(!root.__qt){root.__qt=1;root.addEventListener("click",function(e){var b=e.target.closest("button");if(!b)return;
+ if(!root.__qt){root.__qt=1;root.addEventListener("submit",function(e){e.preventDefault();qtDoManual()});root.addEventListener("click",function(e){var b=e.target.closest("button");if(!b)return;
   if(b.hasAttribute("data-ql")){QT.lang=b.getAttribute("data-ql");qtSave();qtRender();return}
   if(b.hasAttribute("data-qnew")){qtNew();return}
   if(b.hasAttribute("data-qcopy")){if(QT.cur)rsCopy(qtPlain(QT.cur),b);return}
@@ -5855,9 +5953,31 @@ function otdOpen(e){if(!e)return;var mod=document.getElementById("otdMod"),nowY=
  (e.ex||[]).forEach(function(p){if(!p.x)return;h+='<div class="otd-mx"><b>'+esc(p.t)+'</b><p>'+esc(p.x)+'</p>'+(/^https:\/\/en\.wikipedia\.org\//.test(p.u)?'<a href="'+esc(p.u)+'" target="_blank" rel="noopener noreferrer">'+t("Wikipedia par padhein ↗","Read on Wikipedia ↗")+'</a>':"")+'</div>'});
  if(!(e.ex||[]).length&&e.w){h+='<div class="otd-mx" id="otdSum"><p>'+t("⏳ Vistaar la raha hu…","⏳ Loading details…")+'</p></div>'}
  var q=(e.y!=null?e.y+": ":"")+e.en;
- h+='<div class="otd-ma"><button class="otd-b w" id="otdAsk">🤖 '+t("BRAHMA se poochho","Ask BRAHMA")+'</button><button class="otd-b w" id="otdCopy">📋 '+t("Copy","Copy")+'</button><button class="otd-b w" id="otdFv">'+(OTD.fav[e.id]?"★ "+t("Saved","Saved"):"☆ "+t("Save karein","Save"))+'</button><button class="otd-b w" id="otdNx">⏭ '+t("Agli ghatna","Next")+'</button></div>';
+ h+='<div class="otd-ma"><button class="otd-b w" id="otdAsk">🤖 '+t("BRAHMA se poochho","Ask BRAHMA")+'</button><button class="otd-b w" id="otdCopy">📋 '+t("Copy","Copy")+'</button><button class="otd-b w" id="otdPng">🖼 '+t("Image (PNG)","Image (PNG)")+'</button><button class="otd-b w" id="otdFv">'+(OTD.fav[e.id]?"★ "+t("Saved","Saved"):"☆ "+t("Save karein","Save"))+'</button><button class="otd-b w" id="otdNx">⏭ '+t("Agli ghatna","Next")+'</button></div>';
  document.getElementById("otdMB").innerHTML=h;mod.hidden=false;OTD.cur=e;document.body.style.overflow="hidden";document.getElementById("otdX").focus();
  var sm=document.getElementById("otdSum");if(sm&&e.w){aoaFetch("https://en.wikipedia.org/api/rest_v1/page/summary/"+encodeURIComponent(e.w),8000).then(function(r){return r.json()}).then(function(j){if(OTD.cur!==e||!document.getElementById("otdSum"))return;e.ex=[{t:j.title||e.w,x:(j.extract||"").slice(0,900),u:(j.content_urls&&j.content_urls.desktop&&j.content_urls.desktop.page)||""}];var s=document.getElementById("otdSum");if(!j.extract){s.innerHTML="<p>"+t("Is ghatna ka aur vistaar abhi uplabdh nahi.","No further detail available right now.")+"</p>";return}s.innerHTML="<b>"+esc(e.ex[0].t)+"</b><p>"+esc(e.ex[0].x)+"</p>"+(/^https:\/\/en\.wikipedia\.org\//.test(e.ex[0].u)?'<a href="'+esc(e.ex[0].u)+'" target="_blank" rel="noopener noreferrer">'+t("Wikipedia par padhein ↗","Read on Wikipedia ↗")+"</a>":"")}).catch(function(){var s=document.getElementById("otdSum");if(s)s.innerHTML="<p>"+t("Vistaar ke liye internet chahiye.","Internet is needed for more detail.")+"</p>"})}}
+
+function otdPng(){var e=OTD.cur;if(!e)return;var W=1080,PAD=80,MW=W-2*PAD,nowY=new Date().getFullYear(),txt=(LANG==="hi"&&e.hi)?e.hi:e.en,c=document.createElement("canvas"),x=c.getContext("2d"),
+ pals={s:["#0f4c5c","#1b998b","#ffe29a"],i:["#7a3b00","#d1691b","#ffe0a0"],w:["#1b2a6b","#6a2c91","#ffd166"],b:["#2d2a6e","#6b5bd2","#ffe29a"],d:["#2d3142","#4f5d75","#f2c14e"],h:["#14532d","#2a9d8f","#ffe29a"]},pal=pals[e.c]||pals.w,
+ F="Georgia,serif",FH="'Noto Serif Devanagari','Tiro Devanagari Hindi',Georgia,serif",dev=/[\u0900-\u097F]/;
+ function wrap(s,font,max){x.font=font;var words=String(s).split(" "),cur="",out=[];words.forEach(function(w){var tt=cur?cur+" "+w:w;if(x.measureText(tt).width>max&&cur){out.push(cur);cur=w}else cur=tt});if(cur)out.push(cur);return out}
+ var tagN={s:t("Avishkaar/Vigyan","Science & Invention"),i:t("Bharat","India"),w:t("Vishwa ghatna","World event"),b:t("Janm","Birth"),d:t("Nidhan","Death"),h:t("Tyohar/Diwas","Holiday")}[e.c]||"",
+ yr=e.y==null?"—":(e.y<0?Math.abs(e.y)+" BC":""+e.y),ago=(e.y!=null&&e.y<=nowY)?t("Ye "+(nowY-e.y)+" saal pehle hua tha","This happened "+(nowY-e.y)+" years ago"):"";
+ var tf="600 50px "+(dev.test(txt)?FH:F),tl=wrap(txt,tf,MW),blocks=[];
+ (e.ex||[]).forEach(function(p){if(!p.x)return;var hd=wrap(p.t,"700 36px "+F,MW),body=wrap(p.x,"32px "+F,MW);if(body.length>9){body=body.slice(0,9);body[8]=body[8].replace(/\s*\S*$/,"")+"…"}blocks.push({hd:hd,body:body})});
+ var y0=PAD+30,H=y0+70+150+tl.length*70+60+(ago?60:0)+blocks.reduce(function(s,b){return s+b.hd.length*48+b.body.length*46+50},0)+220;H=Math.max(H,1350);H=Math.min(H,3600);
+ c.width=W;c.height=H;var g=x.createLinearGradient(0,0,W,H);g.addColorStop(0,pal[0]);g.addColorStop(1,pal[1]);x.fillStyle=g;x.fillRect(0,0,W,H);
+ x.globalAlpha=.08;x.fillStyle="#fff";for(var i=0;i<46;i++){x.beginPath();x.arc((i*197)%W,(i*331)%H,6+(i%5)*5,0,7);x.fill()}x.globalAlpha=1;
+ var y=PAD+30;x.fillStyle="rgba(255,255,255,.8)";x.font="28px "+F;x.fillText(t("AAJ KA ITIHAAS","ON THIS DAY")+" · "+otdDateLabel(OTD.d).toUpperCase(),PAD,y);y+=130;
+ x.fillStyle=pal[2];x.font="bold 120px "+F;x.fillText(yr,PAD,y);var yw=x.measureText(yr).width;
+ if(tagN){x.font="26px "+F;var tw=x.measureText(tagN).width+36;x.fillStyle="rgba(255,255,255,.18)";var bx=PAD+yw+30,by=y-52;x.beginPath();if(x.roundRect)x.roundRect(bx,by,tw,44,22);else x.rect(bx,by,tw,44);x.fill();x.fillStyle="#fff";x.fillText(tagN,bx+18,by+31)}
+ y+=80;x.fillStyle="#fff";x.font=tf;tl.forEach(function(l){x.fillText(l,PAD,y);y+=70});
+ if(ago){y+=6;x.fillStyle=pal[2];x.font="italic 32px "+F;x.fillText("⏳ "+ago,PAD,y);y+=54}
+ blocks.forEach(function(b){y+=22;x.fillStyle=pal[2];x.font="700 36px "+F;b.hd.forEach(function(l){x.fillText(l,PAD,y);y+=48});x.fillStyle="rgba(255,255,255,.92)";x.font="32px "+F;b.body.forEach(function(l){x.fillText(l,PAD,y);y+=46});y+=6});
+ if(e.live&&blocks.length){x.fillStyle="rgba(255,255,255,.6)";x.font="24px "+F;x.fillText("Source: Wikipedia",PAD,y+30)}
+ x.fillStyle="rgba(255,255,255,.35)";x.fillRect(PAD,H-170,MW,2);
+ x.fillStyle="rgba(255,255,255,.75)";x.font="26px "+F;x.fillText("Project BRAHMA · INDIAN AI RESEARCH LAB",PAD,H-114);x.fillText("Founder : Ramendra Singh Rajput",PAD,H-72);
+ c.toBlob(function(b){if(!b)return;var a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="brahma-itihaas-"+otdMD(OTD.d)+"-"+(e.y==null?"x":e.y)+".png";document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);document.body.removeChild(a)},500)},"image/png")}
 function otdClose(){var m=document.getElementById("otdMod");if(m&&!m.hidden){m.hidden=true;document.body.style.overflow="";OTD.cur=null}}
 function otdGo(delta){var d=new Date(OTD.d.getTime());d.setDate(d.getDate()+delta);OTD.d=d;OTD.cat=OTD.cat==="f"?"f":OTD.cat;otdFetch(d)}
 function otdSetDate(d){OTD.d=d;otdFetch(d)}
@@ -5882,6 +6002,7 @@ function otdInit(){var r=document.getElementById("otdRoot");if(!r||r.__i)return;
   else if(id==="otdX"||id==="otdMod")otdClose();
   else if(id==="otdAsk"&&OTD.cur){var e=OTD.cur,qq=t("Is ghatna ke baare me batao: ","Tell me about this event: ")+(e.y!=null?e.y+" — ":"")+e.en;otdClose();go("home");setTimeout(function(){try{abAsk(qq)}catch(x){var i=document.getElementById("abIn");if(i){i.value=qq;i.focus()}}},350)}
   else if(id==="otdCopy"&&OTD.cur){var e2=OTD.cur,tx=(e2.y!=null?e2.y+": ":"")+e2.en+" — "+otdDateLabel(OTD.d)+" · Project BRAHMA";try{navigator.clipboard.writeText(tx);t0.textContent="✓ "+t("Copy ho gaya","Copied")}catch(x){}}
+  else if(id==="otdPng"&&OTD.cur)otdPng();
   else if(id==="otdFv"&&OTD.cur){var k=OTD.cur.id;if(OTD.fav[k])delete OTD.fav[k];else OTD.fav[k]=1;otdSaveSt();otdOpen(OTD.cur);otdRender()}
   else if(id==="otdNx"&&OTD.cur){var vis=Array.prototype.map.call(document.querySelectorAll(".otd-row"),function(x){return x.getAttribute("data-id")}),i=vis.indexOf(OTD.cur.id),n=vis[(i+1)%vis.length];if(n)otdOpen(otdFind(n))}});
  r.addEventListener("keydown",function(ev){if(ev.key==="Escape")otdClose();if((ev.key==="Enter"||ev.key===" ")&&ev.target.getAttribute&&ev.target.getAttribute("data-fav")){ev.preventDefault();ev.stopPropagation();ev.target.click()}});
