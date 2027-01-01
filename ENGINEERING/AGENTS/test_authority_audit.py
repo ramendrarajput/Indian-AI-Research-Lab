@@ -148,6 +148,29 @@ class AuthorityAuditTests(unittest.TestCase):
         self.assertTrue(all(x["trust_state"] == "conflicting_feedback_review_required" for x in recalled))
         self.assertTrue(all(not x["may_be_used_as_verified_knowledge"] for x in recalled))
 
+    def test_experience_can_be_quarantined_and_released_with_audit(self):
+        self.ledger.record("run-govern", "run_completed", {"status": "completed"})
+        self.assertEqual(self.ledger.get_experience_state("run-govern")["state"], "active")
+        result = self.ledger.set_experience_state("run-govern", "quarantined", "safety review", "admin-1")
+        self.assertTrue(result["recorded"])
+        self.assertEqual(self.ledger.get_experience_state("run-govern")["state"], "quarantined")
+        self.ledger.set_experience_state("run-govern", "active", "review passed", "admin-1")
+        self.assertEqual(self.ledger.get_experience_state("run-govern")["state"], "active")
+        self.assertTrue(self.ledger.verify()["valid"])
+
+    def test_deactivated_experience_is_terminal(self):
+        self.ledger.record("run-deactivate", "run_completed", {"status": "completed"})
+        self.ledger.set_experience_state("run-deactivate", "deactivated", "obsolete record", "admin-1")
+        with self.assertRaises(ValueError):
+            self.ledger.set_experience_state("run-deactivate", "active", "restore", "admin-1")
+
+    def test_governance_rejects_unknown_run_and_invalid_state(self):
+        with self.assertRaises(ValueError):
+            self.ledger.set_experience_state("missing", "quarantined", "review", "admin")
+        self.ledger.record("run-invalid", "run_completed", {"status": "completed"})
+        with self.assertRaises(ValueError):
+            self.ledger.set_experience_state("run-invalid", "trusted", "review", "admin")
+
     def test_emergency_stop_blocks_requests(self):
         authority = ExecutionAuthority(self.ledger)
         authority.emergency_stop("test")
