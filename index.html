@@ -226,6 +226,32 @@ nav a.ext{color:var(--mute);text-decoration:none;flex:none}
 .qt-by{position:relative;margin-top:10px;font-size:15px;letter-spacing:.03em;color:var(--q3);font-weight:700;line-height:1.5}.qt-by span{color:#fff;font-weight:500}.qt-by small i{font-style:normal;white-space:nowrap}.qt-by small{display:block;font-size:12px;letter-spacing:.12em;color:rgba(255,255,255,.75);font-weight:500;margin-top:2px;line-height:1.7}
 @keyframes qtin{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.qt-t{animation:none}.qt-card{transition:none}}
+.otd{padding:18px 0 40px}.otd-top{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;background:linear-gradient(135deg,#141a45,#0d7f74);color:#fff;border-radius:20px;padding:18px 20px;box-shadow:0 18px 50px -24px rgba(20,26,69,.6)}
+.otd-date{display:flex;align-items:center;gap:14px}.otd-big{font:700 clamp(26px,5vw,40px)/1.1 Georgia,serif}.otd-sub{opacity:.8;font-size:13px;letter-spacing:.06em}
+.otd-act{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.otd-streak{font-weight:700;color:#ffd36b;font-size:14px}
+.otd-b{border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.12);color:inherit;border-radius:12px;padding:8px 13px;font:inherit;font-size:14px;cursor:pointer;min-height:40px}
+.otd-b.w{border-color:var(--line);background:var(--card);color:var(--ink)}.otd-top .otd-b.w{background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.35)}
+.otd-b:hover{filter:brightness(1.1)}.otd-b:focus-visible,.otd-row:focus-visible,.otd-chip:focus-visible{outline:2px solid var(--gold);outline-offset:2px}.otd-b input{border:0;background:transparent;color:inherit;font:inherit;max-width:130px}
+.otd-ctl{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0 10px;align-items:center}.otd-chips{display:flex;flex-wrap:wrap;gap:8px;flex:1 1 100%}
+.otd-chip{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:7px 13px;font:inherit;font-size:13.5px;cursor:pointer}.otd-chip i{font-style:normal;opacity:.6;font-size:12px}.otd-chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.otd-q{flex:1 1 220px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:10px 12px;font:inherit;font-size:14px;min-height:42px}select.otd-q{flex:0 0 auto}
+.otd-quiz{border:1px dashed var(--gold);border-radius:16px;padding:14px 16px;margin:12px 0;background:var(--card)}.otd-quiz:empty{display:none}.otd-qh{font-weight:700;display:flex;justify-content:space-between;color:var(--gold)}.otd-qt{margin:8px 0 10px;line-height:1.5}.otd-qo{display:flex;flex-wrap:wrap;gap:8px}.otd-qo .ok{background:#1b8a4a;color:#fff;border-color:#1b8a4a}.otd-qo .no{background:#b3261e;color:#fff;border-color:#b3261e}.otd-qr{margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.otd-stat{color:var(--mute);font-size:13.5px;margin:6px 2px}.otd-list{list-style:none;margin:0;padding:0 0 0 14px;border-left:2px solid var(--line)}
+.otd-it{position:relative;margin:0 0 10px}.otd-it:before{content:"";position:absolute;left:-21px;top:20px;width:12px;height:12px;border-radius:50%;background:var(--mute);border:2px solid var(--bg)}
+.otd-it.c-s:before{background:var(--teal)}.otd-it.c-i:before{background:#e07b00}.otd-it.c-b:before{background:#6b5bd2}.otd-it.c-d:before{background:#777}.otd-it.c-h:before{background:var(--gold)}
+.otd-row{display:flex;gap:14px;align-items:flex-start;width:100%;text-align:left;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:14px;padding:12px 14px;font:inherit;cursor:pointer;transition:transform .15s,box-shadow .15s}
+.otd-row:hover{transform:translateX(3px);box-shadow:0 10px 30px -18px rgba(20,26,69,.6)}.otd-yr{flex:0 0 76px;font:700 20px/1.1 Georgia,serif;color:var(--gold)}.otd-yr small{display:block;font:400 11px/1.3 system-ui,sans-serif;color:var(--mute);margin-top:3px}
+.otd-tx{flex:1;line-height:1.5;font-size:15px}.otd-tg{display:block;font-size:12px;color:var(--mute);margin-bottom:2px}.otd-tg em{font-style:normal;color:var(--teal);font-weight:700}.otd-fv{font-size:20px;color:var(--mute);padding:0 4px}.otd-fv.on{color:var(--gold)}.otd-empty{padding:20px;color:var(--mute)}
+.otd-note{color:var(--mute);font-size:12.5px;margin-top:22px;line-height:1.6}
+.otd-mod{position:fixed;inset:0;background:rgba(8,10,30,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:14px}.otd-mod[hidden]{display:none}
+.otd-dlg{position:relative;background:var(--bg);color:var(--ink);border-radius:20px;max-width:640px;width:100%;max-height:88vh;overflow:auto;padding:24px 22px;box-shadow:0 30px 80px -20px #000}
+.otd-x{position:absolute;right:12px;top:10px;border:0;background:transparent;color:var(--ink);font-size:20px;cursor:pointer;min-width:40px;min-height:40px}
+.otd-mh{display:flex;gap:12px;align-items:center}.otd-mybig{font:700 38px Georgia,serif;color:var(--gold)}.otd-mtag{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:12px}
+.otd-dlg h2{font-size:19px;line-height:1.45;margin:10px 0}.otd-mago{color:var(--teal);font-weight:600}.otd-mn{font-size:12px;color:var(--mute)}.otd-mx{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}.otd-mx p{line-height:1.6;margin:4px 0}.otd-mx a{color:var(--teal)}
+.otd-ma{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+@media(max-width:600px){.otd-top{padding:14px}.otd-yr{flex-basis:62px;font-size:17px}.otd-row{padding:10px}.otd-list{padding-left:12px}}
+@media(prefers-reduced-motion:reduce){.otd-row{transition:none}}
+
 .qt-act{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
 .qt-act button{background:var(--card);border-color:var(--line)}.qt-act .qt-new{background:var(--gold);color:#141a45;font-weight:700;border-color:var(--gold)}.qt-act button:disabled{opacity:.5;cursor:wait}
 .qt-gr{font-size:14px;color:var(--mute);line-height:1.55;background:var(--bg2);border-radius:12px;padding:10px 14px;display:grid;gap:5px}
@@ -590,7 +616,7 @@ return '<section class="blk" id="demo"><div class="wrap"><h2>▶ '+t("Live Demo"
 var LANG=(localStorage.getItem("brahma_lang")||"hi");
 function t(hi,en){return LANG==="hi"?hi:en}
 
-var PAGES=[["home",{hi:"Home",en:"Home"}],["news",{hi:"AI News",en:"AI News"}],["airesearch",{hi:"AI Research",en:"AI Research"}],["quotes",{hi:"BRAHMA Quotes",en:"BRAHMA Quotes"}],["art",{hi:"Art",en:"Art"}],["research",{hi:"Research",en:"Research"}],["engineering",{hi:"Engineering",en:"Engineering"}],["public",{hi:"Public",en:"Public"}],["archive",{hi:"Archive",en:"Archive"}],["docs",{hi:"Docs",en:"Docs"}],["requirements",{hi:"Requirements",en:"Requirements"}],["founder",{hi:"Founder",en:"Founder"}]];
+var PAGES=[["home",{hi:"Home",en:"Home"}],["news",{hi:"AI News",en:"AI News"}],["airesearch",{hi:"AI Research",en:"AI Research"}],["quotes",{hi:"BRAHMA Quotes",en:"BRAHMA Quotes"}],["history",{hi:"Aaj ka Itihaas",en:"On This Day"}],["art",{hi:"Art",en:"Art"}],["research",{hi:"Research",en:"Research"}],["engineering",{hi:"Engineering",en:"Engineering"}],["public",{hi:"Public",en:"Public"}],["archive",{hi:"Archive",en:"Archive"}],["docs",{hi:"Docs",en:"Docs"}],["requirements",{hi:"Requirements",en:"Requirements"}],["founder",{hi:"Founder",en:"Founder"}]];
 
 function card(title,p,opts){opts=opts||{};var h="";
  if(opts.code)h+="<code>"+opts.code+"</code>";
@@ -888,6 +914,7 @@ CONTENT.news=nwPageHTML();
 CONTENT.airesearch=rsPageHTML();
 CONTENT.quotes=qtPageHTML();
 CONTENT.art=artPageHTML();
+CONTENT.history=otdPageHTML();
 return CONTENT;
 }
 
@@ -3402,7 +3429,7 @@ var AB_LABS=[
 var AB_AGENTS=[["auto","✨","Auto Orchestrator","Automatically selects a suitable specialist"],["ai","🧠","AI & ML Agent","LLMs, machine learning, agentic AI"],["engineering","💻","Software Engineering Agent","Coding, debugging, architecture"],["research","🔬","Research Agent","Research, evidence, technical analysis"],["math","📐","Mathematics Agent","Mathematics, statistics, optimization"],["finance","💰","Finance Agent","Financial concepts, calculations, risk"],["data","📊","Data Science Agent","Data analysis, datasets, visualization"],["education","🎓","Education Agent","Teaching, learning, explanations"],["legal","⚖️","Legal Information Agent","Legal information and research"],["health","🩺","Health Information Agent","General health information"],["science","⚛️","Science Agent","Physics, chemistry, biology"],["creative","✍️","Creative Agent","Writing, ideation, content"],["security","🛡️","Cybersecurity Agent","Defensive security and audits"]];
 var AB_AGENT={mode:"auto",active:"auto"};
 var AB_REMOTE={url:"",token:"",connected:false,loading:false};
-var AB_AI={key:"",freeUsed:(function(){try{return Math.min(50,Math.max(0,parseInt(sessionStorage.getItem("brahma_free_preview_used")||"0",10)||0))}catch(e){return 0}})(),freeLimit:50,model:"gemini-3.5-flash-lite",pendingTask:null,loading:false,abort:null};
+var AB_AI={key:"",freeUsed:(function(){try{return Math.min(3,Math.max(0,parseInt(sessionStorage.getItem("brahma_free_preview_used")||"0",10)||0))}catch(e){return 0}})(),freeLimit:3,model:"gemini-3.5-flash-lite",pendingTask:null,loading:false,abort:null};
 function abRemoteStatus(message,ok){var el=document.getElementById("abRemoteStatus");if(el){el.textContent=message;el.style.color=ok?"#286a45":"#9a5a22"}}
 function abRemoteConnect(){var u=document.getElementById("abRemoteUrl"),k=document.getElementById("abRemoteKey");var url=(u&&u.value||"").trim().replace(/\/$/,""),token=(k&&k.value||"").trim();if(!(url.indexOf("https://")===0||url.indexOf("http://")===0)||!token){abRemoteStatus("Enter a valid API URL and bearer token.",false);return}if(location.protocol==="https:"&&url.indexOf("http://")===0&&url.indexOf("http://localhost")!==0&&url.indexOf("http://127.0.0.1")!==0){abRemoteStatus("HTTPS pages require an HTTPS API endpoint.",false);return}AB_REMOTE.url=url;AB_REMOTE.token=token;AB_REMOTE.connected=true;abRemoteStatus("Testing API…",true);fetch(url+"/health",{headers:{"Authorization":"Bearer "+token}}).then(function(r){if(!r.ok)throw new Error("Health check failed ("+r.status+")");return r.json()}).then(function(){abRemoteStatus("API reachable. Live specialist execution enabled.",true);abUsageRefresh()}).catch(function(){AB_REMOTE.connected=false;AB_REMOTE.token="";abRemoteStatus("Could not verify API. Check URL, token, CORS and server.",false)})}
 function abUsageRefresh(){if(!AB_REMOTE.connected||!AB_REMOTE.token)return;fetch(AB_REMOTE.url+"/v1/usage",{headers:{"Authorization":"Bearer "+AB_REMOTE.token}}).then(function(r){return r.json().then(function(x){if(!r.ok)throw new Error(x.detail||("API error "+r.status));return x})}).then(function(x){var el=document.getElementById("abUsageStatus");if(el)el.textContent="Free allowance: "+x.used_units+"/"+x.daily_units+" units used · "+x.remaining_units+" remaining · single 1 unit / multi-agent 3 units · resets "+new Date(x.reset_at).toLocaleString()+" (UTC). "+x.billing_note}).catch(function(e){var el=document.getElementById("abUsageStatus");if(el)el.textContent="Usage status unavailable: "+String(e.message||e)})}
@@ -3481,7 +3508,7 @@ function abGeminiKeyConnect(){
 function abGeminiKeyClear(){AB_AI.key="";AB_AI.pendingTask=null;var el=document.getElementById("abGeminiKeyInput");if(el)el.value="";abKeyPanel(true);var st=document.getElementById("abGeminiKeyStatus");if(st)st.textContent="API key cleared from this page's memory."}
 function abAskForKey(q,label,reason){
  AB_AI.pendingTask={q:q,label:label||""};abKeyPanel(true);
- abAddSys(reason||"Your 50 free BRAHMA knowledge-preview requests are used. These previews use the website knowledge base, not a live LLM. To run real specialist AI reasoning, add your Google AI Studio API key. It stays only in this tab and is sent directly to Google's Gemini API.");
+ abAddSys(reason||"Your 3 free BRAHMA knowledge-preview requests are used. These previews use the website knowledge base, not a live LLM. To run real specialist AI reasoning, add your Google AI Studio API key. It stays only in this tab and is sent directly to Google's Gemini API.");
  var el=document.getElementById("abGeminiKeyInput");if(el)el.focus()
 }
 function abGeminiAsk(q,label){
@@ -5621,6 +5648,248 @@ function glInit(){
  glApply();glStart();if(GL.mode!=="auto"&&GL.timer){clearInterval(GL.timer);GL.timer=0}
 }
 
+// BRAHMA curated picks: "MM-DD|year|cat|hi|en|wikipedia title"; cat: s=science/invention, i=India, w=world
+var OTD_CUR=[
+"01-01|1995|w|World Trade Organization (WTO) ki sthapna hui.|The World Trade Organization (WTO) was established.|World_Trade_Organization",
+"01-02|1959|s|Soviet yaan Luna 1 launch hua — chandrama ke paas se guzarne wala pehla yaan.|Luna 1 was launched — the first spacecraft to reach the vicinity of the Moon.|Luna_1",
+"01-04|1643|s|Isaac Newton ka janm (Gregorian calendar ke anusar).|Isaac Newton was born (Gregorian calendar).|Isaac_Newton",
+"01-07|1610|s|Galileo ne Jupiter ke chaar bade chandrama pehli baar dekhe.|Galileo first observed the four large moons of Jupiter.|Galilean_moons",
+"01-08|1942|s|Stephen Hawking ka janm.|Stephen Hawking was born.|Stephen_Hawking",
+"01-09|1915|i|Mahatma Gandhi South Africa se Bharat laute (Pravasi Bharatiya Diwas).|Mahatma Gandhi returned to India from South Africa (Pravasi Bharatiya Diwas).|Pravasi_Bharatiya_Divas",
+"01-10|1946|w|United Nations General Assembly ka pehla satra London me hua.|The first session of the UN General Assembly was held in London.|United_Nations_General_Assembly",
+"01-11|1966|i|Bharat ke dusre pradhanmantri Lal Bahadur Shastri ka Tashkent me nidhan.|Lal Bahadur Shastri, India's second Prime Minister, died in Tashkent.|Lal_Bahadur_Shastri",
+"01-12|1863|i|Swami Vivekananda ka janm (National Youth Day).|Swami Vivekananda was born (celebrated as National Youth Day).|Swami_Vivekananda",
+"01-24|1966|i|Bharat ke parmanu karyakram ke janak Homi J. Bhabha ka Mont Blanc ke paas vimaan durghatna me nidhan.|Homi J. Bhabha, father of India's nuclear programme, died in a plane crash near Mont Blanc.|Homi_J._Bhabha",
+"01-23|1897|i|Netaji Subhas Chandra Bose ka janm.|Netaji Subhas Chandra Bose was born.|Subhas_Chandra_Bose",
+"01-26|1950|i|Bharat ka Samvidhan lagu hua aur Bharat ganatantra bana (Republic Day).|The Constitution of India came into effect; India became a republic.|Republic_Day_(India)",
+"01-28|1865|i|Lala Lajpat Rai ka janm.|Lala Lajpat Rai was born.|Lala_Lajpat_Rai",
+"01-30|1948|i|Mahatma Gandhi ki Delhi me hatya hui.|Mahatma Gandhi was assassinated in Delhi.|Assassination_of_Mahatma_Gandhi",
+"02-01|2003|s|Space Shuttle Columbia vapasi me toot gaya; Bharatiya mool ki Kalpana Chawla samet 7 antariksh yatri shaheed.|Space Shuttle Columbia broke up on re-entry; seven astronauts, including India-born Kalpana Chawla, died.|Space_Shuttle_Columbia_disaster",
+"02-04|1922|i|Chauri Chaura kand; Gandhi ne Asahayog andolan waapas liya.|The Chauri Chaura incident occurred; Gandhi later called off the Non-Cooperation Movement.|Chauri_Chaura_incident",
+"02-11|1847|s|Thomas Alva Edison ka janm.|Thomas Alva Edison was born.|Thomas_Edison",
+"02-12|1809|s|Charles Darwin ka janm (Abraham Lincoln ka bhi isi din).|Charles Darwin was born (the same day as Abraham Lincoln).|Charles_Darwin",
+"02-14|1876|s|Alexander Graham Bell ne telephone ke liye patent application file ki.|Alexander Graham Bell filed his telephone patent application.|Invention_of_the_telephone",
+"02-15|1564|s|Galileo Galilei ka janm.|Galileo Galilei was born.|Galileo_Galilei",
+"02-17|1600|s|Giordano Bruno ko Rome me jalaya gaya.|Giordano Bruno was burned at the stake in Rome.|Giordano_Bruno",
+"02-18|1930|s|Clyde Tombaugh ki khoj ki pushti hui: Pluto ka aavishkar.|Pluto's discovery by Clyde Tombaugh was confirmed.|Clyde_Tombaugh",
+"02-19|1630|i|Chhatrapati Shivaji Maharaj ka janm.|Chhatrapati Shivaji Maharaj was born.|Shivaji",
+"02-20|1962|s|John Glenn Prithvi ki kaksha me jaane wale pehle American bane.|John Glenn became the first American to orbit the Earth.|John_Glenn",
+"02-28|1928|s|C. V. Raman ne Raman Effect ki khoj ki (National Science Day).|C. V. Raman announced the discovery of the Raman effect (National Science Day).|Raman_scattering",
+"03-03|1847|s|Alexander Graham Bell ka janm.|Alexander Graham Bell was born.|Alexander_Graham_Bell",
+"03-07|1876|s|Bell ko telephone ka US patent number 174,465 mila.|Bell was granted US patent 174,465 for the telephone.|Invention_of_the_telephone",
+"03-10|1876|s|Bell ne telephone par pehla safal phone call kiya.|Bell made the first successful telephone call.|Invention_of_the_telephone",
+"03-12|1930|i|Gandhi ji ne Sabarmati se Dandi Namak Yatra shuru ki.|Gandhi began the Dandi Salt March from Sabarmati.|Salt_March",
+"03-12|1989|s|Tim Berners-Lee ne World Wide Web ka pehla prastav diya.|Tim Berners-Lee submitted his first proposal for the World Wide Web.|Tim_Berners-Lee",
+"03-13|1781|s|William Herschel ne Uranus grah ki khoj ki.|William Herschel discovered the planet Uranus.|Uranus",
+"03-14|1879|s|Albert Einstein ka janm.|Albert Einstein was born.|Albert_Einstein",
+"03-14|2018|s|Stephen Hawking ka nidhan.|Stephen Hawking died.|Stephen_Hawking",
+"03-18|1965|s|Alexei Leonov ne antariksh me pehla spacewalk kiya.|Alexei Leonov performed the first spacewalk.|Alexei_Leonov",
+"03-23|1931|i|Bhagat Singh, Sukhdev aur Rajguru ko fansi di gayi (Shaheed Diwas).|Bhagat Singh, Sukhdev and Rajguru were executed (Martyrs' Day).|Bhagat_Singh",
+"03-24|1882|s|Robert Koch ne TB (tuberculosis) ke jeevanu ki khoj ka elaan kiya.|Robert Koch announced the discovery of the bacterium that causes tuberculosis.|Robert_Koch",
+"03-26|1953|s|Jonas Salk ne polio vaccine ki safalta ka elaan kiya.|Jonas Salk announced the success of his polio vaccine.|Polio_vaccine",
+"04-01|1976|s|Steve Jobs, Steve Wozniak aur Ronald Wayne ne Apple ki sthapna ki.|Apple was founded by Steve Jobs, Steve Wozniak and Ronald Wayne.|Apple_Inc.",
+"04-03|1973|s|Martin Cooper ne pehla handheld mobile phone call kiya.|Martin Cooper made the first handheld mobile phone call.|Martin_Cooper_(inventor)",
+"04-06|1930|i|Gandhi ji ne Dandi me namak kanoon toda.|Gandhi broke the salt law at Dandi.|Salt_March",
+"04-07|1948|w|World Health Organization (WHO) astitva me aaya (World Health Day).|The World Health Organization came into being (World Health Day).|World_Health_Organization",
+"04-12|1961|s|Yuri Gagarin antariksh jaane wale pehle insaan bane.|Yuri Gagarin became the first human in space.|Yuri_Gagarin",
+"04-12|1981|s|Pehli Space Shuttle uddan (Columbia, STS-1).|First Space Shuttle flight (Columbia, STS-1).|STS-1",
+"04-13|1919|i|Jallianwala Bagh narsanhar, Amritsar.|Jallianwala Bagh massacre, Amritsar.|Jallianwala_Bagh_massacre",
+"04-14|1891|i|Dr. B. R. Ambedkar ka janm.|Dr. B. R. Ambedkar was born.|B._R._Ambedkar",
+"04-15|1452|s|Leonardo da Vinci ka janm.|Leonardo da Vinci was born.|Leonardo_da_Vinci",
+"04-19|1975|i|Bharat ka pehla upgrah Aryabhata launch hua.|India's first satellite, Aryabhata, was launched.|Aryabhata_(satellite)",
+"04-20|1902|s|Marie aur Pierre Curie ne radium ko shuddh roop me alag kiya.|Marie and Pierre Curie isolated radium.|Radium",
+"04-22|1970|w|Pehla Earth Day manaya gaya.|The first Earth Day was observed.|Earth_Day",
+"04-24|1990|s|Hubble Space Telescope launch hua.|The Hubble Space Telescope was launched.|Hubble_Space_Telescope",
+"04-25|1953|s|Watson-Crick ka DNA double-helix ka paper Nature me chhapa.|Watson and Crick's DNA double-helix paper was published in Nature.|Molecular_Structure_of_Nucleic_Acids:_A_Structure_for_Deoxyribose_Nucleic_Acid",
+"04-26|1986|w|Chernobyl parmanu durghatna.|The Chernobyl nuclear disaster occurred.|Chernobyl_disaster",
+"05-05|1961|s|Alan Shepard antariksh jaane wale pehle American bane.|Alan Shepard became the first American in space.|Alan_Shepard",
+"05-07|1861|i|Rabindranath Tagore ka janm.|Rabindranath Tagore was born.|Rabindranath_Tagore",
+"05-10|1857|i|Meerut se 1857 ke swatantrata sangram ki shuruaat.|The Indian Rebellion of 1857 began at Meerut.|Indian_Rebellion_of_1857",
+"05-11|1998|i|Pokhran-II parmanu pareekshan (National Technology Day).|Pokhran-II nuclear tests (National Technology Day).|Pokhran-II",
+"05-14|1796|s|Edward Jenner ne pehla chechak (smallpox) ka teeka lagaya.|Edward Jenner performed the first smallpox vaccination.|Edward_Jenner",
+"05-18|1974|i|Bharat ka pehla parmanu pareekshan ‘Smiling Buddha’, Pokhran.|India's first nuclear test, ‘Smiling Buddha’, at Pokhran.|Smiling_Buddha",
+"05-20|1498|i|Vasco da Gama Calicut (Kozhikode) pahunche — Europe se Bharat ka samudri marg.|Vasco da Gama reached Calicut — the sea route from Europe to India.|Vasco_da_Gama",
+"05-23|1984|i|Bachendri Pal Mount Everest par chadhne wali pehli Bharatiya mahila bani.|Bachendri Pal became the first Indian woman to climb Mount Everest.|Bachendri_Pal",
+"05-24|1844|s|Samuel Morse ne Washington se Baltimore pehla telegraph sandesh bheja.|Samuel Morse sent the first telegraph message from Washington to Baltimore.|Samuel_Morse",
+"05-27|1964|i|Pandit Jawaharlal Nehru ka nidhan.|Jawaharlal Nehru died.|Jawaharlal_Nehru",
+"05-29|1919|s|Eddington ke suryagrahan avlokan ne Einstein ke general relativity ko samarthan diya.|Eddington's solar eclipse observations supported Einstein's general relativity.|Eddington_experiment",
+"05-29|1953|w|Edmund Hillary aur Tenzing Norgay Mount Everest ki chotti par pahunche.|Edmund Hillary and Tenzing Norgay reached the summit of Mount Everest.|Tenzing_Norgay",
+"06-04|1783|s|Montgolfier bhaiyon ne garam hawa ke gubbare ka saarvajanik pradarshan kiya.|The Montgolfier brothers gave the first public demonstration of a hot-air balloon.|Montgolfier_brothers",
+"06-06|1674|i|Shivaji Maharaj ka Raigad me rajyabhishek.|Shivaji was coronated at Raigad.|Shivaji",
+"06-13|1831|s|James Clerk Maxwell ka janm.|James Clerk Maxwell was born.|James_Clerk_Maxwell",
+"06-15|1215|w|Magna Carta par hastakshar hue.|The Magna Carta was sealed.|Magna_Carta",
+"06-16|1963|s|Valentina Tereshkova antariksh jaane wali pehli mahila bani.|Valentina Tereshkova became the first woman in space.|Valentina_Tereshkova",
+"06-19|1623|s|Blaise Pascal ka janm.|Blaise Pascal was born.|Blaise_Pascal",
+"06-23|1912|s|Alan Turing ka janm — computer science ke pitamah.|Alan Turing was born — a founder of computer science.|Alan_Turing",
+"06-25|1983|i|Bharat ne Kapil Dev ki captaincy me pehla cricket World Cup jeeta.|India won its first Cricket World Cup under Kapil Dev.|1983_Cricket_World_Cup",
+"06-26|1945|w|San Francisco me United Nations Charter par hastakshar hue.|The UN Charter was signed in San Francisco.|United_Nations_Charter",
+"06-30|1908|s|Siberia me Tunguska visphot.|The Tunguska event occurred in Siberia.|Tunguska_event",
+"07-04|1776|w|Amerika ki Declaration of Independence apnayi gayi.|The US Declaration of Independence was adopted.|United_States_Declaration_of_Independence",
+"07-04|1902|i|Swami Vivekananda ka mahasamadhi.|Swami Vivekananda died.|Swami_Vivekananda",
+"07-05|1996|s|Dolly bhed ka janm — vayask cell se clone kiya gaya pehla stanpayi.|Dolly the sheep was born — the first mammal cloned from an adult cell.|Dolly_(sheep)",
+"07-06|1885|s|Louis Pasteur ne rabies ka teeka pehli baar manushya par lagaya.|Louis Pasteur gave the first rabies vaccine to a human.|Louis_Pasteur",
+"07-10|1856|s|Nikola Tesla ka janm.|Nikola Tesla was born.|Nikola_Tesla",
+"07-14|1789|w|Bastille ka patan — French Revolution ka prateek.|The storming of the Bastille, a symbol of the French Revolution.|Storming_of_the_Bastille",
+"07-16|1945|s|Trinity — pehla parmanu bomb pareekshan.|Trinity — the first nuclear weapon test.|Trinity_(nuclear_test)",
+"07-16|1969|s|Apollo 11 chandrama ke liye launch hua.|Apollo 11 was launched to the Moon.|Apollo_11",
+"07-20|1969|s|Neil Armstrong chandrama par kadam rakhne wale pehle insaan bane.|Neil Armstrong became the first human to walk on the Moon.|Apollo_11",
+"07-22|2019|i|ISRO ne Chandrayaan-2 launch kiya.|ISRO launched Chandrayaan-2.|Chandrayaan-2",
+"07-23|1856|i|Lokmanya Bal Gangadhar Tilak ka janm.|Bal Gangadhar Tilak was born.|Bal_Gangadhar_Tilak",
+"07-25|1978|s|Louise Brown — pehli IVF (test-tube) shishu ka janm.|Louise Brown, the first IVF baby, was born.|Louise_Brown",
+"07-26|1999|i|Kargil Vijay Diwas — Bharat ne Kargil yuddh jeeta.|Kargil Vijay Diwas — India won the Kargil War.|Kargil_War",
+"08-01|1920|i|Lokmanya Tilak ka nidhan.|Bal Gangadhar Tilak died.|Bal_Gangadhar_Tilak",
+"08-06|1945|w|Hiroshima par parmanu bomb giraya gaya.|The atomic bomb was dropped on Hiroshima.|Atomic_bombings_of_Hiroshima_and_Nagasaki",
+"08-07|1941|i|Rabindranath Tagore ka nidhan.|Rabindranath Tagore died.|Rabindranath_Tagore",
+"08-08|1942|i|Bharat Chhodo Andolan ka prastav Mumbai me paas hua.|The Quit India resolution was passed in Bombay.|Quit_India_Movement",
+"08-09|1945|w|Nagasaki par parmanu bomb giraya gaya.|The atomic bomb was dropped on Nagasaki.|Atomic_bombings_of_Hiroshima_and_Nagasaki",
+"08-12|1919|i|ISRO ke sansthapak Vikram Sarabhai ka janm.|Vikram Sarabhai, founder of ISRO, was born.|Vikram_Sarabhai",
+"08-15|1947|i|Bharat ko angrezi shasan se azaadi mili.|India gained independence from British rule.|Independence_Day_(India)",
+"08-19|1839|s|Daguerreotype photography process ki saarvajanik ghoshna hui.|The daguerreotype photographic process was announced to the public.|Daguerreotype",
+"08-20|1977|s|Voyager 2 launch hua.|Voyager 2 was launched.|Voyager_2",
+"08-23|2023|i|Chandrayaan-3 ka Vikram lander chandrama ke dakshini dhruv ke paas utra — Bharat aisa karne wala pehla desh.|Chandrayaan-3's Vikram lander touched down near the lunar south pole — a first for any country.|Chandrayaan-3",
+"08-25|1609|s|Galileo ne Venice ke senate ko apna telescope dikhaya.|Galileo demonstrated his telescope to the Venetian Senate.|Galileo_Galilei",
+"08-29|1905|i|Major Dhyan Chand ka janm (National Sports Day).|Major Dhyan Chand was born (National Sports Day).|Dhyan_Chand",
+"09-04|1998|s|Larry Page aur Sergey Brin ne Google Inc. ka nigamikaran kiya.|Larry Page and Sergey Brin incorporated Google Inc.|Google",
+"09-05|1888|i|Dr. Sarvepalli Radhakrishnan ka janm (Teachers' Day).|Dr. Sarvepalli Radhakrishnan was born (Teachers' Day).|Sarvepalli_Radhakrishnan",
+"09-05|1977|s|Voyager 1 launch hua.|Voyager 1 was launched.|Voyager_1",
+"09-11|1893|i|Swami Vivekananda ka Chicago Dharm Sansad me prasiddh bhashan.|Swami Vivekananda delivered his famous speech at the Parliament of the World's Religions in Chicago.|Swami_Vivekananda",
+"09-15|1860|i|Engineer M. Visvesvaraya ka janm (Engineers' Day).|Engineer M. Visvesvaraya was born (Engineers' Day).|M._Visvesvaraya",
+"09-24|2014|i|Mangalyaan (MOM) Mangal grah ki kaksha me pahunchi — pehle prayas me safal.|Mangalyaan (MOM) entered Mars orbit — successful on the first attempt.|Mars_Orbiter_Mission",
+"09-27|1825|s|Stockton–Darlington railway — pehli sarvajanik steam railway — khuli.|The Stockton and Darlington Railway, the first public steam railway, opened.|Stockton_and_Darlington_Railway",
+"09-28|1928|s|Alexander Fleming ne penicillin ki khoj ki (avlokan).|Alexander Fleming observed the mould that led to penicillin.|Penicillin",
+"10-02|1869|i|Mahatma Gandhi ka janm.|Mahatma Gandhi was born.|Mahatma_Gandhi",
+"10-04|1957|s|Soviet Sangh ne Sputnik 1 launch kiya — antariksh yug ki shuruaat.|The Soviet Union launched Sputnik 1 — the start of the Space Age.|Sputnik_1",
+"10-12|1492|w|Columbus Amerika (Bahamas) pahunche.|Columbus reached the Americas (the Bahamas).|Christopher_Columbus",
+"10-14|1947|s|Chuck Yeager ne pehli baar dhvani ki gati tod di.|Chuck Yeager broke the sound barrier for the first time.|Chuck_Yeager",
+"10-15|1931|i|Dr. A. P. J. Abdul Kalam ka janm.|Dr. A. P. J. Abdul Kalam was born.|A._P._J._Abdul_Kalam",
+"10-19|1910|s|Subrahmanyan Chandrasekhar ka janm.|Subrahmanyan Chandrasekhar was born.|Subrahmanyan_Chandrasekhar",
+"10-22|2008|i|Chandrayaan-1 launch hua — chandrama par paani ke sanket mile.|Chandrayaan-1 was launched — it later helped detect lunar water.|Chandrayaan-1",
+"10-24|1945|w|United Nations Charter lagu hua (UN Day).|The UN Charter came into force (UN Day).|United_Nations_Day",
+"10-29|1969|s|ARPANET par pehla sandesh bheja gaya — Internet ki neev.|The first message was sent over ARPANET — the seed of the Internet.|ARPANET",
+"10-31|1875|i|Sardar Vallabhbhai Patel ka janm.|Sardar Vallabhbhai Patel was born.|Vallabhbhai_Patel",
+"10-31|1984|i|Pradhanmantri Indira Gandhi ki hatya.|Prime Minister Indira Gandhi was assassinated.|Assassination_of_Indira_Gandhi",
+"11-03|1957|s|Laika kutiya Sputnik 2 se Prithvi ki kaksha me jaane wali pehli jeev bani.|Laika the dog became the first animal in Earth orbit aboard Sputnik 2.|Laika",
+"11-05|2013|i|ISRO ne Mangalyaan (Mars Orbiter Mission) launch kiya.|ISRO launched the Mars Orbiter Mission (Mangalyaan).|Mars_Orbiter_Mission",
+"11-07|1867|s|Marie Curie ka janm.|Marie Curie was born.|Marie_Curie",
+"11-07|1888|s|C. V. Raman ka janm.|C. V. Raman was born.|C._V._Raman",
+"11-08|1895|s|Wilhelm Röntgen ne X-rays ki khoj ki.|Wilhelm Röntgen discovered X-rays.|Wilhelm_R%C3%B6ntgen",
+"11-09|1989|w|Berlin Wall ke dwar khule.|The Berlin Wall was opened.|Fall_of_the_Berlin_Wall",
+"11-14|1889|i|Pandit Jawaharlal Nehru ka janm (Bal Diwas).|Jawaharlal Nehru was born (Children's Day).|Jawaharlal_Nehru",
+"11-19|1917|i|Indira Gandhi ka janm.|Indira Gandhi was born.|Indira_Gandhi",
+"11-24|1859|s|Darwin ki ‘On the Origin of Species’ prakashit hui.|Darwin's ‘On the Origin of Species’ was published.|On_the_Origin_of_Species",
+"11-26|1949|i|Bharat ki Constituent Assembly ne Samvidhan apnaya (Samvidhan Diwas).|India's Constituent Assembly adopted the Constitution (Constitution Day).|Constitution_of_India",
+"11-26|2008|i|Mumbai par aatankwadi hamle.|The Mumbai terror attacks began.|2008_Mumbai_attacks",
+"11-30|1858|s|Jagadish Chandra Bose ka janm.|Jagadish Chandra Bose was born.|Jagadish_Chandra_Bose",
+"12-02|1942|s|Chicago Pile-1 me pehli niyantrit parmanu shrinkhala abhikriya.|The first controlled nuclear chain reaction was achieved in Chicago Pile-1.|Chicago_Pile-1",
+"12-03|1984|i|Bhopal gas traasdi.|The Bhopal gas tragedy occurred.|Bhopal_disaster",
+"12-06|1956|i|Dr. B. R. Ambedkar ka Mahaparinirvan.|Dr. B. R. Ambedkar died (Mahaparinirvan Diwas).|B._R._Ambedkar",
+"12-10|1901|w|Pehle Nobel Puraskar pradan kiye gaye.|The first Nobel Prizes were awarded.|Nobel_Prize",
+"12-12|1901|s|Marconi ne Atlantic paar pehla wireless signal prapt kiya.|Marconi received the first transatlantic wireless signal.|Guglielmo_Marconi",
+"12-14|1911|w|Roald Amundsen ki team South Pole par pahunchi.|Roald Amundsen's party reached the South Pole.|Roald_Amundsen",
+"12-16|1971|i|Bangladesh Mukti Yuddh me Bharat ki vijay (Vijay Diwas).|India's victory in the Bangladesh Liberation War (Vijay Diwas).|Indo-Pakistani_war_of_1971",
+"12-17|1903|s|Wright bhaiyon ne pehli niyantrit, engine-chalit hawai uddan bhari.|The Wright brothers made the first controlled, powered airplane flights.|Wright_brothers",
+"12-19|1961|i|Goa Portuguese shasan se mukt hua.|Goa was liberated from Portuguese rule.|Annexation_of_Goa",
+"12-22|1887|s|Srinivasa Ramanujan ka janm (National Mathematics Day).|Srinivasa Ramanujan was born (National Mathematics Day).|Srinivasa_Ramanujan",
+"12-26|2004|w|Hind Mahasagar ki vinashkari sunami.|The devastating Indian Ocean tsunami.|2004_Indian_Ocean_earthquake_and_tsunami",
+"12-27|1571|s|Johannes Kepler ka janm.|Johannes Kepler was born.|Johannes_Kepler",
+"12-28|1885|i|Indian National Congress ki sthapna.|The Indian National Congress was founded.|Indian_National_Congress",
+"12-28|1895|s|Lumière bhaiyon ne Paris me pehli paid film screening ki.|The Lumière brothers held the first paid public film screening in Paris.|Auguste_and_Louis_Lumi%C3%A8re"
+];
+
+// ================= AAJ KA ITIHAAS / ON THIS DAY =================
+var OTD={d:new Date(),cat:"all",sort:"new",q:"",items:[],src:"",loading:false,seq:0,lim:50,fav:{},stat:{streak:0,last:"",qz:0,qn:0},quiz:null,ready:false};
+var OTD_MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
+var OTD_HIM=["Janwari","Farvari","March","April","May","June","July","August","Sitambar","Oktobar","Navambar","Disambar"];
+function otdMD(d){return ("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2)}
+function otdISO(d){return d.getFullYear()+"-"+otdMD(d)}
+function otdLS(k,v){try{if(v===undefined){var x=localStorage.getItem(k);return x?JSON.parse(x):null}localStorage.setItem(k,JSON.stringify(v))}catch(e){return null}}
+function otdLoadSt(){var f=otdLS("brahma_otd_fav");if(f)OTD.fav=f;var s=otdLS("brahma_otd_stat");if(s)OTD.stat=s}
+function otdSaveSt(){otdLS("brahma_otd_fav",OTD.fav);otdLS("brahma_otd_stat",OTD.stat)}
+function otdStreak(){var today=otdISO(new Date()),s=OTD.stat;if(s.last===today)return;var y=new Date();y.setDate(y.getDate()-1);s.streak=(s.last===otdISO(y))?(s.streak||0)+1:1;s.last=today;otdSaveSt()}
+function otdDateLabel(d){return d.getDate()+" "+(LANG==="hi"?OTD_HIM[d.getMonth()]:OTD_MONTHS[d.getMonth()])}
+function otdPageHTML(){return ph("HISTORY/",t("Aaj ka Itihaas — On This Day","On This Day in History"),t("Kisi bhi tareekh par itihaas ki famous ghatnayein, avishkaar, janm aur nidhan — ek hi jagah. Kisi par click karein aur vistaar dekhein.","Famous events, inventions, births and deaths on any date of the year — in one place. Click any item for details."))+
+ '<div class="wrap"><div class="otd" id="otdRoot"><div class="otd-top"><div class="otd-date"><button class="otd-b" id="otdPrev" aria-label="'+t("Pichhla din","Previous day")+'">◀</button><div><div class="otd-big" id="otdBig">…</div><div class="otd-sub" id="otdSub"></div></div><button class="otd-b" id="otdNext" aria-label="'+t("Agla din","Next day")+'">▶</button></div>'+
+ '<div class="otd-act"><button class="otd-b w" id="otdToday">📅 '+t("Aaj","Today")+'</button><label class="otd-b w">🗓 <input type="date" id="otdPick" aria-label="'+t("Tareekh chunein","Pick a date")+'"></label><button class="otd-b w" id="otdRand">🎲 '+t("Koi bhi ghatna","Surprise me")+'</button><span class="otd-streak" id="otdStreak"></span></div></div>'+
+ '<div class="otd-ctl"><div class="otd-chips" id="otdChips" role="tablist"></div><input id="otdQ" class="otd-q" type="search" placeholder="'+t("Khojein: naam, jagah, shabd…","Search: name, place, word…")+'" aria-label="'+t("Khojein","Search")+'"><select id="otdSort" class="otd-q" aria-label="'+t("Kram","Order")+'"><option value="new">'+t("Naya pehle","Newest first")+'</option><option value="old">'+t("Purana pehle","Oldest first")+'</option></select></div>'+
+ '<div class="otd-quiz" id="otdQuiz"></div><div class="otd-stat" id="otdStatus" role="status"></div><ol class="otd-list" id="otdList"></ol><div style="text-align:center"><button class="otd-b w" id="otdMore" hidden>'+t("Aur dikhayein","Show more")+'</button></div>'+
+ '<p class="otd-note">'+t("Soochi: **BRAHMA Picks** (hamari chuni hui, Hindi+English) + Wikipedia ka ‘On this day’ feed (English, live). Wikipedia ka text English me aata hai; kuch ghatnaon ki tareekh alag sources me alag ho sakti hai. Ghatna ko ‘BRAHMA se poochho’ se aage samjha sakte hain.","List: **BRAHMA Picks** (hand-picked, Hindi + English) + Wikipedia's live ‘On this day’ feed (English). Dates of some events can differ between sources.").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>")+'</p>'+
+ '<div class="otd-mod" id="otdMod" hidden><div class="otd-dlg" role="dialog" aria-modal="true" aria-labelledby="otdMT"><button class="otd-x" id="otdX" aria-label="Close">✕</button><div id="otdMB"></div></div></div></div></div>'}
+function otdCls(text,base){var s=text||"";if(/\b(India|Indian|Delhi|Mumbai|Bombay|Calcutta|Kolkata|Madras|Chennai|Gandhi|Bengal|Punjab|Kashmir|Mughal|Maratha|Hindu|Sikh|Nehru|ISRO|Goa|Bangalore|Hyderabad|Kerala|Tamil)\b/.test(s))return "i";
+ if(/invent|discover|patent|telescope|satellite|spacecraft|spaceflight|space shuttle|rocket|launch(ed)?\b|vaccine|antibiotic|experiment|laboratory|scientist|computer|internet|software|microprocessor|telephone|radio|television|electric|transistor|laser|DNA|genome|nuclear|reactor|orbit|astronaut|cosmonaut|probe\b|Nobel|physicist|chemist|mathematician|engineer|aircraft|airplane|first flight|Moon landing|Mars/i.test(s))return "s";return base||"w"}
+function otdNorm(j){var out=[];if(!j)return out;var map={selected:"w",events:"w",births:"b",deaths:"d",holidays:"h"},seen={};
+ Object.keys(map).forEach(function(k){(j[k]||[]).forEach(function(e){if(!e||!e.text)return;var kind=map[k],key=kind+"|"+e.year+"|"+e.text.slice(0,40);if(seen[key]||(k==="selected"&&false))return;seen[key]=1;var pg=(e.pages||[])[0]||{},cat=kind==="w"?otdCls(e.text,"w"):kind;
+  var ex=(e.pages||[]).slice(0,2).map(function(p){return {t:p.normalizedtitle||p.title||"",x:p.extract||"",u:(p.content_urls&&p.content_urls.desktop&&p.content_urls.desktop.page)||""}}).filter(function(p){return p.t});
+  out.push({y:e.year==null?null:+e.year,c:cat,hi:"",en:e.text,w:pg.title||"",ex:ex,live:true,feat:k==="selected"})})});return out}
+function otdCurFor(md){var o=[];OTD_CUR.forEach(function(r){var p=r.split("|");if(p[0]===md)o.push({y:+p[1],c:p[2],hi:p[3],en:p[4],w:decodeURIComponent(p[5]||""),ex:[],live:false,pick:true})});return o}
+function otdMerge(md,live){var cur=otdCurFor(md),out=cur.slice();(live||[]).forEach(function(e){var dup=cur.some(function(c){return c.y===e.y&&(c.w&&e.w&&c.w.toLowerCase()===e.w.toLowerCase()||c.en.slice(0,25)===e.en.slice(0,25))});if(!dup)out.push(e)});
+ out.forEach(function(e,i){e.id=md+"#"+i});return out}
+function otdFetch(d){var md=otdMD(d),seq=++OTD.seq,ck="brahma_otd_"+md,cached=otdLS(ck);OTD.loading=true;
+ var show=function(live,src){if(seq!==OTD.seq)return;OTD.items=otdMerge(md,live);OTD.src=src;OTD.loading=false;OTD.lim=50;otdRender();otdQuizNew()};
+ if(cached&&cached.j&&Date.now()-cached.ts<7*864e5){show(otdNorm(cached.j),"cache");return}
+ otdRender();
+ aoaFetch("https://api.wikimedia.org/feed/v1/wikipedia/en/onthisday/all/"+md.replace("-","/"),9000).then(function(r){return r.json()}).then(function(j){var slim={};["selected","events","births","deaths","holidays"].forEach(function(k){slim[k]=(j[k]||[]).map(function(e){return {text:e.text,year:e.year,pages:(e.pages||[]).slice(0,2).map(function(p){return {title:p.title,normalizedtitle:p.normalizedtitle,extract:(p.extract||"").slice(0,700),content_urls:p.content_urls&&{desktop:{page:p.content_urls.desktop&&p.content_urls.desktop.page}}}})}})});otdLS(ck,{ts:Date.now(),j:slim});show(otdNorm(slim),"live")}).catch(function(){if(cached&&cached.j)show(otdNorm(cached.j),"cache-old");else show([],"offline")})}
+function otdRender(){
+ var root=document.getElementById("otdRoot");if(!root)return;var d=OTD.d;
+ document.getElementById("otdBig").textContent=otdDateLabel(d);var isT=otdISO(d)===otdISO(new Date());
+ document.getElementById("otdSub").textContent=(isT?t("Aaj ki tareekh","Today"):d.getFullYear()!==new Date().getFullYear()?"":"")+(isT?" · ":"")+d.toLocaleDateString(LANG==="hi"?"hi-IN":"en-IN",{weekday:"long"});
+ var pk=document.getElementById("otdPick");if(pk&&pk.value!==otdISO(d))pk.value=otdISO(d);
+ document.getElementById("otdStreak").textContent=OTD.stat.streak?"🔥 "+OTD.stat.streak+" "+t("din ki streak","day streak"):"";
+ var cats=[["all","✨",t("Sab","All")],["s","🔬",t("Avishkaar/Vigyan","Science & Inventions")],["i","🇮🇳",t("Bharat","India")],["w","🌍",t("Vishwa ghatnayein","World events")],["b","🎂",t("Janm","Births")],["d","🕯",t("Nidhan","Deaths")],["h","🎉",t("Tyohar/Diwas","Holidays")],["f","⭐",t("Saved","Saved")]];
+ var cnt={};OTD.items.forEach(function(e){cnt[e.c]=(cnt[e.c]||0)+1;if(OTD.fav[e.id])cnt.f=(cnt.f||0)+1});cnt.all=OTD.items.length;
+ document.getElementById("otdChips").innerHTML=cats.map(function(c){return '<button role="tab" aria-selected="'+(OTD.cat===c[0])+'" class="otd-chip'+(OTD.cat===c[0]?" on":"")+'" data-c="'+c[0]+'">'+c[1]+" "+c[2]+" <i>"+(cnt[c[0]]||0)+"</i></button>"}).join("");
+ var q=OTD.q.trim().toLowerCase(),L=OTD.items.filter(function(e){if(OTD.cat==="f"?!OTD.fav[e.id]:OTD.cat!=="all"&&e.c!==OTD.cat)return false;if(q&&(e.en+" "+e.hi+" "+e.w).toLowerCase().indexOf(q)<0)return false;return true});
+ L.sort(function(a,b){var ya=a.y==null?-1e9:a.y,yb=b.y==null?-1e9:b.y;if(!!b.pick!==!!a.pick&&OTD.sort==="new"&&false)return 0;return OTD.sort==="new"?yb-ya:ya-yb});
+ var st=document.getElementById("otdStatus"),nowY=new Date().getFullYear();
+ st.textContent=OTD.loading?t("⏳ Wikipedia se aaj ki ghatnayein la raha hu…","⏳ Loading events from Wikipedia…"):(OTD.src==="offline"?t("📴 Internet nahi mila — sirf BRAHMA Picks dikha raha hu ("+OTD.items.length+").","📴 No connection — showing BRAHMA Picks only ("+OTD.items.length+")."):OTD.src==="cache-old"?t("⚠ Naya data nahi aaya — saved data dikha raha hu.","⚠ Couldn't refresh — showing saved data."):"")+(OTD.loading?"":" "+t(L.length+" ghatnayein","" +L.length+" items"));
+ var list=document.getElementById("otdList"),shown=L.slice(0,OTD.lim);
+ list.innerHTML=shown.map(function(e){var txt=(LANG==="hi"&&e.hi)?e.hi:e.en,ago=e.y!=null&&e.y<=nowY?(nowY-e.y)+" "+t("saal pehle","years ago"):"",tag={s:"🔬",i:"🇮🇳",w:"🌍",b:"🎂",d:"🕯",h:"🎉"}[e.c]||"•";
+  return '<li class="otd-it c-'+e.c+'"><button class="otd-row" data-id="'+esc(e.id)+'"><span class="otd-yr">'+(e.y==null?"—":(e.y<0?Math.abs(e.y)+" BC":e.y))+'<small>'+esc(ago)+'</small></span><span class="otd-tx"><span class="otd-tg">'+tag+(e.pick?' <em>BRAHMA Pick</em>':"")+'</span>'+esc(txt)+'</span><span class="otd-fv'+(OTD.fav[e.id]?" on":"")+'" data-fav="'+esc(e.id)+'" role="button" aria-label="'+t("Save karein","Save")+'" tabindex="0">'+(OTD.fav[e.id]?"★":"☆")+'</span></button></li>'}).join("")||(OTD.loading?"":'<li class="otd-empty">'+t("Is filter me kuch nahi mila.","Nothing matches this filter.")+'</li>');
+ var mb=document.getElementById("otdMore");mb.hidden=L.length<=OTD.lim;mb.textContent=t("Aur dikhayein","Show more")+" ("+(L.length-OTD.lim)+")"}
+function otdFind(id){for(var i=0;i<OTD.items.length;i++)if(OTD.items[i].id===id)return OTD.items[i];return null}
+function otdOpen(e){if(!e)return;var mod=document.getElementById("otdMod"),nowY=new Date().getFullYear(),txt=(LANG==="hi"&&e.hi)?e.hi:e.en,h="";
+ var tagN={s:t("Avishkaar/Vigyan","Science & Invention"),i:t("Bharat","India"),w:t("Vishwa ghatna","World event"),b:t("Janm","Birth"),d:t("Nidhan","Death"),h:t("Tyohar/Diwas","Holiday")}[e.c]||"";
+ h+='<div class="otd-mh"><span class="otd-mybig">'+(e.y==null?"—":(e.y<0?Math.abs(e.y)+" BC":e.y))+'</span><span class="otd-mtag">'+esc(tagN)+'</span></div>';
+ h+='<h2 id="otdMT">'+esc(txt)+'</h2>';
+ if(e.y!=null&&e.y<=nowY){var yrs=nowY-e.y;h+='<p class="otd-mago">⏳ '+t("Ye "+yrs+" saal pehle hua tha","This happened "+yrs+" years ago")+(yrs%25===0&&yrs>0?" — 🎉 "+t(yrs+"vi jayanti (varshgaanth) is saal!","a "+yrs+"-year anniversary this year!"):"")+'</p>'}
+ if(LANG==="hi"&&e.live)h+='<p class="otd-mn">'+t("Wikipedia ka text English me hai.","Text from Wikipedia (English).")+'</p>';
+ (e.ex||[]).forEach(function(p){if(!p.x)return;h+='<div class="otd-mx"><b>'+esc(p.t)+'</b><p>'+esc(p.x)+'</p>'+(/^https:\/\/en\.wikipedia\.org\//.test(p.u)?'<a href="'+esc(p.u)+'" target="_blank" rel="noopener noreferrer">'+t("Wikipedia par padhein ↗","Read on Wikipedia ↗")+'</a>':"")+'</div>'});
+ if(!(e.ex||[]).length&&e.w){h+='<div class="otd-mx" id="otdSum"><p>'+t("⏳ Vistaar la raha hu…","⏳ Loading details…")+'</p></div>'}
+ var q=(e.y!=null?e.y+": ":"")+e.en;
+ h+='<div class="otd-ma"><button class="otd-b w" id="otdAsk">🤖 '+t("BRAHMA se poochho","Ask BRAHMA")+'</button><button class="otd-b w" id="otdCopy">📋 '+t("Copy","Copy")+'</button><button class="otd-b w" id="otdFv">'+(OTD.fav[e.id]?"★ "+t("Saved","Saved"):"☆ "+t("Save karein","Save"))+'</button><button class="otd-b w" id="otdNx">⏭ '+t("Agli ghatna","Next")+'</button></div>';
+ document.getElementById("otdMB").innerHTML=h;mod.hidden=false;OTD.cur=e;document.body.style.overflow="hidden";document.getElementById("otdX").focus();
+ var sm=document.getElementById("otdSum");if(sm&&e.w){aoaFetch("https://en.wikipedia.org/api/rest_v1/page/summary/"+encodeURIComponent(e.w),8000).then(function(r){return r.json()}).then(function(j){if(OTD.cur!==e||!document.getElementById("otdSum"))return;e.ex=[{t:j.title||e.w,x:(j.extract||"").slice(0,900),u:(j.content_urls&&j.content_urls.desktop&&j.content_urls.desktop.page)||""}];var s=document.getElementById("otdSum");if(!j.extract){s.innerHTML="<p>"+t("Is ghatna ka aur vistaar abhi uplabdh nahi.","No further detail available right now.")+"</p>";return}s.innerHTML="<b>"+esc(e.ex[0].t)+"</b><p>"+esc(e.ex[0].x)+"</p>"+(/^https:\/\/en\.wikipedia\.org\//.test(e.ex[0].u)?'<a href="'+esc(e.ex[0].u)+'" target="_blank" rel="noopener noreferrer">'+t("Wikipedia par padhein ↗","Read on Wikipedia ↗")+"</a>":"")}).catch(function(){var s=document.getElementById("otdSum");if(s)s.innerHTML="<p>"+t("Vistaar ke liye internet chahiye.","Internet is needed for more detail.")+"</p>"})}}
+function otdClose(){var m=document.getElementById("otdMod");if(m&&!m.hidden){m.hidden=true;document.body.style.overflow="";OTD.cur=null}}
+function otdGo(delta){var d=new Date(OTD.d.getTime());d.setDate(d.getDate()+delta);OTD.d=d;OTD.cat=OTD.cat==="f"?"f":OTD.cat;otdFetch(d)}
+function otdSetDate(d){OTD.d=d;otdFetch(d)}
+// ---- year-guess quiz (daily habit) ----
+function otdQuizNew(){var pool=OTD.items.filter(function(e){return e.y!=null&&e.y>=1000&&e.y<=new Date().getFullYear()&&e.c!=="h"&&e.en.length>30});if(pool.length<4){OTD.quiz=null;otdQuizRender();return}
+ var e=pool[Math.floor(Math.random()*pool.length)],opts=[e.y],guard=0;while(opts.length<4&&guard++<80){var dy=(Math.floor(Math.random()*9)+2)*(Math.random()<.5?-1:1)*(e.y>1800?3:e.y>1500?12:30),y=e.y+dy;if(y<1000||y>new Date().getFullYear()||opts.indexOf(y)>=0)continue;opts.push(y)}
+ if(opts.length<4){OTD.quiz=null;otdQuizRender();return}opts.sort(function(a,b){return Math.random()-.5});OTD.quiz={e:e,opts:opts,ans:null};otdQuizRender()}
+function otdQuizRender(){var b=document.getElementById("otdQuiz");if(!b)return;var z=OTD.quiz;if(!z){b.innerHTML="";return}var e=z.e,txt=(LANG==="hi"&&e.hi)?e.hi:e.en;
+ b.innerHTML='<div class="otd-qh">🎯 '+t("Mini quiz — ye ghatna kis saal hui?","Mini quiz — in which year did this happen?")+'<span>'+OTD.stat.qz+"/"+OTD.stat.qn+'</span></div><div class="otd-qt">'+esc(txt)+'</div><div class="otd-qo">'+z.opts.map(function(y){var cls=z.ans==null?"":(y===e.y?" ok":(y===z.ans?" no":""));return '<button class="otd-b w'+cls+'" data-y="'+y+'"'+(z.ans!=null?" disabled":"")+'>'+y+'</button>'}).join("")+'</div>'+(z.ans!=null?'<div class="otd-qr">'+(z.ans===e.y?"✅ "+t("Sahi!","Correct!"):"❌ "+t("Sahi saal: "+e.y,"The year was "+e.y))+' <button class="otd-b w" id="otdQN">'+t("Agla sawal →","Next →")+'</button></div>':"")}
+function otdEnter(){otdLoadSt();otdStreak();if(!OTD.ready)OTD.ready=true;OTD.d=new Date();OTD.cat="all";OTD.q="";var q=document.getElementById("otdQ");if(q)q.value="";otdFetch(OTD.d)}
+function otdInit(){var r=document.getElementById("otdRoot");if(!r||r.__i)return;r.__i=1;
+ r.addEventListener("click",function(ev){var t0=ev.target,b;
+  if(b=t0.closest("[data-fav]")){ev.stopPropagation();var id=b.getAttribute("data-fav");if(OTD.fav[id])delete OTD.fav[id];else OTD.fav[id]=1;otdSaveSt();otdRender();return}
+  if(b=t0.closest(".otd-row")){otdOpen(otdFind(b.getAttribute("data-id")));return}
+  if(b=t0.closest(".otd-chip")){OTD.cat=b.getAttribute("data-c");OTD.lim=50;otdRender();return}
+  if(b=t0.closest("[data-y]")){var z=OTD.quiz;if(z&&z.ans==null){z.ans=+b.getAttribute("data-y");OTD.stat.qn++;if(z.ans===z.e.y)OTD.stat.qz++;otdSaveSt();otdQuizRender()}return}
+  var id=t0.id||(t0.closest("[id]")||{}).id;
+  if(id==="otdPrev")otdGo(-1);else if(id==="otdNext")otdGo(1);else if(id==="otdToday")otdSetDate(new Date());
+  else if(id==="otdRand"){var d=new Date(2024,Math.floor(Math.random()*12),1);d.setDate(1+Math.floor(Math.random()*28));d.setFullYear(new Date().getFullYear());otdSetDate(d)}
+  else if(id==="otdMore"){OTD.lim+=50;otdRender()}
+  else if(id==="otdQN")otdQuizNew();
+  else if(id==="otdX"||id==="otdMod")otdClose();
+  else if(id==="otdAsk"&&OTD.cur){var e=OTD.cur,qq=t("Is ghatna ke baare me batao: ","Tell me about this event: ")+(e.y!=null?e.y+" — ":"")+e.en;otdClose();go("home");setTimeout(function(){try{abAsk(qq)}catch(x){var i=document.getElementById("abIn");if(i){i.value=qq;i.focus()}}},350)}
+  else if(id==="otdCopy"&&OTD.cur){var e2=OTD.cur,tx=(e2.y!=null?e2.y+": ":"")+e2.en+" — "+otdDateLabel(OTD.d)+" · Project BRAHMA";try{navigator.clipboard.writeText(tx);t0.textContent="✓ "+t("Copy ho gaya","Copied")}catch(x){}}
+  else if(id==="otdFv"&&OTD.cur){var k=OTD.cur.id;if(OTD.fav[k])delete OTD.fav[k];else OTD.fav[k]=1;otdSaveSt();otdOpen(OTD.cur);otdRender()}
+  else if(id==="otdNx"&&OTD.cur){var vis=Array.prototype.map.call(document.querySelectorAll(".otd-row"),function(x){return x.getAttribute("data-id")}),i=vis.indexOf(OTD.cur.id),n=vis[(i+1)%vis.length];if(n)otdOpen(otdFind(n))}});
+ r.addEventListener("keydown",function(ev){if(ev.key==="Escape")otdClose();if((ev.key==="Enter"||ev.key===" ")&&ev.target.getAttribute&&ev.target.getAttribute("data-fav")){ev.preventDefault();ev.stopPropagation();ev.target.click()}});
+ document.addEventListener("keydown",function(ev){if(ev.key==="Escape")otdClose()});
+ document.getElementById("otdQ").addEventListener("input",function(){OTD.q=this.value;OTD.lim=50;otdRender()});
+ document.getElementById("otdSort").addEventListener("change",function(){OTD.sort=this.value;otdRender()});
+ document.getElementById("otdPick").addEventListener("change",function(){if(!this.value)return;var p=this.value.split("-");otdSetDate(new Date(+p[0],+p[1]-1,+p[2]))})}
+
 // =================== 12 SPECIALIST ENGINES (offline, rule/formula based) ===================
 // =====================================================================================================
 // 12 SPECIALIST ENGINES (offline, rule/formula based — no LLM). Every engine returns null when it cannot parse the question.
@@ -6620,6 +6889,7 @@ function go(id){if(!CONTENT[id])id="home";var __pv=CURRENT;CURRENT=id;
  if(id==="news"&&typeof nwEnter==="function")nwEnter();
  if(id==="airesearch"&&typeof rsEnter==="function")rsEnter();
  if(id==="quotes"&&typeof qtEnter==="function"&&(__pv!=="quotes"||!QT.cur))qtEnter();
+ if(id==="history"){otdInit();if(__pv!=="history")otdEnter()}
  if(id!=="art"&&typeof artStopAll==="function")artStopAll();
 }
 function setLang(l){LANG=l;localStorage.setItem("brahma_lang",l);renderNav();renderPages();go(CURRENT);}
