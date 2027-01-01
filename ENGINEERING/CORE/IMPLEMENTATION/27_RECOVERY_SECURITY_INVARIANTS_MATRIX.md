@@ -68,3 +68,14 @@ Agents should receive only scoped capabilities, never direct access to privilege
 The Secure Agent Executor's `started` row is deliberately treated as an ambiguous outcome after process death. The current regression test simulates that condition by reopening the same SQLite journal with a fresh executor and verifies that the operation callback is not invoked a second time. The row remains `started` in this test; it is not evidence that an external operation definitely did or did not occur.
 
 Do not interpret this as distributed exactly-once execution. A provider-side idempotency contract, independently verifiable outcome receipt, explicit operator authorization, and an atomic reconciliation path are still required before safely resolving an ambiguous external side effect. See `ENGINEERING/CORE/KERNEL/16_FAILURE_RECOVERY.md`.
+
+
+| REC-17 | A consumed dual-control approval set cannot be replayed under a different authorization ID; approval ordering does not change its identity. | Canonical SHA-256 digest of the sorted signed approvals, bundle digest, sequence and expiry; unique partial index on `approval_set_sha256`. | `test_dual_control_approval_set_cannot_be_replayed_with_new_authorization_id` verifies replay rejection even when approval order is reversed. | Existing pre-migration rows have a null approval-set digest and cannot be retroactively proven unique; production rollout should review legacy consumed authorizations before relying on the new index. |
+
+### One-time approval-set consumption update
+
+The recovery authorization ledger now stores an `approval_set_sha256` alongside the authorization ID. The digest is computed from the exact signed approval records in deterministic authority order, plus the bound bundle digest, checkpoint sequence, and expiry. A unique SQLite index prevents the same approval set from being consumed again under a fresh authorization ID. The consumption event records this digest for audit correlation.
+
+Approval timestamps are also validated as actual non-negative integers; Python booleans are rejected rather than accepted as integers. The new regression tests cover approval-set replay with reordered approvals and boolean timestamp rejection.
+
+This change protects the local witness database's one-time consumption semantics. It does not make a local SQLite database tamper-proof or replace independent checkpoint anchoring. CI for the corresponding commits currently reports `startup_failure` with no jobs created; test execution has therefore **not** been confirmed by GitHub Actions.
