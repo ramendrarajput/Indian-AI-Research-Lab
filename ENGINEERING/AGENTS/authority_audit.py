@@ -160,7 +160,25 @@ class AuditLedger:
         result = []
         for rid in ordered[:limit]:
             outcome, signal = completed[rid], feedback.get(rid, {})
-            result.append({"workflow": outcome.get("workflow"), "status": outcome.get("status"), "selected_agent": outcome.get("selected_agent"), "subtask_count": outcome.get("subtask_count", 0), "feedback_rating": signal.get("rating"), "feedback_category": signal.get("category")})
+            rating, category = signal.get("rating"), signal.get("category")
+            if rating == "unhelpful" and category in {"accuracy", "safety"}:
+                trust_state = "negative_feedback_review_required"
+            elif rating == "helpful":
+                trust_state = "positive_feedback_unverified"
+            elif rating == "unhelpful":
+                trust_state = "negative_feedback_unverified"
+            else:
+                trust_state = "unrated_unverified"
+            result.append({
+                "workflow": outcome.get("workflow"),
+                "status": outcome.get("status"),
+                "selected_agent": outcome.get("selected_agent"),
+                "subtask_count": outcome.get("subtask_count", 0),
+                "feedback_rating": rating,
+                "feedback_category": category,
+                "trust_state": trust_state,
+                "may_be_used_as_verified_knowledge": False,
+            })
         return result
     def execution_enabled(self) -> bool:
         with self._lock, self._connect() as db:
