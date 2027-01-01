@@ -6,6 +6,7 @@ without a live model. This module never grants tools or performs side effects.
 from __future__ import annotations
 
 import json
+import hashlib
 from dataclasses import dataclass
 from typing import Callable
 
@@ -35,6 +36,12 @@ class CollaborationStep:
             "agent_id": self.agent_id,
             "task": self.task,
             "answer": self.answer,
+            "evidence": {
+                "source": "specialist_model_output",
+                "agent_id": self.agent_id,
+                "sha256": hashlib.sha256(self.answer.encode("utf-8")).hexdigest(),
+                "externally_verified": False,
+            },
         }
 
 
@@ -51,6 +58,12 @@ class CollaborationResult:
             "steps": [step.to_dict() for step in self.steps],
             "final_review": self.final_review,
             "execution_policy": "bounded_sequential_text_only",
+            "verification": {
+                "reviewer_ran": bool(self.final_review),
+                "status": "reviewed_not_independently_verified",
+                "external_sources_checked": False,
+                "note": "Reviewer output is a model assessment; evidence hashes provide integrity references, not proof of factual correctness.",
+            },
         }
 
 
