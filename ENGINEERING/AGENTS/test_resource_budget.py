@@ -21,7 +21,7 @@ class UsageLedgerTests(unittest.TestCase):
         self.assertEqual(status["used_units"], 0)
         self.assertEqual(status["remaining_units"], 5)
 
-    def test_multi_agent_workflow_costs_three_units(self):
+    def test_multi_agent_workflow_costs_one_unit(self):
         result = self.ledger.reserve("browser-principal", "multi_agent")
         self.assertEqual(result["reserved_units"], 1)
         self.assertEqual(self.ledger.status("browser-principal")["remaining_units"], 4)
