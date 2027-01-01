@@ -40,6 +40,11 @@ class TeamRunRequest(BaseModel):
     workflow: Literal["single", "multi_agent"] = "single"
 
 
+class RunFeedbackRequest(BaseModel):
+    run_id: str = Field(min_length=1, max_length=80)
+    rating: Literal["helpful", "unhelpful"]
+    category: Literal["accuracy", "relevance", "completeness", "safety", "other"]
+
 class ApprovalCreateRequest(BaseModel):
     agent_id: str = Field(min_length=1, max_length=40)
     action_type: str = Field(min_length=1, max_length=40)
@@ -314,6 +319,15 @@ def create_app(*, service=None, api_key: str | None = None, admin_key: str | Non
             )
             return result
         except ApprovalError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post("/v1/experience/feedback")
+    def record_experience_feedback(payload: RunFeedbackRequest, authorization: str | None = Header(default=None)):
+        authorize(authorization, "agent.execute")
+        try:
+            execution_authority.audit.verify()
+            return execution_authority.audit.record_run_feedback(payload.run_id, payload.rating, payload.category)
+        except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @app.get("/v1/usage")
