@@ -171,6 +171,29 @@ class AuthorityAuditTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.ledger.set_experience_state("run-invalid", "trusted", "review", "admin")
 
+    def test_quarantined_and_deactivated_experiences_are_excluded_from_recall(self):
+        import hashlib
+        digest = hashlib.sha256(b"hidden task").hexdigest()
+        for rid in ("run-quarantined", "run-deactivated"):
+            self.ledger.record(rid, "request_authorized", {"task_sha256": digest, "workflow": "single"})
+            self.ledger.record(rid, "run_completed", {"workflow": "single", "status": "completed"})
+        self.ledger.set_experience_state("run-quarantined", "quarantined", "review", "admin")
+        self.ledger.set_experience_state("run-deactivated", "deactivated", "retired", "admin")
+        self.assertEqual(self.ledger.find_prior_experiences(digest), [])
+
+    def test_verified_knowledge_requires_explicit_approval_and_is_audited(self):
+        from datetime import date, timedelta
+        due = (date.today() + timedelta(days=30)).isoformat()
+        entry = self.ledger.approve_knowledge_entry("Test knowledge", "A verified statement.", "https://example.org/source", "Evidence reviewed by an administrator.", due, "admin-1")
+        self.assertEqual(entry["status"], "approved")
+        self.assertTrue(entry["verified_knowledge"])
+        self.assertEqual(self.ledger.list_verified_knowledge()[0]["entry_id"], entry["entry_id"])
+        self.assertTrue(self.ledger.verify()["valid"])
+
+    def test_verified_knowledge_rejects_invalid_review_date(self):
+        with self.assertRaises(ValueError):
+            self.ledger.approve_knowledge_entry("Test", "Statement", "source", "evidence", "not-a-date", "admin")
+
     def test_emergency_stop_blocks_requests(self):
         authority = ExecutionAuthority(self.ledger)
         authority.emergency_stop("test")
