@@ -43,6 +43,31 @@ class AuthorityAuditTests(unittest.TestCase):
         with self.assertRaises(AuditIntegrityError):
             self.ledger.verify()
 
+
+    def test_experience_memory_recalls_only_exact_task_hash_metadata(self):
+        import hashlib
+        task = "private user task"
+        digest = hashlib.sha256(task.encode("utf-8")).hexdigest()
+        self.ledger.record("run-1", "request_authorized", {
+            "workflow": "multi_agent", "task_sha256": digest, "task_characters": len(task)
+        })
+        self.ledger.record("run-1", "run_completed", {
+            "workflow": "multi_agent", "selected_agent": None,
+            "subtask_count": 3, "status": "completed"
+        })
+        self.assertEqual(self.ledger.find_prior_experiences(digest), [{
+            "workflow": "multi_agent", "status": "completed",
+            "selected_agent": None, "subtask_count": 3
+        }])
+        other = hashlib.sha256(b"different task").hexdigest()
+        self.assertEqual(self.ledger.find_prior_experiences(other), [])
+
+    def test_experience_memory_rejects_invalid_hash_and_limit(self):
+        with self.assertRaises(ValueError):
+            self.ledger.find_prior_experiences("not-a-hash")
+        with self.assertRaises(ValueError):
+            self.ledger.find_prior_experiences("a" * 64, limit=0)
+
     def test_emergency_stop_blocks_requests(self):
         authority = ExecutionAuthority(self.ledger)
         authority.emergency_stop("test")
