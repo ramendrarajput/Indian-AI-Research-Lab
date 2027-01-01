@@ -16,6 +16,8 @@ ALLOWED_AGENT_IDS = frozenset({
 })
 MAX_SUBTASKS = 3
 MAX_SUBTASK_CHARS = 3000
+MAX_TOTAL_SUBTASK_CHARS = 6000
+MAX_PLAN_CHARS = 12000
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +75,8 @@ class MultiAgentCollaborationEngine:
     def _parse_plan(raw: str) -> tuple[str, list[dict[str, str]]]:
         if not isinstance(raw, str) or not raw.strip():
             raise CollaborationPlanError("planner returned an empty plan")
+        if len(raw) > MAX_PLAN_CHARS:
+            raise CollaborationPlanError("planner output exceeds the 12000-character limit")
         start, end = raw.find("{"), raw.rfind("}")
         if start < 0 or end <= start:
             raise CollaborationPlanError("planner must return one JSON object")
@@ -89,6 +93,9 @@ class MultiAgentCollaborationEngine:
         if not isinstance(tasks, list) or not 2 <= len(tasks) <= MAX_SUBTASKS:
             raise CollaborationPlanError(f"plan must contain 2-{MAX_SUBTASKS} subtasks")
         validated: list[dict[str, str]] = []
+        seen_titles: set[str] = set()
+        seen_tasks: set[str] = set()
+        total_task_chars = 0
         for item in tasks:
             if not isinstance(item, dict):
                 raise CollaborationPlanError("each subtask must be an object")
@@ -99,6 +106,17 @@ class MultiAgentCollaborationEngine:
                 raise CollaborationPlanError("subtask requested an unknown specialist")
             if not isinstance(task, str) or not task.strip() or len(task) > MAX_SUBTASK_CHARS:
                 raise CollaborationPlanError("subtask must be 1-3000 characters")
+            normalized_title = " ".join(title.casefold().split())
+            normalized_task = " ".join(task.casefold().split())
+            if normalized_title in seen_titles:
+                raise CollaborationPlanError("subtask titles must be unique")
+            if normalized_task in seen_tasks:
+                raise CollaborationPlanError("subtask tasks must be distinct")
+            seen_titles.add(normalized_title)
+            seen_tasks.add(normalized_task)
+            total_task_chars += len(task.strip())
+            if total_task_chars > MAX_TOTAL_SUBTASK_CHARS:
+                raise CollaborationPlanError("combined subtask text exceeds the 6000-character limit")
             validated.append({"title": title.strip(), "agent_id": agent_id, "task": task.strip()})
         return goal.strip(), validated
 
