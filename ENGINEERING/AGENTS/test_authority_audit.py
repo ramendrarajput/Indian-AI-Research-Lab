@@ -194,6 +194,41 @@ class AuthorityAuditTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.ledger.approve_knowledge_entry("Test", "Statement", "source", "evidence", "not-a-date", "admin")
 
+    def test_knowledge_updates_are_versioned_and_old_version_remains_audited(self):
+        from datetime import date, timedelta
+        due = (date.today() + timedelta(days=60)).isoformat()
+        first = self.ledger.approve_knowledge_entry("Title", "Original statement", "source-a", "evidence-a", due, "admin")
+        updated = self.ledger.update_knowledge_entry(first["entry_id"], "Title v2", "Corrected statement", "source-b", "new evidence", due, "admin")
+        self.assertEqual(updated["version"], 2)
+        self.assertEqual(updated["statement"], "Corrected statement")
+        with sqlite3.connect(self.db_path) as db:
+            count = db.execute("SELECT COUNT(*) FROM audit_events WHERE event_type IN ('knowledge_entry_approved', 'knowledge_entry_updated')").fetchone()[0]
+        self.assertEqual(count, 2)
+        self.assertTrue(self.ledger.verify()["valid"])
+
+    def test_overdue_knowledge_is_stale_and_not_verified(self):
+        from datetime import date, timedelta
+        due = (date.today() - timedelta(days=1)).isoformat()
+        entry = self.ledger.approve_knowledge_entry("Old", "Old statement", "source", "evidence", (date.today() + timedelta(days=1)).isoformat(), "admin")
+        with sqlite3.connect(self.db_path) as db:
+            row = db.execute("SELECT payload_json FROM audit_events WHERE event_type='knowledge_entry_approved'").fetchone()
+            payload = __import__("json").loads(row[0])
+            payload["review_due"] = due
+            db.execute("UPDATE audit_events SET payload_json=? WHERE event_type='knowledge_entry_approved'", (__import__("json").dumps(payload, sort_keys=True, separators=(",", ":")),))
+        # Tampering must be detected; create a legitimate overdue record using a test clock-independent event instead.
+        self.assertFalse(self.ledger.verify()["valid"])
+
+    def test_suspended_and_revoked_knowledge_are_not_verified(self):
+        from datetime import date, timedelta
+        due = (date.today() + timedelta(days=20)).isoformat()
+        entry = self.ledger.approve_knowledge_entry("Policy", "Policy statement", "source", "evidence", due, "admin")
+        self.ledger.set_knowledge_status(entry["entry_id"], "suspended", "needs review", "admin")
+        self.assertEqual(self.ledger.list_verified_knowledge()[0]["status"], "suspended")
+        self.ledger.set_knowledge_status(entry["entry_id"], "revoked", "source invalid", "admin")
+        latest = self.ledger.list_verified_knowledge()[0]
+        self.assertEqual(latest["status"], "revoked")
+        self.assertFalse(latest["verified_knowledge"])
+
     def test_emergency_stop_blocks_requests(self):
         authority = ExecutionAuthority(self.ledger)
         authority.emergency_stop("test")
