@@ -115,8 +115,27 @@ class AuditLedger:
             return event_hash
 
 
+    def record_run_feedback(self, run_id: str, rating: str, category: str) -> dict[str, Any]:
+        """Append one bounded quality signal for a completed run; never stores free text."""
+        if not isinstance(run_id, str) or not run_id.strip() or len(run_id) > 80:
+            raise ValueError("run_id must be 1-80 characters")
+        if rating not in {"helpful", "unhelpful"}:
+            raise ValueError("rating must be helpful or unhelpful")
+        if category not in {"accuracy", "relevance", "completeness", "safety", "other"}:
+            raise ValueError("unsupported feedback category")
+        with self._lock, self._connect() as db:
+            events = db.execute("SELECT event_type FROM audit_events WHERE run_id=? ORDER BY event_id ASC", (run_id,)).fetchall()
+            completed = any(row["event_type"] == "run_completed" for row in events)
+            existing = any(row["event_type"] == "run_feedback_recorded" for row in events)
+            if not completed:
+                raise ValueError("feedback is allowed only for a completed run")
+            if existing:
+                raise ValueError("feedback has already been recorded for this run")
+            self.record(run_id, "run_feedback_recorded", {"rating": rating, "category": category})
+        return {"run_id": run_id, "rating": rating, "category": category, "recorded": True}
+
     def find_prior_experiences(self, task_sha256: str, limit: int = 5) -> list[dict[str, Any]]:
-        """Recall metadata-only outcomes for an exact task hash; never returns prompt text."""
+        """Recall recent metadata-only outcomes for an exact task hash."""
         if not isinstance(task_sha256, str) or len(task_sha256) != 64:
             raise ValueError("task_sha256 must be a 64-character SHA-256 hex digest")
         try:
@@ -126,31 +145,23 @@ class AuditLedger:
         if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 20:
             raise ValueError("limit must be between 1 and 20")
         with self._lock, self._connect() as db:
-            rows = db.execute(
-                "SELECT run_id, event_type, payload_json FROM audit_events "
-                "WHERE event_type IN ('request_authorized', 'run_completed') ORDER BY event_id DESC"
-            ).fetchall()
-        matching_runs: set[str] = set()
-        completed: dict[str, dict[str, Any]] = {}
+            rows = db.execute("SELECT event_id, run_id, event_type, payload_json FROM audit_events WHERE event_type IN ('request_authorized', 'run_completed', 'run_feedback_recorded') ORDER BY event_id DESC").fetchall()
+        requests, completed, feedback = {}, {}, {}
         for row in rows:
             payload = json.loads(row["payload_json"])
             if row["event_type"] == "request_authorized":
                 if payload.get("task_sha256") == task_sha256:
-                    matching_runs.add(row["run_id"])
-            elif row["run_id"] not in completed:
+                    requests[row["run_id"]] = row["event_id"]
+            elif row["event_type"] == "run_completed" and row["run_id"] not in completed:
                 completed[row["run_id"]] = payload
+            elif row["event_type"] == "run_feedback_recorded" and row["run_id"] not in feedback:
+                feedback[row["run_id"]] = payload
+        ordered = sorted((rid for rid in requests if rid in completed), key=lambda rid: requests[rid], reverse=True)
         result = []
-        for run_id in matching_runs:
-            outcome = completed.get(run_id)
-            if outcome:
-                result.append({
-                    "workflow": outcome.get("workflow"),
-                    "status": outcome.get("status"),
-                    "selected_agent": outcome.get("selected_agent"),
-                    "subtask_count": outcome.get("subtask_count", 0),
-                })
-        return result[:limit]
-
+        for rid in ordered[:limit]:
+            outcome, signal = completed[rid], feedback.get(rid, {})
+            result.append({"workflow": outcome.get("workflow"), "status": outcome.get("status"), "selected_agent": outcome.get("selected_agent"), "subtask_count": outcome.get("subtask_count", 0), "feedback_rating": signal.get("rating"), "feedback_category": signal.get("category")})
+        return result
     def execution_enabled(self) -> bool:
         with self._lock, self._connect() as db:
             row = db.execute("SELECT execution_enabled FROM authority_state WHERE singleton=1").fetchone()
