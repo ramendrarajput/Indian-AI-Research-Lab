@@ -198,3 +198,14 @@ The first memory slice reuses the existing tamper-evident SQLite AuditLedger rat
 - The current API uses one shared web-agent-client identity. Memory is therefore shared across requests using that API credential, not isolated per human account. Per-user memory requires real user authentication and tenant scoping before semantic or content memory is enabled.
 - This is prior execution metadata, not autonomous model learning or proof that an earlier approach was successful. User feedback, quality labels, relevance scoring and poisoning-resistant semantic retrieval remain future work.
 - Regression tests cover exact-hash matching, metadata-only recall, non-matching hashes and invalid inputs.
+
+
+## M1 — Explicit run-quality feedback (2027-01-01)
+
+- Added authenticated POST /v1/experience/feedback for one bounded quality signal per completed run.
+- Accepted ratings are helpful/unhelpful; categories are accuracy, relevance, completeness, safety or other. No free-text feedback is stored.
+- Feedback is appended to the existing hash-chained audit ledger and can be recalled as metadata for an exact task-hash match.
+- Feedback cannot alter a prior run, permissions, agent instructions or execution policy. It is an evaluation signal only; no automatic model training or policy adaptation occurs.
+- A run must already have a run_completed event, and duplicate feedback for the same run is rejected.
+- The API currently authenticates a shared web-agent-client credential, not individual people. Feedback therefore represents a credential-holder signal and is not personal-user-isolated.
+- Tests cover completed-run requirement, duplicate prevention, bounded categories, and recall of quality metadata.
