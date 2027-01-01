@@ -53,6 +53,19 @@ class VerifiedKnowledgeRequest(BaseModel):
     evidence_summary: str = Field(min_length=1, max_length=1200)
     review_due: str = Field(min_length=10, max_length=10)
 
+class KnowledgeUpdateRequest(BaseModel):
+    entry_id: str = Field(min_length=1, max_length=80)
+    title: str = Field(min_length=1, max_length=160)
+    statement: str = Field(min_length=1, max_length=3000)
+    source_ref: str = Field(min_length=1, max_length=500)
+    evidence_summary: str = Field(min_length=1, max_length=1200)
+    review_due: str = Field(min_length=10, max_length=10)
+
+class KnowledgeStatusRequest(BaseModel):
+    entry_id: str = Field(min_length=1, max_length=80)
+    status: Literal["suspended", "revoked"]
+    reason: str = Field(min_length=1, max_length=240)
+
 class RunFeedbackRequest(BaseModel):
     run_id: str = Field(min_length=1, max_length=80)
     rating: Literal["helpful", "unhelpful"]
@@ -362,6 +375,24 @@ def create_app(*, service=None, api_key: str | None = None, admin_key: str | Non
             return execution_authority.audit.approve_knowledge_entry(payload.title, payload.statement, payload.source_ref, payload.evidence_summary, payload.review_due, "authenticated_admin")
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.put("/v1/knowledge/verified")
+    def update_verified_knowledge(payload: KnowledgeUpdateRequest, x_admin_key: str | None = Header(default=None)):
+        authorize_admin(x_admin_key)
+        try:
+            execution_authority.audit.verify()
+            return execution_authority.audit.update_knowledge_entry(payload.entry_id, payload.title, payload.statement, payload.source_ref, payload.evidence_summary, payload.review_due, "authenticated_admin")
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post("/v1/knowledge/verified/status")
+    def change_verified_knowledge_status(payload: KnowledgeStatusRequest, x_admin_key: str | None = Header(default=None)):
+        authorize_admin(x_admin_key)
+        try:
+            execution_authority.audit.verify()
+            return execution_authority.audit.set_knowledge_status(payload.entry_id, payload.status, payload.reason, "authenticated_admin")
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @app.get("/v1/knowledge/verified")
     def list_verified_knowledge(limit: int = 50, x_admin_key: str | None = Header(default=None)):
