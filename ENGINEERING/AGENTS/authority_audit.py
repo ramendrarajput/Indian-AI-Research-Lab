@@ -135,7 +135,7 @@ class AuditLedger:
         return {"run_id": run_id, "rating": rating, "category": category, "recorded": True}
 
     def find_prior_experiences(self, task_sha256: str, limit: int = 5) -> list[dict[str, Any]]:
-        """Recall recent metadata-only outcomes for an exact task hash."""
+        """Rank exact-task experiences using bounded metadata-only signals."""
         if not isinstance(task_sha256, str) or len(task_sha256) != 64:
             raise ValueError("task_sha256 must be a 64-character SHA-256 hex digest")
         try:
@@ -149,19 +149,33 @@ class AuditLedger:
         requests, completed, feedback = {}, {}, {}
         for row in rows:
             payload = json.loads(row["payload_json"])
-            if row["event_type"] == "request_authorized":
-                if payload.get("task_sha256") == task_sha256:
-                    requests[row["run_id"]] = row["event_id"]
-            elif row["event_type"] == "run_completed" and row["run_id"] not in completed:
-                completed[row["run_id"]] = payload
-            elif row["event_type"] == "run_feedback_recorded" and row["run_id"] not in feedback:
-                feedback[row["run_id"]] = payload
-        ordered = sorted((rid for rid in requests if rid in completed), key=lambda rid: requests[rid], reverse=True)
+            rid = row["run_id"]
+            if row["event_type"] == "request_authorized" and payload.get("task_sha256") == task_sha256:
+                requests[rid] = row["event_id"]
+            elif row["event_type"] == "run_completed" and rid not in completed:
+                completed[rid] = payload
+            elif row["event_type"] == "run_feedback_recorded" and rid not in feedback:
+                feedback[rid] = payload
+        run_ids = [rid for rid in requests if rid in completed]
+        ratings = {feedback[rid].get("rating") for rid in run_ids if rid in feedback}
+        has_conflicting_feedback = "helpful" in ratings and "unhelpful" in ratings
+        run_ids.sort(key=lambda rid: requests[rid], reverse=True)
         result = []
-        for rid in ordered[:limit]:
+        for recency_index, rid in enumerate(run_ids):
             outcome, signal = completed[rid], feedback.get(rid, {})
             rating, category = signal.get("rating"), signal.get("category")
+            score = 50
+            if rating == "helpful":
+                score += 10
+            elif rating == "unhelpful":
+                score -= 10
             if rating == "unhelpful" and category in {"accuracy", "safety"}:
+                score -= 15
+            score -= min(recency_index, 10) * 2
+            score = max(0, min(100, score))
+            if has_conflicting_feedback:
+                trust_state = "conflicting_feedback_review_required"
+            elif rating == "unhelpful" and category in {"accuracy", "safety"}:
                 trust_state = "negative_feedback_review_required"
             elif rating == "helpful":
                 trust_state = "positive_feedback_unverified"
@@ -177,9 +191,14 @@ class AuditLedger:
                 "feedback_rating": rating,
                 "feedback_category": category,
                 "trust_state": trust_state,
+                "relevance_score": score,
+                "relevance_basis": "exact_task_hash_feedback_and_recency_metadata",
+                "conflicting_feedback_detected": has_conflicting_feedback,
                 "may_be_used_as_verified_knowledge": False,
             })
+        result.sort(key=lambda item: item["relevance_score"], reverse=True)
         return result
+
     def execution_enabled(self) -> bool:
         with self._lock, self._connect() as db:
             row = db.execute("SELECT execution_enabled FROM authority_state WHERE singleton=1").fetchone()
