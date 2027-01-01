@@ -88,3 +88,12 @@ This change protects the local witness database's one-time consumption semantics
 Before signing and publishing a new external checkpoint, the signed store now verifies any existing retained checkpoint. A malformed envelope, invalid signature, unknown signer, or revoked signer causes the write to fail closed rather than allowing a higher sequence to replace the evidence. A regression test confirms that a tampered retained record is not overwritten.
 
 This is application-level tamper-evidence, not protection against rollback of the external store itself. The trust anchor must remain outside the Runtime and witness database trust domains.
+
+
+| REC-19 | A privileged execution trust snapshot explicitly binds the exact recovery authorization ID in addition to operation, requester, payload, receipt, approvals, approvers, and policy version. | `VerifiedPrivilegedExecutionGrantGateway.issue` derives the authorization ID from the two already-verified matching approvals and includes it in the signed snapshot's expected context. | `test_grant_issued_only_after_receipt_two_signatures_policy_and_snapshot` asserts the complete context, including `authorization_id`. | Approval signature verification and snapshot signature verification remain separate mandatory checks; this binding does not replace either one. |
+
+### Explicit authorization identity in trust snapshots
+
+The privileged execution grant gateway now extracts the single authorization ID shared by the two verified approvals and includes it explicitly in the expected cross-database trust snapshot context. A snapshot issued for another recovery authorization therefore cannot satisfy this gateway's context check, even if the other request has similar operation or payload metadata.
+
+The grant-issuance test now asserts the complete expected snapshot context. GitHub Actions startup failures still prevent treating this regression test as executed or passed.
