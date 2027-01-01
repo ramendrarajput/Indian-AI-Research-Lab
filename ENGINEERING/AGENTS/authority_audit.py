@@ -195,13 +195,79 @@ class AuditLedger:
         self.record(f"knowledge:{entry_id}", "knowledge_entry_approved", payload)
         return payload
 
+    def update_knowledge_entry(self, entry_id: str, title: str, statement: str, source_ref: str, evidence_summary: str, review_due: str, actor: str) -> dict[str, Any]:
+        """Append a corrected version; prior versions remain in the audit ledger."""
+        from datetime import date
+        if not isinstance(entry_id, str) or not entry_id.strip() or len(entry_id) > 80:
+            raise ValueError("entry_id must be 1-80 characters")
+        fields = {"title": (title, 1, 160), "statement": (statement, 1, 3000), "source_ref": (source_ref, 1, 500), "evidence_summary": (evidence_summary, 1, 1200), "actor": (actor, 1, 80)}
+        for name, (value, low, high) in fields.items():
+            if not isinstance(value, str) or not low <= len(value.strip()) <= high:
+                raise ValueError(f"{name} must be {low}-{high} characters")
+        try:
+            due = date.fromisoformat(review_due)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("review_due must be an ISO date (YYYY-MM-DD)") from exc
+        if due < date.today():
+            raise ValueError("review_due cannot be in the past")
+        current = next((item for item in self.list_verified_knowledge(100) if item["entry_id"] == entry_id), None)
+        if current is None:
+            raise ValueError("knowledge entry not found")
+        if current["status"] in {"suspended", "revoked"}:
+            raise ValueError("suspended or revoked knowledge cannot be edited")
+        payload = dict(current)
+        payload.update({"title": title.strip(), "statement": statement.strip(), "source_ref": source_ref.strip(), "evidence_summary": evidence_summary.strip(), "review_due": due.isoformat(), "approved_by": actor.strip(), "version": int(current.get("version", 1)) + 1, "status": "approved", "verified_knowledge": True, "content_sha256": hashlib.sha256(statement.strip().encode("utf-8")).hexdigest()})
+        self.record(f"knowledge:{entry_id}", "knowledge_entry_updated", payload)
+        return payload
+
+    def set_knowledge_status(self, entry_id: str, status: str, reason: str, actor: str) -> dict[str, Any]:
+        """Append a human governance decision for an approved knowledge entry."""
+        if status not in {"suspended", "revoked"}:
+            raise ValueError("status must be suspended or revoked")
+        if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 240:
+            raise ValueError("reason must be 1-240 characters")
+        if not isinstance(actor, str) or not 1 <= len(actor.strip()) <= 80:
+            raise ValueError("actor must be 1-80 characters")
+        current = next((item for item in self.list_verified_knowledge(100) if item["entry_id"] == entry_id), None)
+        if current is None:
+            raise ValueError("knowledge entry not found")
+        if current["status"] == "revoked":
+            raise ValueError("revoked knowledge is terminal")
+        if current["status"] == status:
+            raise ValueError("knowledge already has requested status")
+        payload = {"entry_id": entry_id, "status": status, "reason": reason.strip(), "actor": actor.strip(), "version": int(current.get("version", 1))}
+        self.record(f"knowledge:{entry_id}", "knowledge_entry_status_changed", payload)
+        return payload
+
     def list_verified_knowledge(self, limit: int = 50) -> list[dict[str, Any]]:
-        """List explicitly approved knowledge records, newest first."""
+        """List latest approved knowledge versions; overdue entries are marked stale."""
+        from datetime import date
         if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
             raise ValueError("limit must be between 1 and 100")
         with self._lock, self._connect() as db:
-            rows = db.execute("SELECT payload_json FROM audit_events WHERE event_type=? ORDER BY event_id DESC LIMIT ?", ("knowledge_entry_approved", limit)).fetchall()
-        return [json.loads(row["payload_json"]) for row in rows]
+            rows = db.execute("SELECT event_type, payload_json FROM audit_events WHERE event_type IN (?, ?, ?) ORDER BY event_id ASC", ("knowledge_entry_approved", "knowledge_entry_updated", "knowledge_entry_status_changed")).fetchall()
+        latest = {}
+        for row in rows:
+            payload = json.loads(row["payload_json"])
+            entry_id = payload.get("entry_id")
+            if not entry_id:
+                continue
+            if row["event_type"] in {"knowledge_entry_approved", "knowledge_entry_updated"}:
+                latest[entry_id] = payload
+            elif entry_id in latest:
+                latest[entry_id]["status"] = payload["status"]
+                latest[entry_id]["governance_reason"] = payload.get("reason")
+                latest[entry_id]["governance_actor"] = payload.get("actor")
+        result = []
+        for item in latest.values():
+            item = dict(item)
+            if item.get("status") == "approved" and date.fromisoformat(item["review_due"]) < date.today():
+                item["status"] = "stale"
+            item["verified_knowledge"] = item.get("status") == "approved"
+            result.append(item)
+        result.sort(key=lambda item: item.get("entry_id", ""), reverse=True)
+        return result[:limit]
+
     def find_prior_experiences(self, task_sha256: str, limit: int = 5) -> list[dict[str, Any]]:
         """Rank exact-task experiences using bounded metadata-only signals."""
         if not isinstance(task_sha256, str) or len(task_sha256) != 64:
