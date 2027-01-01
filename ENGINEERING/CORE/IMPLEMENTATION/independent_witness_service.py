@@ -236,8 +236,25 @@ class IndependentWitnessService:
                     bundle_sha256 TEXT NOT NULL,
                     sequence INTEGER NOT NULL,
                     consumed_at INTEGER NOT NULL,
-                    expires_at INTEGER NOT NULL
+                    expires_at INTEGER NOT NULL,
+                    approval_set_sha256 TEXT
                 )
+            """)
+            authorization_columns = {
+                row[1] for row in db.execute(
+                    "PRAGMA table_info(consumed_recovery_authorizations)"
+                ).fetchall()
+            }
+            if "approval_set_sha256" not in authorization_columns:
+                db.execute(
+                    "ALTER TABLE consumed_recovery_authorizations "
+                    "ADD COLUMN approval_set_sha256 TEXT"
+                )
+            db.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS
+                    idx_consumed_recovery_approval_set
+                ON consumed_recovery_authorizations(approval_set_sha256)
+                WHERE approval_set_sha256 IS NOT NULL
             """)
             db.execute("""
                 CREATE TABLE IF NOT EXISTS recovery_authorization_audit (
@@ -405,7 +422,9 @@ class IndependentWitnessService:
                 raise ValueError("Recovery approval does not bind this exact bundle and sequence.")
             if approval.get("expires_at") != expires_at:
                 raise ValueError("Recovery approval expiry does not match authorization.")
-            if approval.get("approved_at") is None or approval["approved_at"] > expires_at or approval["approved_at"] > now:
+            approved_at = approval.get("approved_at")
+            if (isinstance(approved_at, bool) or not isinstance(approved_at, int)
+                    or approved_at < 0 or approved_at > expires_at or approved_at > now):
                 raise ValueError("Recovery approval timestamp is invalid.")
             if approval_verifier(approval) is not True:
                 raise ValueError("Recovery authority signature is invalid.")
@@ -429,6 +448,18 @@ class IndependentWitnessService:
             authorization=authorization, bundle=bundle,
             approval_verifier=approval_verifier, now=now,
         )
+        # Consume the exact signed approval set only once, even if a caller
+        # attempts to replay it under a different authorization_id. Sorting by
+        # authority makes the digest independent of list ordering.
+        ordered_approvals = sorted(
+            authorization["approvals"], key=lambda item: item["authority_id"],
+        )
+        approval_set_sha256 = hashlib.sha256(_canonical({
+            "approvals": ordered_approvals,
+            "bundle_sha256": verified["bundle_sha256"],
+            "sequence": verified["sequence"],
+            "expires_at": verified["expires_at"],
+        })).hexdigest()
         try:
             with sqlite3.connect(self.database, timeout=10.0) as db:
                 db.execute("BEGIN IMMEDIATE")
@@ -443,6 +474,7 @@ class IndependentWitnessService:
                     "bundle_sha256": verified["bundle_sha256"],
                     "sequence": verified["sequence"],
                     "authorities": verified["authorities"],
+                    "approval_set_sha256": approval_set_sha256,
                     "consumed_at": now,
                     "expires_at": verified["expires_at"],
                 }
@@ -452,10 +484,11 @@ class IndependentWitnessService:
                 ).hexdigest()
                 db.execute(
                     """INSERT INTO consumed_recovery_authorizations
-                       (authorization_id,bundle_sha256,sequence,consumed_at,expires_at)
-                       VALUES(?,?,?,?,?)""",
+                       (authorization_id,bundle_sha256,sequence,consumed_at,expires_at,
+                        approval_set_sha256)
+                       VALUES(?,?,?,?,?,?)""",
                     (authorization_id, verified["bundle_sha256"], verified["sequence"],
-                     now, verified["expires_at"]),
+                     now, verified["expires_at"], approval_set_sha256),
                 )
                 db.execute(
                     """INSERT INTO recovery_authorization_audit
@@ -464,7 +497,9 @@ class IndependentWitnessService:
                     (authorization_id, event_json, previous_hash, event_hash),
                 )
         except sqlite3.IntegrityError as error:
-            raise PermissionError("Recovery authorization has already been consumed.") from error
+            raise PermissionError(
+                "Recovery authorization or its dual-control approval set has already been consumed."
+            ) from error
         return {**verified, "authorization_id": authorization_id,
                 "consumed_at": now, "consumed": True}
 
