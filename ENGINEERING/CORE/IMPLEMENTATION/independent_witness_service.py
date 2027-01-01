@@ -3341,8 +3341,10 @@ class VerifiedPrivilegedExecutionGrantGateway:
             version=policy_version, risk_level=risk_level, now=now,
         )
         payload_digest = hashlib.sha256(_canonical(payload)).hexdigest()
+        authorization_id = next(iter(approval_authorization_ids))
         context = {
             "operation": operation,
+            "authorization_id": authorization_id,
             "requester_id": authenticated_requester_id,
             "payload_sha256": payload_digest,
             "receipt_sha256": receipt_digest,
