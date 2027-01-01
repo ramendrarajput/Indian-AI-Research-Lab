@@ -114,6 +114,43 @@ class AuditLedger:
             db.commit()
             return event_hash
 
+
+    def find_prior_experiences(self, task_sha256: str, limit: int = 5) -> list[dict[str, Any]]:
+        """Recall metadata-only outcomes for an exact task hash; never returns prompt text."""
+        if not isinstance(task_sha256, str) or len(task_sha256) != 64:
+            raise ValueError("task_sha256 must be a 64-character SHA-256 hex digest")
+        try:
+            int(task_sha256, 16)
+        except ValueError as exc:
+            raise ValueError("task_sha256 must be hexadecimal") from exc
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 20:
+            raise ValueError("limit must be between 1 and 20")
+        with self._lock, self._connect() as db:
+            rows = db.execute(
+                "SELECT run_id, event_type, payload_json FROM audit_events "
+                "WHERE event_type IN ('request_authorized', 'run_completed') ORDER BY event_id DESC"
+            ).fetchall()
+        matching_runs: set[str] = set()
+        completed: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            payload = json.loads(row["payload_json"])
+            if row["event_type"] == "request_authorized":
+                if payload.get("task_sha256") == task_sha256:
+                    matching_runs.add(row["run_id"])
+            elif row["run_id"] not in completed:
+                completed[row["run_id"]] = payload
+        result = []
+        for run_id in matching_runs:
+            outcome = completed.get(run_id)
+            if outcome:
+                result.append({
+                    "workflow": outcome.get("workflow"),
+                    "status": outcome.get("status"),
+                    "selected_agent": outcome.get("selected_agent"),
+                    "subtask_count": outcome.get("subtask_count", 0),
+                })
+        return result[:limit]
+
     def execution_enabled(self) -> bool:
         with self._lock, self._connect() as db:
             row = db.execute("SELECT execution_enabled FROM authority_state WHERE singleton=1").fetchone()
