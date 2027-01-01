@@ -166,3 +166,12 @@ The existing collaboration engine is the M1 cognitive-cycle foundation; this mil
 New regression tests cover duplicate titles, duplicate tasks, aggregate task-size limits and oversized planner output. Run:
 
     python -m unittest ENGINEERING.AGENTS.test_collaboration_engine -v
+
+
+## M1 — Evidence provenance and verification metadata (2027-01-01)
+
+- Every specialist step now exposes an evidence register entry with the specialist ID, source type (specialist_model_output), SHA-256 digest of the exact answer, and externally_verified=false.
+- The response includes an explicit verification status: reviewed_not_independently_verified. This distinguishes a model reviewer pass from external factual verification.
+- Reviewer instructions require separation of supported statements, agent assertions, assumptions and unknowns; identification of gaps, contradictions and unsupported claims; and explicit remaining uncertainty. The reviewer must not invent citations, measurements, sources or completed actions.
+- Hashes provide output-integrity references only. They do not prove that a model statement is true, and no external source checking is implemented by this milestone.
+- Regression tests assert provenance fields, hash shape and the non-verified status.
