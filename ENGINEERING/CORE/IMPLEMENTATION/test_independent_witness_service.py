@@ -2530,6 +2530,35 @@ class OperatorKeyLifecycleRegistryTests(unittest.TestCase):
             )
 
 
+    def test_signed_checkpoint_refuses_to_overwrite_tampered_retained_record(self):
+        raw = SQLiteExternalCheckpointStore(
+            database=str(Path(self.temp.name) / "tampered-retained-checkpoint.sqlite3")
+        )
+        private = Ed25519PrivateKey.generate()
+        public = private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
+        )
+        signed = SignedExternalCheckpointStore(
+            store=raw, signing_key=private, trusted_public_key=public,
+            key_id="audit-anchor", key_version=1,
+        )
+        self.assertTrue(signed.put_if_newer({
+            "event_count": 1, "head_hash": "1" * 64,
+        }))
+        with sqlite3.connect(raw.database) as db:
+            row = db.execute(
+                "SELECT checkpoint_json FROM external_audit_checkpoints WHERE singleton=1"
+            ).fetchone()
+            envelope = json.loads(row[0])
+            envelope["head_hash"] = "f" * 64
+            db.execute(
+                "UPDATE external_audit_checkpoints SET checkpoint_json=? WHERE singleton=1",
+                (json.dumps(envelope, sort_keys=True, separators=(",", ":")),),
+            )
+        with self.assertRaisesRegex(PermissionError, "signature verification failed"):
+            signed.put_if_newer({"event_count": 2, "head_hash": "2" * 64})
+        self.assertEqual(raw.get_latest()["event_count"], 1)
+
     def test_signed_checkpoint_key_rotation_preserves_old_verification_and_revocation(self):
         raw = SQLiteExternalCheckpointStore(
             database=str(Path(self.temp.name) / "rotation-checkpoints.sqlite3")
