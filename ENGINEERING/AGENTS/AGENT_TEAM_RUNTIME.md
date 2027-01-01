@@ -150,3 +150,19 @@ Resource usage and user-supplied key handling are documented in `RESOURCE_BUDGET
 - The request UI displays the selected agent while waiting, parses structured and non-JSON API errors, and applies a 120-second browser-side timeout with a clear message. A browser timeout does not guarantee that server-side model processing was cancelled; check backend logs before resubmitting.
 - On a failed request, the website records a visible chat error rather than leaving the user with an apparently silent submission.
 - This change does not bypass API authentication, alter admin authority, or remove emergency-stop controls. End-to-end execution with the live Gemini provider remains to be verified.
+
+## Universal Cognitive Core — M1 plan validation hardening (2027-01-01)
+
+The existing collaboration engine is the M1 cognitive-cycle foundation; this milestone hardens its planner contract rather than introducing a duplicate orchestrator.
+
+- Planner output is limited to 12,000 characters before JSON parsing.
+- The plan remains limited to 2-3 subtasks, 12 hard-coded specialist IDs, 120-character titles and 3,000 characters per task.
+- Subtask titles must be unique after case-folding and whitespace normalization.
+- Subtask task text must be distinct after case-folding and whitespace normalization.
+- Combined subtask task text is capped at 6,000 characters.
+- Specialist execution remains sequential and text-only; the independent reviewer still runs after all specialist outputs.
+- These checks validate structure and boundedness, not factual correctness; live-model quality needs separate evaluation.
+
+New regression tests cover duplicate titles, duplicate tasks, aggregate task-size limits and oversized planner output. Run:
+
+    python -m unittest ENGINEERING.AGENTS.test_collaboration_engine -v
