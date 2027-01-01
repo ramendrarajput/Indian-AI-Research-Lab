@@ -55,6 +55,41 @@ class CollaborationEngineTests(unittest.TestCase):
         with self.assertRaises(CollaborationPlanError):
             engine.run("Plan")
 
+    def test_rejects_duplicate_subtask_tasks_case_insensitively(self):
+        raw = (
+            '{"goal":"x","subtasks":['
+            '{"title":"First","agent_id":"ai","task":"Review system safety"},'
+            '{"title":"Second","agent_id":"security","task":"  review   SYSTEM safety  "}]}'
+        )
+        engine = MultiAgentCollaborationEngine(lambda _: raw, lambda _a, _t: "ok", lambda _t, _e: "review")
+        with self.assertRaises(CollaborationPlanError):
+            engine.run("Plan")
+
+    def test_rejects_duplicate_subtask_titles(self):
+        raw = (
+            '{"goal":"x","subtasks":['
+            '{"title":"Architecture","agent_id":"ai","task":"Review model design"},'
+            '{"title":" architecture ","agent_id":"security","task":"Review access controls"}]}'
+        )
+        engine = MultiAgentCollaborationEngine(lambda _: raw, lambda _a, _t: "ok", lambda _t, _e: "review")
+        with self.assertRaises(CollaborationPlanError):
+            engine.run("Plan")
+
+    def test_rejects_excessive_combined_subtask_text(self):
+        raw = (
+            '{"goal":"x","subtasks":['
+            '{"title":"One","agent_id":"ai","task":"' + ("a" * 3000) + '"},'
+            '{"title":"Two","agent_id":"security","task":"' + ("b" * 3000) + '"},'
+            '{"title":"Three","agent_id":"research","task":"c"}]}'
+        )
+        engine = MultiAgentCollaborationEngine(lambda _: raw, lambda _a, _t: "ok", lambda _t, _e: "review")
+        with self.assertRaises(CollaborationPlanError):
+            engine.run("Plan")
+
+    def test_rejects_oversized_planner_output(self):
+        engine = MultiAgentCollaborationEngine(lambda _: " " * 12001, lambda _a, _t: "ok", lambda _t, _e: "review")
+        with self.assertRaises(CollaborationPlanError):
+            engine.run("Plan")
     def test_rejects_empty_task(self):
         with self.assertRaises(ValueError):
             self.engine.run("  ")
