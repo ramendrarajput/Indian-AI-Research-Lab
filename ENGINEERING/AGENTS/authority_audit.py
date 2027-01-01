@@ -134,6 +134,49 @@ class AuditLedger:
             self.record(run_id, "run_feedback_recorded", {"rating": rating, "category": category})
         return {"run_id": run_id, "rating": rating, "category": category, "recorded": True}
 
+    def get_experience_state(self, run_id: str) -> dict[str, Any]:
+        """Return latest audited lifecycle state for a completed run."""
+        if not isinstance(run_id, str) or not run_id.strip() or len(run_id) > 80:
+            raise ValueError("run_id must be 1-80 characters")
+        with self._lock, self._connect() as db:
+            rows = db.execute("SELECT event_type, payload_json FROM audit_events WHERE run_id=? ORDER BY event_id ASC", (run_id,)).fetchall()
+        if not any(row["event_type"] == "run_completed" for row in rows):
+            raise ValueError("completed experience not found")
+        state, reason, actor = "active", None, None
+        for row in rows:
+            if row["event_type"] == "memory_governance_changed":
+                payload = json.loads(row["payload_json"])
+                state, reason, actor = payload["state"], payload["reason"], payload["actor"]
+        return {"run_id": run_id, "state": state, "reason": reason, "actor": actor}
+
+    def set_experience_state(self, run_id: str, state: str, reason: str, actor: str) -> dict[str, Any]:
+        """Append an audited quarantine/release/deactivation decision."""
+        if not isinstance(run_id, str) or not run_id.strip() or len(run_id) > 80:
+            raise ValueError("run_id must be 1-80 characters")
+        if state not in {"active", "quarantined", "deactivated"}:
+            raise ValueError("state must be active, quarantined or deactivated")
+        if not isinstance(reason, str) or not reason.strip() or len(reason.strip()) > 240:
+            raise ValueError("reason must be 1-240 characters")
+        if not isinstance(actor, str) or not actor.strip() or len(actor.strip()) > 80:
+            raise ValueError("actor must be 1-80 characters")
+        with self._lock, self._connect() as db:
+            rows = db.execute("SELECT event_type, payload_json FROM audit_events WHERE run_id=? ORDER BY event_id ASC", (run_id,)).fetchall()
+            if not any(row["event_type"] == "run_completed" for row in rows):
+                raise ValueError("completed experience not found")
+            current = "active"
+            for row in rows:
+                if row["event_type"] == "memory_governance_changed":
+                    current = json.loads(row["payload_json"])["state"]
+            if current == "deactivated":
+                raise ValueError("deactivated experience is terminal")
+            if current == state:
+                raise ValueError("experience already has requested state")
+            self.record(run_id, "memory_governance_changed", {
+                "state": state, "previous_state": current,
+                "reason": reason.strip(), "actor": actor.strip(),
+            })
+        return {"run_id": run_id, "state": state, "previous_state": current, "recorded": True}
+
     def find_prior_experiences(self, task_sha256: str, limit: int = 5) -> list[dict[str, Any]]:
         """Rank exact-task experiences using bounded metadata-only signals."""
         if not isinstance(task_sha256, str) or len(task_sha256) != 64:
@@ -164,6 +207,7 @@ class AuditLedger:
         for recency_index, rid in enumerate(run_ids):
             outcome, signal = completed[rid], feedback.get(rid, {})
             rating, category = signal.get("rating"), signal.get("category")
+            memory_state = self.get_experience_state(rid)["state"]
             score = 50
             if rating == "helpful":
                 score += 10
@@ -194,6 +238,7 @@ class AuditLedger:
                 "relevance_score": score,
                 "relevance_basis": "exact_task_hash_feedback_and_recency_metadata",
                 "conflicting_feedback_detected": has_conflicting_feedback,
+                "memory_state": memory_state,
                 "may_be_used_as_verified_knowledge": False,
             })
         result.sort(key=lambda item: item["relevance_score"], reverse=True)
