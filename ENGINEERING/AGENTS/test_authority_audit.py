@@ -93,6 +93,34 @@ class AuthorityAuditTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.ledger.record_run_feedback("run-1", "helpful", "freeform")
 
+    def test_negative_accuracy_or_safety_feedback_is_flagged_not_trusted(self):
+        import hashlib
+        digest = hashlib.sha256(b"flagged task").hexdigest()
+        self.ledger.record("run-flagged", "request_authorized", {"task_sha256": digest, "workflow": "single"})
+        self.ledger.record("run-flagged", "run_completed", {"workflow": "single", "status": "completed"})
+        self.ledger.record_run_feedback("run-flagged", "unhelpful", "safety")
+        recalled = self.ledger.find_prior_experiences(digest)
+        self.assertEqual(recalled[0]["trust_state"], "negative_feedback_review_required")
+        self.assertFalse(recalled[0]["may_be_used_as_verified_knowledge"])
+
+    def test_positive_feedback_remains_unverified(self):
+        import hashlib
+        digest = hashlib.sha256(b"positive task").hexdigest()
+        self.ledger.record("run-positive", "request_authorized", {"task_sha256": digest, "workflow": "single"})
+        self.ledger.record("run-positive", "run_completed", {"workflow": "single", "status": "completed"})
+        self.ledger.record_run_feedback("run-positive", "helpful", "accuracy")
+        recalled = self.ledger.find_prior_experiences(digest)
+        self.assertEqual(recalled[0]["trust_state"], "positive_feedback_unverified")
+        self.assertFalse(recalled[0]["may_be_used_as_verified_knowledge"])
+
+    def test_unrated_memory_is_explicitly_unverified(self):
+        import hashlib
+        digest = hashlib.sha256(b"unrated task").hexdigest()
+        self.ledger.record("run-unrated", "request_authorized", {"task_sha256": digest, "workflow": "single"})
+        self.ledger.record("run-unrated", "run_completed", {"workflow": "single", "status": "completed"})
+        recalled = self.ledger.find_prior_experiences(digest)
+        self.assertEqual(recalled[0]["trust_state"], "unrated_unverified")
+
     def test_emergency_stop_blocks_requests(self):
         authority = ExecutionAuthority(self.ledger)
         authority.emergency_stop("test")
