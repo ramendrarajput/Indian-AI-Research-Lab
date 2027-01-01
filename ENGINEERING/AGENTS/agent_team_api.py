@@ -155,7 +155,7 @@ class AgentTeamService:
 
         def review(original_task: str, evidence: str) -> str:
             reviewer_task = (
-                "Independently review the agent outputs against the original request. Separate directly supported statements, agent assertions, assumptions and unknowns. Identify gaps, contradictions, unsupported claims, safety concerns and missing deliverables. For each important conclusion, state which specialist output supports it; if no support exists, label it unverified. Do not invent citations, sources, measurements, actions or tests. Provide a concise corrected synthesis and explicit remaining uncertainties. Do not claim unverified actions or tests.\n\n"
+                "Review the agent outputs against the original request. Separate supported statements, assertions, assumptions and unknowns. Identify gaps, contradictions, unsupported claims, safety concerns and missing deliverables. Do not invent citations, sources, measurements, actions or tests. Decide whether to accept or request one targeted revision. Return ONLY JSON with decision (accept or revise), rationale, agent_id and revision_task. For accept, agent_id and revision_task must be empty strings. For revise, choose one allowed specialist ID and one focused task of at most 3000 characters. Do not request external actions or new permissions.\n\n"
                 "ORIGINAL REQUEST:\n" + original_task + "\n\nAGENT OUTPUTS:\n" + evidence
             )
             return _extract_answer(self._build_agent(planner_profile, reviewer_task, user_api_key).run(reviewer_task))
