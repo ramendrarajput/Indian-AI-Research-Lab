@@ -171,6 +171,28 @@ class SecureAgentExecutor:
         expected = hmac.new(signing_key, message, hashlib.sha256).hexdigest()
         return hmac.compare_digest(signature, expected)
 
+    def verify_audit_checkpoint_matches_journal(
+        self, checkpoint: Any, signing_key: bytes,
+    ) -> bool:
+        """Verify checkpoint authenticity and exact current journal-prefix coverage.
+
+        Signature verification alone only proves who signed a checkpoint. This
+        method additionally proves that its event count and head digest match
+        the current locally verified journal. A separately retained checkpoint
+        is still required to detect rollback of the journal itself.
+        """
+        if not self.verify_audit_checkpoint(checkpoint, signing_key):
+            return False
+        try:
+            events = self.audit_events()
+        except SecureExecutionError:
+            return False
+        current_head = events[-1]["event_digest"] if events else "0" * 64
+        return (
+            checkpoint["event_count"] == len(events)
+            and hmac.compare_digest(checkpoint["head_digest"], current_head)
+        )
+
     def is_bound_to_security_manager(self, security_manager: Any) -> bool:
         """Verify RuntimeBuilder supplied the exact Kernel SecurityManager."""
         return security_manager is self._security
