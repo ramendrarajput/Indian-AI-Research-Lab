@@ -28,7 +28,14 @@ class CollaborationEngineTests(unittest.TestCase):
         self.assertEqual([x.agent_id for x in result.steps], ["ai", "security"])
         self.assertEqual([x[0] for x in self.calls], ["ai", "security", "reviewer"])
         self.assertIn("Reviewed", result.final_review)
-        self.assertEqual(result.to_dict()["execution_policy"], "bounded_sequential_text_only")
+        payload = result.to_dict()
+        self.assertEqual(payload["execution_policy"], "bounded_sequential_text_only")
+        self.assertEqual(payload["verification"]["status"], "reviewed_not_independently_verified")
+        self.assertFalse(payload["verification"]["external_sources_checked"])
+        evidence = payload["steps"][0]["evidence"]
+        self.assertEqual(evidence["source"], "specialist_model_output")
+        self.assertFalse(evidence["externally_verified"])
+        self.assertEqual(len(evidence["sha256"]), 64)
 
     def test_rejects_more_than_three_subtasks(self):
         engine = MultiAgentCollaborationEngine(
