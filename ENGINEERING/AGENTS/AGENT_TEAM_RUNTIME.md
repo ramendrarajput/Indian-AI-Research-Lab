@@ -229,3 +229,14 @@ The first memory slice reuses the existing tamper-evident SQLite AuditLedger rat
 - Each result includes the score, its explicit metadata-only basis, and a conflict flag. The verified-knowledge flag remains false for every item.
 - This is exact-hash ranking, not semantic similarity, duplicate-answer detection, or factual contradiction detection. No raw answers are stored, so content-level contradiction detection is intentionally not claimed.
 - Tests cover backward-compatible recall assertions, helpful-vs-unhelpful ranking, recency, and conflicting-feedback quarantine labels.
+
+
+## M1 — Audited experience lifecycle governance (2027-01-01)
+
+- Added explicit experience lifecycle states: active, quarantined and deactivated.
+- Authenticated-admin endpoints: POST /v1/experience/governance and GET /v1/experience/governance/{run_id}. Both verify the hash chain before acting.
+- Only completed runs can be governed. Every state change appends an immutable memory_governance_changed event containing previous state, new state, reason and authenticated-admin actor label.
+- Quarantined experiences can be released to active only through another explicit admin decision with a reason. Deactivated is terminal; it cannot be reactivated through this API.
+- Default state is active for legacy completed experiences. No content is promoted to verified knowledge; all recalled records continue to carry may_be_used_as_verified_knowledge=false.
+- This governs metadata-only episodic records. It does not delete raw prompts or model outputs because those are not stored by this ledger, and it is not a verified knowledge registry.
+- Tests cover quarantine/release, terminal deactivation, invalid state/unknown run and hash-chain integrity.
