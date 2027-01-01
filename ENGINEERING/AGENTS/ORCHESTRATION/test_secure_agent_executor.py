@@ -352,6 +352,21 @@ class SecureAgentExecutorTests(unittest.TestCase):
         self.assertFalse(self.executor.verify_audit_checkpoint(checkpoint, b"x" * 32))
         changed = {**checkpoint, "event_count": checkpoint["event_count"] + 1}
         self.assertFalse(self.executor.verify_audit_checkpoint(changed, key))
+        self.assertTrue(self.executor.verify_audit_checkpoint_matches_journal(checkpoint, key))
+
+    def test_checkpoint_must_match_current_journal_head_and_event_count(self):
+        self.execute("exec:checkpoint-prefix", lambda: 9)
+        key = b"p" * 32
+        checkpoint = self.executor.create_audit_checkpoint(key)
+        self.assertTrue(self.executor.verify_audit_checkpoint_matches_journal(checkpoint, key))
+
+        self.execute("exec:checkpoint-later-event", lambda: 10)
+        # The old signature remains valid, but the checkpoint is now stale.
+        self.assertTrue(self.executor.verify_audit_checkpoint(checkpoint, key))
+        self.assertFalse(self.executor.verify_audit_checkpoint_matches_journal(checkpoint, key))
+
+        tampered = {**checkpoint, "head_digest": "f" * 64}
+        self.assertFalse(self.executor.verify_audit_checkpoint_matches_journal(tampered, key))
 
     def test_unresolved_execution_query_surfaces_started_and_uncertain_only(self):
         self.execute("exec:checkpoint-completed", lambda: 9)
