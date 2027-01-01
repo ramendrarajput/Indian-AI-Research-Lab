@@ -1042,6 +1042,47 @@ class IndependentWitnessServiceTests(unittest.TestCase):
                 approval_verifier=verifier, now=251,
             )
 
+    def test_dual_control_approval_set_cannot_be_replayed_with_new_authorization_id(self):
+        import hashlib
+        digest = hashlib.sha256(json.dumps(
+            self.bundle, sort_keys=True, separators=(",", ":")
+        ).encode()).hexdigest()
+        approvals = [
+            {"authority_id": "security", "bundle_sha256": digest, "sequence": 4,
+             "approved_at": 200, "expires_at": 500, "signature": "sig-a"},
+            {"authority_id": "recovery", "bundle_sha256": digest, "sequence": 4,
+             "approved_at": 201, "expires_at": 500, "signature": "sig-b"},
+        ]
+        verifier = lambda approval: approval["signature"] in {"sig-a", "sig-b"}
+        self.service.consume_dual_control_recovery_authorization(
+            authorization={"authorization_id": "recovery-replay-a",
+                           "expires_at": 500, "approvals": approvals},
+            bundle=self.bundle, approval_verifier=verifier, now=250,
+        )
+        # Reordering must not create a new approval-set identity.
+        with self.assertRaisesRegex(PermissionError, "approval set"):
+            self.service.consume_dual_control_recovery_authorization(
+                authorization={"authorization_id": "recovery-replay-b",
+                               "expires_at": 500, "approvals": list(reversed(approvals))},
+                bundle=self.bundle, approval_verifier=verifier, now=251,
+            )
+
+    def test_dual_control_rejects_boolean_approval_timestamp(self):
+        digest = __import__("hashlib").sha256(json.dumps(
+            self.bundle, sort_keys=True, separators=(",", ":")
+        ).encode()).hexdigest()
+        approvals = [
+            {"authority_id": "security", "bundle_sha256": digest, "sequence": 4,
+             "approved_at": True, "expires_at": 500, "signature": "sig-a"},
+            {"authority_id": "recovery", "bundle_sha256": digest, "sequence": 4,
+             "approved_at": 201, "expires_at": 500, "signature": "sig-b"},
+        ]
+        with self.assertRaisesRegex(ValueError, "timestamp is invalid"):
+            IndependentWitnessService.verify_dual_control_recovery_authorization(
+                authorization={"expires_at": 500, "approvals": approvals},
+                bundle=self.bundle, approval_verifier=lambda _approval: True, now=250,
+            )
+
     def test_consumption_rejects_same_authorization_id_for_other_bundle(self):
         import hashlib
         digest = hashlib.sha256(json.dumps(
