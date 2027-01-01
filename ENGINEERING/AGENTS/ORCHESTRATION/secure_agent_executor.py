@@ -174,6 +174,7 @@ class SecureAgentExecutor:
     def verify_audit_checkpoint_matches_journal(
         self, checkpoint: Any, signing_key: bytes,
     ) -> bool:
+        import hmac
         """Verify checkpoint authenticity and exact current journal-prefix coverage.
 
         Signature verification alone only proves who signed a checkpoint. This
