@@ -133,7 +133,7 @@ The next implementation must not compose `verify_and_consume()` and `AuditSink.a
 5. Add adversarial tests for a different registered Agent, same-ID/different-object spoofing, task substitution, grant substitution, ancestor revocation between planning and dispatch, expired ancestry, and replayed execution IDs.
 6. Keep the current gateway available only under its existing explicitly documented trust assumptions until the new contract is implemented; do not claim that operation-level budget/SAEL checks alone prove delegated Agent identity.
 
-**Status (2026-12-30):** Source-level contract gap recorded. No Agent-bound RuntimeExecutionGateway invocation envelope or protected multi-depth gateway integration test is claimed to exist yet.
+**Status (2027-01-01):** The core contract is now implemented in `AgentCapabilityService.issue_execution_envelope()` / `consume_execution_envelope()` and `RuntimeExecutionGateway.execute()`. The envelope is Runtime-issued, one-use, bound to the exact registered Agent object, task, orchestration, Principal, Runtime session, operation, canonical arguments, capability resource, and optional delegation grant digest. Live capability/SAEL and active delegation lineage are rechecked immediately before consumption. `test_runtime_execution_gateway.py` covers revoked authority after envelope issue, one-use/replay behavior, and control-plane invalidation; `test_agent_capability_service.py` covers concurrency, session revocation, and durable delegation revocation. Residual: the reviewed tests do not yet prove protected BootManager Parent/Child/Grandchild dispatch through real tool handlers under process isolation.
 
 
 ### AR-09 — Durable execution journal lacks Agent/task attribution
@@ -150,7 +150,17 @@ The next implementation must not compose `verify_and_consume()` and `AuditSink.a
 4. Persist the verified Agent/task/grant attribution in a backward-compatible journal migration, with explicit handling for pre-migration rows that have no attribution.
 5. Add tests for Agent/task substitution, grant substitution, cross-session replay, legacy journal migration, and revocation between envelope issuance and dispatch.
 
-**Status (2026-12-30):** Source-level gap recorded. No schema migration or authenticated Agent/task journal attribution is claimed implemented yet.
+**Status (2027-01-01):** The executor now validates invocation attribution before claiming execution and persists `agent_id`, `task_id`, `runtime_session_id`, `delegation_grant_id`, `delegation_token_digest`, `operation_id`, and `arguments_digest` in `secure_execution_journal`; the canonical request fingerprint includes the verified invocation. Existing tests cover replay, changed-argument collision, revocation, and no-replay after uncertain outcomes. Residual: confirm migration behavior against representative pre-attribution production journals and add a protected multi-depth integration test before claiming forensic completeness.
+
+### AR-10 — Tool Access Gateway does not enforce Emergency Stop or resource budget
+
+**Evidence:** `ENGINEERING/CORE/IMPLEMENTATION/tool_access_gateway.py` verifies a live scoped capability through `AgentCapabilityService.verify_for_use()` immediately before dispatch and resolves handlers only from the immutable Runtime-owned binding registry. However, `ToolAccessGateway.invoke()` has no `EmergencyStopController` or `AgentResourceBudget` dependency and does not call `assert_running()`, `consume_budget()`, or `execute_if_running()`. `RuntimeContext.bind_tool_access_gateway()` currently requires a healthy Kernel SecurityManager, bound capability service, and signed Runtime Session Registry, but does not require the Runtime Emergency Stop controller or budget ledger. By contrast, `RuntimeExecutionGateway` routes registered operations through `SecureAgentExecutor`, which checks STOP, SAEL, and budget before invoking the handler.
+
+**Risk:** A tool registered through `ToolAccessGateway` can pass its capability/SAEL check while bypassing the Runtime execution path's emergency-stop and resource-budget controls. If this gateway is used for side-effecting tools, a stopped orchestration or exhausted resource budget is not independently enforced at this dispatch boundary. This is a source-level gap; it does not prove that every current tool binding is privileged or exploitable.
+
+**Required action:** Unify side-effect dispatch behind a single Runtime-owned execution boundary, or make ToolAccessGateway require an exact Runtime-bound stop controller, orchestration identity, and budget reservation for each invocation. Ensure stop check, budget reservation, capability verification, audit claim, and handler dispatch have a defined ordering and fail-closed behavior. Add tests proving STOP and exhausted budget prevent the tool handler from running, plus revocation/stop races and duplicate execution protection. Do not treat a capability token alone as the complete execution safety envelope.
+
+**Status (2027-01-01):** Newly recorded from source audit. No code fix or regression test is claimed yet. Until resolved, avoid registering high-impact or irreversible side-effect handlers through ToolAccessGateway; prefer the protected RuntimeExecutionGateway for those operations.
 
 ## Positive controls observed
 
