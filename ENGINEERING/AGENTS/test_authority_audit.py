@@ -206,17 +206,15 @@ class AuthorityAuditTests(unittest.TestCase):
         self.assertEqual(count, 2)
         self.assertTrue(self.ledger.verify()["valid"])
 
-    def test_overdue_knowledge_is_stale_and_not_verified(self):
+    def test_knowledge_review_date_staleness_is_deterministic(self):
         from datetime import date, timedelta
-        due = (date.today() - timedelta(days=1)).isoformat()
-        entry = self.ledger.approve_knowledge_entry("Old", "Old statement", "source", "evidence", (date.today() + timedelta(days=1)).isoformat(), "admin")
-        with sqlite3.connect(self.db_path) as db:
-            row = db.execute("SELECT payload_json FROM audit_events WHERE event_type='knowledge_entry_approved'").fetchone()
-            payload = __import__("json").loads(row[0])
-            payload["review_due"] = due
-            db.execute("UPDATE audit_events SET payload_json=? WHERE event_type='knowledge_entry_approved'", (__import__("json").dumps(payload, sort_keys=True, separators=(",", ":")),))
-        # Tampering must be detected; create a legitimate overdue record using a test clock-independent event instead.
-        self.assertFalse(self.ledger.verify()["valid"])
+        today = date(2027, 1, 1)
+        yesterday = (today - timedelta(days=1)).isoformat()
+        today_text = today.isoformat()
+        tomorrow = (today + timedelta(days=1)).isoformat()
+        self.assertTrue(self.ledger._knowledge_review_is_stale(yesterday, today))
+        self.assertFalse(self.ledger._knowledge_review_is_stale(today_text, today))
+        self.assertFalse(self.ledger._knowledge_review_is_stale(tomorrow, today))
 
     def test_suspended_and_revoked_knowledge_are_not_verified(self):
         from datetime import date, timedelta
