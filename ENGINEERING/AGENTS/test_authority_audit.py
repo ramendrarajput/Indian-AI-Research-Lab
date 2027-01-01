@@ -68,6 +68,31 @@ class AuthorityAuditTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.ledger.find_prior_experiences("a" * 64, limit=0)
 
+    def test_feedback_requires_completed_run_and_is_single_use(self):
+        with self.assertRaises(ValueError):
+            self.ledger.record_run_feedback("missing-run", "helpful", "accuracy")
+        self.ledger.record("run-1", "run_completed", {"status": "completed"})
+        self.assertTrue(self.ledger.record_run_feedback("run-1", "helpful", "accuracy")["recorded"])
+        with self.assertRaises(ValueError):
+            self.ledger.record_run_feedback("run-1", "unhelpful", "relevance")
+
+    def test_feedback_is_recalled_as_quality_metadata_for_exact_task(self):
+        import hashlib
+        digest = hashlib.sha256(b"same task").hexdigest()
+        self.ledger.record("run-1", "request_authorized", {"task_sha256": digest, "workflow": "single"})
+        self.ledger.record("run-1", "run_completed", {"workflow": "single", "status": "completed", "selected_agent": "ai", "subtask_count": 0})
+        self.ledger.record_run_feedback("run-1", "unhelpful", "accuracy")
+        recalled = self.ledger.find_prior_experiences(digest)
+        self.assertEqual(recalled[0]["feedback_rating"], "unhelpful")
+        self.assertEqual(recalled[0]["feedback_category"], "accuracy")
+
+    def test_feedback_rejects_invalid_rating_and_category(self):
+        self.ledger.record("run-1", "run_completed", {"status": "completed"})
+        with self.assertRaises(ValueError):
+            self.ledger.record_run_feedback("run-1", "excellent", "accuracy")
+        with self.assertRaises(ValueError):
+            self.ledger.record_run_feedback("run-1", "helpful", "freeform")
+
     def test_emergency_stop_blocks_requests(self):
         authority = ExecutionAuthority(self.ledger)
         authority.emergency_stop("test")
