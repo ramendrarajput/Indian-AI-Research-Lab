@@ -4354,6 +4354,23 @@ class VerifiedPrivilegedExecutionGrantGatewayTests(unittest.TestCase):
         self.assertEqual(len(calls["approvals"]), 2)
         self.assertEqual(calls["policy"], [{"version": 3, "risk_level": "HIGH", "now": 100}])
         self.assertEqual(len(calls["trust"]), 1)
+        expected_context = calls["trust"][0]["expected_context"]
+        self.assertEqual(expected_context, {
+            "operation": "PROTECTED_RECOVERY_RESTORE",
+            "authorization_id": "recovery-55",
+            "requester_id": "requester",
+            "payload_sha256": hashlib.sha256(
+                json.dumps(self.payload, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest(),
+            "receipt_sha256": hashlib.sha256(
+                json.dumps(self.receipt, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest(),
+            "approvals_sha256": hashlib.sha256(
+                json.dumps(self.approvals, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest(),
+            "approver_ids": ["operator-a", "operator-b"],
+            "policy_version": 3,
+        })
         self.assertEqual(len(calls["issued"]), 1)
         issued = calls["issued"][0]
         self.assertEqual(issued["approver_ids"], ["operator-a", "operator-b"])
