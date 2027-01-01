@@ -261,3 +261,5 @@ The first memory slice reuses the existing tamper-evident SQLite AuditLedger rat
 - Approved entries whose review_due date has passed are returned as stale with verified_knowledge=false. Staleness is computed at read time; no destructive expiry job is used.
 - Only current status approved is marked verified_knowledge=true. Registry access remains admin-only; the agent runtime still does not automatically retrieve or inject registry content.
 - Tests cover append-only version history and suspension/revocation. Automated wall-clock expiry behavior is documented and should be exercised in a future deterministic clock-injected test.
+
+- Deterministic review-date tests inject a reference date, avoiding wall-clock flakiness and avoiding direct database mutation in tests.
