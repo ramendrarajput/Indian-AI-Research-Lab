@@ -1292,6 +1292,10 @@ class SignedExternalCheckpointStore:
     def put_if_newer(self, checkpoint: dict) -> bool:
         if not isinstance(checkpoint, dict):
             raise ValueError("Checkpoint must be an object.")
+        # Never overwrite a retained record until its signature and signer
+        # status have been verified. Otherwise a higher sequence could mask
+        # evidence that the independent anchor was tampered with.
+        self.get_latest()
         payload = {
             "schema_version": 1,
             "event_count": checkpoint.get("event_count"),
