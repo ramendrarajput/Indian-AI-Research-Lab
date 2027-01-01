@@ -239,6 +239,12 @@ class AuditLedger:
         self.record(f"knowledge:{entry_id}", "knowledge_entry_status_changed", payload)
         return payload
 
+    @staticmethod
+    def _knowledge_review_is_stale(review_due: str, today=None) -> bool:
+        from datetime import date
+        current_date = today or date.today()
+        return date.fromisoformat(review_due) < current_date
+
     def list_verified_knowledge(self, limit: int = 50) -> list[dict[str, Any]]:
         """List latest approved knowledge versions; overdue entries are marked stale."""
         from datetime import date
@@ -261,7 +267,7 @@ class AuditLedger:
         result = []
         for item in latest.values():
             item = dict(item)
-            if item.get("status") == "approved" and date.fromisoformat(item["review_due"]) < date.today():
+            if item.get("status") == "approved" and self._knowledge_review_is_stale(item["review_due"]):
                 item["status"] = "stale"
             item["verified_knowledge"] = item.get("status") == "approved"
             result.append(item)
