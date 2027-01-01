@@ -220,3 +220,12 @@ The first memory slice reuses the existing tamper-evident SQLite AuditLedger rat
 - Recall remains exact SHA-256 matching, metadata-only and capped at 20 (API uses five). Results are ordered by most recent matching completed run.
 - No automatic training, agent prompt injection, permission changes or self-modifying policy is introduced. This is a trust-labeling and review-flagging control, not a complete poisoning detector.
 - Tests cover positive, negative safety and unrated memory trust states.
+
+
+## M1 — Metadata relevance ranking and feedback conflict flags (2027-01-01)
+
+- Exact-task experiences are ranked with a deterministic 0–100 metadata score: baseline 50, helpful feedback +10, unhelpful feedback -10, unhelpful accuracy/safety feedback an additional -15, and recency penalty of 2 points per older position capped at 10 positions.
+- Mixed helpful and unhelpful feedback among exact-task runs marks every recalled experience conflicting_feedback_review_required. Conflicting feedback is not averaged into trusted knowledge.
+- Each result includes the score, its explicit metadata-only basis, and a conflict flag. The verified-knowledge flag remains false for every item.
+- This is exact-hash ranking, not semantic similarity, duplicate-answer detection, or factual contradiction detection. No raw answers are stored, so content-level contradiction detection is intentionally not claimed.
+- Tests cover backward-compatible recall assertions, helpful-vs-unhelpful ranking, recency, and conflicting-feedback quarantine labels.
