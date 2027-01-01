@@ -251,3 +251,13 @@ The first memory slice reuses the existing tamper-evident SQLite AuditLedger rat
 - Registry listing is admin-only. The agent runtime does not yet consume this registry; approved entries are not silently injected into prompts or memory recall.
 - This initial registry is append-only. Versioned correction, expiry enforcement and review workflow are future work; review_due is metadata and does not automatically expire entries.
 - Tests cover exclusion of quarantined/deactivated episodic records, explicit approval, listing and invalid review dates.
+
+
+## M1 — Verified knowledge lifecycle and versioning (2027-01-01)
+
+- Knowledge corrections append a new knowledge_entry_updated event with incremented version; prior approved versions remain in the hash-chained audit ledger.
+- Admin-only PUT /v1/knowledge/verified performs a versioned correction. POST /v1/knowledge/verified/status supports suspended and revoked states.
+- The registry resolves the latest state per entry. Suspended and revoked entries are never marked verified; revoked is terminal.
+- Approved entries whose review_due date has passed are returned as stale with verified_knowledge=false. Staleness is computed at read time; no destructive expiry job is used.
+- Only current status approved is marked verified_knowledge=true. Registry access remains admin-only; the agent runtime still does not automatically retrieve or inject registry content.
+- Tests cover append-only version history and suspension/revocation. Automated wall-clock expiry behavior is documented and should be exercised in a future deterministic clock-injected test.
