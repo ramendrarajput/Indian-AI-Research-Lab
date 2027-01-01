@@ -122,6 +122,55 @@ class SecureAgentExecutor:
             previous = expected
         return tuple(result)
 
+    def unresolved_executions(self) -> tuple[dict[str, Any], ...]:
+        """List executions requiring operator/provider reconciliation; never replay them."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT execution_id,orchestration_id,principal_id,action,resource,"
+                "request_digest,status,error_code FROM secure_execution_journal "
+                "WHERE status IN ('started','uncertain') ORDER BY execution_id"
+            ).fetchall()
+        return tuple({
+            "execution_id": row[0], "orchestration_id": row[1],
+            "principal_id": row[2], "action": row[3], "resource": row[4],
+            "request_digest": row[5], "status": row[6], "error_code": row[7],
+        } for row in rows)
+
+    def create_audit_checkpoint(self, signing_key: bytes) -> dict[str, Any]:
+        """Create an HMAC checkpoint for storage in an independent trust domain."""
+        import hmac
+        if not isinstance(signing_key, bytes) or len(signing_key) < 32:
+            raise SecureExecutionError("audit checkpoint signing key must contain at least 32 bytes")
+        events = self.audit_events()
+        head = events[-1]["event_digest"] if events else "0" * 64
+        body = {"event_count": len(events), "head_digest": head}
+        message = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        signature = hmac.new(signing_key, message, hashlib.sha256).hexdigest()
+        return {**body, "signature": signature}
+
+    @staticmethod
+    def verify_audit_checkpoint(checkpoint: Any, signing_key: bytes) -> bool:
+        """Verify an externally retained checkpoint signature."""
+        import hmac
+        if not isinstance(signing_key, bytes) or len(signing_key) < 32:
+            return False
+        if not isinstance(checkpoint, dict):
+            return False
+        if set(checkpoint) != {"event_count", "head_digest", "signature"}:
+            return False
+        count, head, signature = (
+            checkpoint.get("event_count"), checkpoint.get("head_digest"),
+            checkpoint.get("signature"),
+        )
+        if (not isinstance(count, int) or isinstance(count, bool) or count < 0
+                or not isinstance(head, str) or len(head) != 64
+                or not isinstance(signature, str) or len(signature) != 64):
+            return False
+        body = {"event_count": count, "head_digest": head}
+        message = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        expected = hmac.new(signing_key, message, hashlib.sha256).hexdigest()
+        return hmac.compare_digest(signature, expected)
+
     def is_bound_to_security_manager(self, security_manager: Any) -> bool:
         """Verify RuntimeBuilder supplied the exact Kernel SecurityManager."""
         return security_manager is self._security
