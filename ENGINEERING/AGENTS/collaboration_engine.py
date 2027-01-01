@@ -50,6 +50,8 @@ class CollaborationResult:
     goal: str
     steps: tuple[CollaborationStep, ...]
     final_review: str
+    revision_used: bool
+    review_status: str
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -57,6 +59,8 @@ class CollaborationResult:
             "goal": self.goal,
             "steps": [step.to_dict() for step in self.steps],
             "final_review": self.final_review,
+            "revision_used": self.revision_used,
+            "review_status": self.review_status,
             "execution_policy": "bounded_sequential_text_only",
             "verification": {
                 "reviewer_ran": bool(self.final_review),
@@ -158,7 +162,49 @@ class MultiAgentCollaborationEngine:
             f"SUBTASK {step.index} — {step.title} ({step.agent_id})\n{step.answer}"
             for step in steps
         )
-        final_review = self._reviewer(task, evidence)
-        if not isinstance(final_review, str) or not final_review.strip():
-            raise RuntimeError("independent reviewer returned no review")
-        return CollaborationResult(goal=goal, steps=tuple(steps), final_review=final_review.strip())
+        critique = self._parse_review(self._reviewer(task, evidence))
+        revision_used = False
+        if critique["decision"] == "revise":
+            revision_used = True
+            answer = self._executor(critique["agent_id"], critique["revision_task"])
+            if not isinstance(answer, str) or not answer.strip():
+                raise RuntimeError("targeted revision returned no answer")
+            steps.append(CollaborationStep(
+                index=len(steps) + 1, title="Targeted revision",
+                agent_id=critique["agent_id"], task=critique["revision_task"],
+                answer=answer.strip(),
+            ))
+            evidence += "\n\nTARGETED REVISION (" + critique["agent_id"] + ")\n" + answer.strip()
+            critique = self._parse_review(self._reviewer(task, evidence))
+        status = "accepted" if critique["decision"] == "accept" else "revision_limit_reached"
+        return CollaborationResult(
+            goal=goal, steps=tuple(steps), final_review=critique["rationale"],
+            revision_used=revision_used, review_status=status,
+        )
+
+    @staticmethod
+    def _parse_review(raw: str) -> dict[str, str]:
+        if not isinstance(raw, str) or not raw.strip() or len(raw) > 6000:
+            raise RuntimeError("reviewer returned an empty or oversized decision")
+        start, end = raw.find("{"), raw.rfind("}")
+        if start < 0 or end <= start:
+            raise RuntimeError("reviewer must return a structured JSON decision")
+        try:
+            data = json.loads(raw[start:end + 1])
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("reviewer returned invalid decision JSON") from exc
+        if not isinstance(data, dict):
+            raise RuntimeError("review decision must be an object")
+        decision, rationale = data.get("decision"), data.get("rationale")
+        if decision not in {"accept", "revise"}:
+            raise RuntimeError("review decision must be accept or revise")
+        if not isinstance(rationale, str) or not rationale.strip() or len(rationale) > 2000:
+            raise RuntimeError("review rationale must be 1-2000 characters")
+        if decision == "accept":
+            return {"decision": decision, "rationale": rationale.strip(), "agent_id": "", "revision_task": ""}
+        agent_id, revision_task = data.get("agent_id"), data.get("revision_task")
+        if agent_id not in ALLOWED_AGENT_IDS:
+            raise RuntimeError("reviewer requested an unknown revision specialist")
+        if not isinstance(revision_task, str) or not revision_task.strip() or len(revision_task) > MAX_SUBTASK_CHARS:
+            raise RuntimeError("revision task must be 1-3000 characters")
+        return {"decision": decision, "rationale": rationale.strip(), "agent_id": agent_id, "revision_task": revision_task.strip()}
