@@ -55,10 +55,12 @@ class AuthorityAuditTests(unittest.TestCase):
             "workflow": "multi_agent", "selected_agent": None,
             "subtask_count": 3, "status": "completed"
         })
-        self.assertEqual(self.ledger.find_prior_experiences(digest), [{
-            "workflow": "multi_agent", "status": "completed",
-            "selected_agent": None, "subtask_count": 3
-        }])
+        recalled = self.ledger.find_prior_experiences(digest)
+        self.assertEqual(len(recalled), 1)
+        self.assertEqual(recalled[0]["workflow"], "multi_agent")
+        self.assertEqual(recalled[0]["status"], "completed")
+        self.assertEqual(recalled[0]["relevance_score"], 50)
+        self.assertFalse(recalled[0]["may_be_used_as_verified_knowledge"])
         other = hashlib.sha256(b"different task").hexdigest()
         self.assertEqual(self.ledger.find_prior_experiences(other), [])
 
@@ -120,6 +122,31 @@ class AuthorityAuditTests(unittest.TestCase):
         self.ledger.record("run-unrated", "run_completed", {"workflow": "single", "status": "completed"})
         recalled = self.ledger.find_prior_experiences(digest)
         self.assertEqual(recalled[0]["trust_state"], "unrated_unverified")
+
+
+    def test_relevance_score_prefers_helpful_feedback_and_recent_runs(self):
+        import hashlib
+        digest = hashlib.sha256(b"rank task").hexdigest()
+        for rid in ("older", "newer"):
+            self.ledger.record(rid, "request_authorized", {"task_sha256": digest, "workflow": "single"})
+            self.ledger.record(rid, "run_completed", {"workflow": "single", "status": "completed"})
+        self.ledger.record_run_feedback("older", "unhelpful", "completeness")
+        self.ledger.record_run_feedback("newer", "helpful", "relevance")
+        ranked = self.ledger.find_prior_experiences(digest)
+        self.assertEqual(ranked[0]["feedback_rating"], "helpful")
+        self.assertGreater(ranked[0]["relevance_score"], ranked[1]["relevance_score"])
+
+    def test_conflicting_feedback_is_flagged_for_review(self):
+        import hashlib
+        digest = hashlib.sha256(b"conflict task").hexdigest()
+        for rid, rating in (("run-good", "helpful"), ("run-bad", "unhelpful")):
+            self.ledger.record(rid, "request_authorized", {"task_sha256": digest, "workflow": "single"})
+            self.ledger.record(rid, "run_completed", {"workflow": "single", "status": "completed"})
+            self.ledger.record_run_feedback(rid, rating, "accuracy")
+        recalled = self.ledger.find_prior_experiences(digest)
+        self.assertTrue(all(x["conflicting_feedback_detected"] for x in recalled))
+        self.assertTrue(all(x["trust_state"] == "conflicting_feedback_review_required" for x in recalled))
+        self.assertTrue(all(not x["may_be_used_as_verified_knowledge"] for x in recalled))
 
     def test_emergency_stop_blocks_requests(self):
         authority = ExecutionAuthority(self.ledger)
