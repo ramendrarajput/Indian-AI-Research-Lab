@@ -185,3 +185,16 @@ New regression tests cover duplicate titles, duplicate tasks, aggregate task-siz
 - Revision tasks are limited to an allowlisted specialist and 3,000 characters. Malformed decisions, unknown IDs and invalid tasks fail closed.
 - This is a bounded model-directed correction cycle, not proof of factual correctness. No tools, external side effects, new permissions or approval bypass are introduced.
 - Regression tests cover accept, one revision, stop-after-one-revision, unknown specialist rejection and malformed reviewer output.
+
+ 
+## M1 — Persistent episodic experience memory (2027-01-01)
+
+The first memory slice reuses the existing tamper-evident SQLite AuditLedger rather than creating a duplicate database or memory subsystem.
+
+- Each authenticated run computes an exact SHA-256 task digest and recalls up to five completed runs with the same digest.
+- Recall returns metadata only: workflow, completion status, selected agent and subtask count. Prompt text and model answers are never returned.
+- Completed-run audit events include the task digest and review status, enabling exact-match episodic recall.
+- API response includes experience_memory with shared API-client scope and flags confirming raw prompts are not stored and semantic similarity is not used.
+- The current API uses one shared web-agent-client identity. Memory is therefore shared across requests using that API credential, not isolated per human account. Per-user memory requires real user authentication and tenant scoping before semantic or content memory is enabled.
+- This is prior execution metadata, not autonomous model learning or proof that an earlier approach was successful. User feedback, quality labels, relevance scoring and poisoning-resistant semantic retrieval remain future work.
+- Regression tests cover exact-hash matching, metadata-only recall, non-matching hashes and invalid inputs.
