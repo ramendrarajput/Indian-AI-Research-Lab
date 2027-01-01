@@ -209,3 +209,14 @@ The first memory slice reuses the existing tamper-evident SQLite AuditLedger rat
 - A run must already have a run_completed event, and duplicate feedback for the same run is rejected.
 - The API currently authenticates a shared web-agent-client credential, not individual people. Feedback therefore represents a credential-holder signal and is not personal-user-isolated.
 - Tests cover completed-run requirement, duplicate prevention, bounded categories, and recall of quality metadata.
+
+
+## M1 — Memory trust labels and poisoning-resistant recall (2027-01-01)
+
+- Exact-task episodic recall attaches an explicit trust_state to each recalled experience.
+- No feedback => unrated_unverified. Helpful feedback => positive_feedback_unverified. Unhelpful feedback => negative_feedback_unverified.
+- Unhelpful accuracy or safety feedback is marked negative_feedback_review_required for human review.
+- Every recalled item explicitly sets may_be_used_as_verified_knowledge=false. A single feedback signal never upgrades model output into verified knowledge.
+- Recall remains exact SHA-256 matching, metadata-only and capped at 20 (API uses five). Results are ordered by most recent matching completed run.
+- No automatic training, agent prompt injection, permission changes or self-modifying policy is introduced. This is a trust-labeling and review-flagging control, not a complete poisoning detector.
+- Tests cover positive, negative safety and unrated memory trust states.
