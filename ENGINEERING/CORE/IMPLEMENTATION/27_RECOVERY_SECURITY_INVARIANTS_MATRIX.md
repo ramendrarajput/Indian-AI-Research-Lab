@@ -79,3 +79,12 @@ The recovery authorization ledger now stores an `approval_set_sha256` alongside 
 Approval timestamps are also validated as actual non-negative integers; Python booleans are rejected rather than accepted as integers. The new regression tests cover approval-set replay with reordered approvals and boolean timestamp rejection.
 
 This change protects the local witness database's one-time consumption semantics. It does not make a local SQLite database tamper-proof or replace independent checkpoint anchoring. CI for the corresponding commits currently reports `startup_failure` with no jobs created; test execution has therefore **not** been confirmed by GitHub Actions.
+
+
+| REC-18 | A signed external checkpoint cannot be advanced over a retained record whose signature is invalid, whose signer is unknown, or whose signer is revoked. | `SignedExternalCheckpointStore.put_if_newer` verifies the current retained envelope via `get_latest()` before creating a newer signed record. | `test_signed_checkpoint_refuses_to_overwrite_tampered_retained_record` tampers with the retained head and verifies that the next write fails and the old record remains. | This detects invalid retained evidence at the application boundary; it does not prevent a privileged attacker from rolling back both the checkpoint database and its backups. Use independently administered remote/WORM storage and protected sequence custody for that threat. |
+
+### Retained checkpoint write-path hardening
+
+Before signing and publishing a new external checkpoint, the signed store now verifies any existing retained checkpoint. A malformed envelope, invalid signature, unknown signer, or revoked signer causes the write to fail closed rather than allowing a higher sequence to replace the evidence. A regression test confirms that a tampered retained record is not overwritten.
+
+This is application-level tamper-evidence, not protection against rollback of the external store itself. The trust anchor must remain outside the Runtime and witness database trust domains.
