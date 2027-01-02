@@ -136,36 +136,20 @@ def test_agent_facade_rejects_noncanonical_bound_identity():
     with pytest.raises(PermissionError):
         gateway.bind_agent(agent_id=" agent-spoof ", agent=agent)
 
-def test_runtime_context_binds_gateway_only_after_security_dependencies_exist():
+def test_runtime_context_rejects_legacy_direct_dispatch_gateway():
     from ENGINEERING.CORE.IMPLEMENTATION.runtime_context import RuntimeContext
 
     context = RuntimeContext()
-    with pytest.raises(RuntimeError):
-        context.bind_tool_access_gateway(bindings={
-            "notes.read": ToolBinding("notes.read", "memory.read", "resource:notes", lambda _: "ok")
-        })
     context.agent_capability_service = FakeCapabilityService()
-    context.security_manager = SimpleNamespace(health=lambda: "unhealthy")
+    context.security_manager = SimpleNamespace(health=lambda: "healthy")
     context.session_registry = object()
-    with pytest.raises(RuntimeError):
+    with pytest.raises(PermissionError, match="sealed RuntimeExecutionGateway"):
         context.bind_tool_access_gateway(bindings={
             "notes.read": ToolBinding("notes.read", "memory.read", "resource:notes", lambda _: "ok")
         })
-    context.security_manager = SimpleNamespace(health=lambda: "healthy")
-    gateway = context.bind_tool_access_gateway(bindings={
-        "notes.read": ToolBinding("notes.read", "memory.read", "resource:notes", lambda _: "ok")
-    })
-    assert context.resolve("tool_access_gateway") is gateway
-
-    class RegisteredAgent:
-        identity = SimpleNamespace(uid="agent-runtime")
-
-    registered_agent = RegisteredAgent()
-    context.agent_capability_service.registered_agent = registered_agent
-    assert context.bind_agent_tool_access(agent=registered_agent).registered_tool_ids == ("notes.read",)
-    with pytest.raises(PermissionError):
-        context.bind_agent_tool_access(agent=RegisteredAgent())
-
+    assert context.resolve("tool_access_gateway") is None
+    with pytest.raises(RuntimeError, match="has not been bound"):
+        context.bind_agent_tool_access(agent=object())
 
 def test_runtime_context_does_not_create_agent_tool_facade_without_gateway():
     from ENGINEERING.CORE.IMPLEMENTATION.runtime_context import RuntimeContext
