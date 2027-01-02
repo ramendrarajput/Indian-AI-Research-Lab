@@ -527,6 +527,16 @@ select,input:not([type=checkbox]):not([type=range]),textarea{max-width:100%}
 .dc-t button{width:40px;height:40px;border-radius:50%;border:3px solid transparent;cursor:pointer;padding:0}
 .dc-t button.on{border-color:var(--gold)}
 @media(max-width:760px){nav .wrap{gap:6px}.ds-btn{padding:4px 9px}#dsPop.open{top:54px}}
+
+#apMini{position:fixed;right:18px;bottom:18px;z-index:70;width:52px;height:52px;border-radius:50%;border:2px solid var(--gold);background:#0e1233;color:#f5b21a;display:none;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 6px 22px #0007;padding:0;-webkit-tap-highlight-color:transparent}
+#apMini.show{display:flex}
+#apMini svg{width:24px;height:24px;fill:currentColor}
+#apMini.playing{animation:apRing 2.2s ease-out infinite}
+#apMini:focus-visible{outline:3px solid #fff}
+@keyframes apRing{0%{box-shadow:0 6px 22px #0007,0 0 0 0 #f5b21a99}70%{box-shadow:0 6px 22px #0007,0 0 0 14px #f5b21a00}100%{box-shadow:0 6px 22px #0007,0 0 0 0 #f5b21a00}}
+@media(prefers-reduced-motion:reduce){#apMini.playing{animation:none}}
+@media(max-width:760px){#apMini{right:12px;bottom:calc(78px + env(safe-area-inset-bottom,0px));width:46px;height:46px}#apMini svg{width:21px;height:21px}}
+#dsPop select{width:100%;background:var(--bg2);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px;font:inherit;font-size:14px;margin-bottom:12px}
 .hero{padding:50px 0 30px}.hero .inner{display:grid;grid-template-columns:1.1fr .9fr;gap:26px;align-items:center}
 .hero h1{font-size:clamp(56px,10vw,110px);color:var(--gold)}
 .hero h1 small{display:block;font-size:.22em;color:var(--ink);margin-top:8px}
@@ -1071,16 +1081,18 @@ document.addEventListener("click",function(ev){var t0=ev.target;if(!t0||!t0.clos
 document.addEventListener("keydown",function(e){if(e.key==="Escape")dcClose()});
 
 // ---------- DISPLAY SETTINGS (theme, font size, auto speak) ----------
-var DS={theme:"auto",fs:1,speak:false};
-function dsLoad(){try{DS.theme=localStorage.getItem("brahma_theme")||"auto";DS.fs=parseFloat(localStorage.getItem("brahma_fs"))||1;DS.speak=localStorage.getItem("brahma_autospeak")==="1"}catch(e){}
+var DS={theme:"auto",fs:1,speak:false,voice:""};
+function dsLoad(){try{DS.theme=localStorage.getItem("brahma_theme")||"auto";DS.fs=parseFloat(localStorage.getItem("brahma_fs"))||1;DS.speak=localStorage.getItem("brahma_autospeak")==="1";DS.voice=localStorage.getItem("brahma_voice")||""}catch(e){}
  if(!(DS.fs>=.85&&DS.fs<=1.4))DS.fs=1;if(["auto","light","dark"].indexOf(DS.theme)<0)DS.theme="auto"}
 function dsApply(){var r=document.documentElement;if(DS.theme==="light"||DS.theme==="dark")r.setAttribute("data-theme",DS.theme);else r.removeAttribute("data-theme");r.style.setProperty("--fs",DS.fs);
- try{localStorage.setItem("brahma_theme",DS.theme);localStorage.setItem("brahma_fs",String(DS.fs));localStorage.setItem("brahma_autospeak",DS.speak?"1":"0")}catch(e){}}
+ try{localStorage.setItem("brahma_theme",DS.theme);localStorage.setItem("brahma_fs",String(DS.fs));localStorage.setItem("brahma_autospeak",DS.speak?"1":"0");localStorage.setItem("brahma_voice",DS.voice||"")}catch(e){}}
 function dsRender(){var p=document.getElementById("dsPop");if(!p)return;
  p.innerHTML='<h4>'+t("DISPLAY","DISPLAY")+'</h4><div class="ds-r" role="group" aria-label="Theme">'+[["auto","🌓 "+t("Auto","Auto")],["light","☀ "+t("उजाला","Light")],["dark","🌙 "+t("अँधेरा","Dark")]].map(function(x){return '<button type="button" data-dt="'+x[0]+'" class="'+(DS.theme===x[0]?"on":"")+'" aria-pressed="'+(DS.theme===x[0])+'">'+x[1]+'</button>'}).join("")+'</div>'+
  '<h4>'+t("अक्षर का आकार","TEXT SIZE")+'</h4><input id="dsFs" type="range" min="85" max="140" step="5" value="'+Math.round(DS.fs*100)+'" aria-label="'+t("अक्षर का आकार","Text size")+'"><div class="ds-fs"><span>A−</span><span id="dsFv">'+Math.round(DS.fs*100)+'%</span><span>A+</span></div>'+
+ (spSupported()?'<h4 style="margin-top:12px">'+t("आवाज़","VOICE")+'</h4><select id="dsVoice" aria-label="Voice">'+dsVoiceOpts()+'</select>':"")+
  (spSupported()?'<label class="ds-c"><input type="checkbox" id="dsSp"'+(DS.speak?" checked":"")+'> 🔊 '+t("जवाब अपने-आप सुनाएँ","Read answers aloud automatically")+'</label>':"")+
  '<div style="margin-top:10px"><button type="button" class="ds-r-b" data-dr="1" style="border:1px solid var(--line);background:var(--bg2);color:var(--ink);border-radius:10px;padding:6px 12px;font:inherit;font-size:14px;cursor:pointer">↺ '+t("Reset","Reset")+'</button></div>'}
+function dsVoiceOpts(){var o='<option value="">'+t("Auto (purush awaaz)","Auto (male voice)")+'</option>';[["hi","हिंदी"],["en","English"]].forEach(function(g){var vs=spVoices(g[0]);if(vs.length){o+='<optgroup label="'+g[1]+'">'+vs.map(function(v){return '<option value="'+esc(v.name)+'"'+(DS.voice===v.name?" selected":"")+'>'+esc(v.name)+'</option>'}).join("")+'</optgroup>'}});return o}
 function dsToggle(open){var p=document.getElementById("dsPop"),b=document.getElementById("dsBtn");if(!p)return;if(open===undefined)open=!p.classList.contains("open");
  if(open){dsRender();p.classList.add("open")}else p.classList.remove("open");if(b)b.setAttribute("aria-expanded",open?"true":"false")}
 document.addEventListener("click",function(e){var t0=e.target;if(!t0||!t0.closest)return;
@@ -1090,7 +1102,7 @@ document.addEventListener("click",function(e){var t0=e.target;if(!t0||!t0.closes
  if(b.hasAttribute("data-dt")){DS.theme=b.getAttribute("data-dt");dsApply();dsRender()}
  else if(b.hasAttribute("data-dr")){DS.theme="auto";DS.fs=1;DS.speak=false;dsApply();dsRender()}});
 document.addEventListener("input",function(e){var t0=e.target;if(t0&&t0.id==="dsFs"){DS.fs=Math.round(+t0.value)/100;dsApply();var v=document.getElementById("dsFv");if(v)v.textContent=Math.round(DS.fs*100)+"%"}});
-document.addEventListener("change",function(e){var t0=e.target;if(t0&&t0.id==="dsSp"){DS.speak=t0.checked;dsApply();if(!DS.speak)spStop()}});
+document.addEventListener("change",function(e){var t0=e.target;if(t0&&t0.id==="dsVoice"){DS.voice=t0.value;dsApply();return}if(t0&&t0.id==="dsSp"){DS.speak=t0.checked;dsApply();if(!DS.speak)spStop()}});
 document.addEventListener("keydown",function(e){if(e.key==="Escape"){var p=document.getElementById("dsPop");if(p&&p.classList.contains("open")){dsToggle(false);var b=document.getElementById("dsBtn");if(b)b.focus()}}});
 dsLoad();
 
@@ -1134,17 +1146,23 @@ var SP={q:[],playing:-1};
 function spSupported(){return typeof window!=="undefined"&&"speechSynthesis"in window&&typeof SpeechSynthesisUtterance!=="undefined"}
 function spClean(s){return String(s).replace(/```[\s\S]*?```/g," ").replace(/\[([^\]]*)\]\([^)]*\)/g,"$1").replace(/`([^`]*)`/g,"$1").replace(/https?:\/\/\S+/g," ").replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F\u200D]/gu," ").replace(/[*_#>|~]/g," ").replace(/\s+/g," ").trim()}
 function spChunks(s){var parts=s.match(/[^.!?।\n]+[.!?।]*/g)||[s],out=[],cur="";parts.forEach(function(p){p=p.trim();if(!p)return;if((cur+" "+p).length>170&&cur){out.push(cur);cur=p}else cur=cur?cur+" "+p:p});if(cur)out.push(cur);return out}
-function spVoice(lang){var vs=[];try{vs=speechSynthesis.getVoices()||[]}catch(e){}var l=lang.toLowerCase(),pre=l.slice(0,2);
- var v=vs.filter(function(x){return x.lang.replace("_","-").toLowerCase()===l})[0]||vs.filter(function(x){return x.lang.toLowerCase().indexOf(pre)===0})[0];return v||null}
+var SP_FEM=/female|woman|swara|kalpana|heera|lekha|priya|neerja|veena|sapna|kavya|aditi|raveena|google\s*(\u0939\u093f|hindi)|zira|samantha|karen|tessa|siri female/i,SP_MALE=/\bmale\b|madhur|hemant|prabhat|ravi\b|rishi|kabir|aarush|arjun|neel|rahul|\bman\b|david|mark|george|daniel/i;
+function spVoices(pre){var vs=[];try{vs=speechSynthesis.getVoices()||[]}catch(e){}return vs.filter(function(x){return x.lang.toLowerCase().replace("_","-").indexOf(pre)===0})}
+function spVoice(lang){var l=lang.toLowerCase(),pre=l.slice(0,2),all=spVoices(pre);if(!all.length)return {v:null,male:false};
+ if(DS.voice){var c=all.filter(function(x){return x.name===DS.voice})[0];if(c)return {v:c,male:SP_MALE.test(c.name)&&!SP_FEM.test(c.name),chosen:true}}
+ var exact=all.filter(function(x){return x.lang.toLowerCase().replace("_","-")===l}),pool=exact.length?exact:all;
+ var male=pool.filter(function(x){return SP_MALE.test(x.name)&&!SP_FEM.test(x.name)})[0];if(male)return {v:male,male:true};
+ var unk=pool.filter(function(x){return !SP_FEM.test(x.name)})[0];if(unk)return {v:unk,male:false};
+ return {v:pool[0],male:false}}
 function spMark(idx,on){var n=document.querySelector('.ab-m[data-i="'+idx+'"] [data-sp]');if(n){var en=AB.msgs[idx]&&AB.msgs[idx].sc==="en",hg=AB.msgs[idx]&&AB.msgs[idx].sc==="hg";n.textContent=on?(en?"⏹ Stop":hg?"⏹ Roko":"⏹ रोकें"):(en?"🔊 Listen":hg?"🔊 Sunein":"🔊 सुनें")}}
 function spStop(){try{if(spSupported()){SP.q=[];speechSynthesis.cancel()}}catch(e){}var p=SP.playing;SP.playing=-1;if(p>=0)spMark(p,false)}
 function spSay(i){var m=AB.msgs[i];if(!m||!spSupported())return;
  if(SP.playing===i){spStop();return}
  spStop();var en=m.sc==="en"||(!m.sc&&__L==="en"),lang=en?"en-IN":"hi-IN",txt=spClean(m.tx);if(!en)txt=dvText(txt);if(!txt)return;
- var chunks=spChunks(txt),voice=spVoice(lang);SP.playing=i;spMark(i,true);
- setTimeout(function(){if(SP.playing!==i)return;chunks.forEach(function(c,k){var u=new SpeechSynthesisUtterance(c);u.lang=lang;if(voice)u.voice=voice;u.rate=.95;
+ var chunks=spChunks(txt),vr=spVoice(lang),voice=vr.v,pitch=(vr.male||vr.chosen)?1:.78;SP.playing=i;spMark(i,true);
+ setTimeout(function(){if(SP.playing!==i)return;chunks.forEach(function(c,k){var u=new SpeechSynthesisUtterance(c);u.lang=lang;if(voice)u.voice=voice;u.rate=.93;u.pitch=pitch;
   if(k===chunks.length-1){u.onend=u.onerror=function(){if(SP.playing===i){SP.playing=-1;spMark(i,false)}}}speechSynthesis.speak(u)})},80)}
-try{window.addEventListener("pagehide",spStop);if(spSupported())speechSynthesis.getVoices()}catch(e){}
+try{window.addEventListener("pagehide",spStop);if(spSupported()){speechSynthesis.getVoices();speechSynthesis.addEventListener("voiceschanged",function(){var p=document.getElementById("dsPop");if(p&&p.classList.contains("open"))dsRender()})}}catch(e){}
 function buildContent(){
 var CONTENT={};
 
@@ -1498,13 +1516,15 @@ function aTick(){
  aEl("apcur").textContent=fmtT(c);
  aEl("apdur").textContent=ok?fmtT(d):(ATR[aIdx]&&ATR[aIdx].dur?fmtT(ATR[aIdx].dur):"0:00");
 }
-function paintAudio(){paintList();paintNow();aTick();aPlayState();var sp=aEl("apspd");if(sp)sp.textContent=AUD.playbackRate+"×"}
+function apMiniPaint(){var b=document.getElementById("apMini");if(!b)return;var playing=aSrc&&!AUD.paused;b.classList.toggle("show",ATR.length>0);b.classList.toggle("playing",playing);b.innerHTML=playing?IC_PAUSE:IC_PLAY;var l=playing?t("डॉक्यूमेंट्री ऑडियो रोकें","Pause documentary audio"):t("डॉक्यूमेंट्री ऑडियो चलाएँ","Play documentary audio");b.setAttribute("aria-label",l);b.title=l}
+function apMiniInit(){if(document.getElementById("apMini"))return;var b=document.createElement("button");b.type="button";b.id="apMini";b.onclick=aToggle;document.body.appendChild(b);["play","pause","ended"].forEach(function(ev){AUD.addEventListener(ev,apMiniPaint)});apMiniPaint()}
+function paintAudio(){try{apMiniPaint()}catch(e){}paintList();paintNow();aTick();aPlayState();var sp=aEl("apspd");if(sp)sp.textContent=AUD.playbackRate+"×"}
 function aMedia(){
  try{
   if(!("mediaSession" in navigator)||!ATR[aIdx])return;
   navigator.mediaSession.metadata=new MediaMetadata({title:aTitle(ATR[aIdx]),artist:"Ramendra Singh Rajput",album:"Project BRAHMA Audio Documentary"});
   navigator.mediaSession.setActionHandler("play",function(){aToggle()});
-  navigator.mediaSession.setActionHandler("pause",function(){AUD.pause()});
+  navigator.mediaSession.setActionHandler("pause",function(){aOffSet(true);AUD.pause()});
   navigator.mediaSession.setActionHandler("previoustrack",function(){aPrev()});
   navigator.mediaSession.setActionHandler("nexttrack",function(){aNext()});
  }catch(e){}
@@ -1516,10 +1536,12 @@ function aSelect(i,play){
  paintAudio();aMedia();
  if(play){var p=AUD.play();if(p&&p.catch)p.catch(function(){})}
 }
+function aOffGet(){try{return localStorage.getItem("brahma_audio_off")==="1"}catch(e){return false}}
+function aOffSet(v){try{if(v)localStorage.setItem("brahma_audio_off","1");else localStorage.removeItem("brahma_audio_off")}catch(e){}}
 function aToggle(){
  if(!ATR.length)return;
- if(!aSrc){aSelect(aIdx,true);return}
- if(AUD.paused){var p=AUD.play();if(p&&p.catch)p.catch(function(){})}else AUD.pause();
+ if(!aSrc){aOffSet(false);aSelect(aIdx,true);return}
+ if(AUD.paused){aOffSet(false);var p=AUD.play();if(p&&p.catch)p.catch(function(){})}else{aOffSet(true);AUD.pause()}
 }
 function aPrev(){if(aSrc&&AUD.currentTime>4){AUD.currentTime=0}else if(aIdx>0){aSelect(aIdx-1,true)}else if(aSrc){AUD.currentTime=0}}
 function aNext(){if(aIdx<ATR.length-1)aSelect(aIdx+1,true)}
@@ -1572,6 +1594,7 @@ function aAuto(){
  aAutoDone=true;
  if(!VID.paused||!PV.paused)return;
  aSelect(0,false);
+ if(aOffGet())return;
  var p=AUD.play();
  if(p&&p.catch)p.catch(function(){aArm()});
 }
@@ -7481,7 +7504,7 @@ function go(id){if(!CONTENT[id])id="home";var __pv=CURRENT;CURRENT=id;try{bnMark
  if(id==="home"){try{stkVisit();stkRender()}catch(e){}}
  if(id!=="art"&&typeof artStopAll==="function")artStopAll();
 }
-function __dvBoot(){dvStart();dvApplyLang()}
+function __dvBoot(){dvStart();dvApplyLang();try{apMiniInit()}catch(e){}}
 function setLang(l){ABCTX=null;__L=l;try{localStorage.setItem("brahma_lang",l)}catch(e){}renderNav();renderPages();go(CURRENT);dvApplyLang()}
 document.querySelectorAll("#langsw button").forEach(function(b){b.onclick=function(){setLang(b.getAttribute("data-l"))}});
 
