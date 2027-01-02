@@ -3334,9 +3334,11 @@ class RecoveryExecutionStateMachineTests(unittest.TestCase):
             "expires_at": 500,
             "approvals": [
                 {"authority_id": "authority-a", "bundle_sha256": digest,
-                 "sequence": 9, "expires_at": 500, "approved_at": 90, "signature": "a"},
+                 "sequence": 9, "expires_at": 500, "approved_at": 90,
+                 "signature": f"approval-a:{authorization_id}"},
                 {"authority_id": "authority-b", "bundle_sha256": digest,
-                 "sequence": 9, "expires_at": 500, "approved_at": 91, "signature": "b"},
+                 "sequence": 9, "expires_at": 500, "approved_at": 91,
+                 "signature": f"approval-b:{authorization_id}"},
             ],
         }
         return self.service.consume_dual_control_recovery_authorization(
