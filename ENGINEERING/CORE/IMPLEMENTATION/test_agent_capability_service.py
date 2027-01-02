@@ -258,5 +258,87 @@ class AgentCapabilityServiceTests(unittest.TestCase):
         self.assertEqual(len(self.security.calls), 0)
 
 
+    def test_revoking_root_invalidates_grandchild_invocation_envelope(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_grant import AgentDelegationGrant
+        from ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_registry import SQLiteAgentDelegationRegistry
+
+        root = AgentDelegationGrant(
+            grant_id="grant:tree-root", parent_grant_id=None,
+            principal_id=self.principal.principal_id, parent_agent_id=None,
+            child_agent_id="agent:tree-root", task_id="task:grandchild",
+            actions=("agent.execute",), resources=("task:calculator",),
+            issued_at=400, expires_at=900, depth=0, can_delegate=True,
+        )
+        child = AgentDelegationGrant(
+            grant_id="grant:tree-child", parent_grant_id=root.grant_id,
+            principal_id=self.principal.principal_id, parent_agent_id=root.child_agent_id,
+            child_agent_id="agent:tree-child", task_id=root.task_id,
+            actions=("agent.execute",), resources=("task:calculator",),
+            issued_at=410, expires_at=800, depth=1, can_delegate=True,
+        )
+        grandchild = AgentDelegationGrant(
+            grant_id="grant:tree-grandchild", parent_grant_id=child.grant_id,
+            principal_id=self.principal.principal_id, parent_agent_id=child.child_agent_id,
+            child_agent_id="agent:tree-grandchild", task_id=root.task_id,
+            actions=("agent.execute",), resources=("task:calculator",),
+            issued_at=420, expires_at=700, depth=2, can_delegate=False,
+        )
+
+        class AgentRegistry:
+            def assert_registered(self, agent_id, candidate):
+                if agent_id != "agent:tree-grandchild" or candidate is not agent:
+                    raise PermissionError("unregistered Agent")
+
+        agent = SimpleNamespace(identity=SimpleNamespace(uid="agent:tree-grandchild"))
+        with tempfile.TemporaryDirectory() as directory:
+            registry = SQLiteAgentDelegationRegistry(
+                database=Path(directory) / "delegation-tree.sqlite"
+            )
+            with patch(
+                "ENGINEERING.CORE.IMPLEMENTATION.agent_delegation_registry.time.time",
+                return_value=500,
+            ):
+                registry.register_root(root)
+                registry.register_child(child, max_depth=3)
+                registry.register_child(grandchild, max_depth=3)
+                service = AgentCapabilityService(
+                    authority=self.authority, principal=self.principal,
+                    security_manager=self.security, session_registry=self.registry,
+                    session_id="runtime-session", delegation_registry=registry,
+                    agent_registry=AgentRegistry(),
+                )
+                capability = self.authority.issue(
+                    principal_id=self.principal.principal_id,
+                    agent_id="agent:tree-grandchild", action="agent.execute",
+                    resource="task:calculator", task_id="task:grandchild",
+                )
+                envelope = service.issue_execution_envelope(
+                    agent=agent, capability_token=capability,
+                    task_id="task:grandchild",
+                    delegation_token=self.authority.sign_delegation_grant(grandchild),
+                    orchestration_id="orch:grandchild",
+                    operation_id="calculator.add",
+                    arguments={"left": 11, "right": 13},
+                    capability_resource="task:calculator",
+                )
+
+                revoked = registry.revoke_subtree(grant_id=root.grant_id)
+                self.assertEqual(
+                    set(revoked),
+                    {"grant:tree-root", "grant:tree-child", "grant:tree-grandchild"},
+                )
+                with self.assertRaisesRegex(PermissionError, "revoked or missing"):
+                    service.consume_execution_envelope(
+                        envelope, agent=agent,
+                        orchestration_id="orch:grandchild",
+                        operation_id="calculator.add",
+                        arguments={"left": 11, "right": 13},
+                    )
+
+
 if __name__ == "__main__":
     unittest.main()
