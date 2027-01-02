@@ -370,7 +370,11 @@ class SecureAgentExecutorTests(unittest.TestCase):
 
     def test_unresolved_execution_query_surfaces_started_and_uncertain_only(self):
         self.execute("exec:checkpoint-completed", lambda: 9)
-        self.execute("exec:checkpoint-uncertain", lambda: (_ for _ in ()).throw(RuntimeError("lost")))
+        with self.assertRaisesRegex(RuntimeError, "lost"):
+            self.execute(
+                "exec:checkpoint-uncertain",
+                lambda: (_ for _ in ()).throw(RuntimeError("lost")),
+            )
         with sqlite3.connect(Path(self.temp.name) / "execution.sqlite") as db:
             db.execute(
                 "INSERT INTO secure_execution_journal "
