@@ -21,6 +21,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%230e1233'/%3E%3Ctext x='50' y='70' font-size='62' text-anchor='middle' fill='%23f5b21a'%3E%E0%A5%90%3C/text%3E%3C/svg%3E">
 <link href="https://fonts.googleapis.com/css2?family=Tiro+Devanagari+Hindi&family=Hind:wght@400;500;600&family=Spline+Sans+Mono:wght@500&display=swap" rel="stylesheet">
+<script>try{var __th=localStorage.getItem("brahma_theme");if(__th==="light"||__th==="dark")document.documentElement.setAttribute("data-theme",__th);var __f=parseFloat(localStorage.getItem("brahma_fs"));if(__f>=.85&&__f<=1.4)document.documentElement.style.setProperty("--fs",__f)}catch(e){}</script>
 <style>
 :root{--bg:#f4efe6;--bg2:#eae3d5;--ink:#141a45;--mute:#4b5077;--gold:#b87400;--teal:#0d7f74;--line:#141a4522;--card:#fbf8f1;
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -501,6 +502,31 @@ pre{background:#0a0e2b;color:#f0e8d8;padding:16px 18px;border-radius:12px;overfl
 .dc-b{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:8px}
 .dc-b button{border:1px solid var(--gold);background:var(--card);color:var(--ink);border-radius:99px;padding:10px 18px;font:inherit;font-weight:600;font-size:16px;cursor:pointer}
 .dc-b button.p{background:var(--gold);color:#141a45}
+
+@supports (zoom:1){html{zoom:var(--fs,1)}}
+#sec-genai .cn-ctl,#sec-genai .gn-tp{flex-wrap:wrap}
+#sec-genai .gn-tp label{min-width:0;flex-wrap:wrap}
+select,input:not([type=checkbox]):not([type=range]),textarea{max-width:100%}
+.ds-btn{all:unset;cursor:pointer;flex:none;margin-left:auto;font:700 15px Georgia,serif;color:var(--ink);border:1px solid var(--line);border-radius:99px;padding:4px 11px;background:var(--bg2)}
+.ds-btn+.langsw{margin-left:8px}.ds-btn:hover,.ds-btn:focus-visible{border-color:var(--gold)}
+#dsPop{display:none}
+#dsPop.open{display:block;position:fixed;top:58px;right:12px;z-index:2147483500;width:300px;max-width:calc(100vw - 24px);background:var(--card);border:1px solid var(--gold);border-radius:16px;padding:14px 16px;box-shadow:0 12px 40px #0006}
+#dsPop h4{margin:0 0 6px;font:600 13px "Spline Sans Mono",monospace;letter-spacing:.05em;color:var(--teal)}
+#dsPop .ds-r{display:flex;gap:6px;margin-bottom:14px}
+#dsPop .ds-r button{flex:1;border:1px solid var(--line);background:var(--bg2);color:var(--ink);border-radius:10px;padding:8px 4px;font:inherit;font-size:14px;cursor:pointer}
+#dsPop .ds-r button.on{background:var(--gold);color:#141a45;font-weight:700;border-color:var(--gold)}
+#dsPop input[type=range]{width:100%;accent-color:var(--gold)}
+#dsPop label.ds-c{display:flex;gap:8px;align-items:center;font-size:15px;cursor:pointer;margin-top:4px}
+#dsPop .ds-fs{display:flex;justify-content:space-between;font-size:14px;color:var(--mute)}
+.stk{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center;margin:0 0 16px;font-size:16px}
+.stk .stk-c{background:var(--card);border:1px solid var(--line);border-radius:99px;padding:6px 14px}
+.stk .stk-c b{color:var(--gold)}
+.stk button{border:1px solid var(--gold);background:var(--gold);color:#141a45;border-radius:99px;padding:6px 16px;font:inherit;font-weight:700;font-size:15px;cursor:pointer}
+.stk .stk-ok{color:var(--teal);font-weight:600}
+.dc-t{display:flex;gap:10px;justify-content:center;margin:10px 0 0}
+.dc-t button{width:40px;height:40px;border-radius:50%;border:3px solid transparent;cursor:pointer;padding:0}
+.dc-t button.on{border-color:var(--gold)}
+@media(max-width:760px){nav .wrap{gap:6px}.ds-btn{padding:4px 9px}#dsPop.open{top:54px}}
 .hero{padding:50px 0 30px}.hero .inner{display:grid;grid-template-columns:1.1fr .9fr;gap:26px;align-items:center}
 .hero h1{font-size:clamp(56px,10vw,110px);color:var(--gold)}
 .hero h1 small{display:block;font-size:.22em;color:var(--ink);margin-top:8px}
@@ -637,11 +663,13 @@ footer{padding:34px 0;border-top:1px solid var(--line);color:var(--mute);font-si
 <nav><div class="wrap">
 <b>ब्रह्मा</b>
 <div class="links" id="navlinks"></div>
+<button type="button" class="ds-btn" id="dsBtn" aria-haspopup="dialog" aria-expanded="false" aria-label="Display settings" title="Aa">Aa</button>
 <div class="langsw" id="langsw"><button data-l="hi">हिंदी</button><button data-l="en">English</button></div>
 <a class="ext" href="https://github.com/ramendrarajput/Indian-AI-Research-Lab" target="_blank" rel="noopener">GitHub ↗</a>
 <a class="ext hs" href="https://youtu.be/oelxxMxQTco" target="_blank" rel="noopener">YouTube ↗</a>
 </div></nav>
 <div id="app"></div>
+<div id="dsPop" role="dialog" aria-label="Display settings"></div>
 <div id="dcMod" role="dialog" aria-modal="true" aria-label="Aaj ka card"></div>
 <div id="bnav" role="navigation"></div><div id="bsheet" role="dialog" aria-modal="true"></div>
 <noscript><div class="wrap" style="padding:40px 22px"><h1>BRAHMA</h1><p>Project BRAHMA — Indian AI Research Lab. Ek open-source Universal Intelligence Architecture. Is website ko dekhne ke liye JavaScript chalu karein. GitHub: <a href="https://github.com/ramendrarajput/Indian-AI-Research-Lab">Indian-AI-Research-Lab</a></p></div></noscript>
@@ -1026,21 +1054,97 @@ function dcDraw(d){var items=dcItems(d),W=1080,H=1350,PAD=76,MW=W-2*PAD,c=docume
  return c}
 function dcCaption(d){var hi=LANG==="hi",L=dcItems(d).map(function(e){return "• "+(e.y<0?Math.abs(e.y)+" BC":e.y)+": "+dcText(e)}).join("\n");
  return (hi?"📜 आज का इतिहास — ":"📜 On This Day — ")+d.getDate()+" "+(hi?dvText(OTD_HIM[d.getMonth()]):OTD_MONTHS[d.getMonth()])+"\n\n"+L+"\n\nProject BRAHMA · INDIAN AI RESEARCH LAB\nhttps://ramendrarajput.github.io/Indian-AI-Research-Lab/"}
-function dcOpen(d){d=d||new Date();var m=document.getElementById("dcMod");if(!m)return;DC.d=d;DC.last=document.activeElement;
+function dcOpen(d){d=d||new Date();var m=document.getElementById("dcMod");if(!m)return;DC.d=d;DC.name=null;DC.cap=null;DC.last=document.activeElement;try{stkSeen(d)}catch(e){}
  m.innerHTML='<div class="dc-p"><img id="dcImg" alt="'+esc(t("Aaj ka card","Today's card"))+'"><div class="dc-st" id="dcSt" role="status">'+t("Card ban raha hai…","Creating the card…")+'</div><div class="dc-b"><button type="button" class="p" id="dcShare">📤 '+t("Share karein","Share")+'</button><button type="button" id="dcDl">⬇ '+t("PNG save","Save PNG")+'</button><button type="button" id="dcX">✕ '+t("Band karein","Close")+'</button></div></div>';
  m.classList.add("open");document.body.style.overflow="hidden";
  var c=dcDraw(d);c.toBlob(function(b){if(!b){document.getElementById("dcSt").textContent="⚠";return}if(DC.url)URL.revokeObjectURL(DC.url);DC.blob=b;DC.url=URL.createObjectURL(b);var im=document.getElementById("dcImg");if(im)im.src=DC.url;var s=document.getElementById("dcSt");if(s)s.textContent=""},"image/png");
  var bx=document.getElementById("dcX");if(bx)bx.focus()}
 function dcClose(){var m=document.getElementById("dcMod");if(m&&m.classList.contains("open")){m.classList.remove("open");m.innerHTML="";document.body.style.overflow="";if(DC.last&&DC.last.focus)try{DC.last.focus()}catch(e){}}}
-function dcFile(){return new File([DC.blob],"brahma-aaj-ka-card-"+otdMD(DC.d)+".png",{type:"image/png"})}
+function dcFile(){return new File([DC.blob],DC.name||("brahma-aaj-ka-card-"+otdMD(DC.d)+".png"),{type:"image/png"})}
 function dcDownload(){if(!DC.blob)return;var a=document.createElement("a");a.href=DC.url;a.download=dcFile().name;document.body.appendChild(a);a.click();setTimeout(function(){a.remove()},300)}
-function dcDoShare(){if(!DC.blob)return;var f=dcFile(),st=document.getElementById("dcSt"),cap=dcCaption(DC.d);
+function dcDoShare(){if(!DC.blob)return;var f=dcFile(),st=document.getElementById("dcSt"),cap=DC.cap||dcCaption(DC.d);
  try{if(navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:"Project BRAHMA",text:cap}).catch(function(){});return}}catch(e){}
  try{navigator.clipboard.writeText(cap)}catch(e){}
  dcDownload();if(st)st.textContent=t("Is device par seedha share nahi ho sakta — PNG save ho gayi aur caption copy ho gaya. Ab use WhatsApp me jodiye.","Direct sharing isn't available here — the PNG was saved and the caption copied. Attach it in WhatsApp.")}
 document.addEventListener("click",function(ev){var t0=ev.target;if(!t0||!t0.closest)return;var m=t0.closest("#dcMod");if(!m)return;
  if(t0===m||t0.closest("#dcX"))dcClose();else if(t0.closest("#dcShare"))dcDoShare();else if(t0.closest("#dcDl"))dcDownload()});
 document.addEventListener("keydown",function(e){if(e.key==="Escape")dcClose()});
+
+// ---------- DISPLAY SETTINGS (theme, font size, auto speak) ----------
+var DS={theme:"auto",fs:1,speak:false};
+function dsLoad(){try{DS.theme=localStorage.getItem("brahma_theme")||"auto";DS.fs=parseFloat(localStorage.getItem("brahma_fs"))||1;DS.speak=localStorage.getItem("brahma_autospeak")==="1"}catch(e){}
+ if(!(DS.fs>=.85&&DS.fs<=1.4))DS.fs=1;if(["auto","light","dark"].indexOf(DS.theme)<0)DS.theme="auto"}
+function dsApply(){var r=document.documentElement;if(DS.theme==="light"||DS.theme==="dark")r.setAttribute("data-theme",DS.theme);else r.removeAttribute("data-theme");r.style.setProperty("--fs",DS.fs);
+ try{localStorage.setItem("brahma_theme",DS.theme);localStorage.setItem("brahma_fs",String(DS.fs));localStorage.setItem("brahma_autospeak",DS.speak?"1":"0")}catch(e){}}
+function dsRender(){var p=document.getElementById("dsPop");if(!p)return;
+ p.innerHTML='<h4>'+t("DISPLAY","DISPLAY")+'</h4><div class="ds-r" role="group" aria-label="Theme">'+[["auto","🌓 "+t("Auto","Auto")],["light","☀ "+t("उजाला","Light")],["dark","🌙 "+t("अँधेरा","Dark")]].map(function(x){return '<button type="button" data-dt="'+x[0]+'" class="'+(DS.theme===x[0]?"on":"")+'" aria-pressed="'+(DS.theme===x[0])+'">'+x[1]+'</button>'}).join("")+'</div>'+
+ '<h4>'+t("अक्षर का आकार","TEXT SIZE")+'</h4><input id="dsFs" type="range" min="85" max="140" step="5" value="'+Math.round(DS.fs*100)+'" aria-label="'+t("अक्षर का आकार","Text size")+'"><div class="ds-fs"><span>A−</span><span id="dsFv">'+Math.round(DS.fs*100)+'%</span><span>A+</span></div>'+
+ (spSupported()?'<label class="ds-c"><input type="checkbox" id="dsSp"'+(DS.speak?" checked":"")+'> 🔊 '+t("जवाब अपने-आप सुनाएँ","Read answers aloud automatically")+'</label>':"")+
+ '<div style="margin-top:10px"><button type="button" class="ds-r-b" data-dr="1" style="border:1px solid var(--line);background:var(--bg2);color:var(--ink);border-radius:10px;padding:6px 12px;font:inherit;font-size:14px;cursor:pointer">↺ '+t("Reset","Reset")+'</button></div>'}
+function dsToggle(open){var p=document.getElementById("dsPop"),b=document.getElementById("dsBtn");if(!p)return;if(open===undefined)open=!p.classList.contains("open");
+ if(open){dsRender();p.classList.add("open")}else p.classList.remove("open");if(b)b.setAttribute("aria-expanded",open?"true":"false")}
+document.addEventListener("click",function(e){var t0=e.target;if(!t0||!t0.closest)return;
+ if(t0.closest("#dsBtn")){dsToggle();return}
+ var p=t0.closest("#dsPop");if(!p){dsToggle(false);return}
+ var b=t0.closest("button");if(!b)return;
+ if(b.hasAttribute("data-dt")){DS.theme=b.getAttribute("data-dt");dsApply();dsRender()}
+ else if(b.hasAttribute("data-dr")){DS.theme="auto";DS.fs=1;DS.speak=false;dsApply();dsRender()}});
+document.addEventListener("input",function(e){var t0=e.target;if(t0&&t0.id==="dsFs"){DS.fs=Math.round(+t0.value)/100;dsApply();var v=document.getElementById("dsFv");if(v)v.textContent=Math.round(DS.fs*100)+"%"}});
+document.addEventListener("change",function(e){var t0=e.target;if(t0&&t0.id==="dsSp"){DS.speak=t0.checked;dsApply();if(!DS.speak)spStop()}});
+document.addEventListener("keydown",function(e){if(e.key==="Escape"){var p=document.getElementById("dsPop");if(p&&p.classList.contains("open")){dsToggle(false);var b=document.getElementById("dsBtn");if(b)b.focus()}}});
+dsLoad();
+
+// ---------- DAILY STREAK + in-app reminder ----------
+var STK={last:"",n:0,best:0,seen:""};
+function dkey(d){d=d||new Date();return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2)}
+function stkLoad(){try{var o=JSON.parse(localStorage.getItem("brahma_streak")||"{}");STK={last:o.last||"",n:+o.n||0,best:+o.best||0,seen:o.seen||""}}catch(e){}}
+function stkSave(){try{localStorage.setItem("brahma_streak",JSON.stringify(STK))}catch(e){}}
+function stkVisit(){stkLoad();var today=dkey();if(STK.last===today)return;var y=new Date();y.setDate(y.getDate()-1);
+ STK.n=(STK.last&&STK.last===dkey(y))?STK.n+1:1;STK.last=today;if(STK.n>STK.best)STK.best=STK.n;stkSave()}
+function stkSeen(d){if(dkey(d)!==dkey())return;stkLoad();if(STK.seen!==dkey()){STK.seen=dkey();stkSave()}stkRender()}
+function stkBadge(n){return n>=30?"🏆":n>=14?"🥇":n>=7?"🥈":n>=3?"🥉":"🔥"}
+function stkRender(){var el=document.getElementById("stkBar");if(!el)return;stkLoad();var seen=STK.seen===dkey();
+ el.innerHTML='<span class="stk-c">'+stkBadge(STK.n)+' <b>'+STK.n+'</b> '+t("din ka streak","day streak")+(STK.best>STK.n?' · '+t("sabse lamba","best")+' '+STK.best:"")+'</span>'+
+ (seen?'<span class="stk-c stk-ok">✓ '+t("Aaj ka card dekh liya","Today's card viewed")+'</span>':'<span class="stk-c">'+t("Aaj ka card abhi baaki hai","Today's card is waiting")+'</span><button type="button" onclick="dcOpen(new Date())">📜 '+t("Aaj ka card dekhein","See today's card")+'</button>')}
+
+// ---------- QUOTE WALLPAPER (phone lock-screen size 1080x1920) ----------
+var WP={i:0};
+function wpDraw(pi){var q=QT.cur,W=1080,H=1920,c=document.createElement("canvas");c.width=W;c.height=H;var x=c.getContext("2d"),pal=QT_PAL[pi%QT_PAL.length],g=x.createLinearGradient(0,0,W*.4,H);g.addColorStop(0,pal[0]);g.addColorStop(1,pal[1]);x.fillStyle=g;x.fillRect(0,0,W,H);
+ x.globalAlpha=.07;x.fillStyle="#fff";for(var i=0;i<70;i++){x.beginPath();x.arc((i*197)%W,(i*331)%H,6+(i%6)*6,0,7);x.fill()}x.globalAlpha=1;
+ var FH="'Noto Serif Devanagari','Tiro Devanagari Hindi',Georgia,serif",F="Georgia,serif",L=QT.lang,both=L==="both",hi=LANG==="hi";
+ function wrap(txt,font,max){x.font=font;var words=txt.split(" "),cur="",out=[];words.forEach(function(w){var tt=cur?cur+" "+w:w;if(x.measureText(tt).width>max&&cur){out.push(cur);cur=w}else cur=tt});if(cur)out.push(cur);return out}
+ var MW=W-200,fs=both?62:78,blocks,tot,lhf=1.42;
+ for(;;){blocks=[];if(L!=="en")blocks.push({l:wrap(q.hi,"600 "+fs+"px "+FH,MW),f:"600 "+fs+"px "+FH,s:fs,c:"#fff"});
+  if(L!=="hi"){var es=both?Math.round(fs*.72):fs;blocks.push({l:wrap(q.en,(both?"italic ":"600 ")+es+"px "+F,MW),f:(both?"italic ":"600 ")+es+"px "+F,s:es,c:both?pal[2]:"#fff"})}
+  tot=blocks.reduce(function(s,b){return s+b.l.length*b.s*lhf+36},0);if(tot<=1000||fs<=36)break;fs-=4}
+ var y=Math.max(560,(H-tot)/2+90);
+ x.fillStyle=pal[2];x.font="bold 240px Georgia,serif";x.fillText("\u201C",90,y-60);
+ blocks.forEach(function(b){x.font=b.f;x.fillStyle=b.c;b.l.forEach(function(s){x.fillText(s,100,y+b.s);y+=b.s*lhf});y+=36});
+ x.fillStyle="rgba(255,255,255,.8)";x.font="28px "+F;x.fillText("ॐ  Project BRAHMA · INDIAN AI RESEARCH LAB",100,H-330);x.fillText("Founder : Ramendra Singh Rajput",100,H-284);
+ return c}
+function wpOpen(i){var q=QT.cur,m=document.getElementById("dcMod");if(!q||!m)return;var firstTime=!m.classList.contains("open");if(i==null)i=q.pal%QT_PAL.length;WP.i=i;DC.last=firstTime?document.activeElement:DC.last;DC.d=new Date();DC.name="brahma-quote-wallpaper.png";DC.cap=qtPlain(q)+"\n\nProject BRAHMA · INDIAN AI RESEARCH LAB\nhttps://ramendrarajput.github.io/Indian-AI-Research-Lab/";
+ m.innerHTML='<div class="dc-p"><img id="dcImg" alt="Wallpaper"><div class="dc-t" role="group" aria-label="Design">'+QT_PAL.slice(0,6).map(function(p,k){return '<button type="button" data-wt="'+k+'" class="'+(k===i?"on":"")+'" style="background:linear-gradient(135deg,'+p[0]+','+p[1]+')" aria-label="'+t("Design","Design")+' '+(k+1)+'"></button>'}).join("")+'</div><div class="dc-st" id="dcSt" role="status">'+t("Wallpaper ban raha hai…","Creating wallpaper…")+'</div><div class="dc-b"><button type="button" class="p" id="dcShare">📤 '+t("Share karein","Share")+'</button><button type="button" id="dcDl">⬇ '+t("PNG save","Save PNG")+'</button><button type="button" id="dcX">✕ '+t("Band karein","Close")+'</button></div></div>';
+ m.classList.add("open");document.body.style.overflow="hidden";
+ wpDraw(i).toBlob(function(b){if(!b)return;if(DC.url)URL.revokeObjectURL(DC.url);DC.blob=b;DC.url=URL.createObjectURL(b);var im=document.getElementById("dcImg");if(im)im.src=DC.url;var s=document.getElementById("dcSt");if(s)s.textContent=""},"image/png");
+ var bx=document.getElementById("dcX");if(bx&&firstTime)bx.focus()}
+document.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest("#dcMod [data-wt]");if(b)wpOpen(+b.getAttribute("data-wt"))});
+
+// ---------- SPOKEN ANSWERS (browser speechSynthesis) ----------
+var SP={q:[],playing:-1};
+function spSupported(){return typeof window!=="undefined"&&"speechSynthesis"in window&&typeof SpeechSynthesisUtterance!=="undefined"}
+function spClean(s){return String(s).replace(/```[\s\S]*?```/g," ").replace(/\[([^\]]*)\]\([^)]*\)/g,"$1").replace(/`([^`]*)`/g,"$1").replace(/https?:\/\/\S+/g," ").replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F\u200D]/gu," ").replace(/[*_#>|~]/g," ").replace(/\s+/g," ").trim()}
+function spChunks(s){var parts=s.match(/[^.!?।\n]+[.!?।]*/g)||[s],out=[],cur="";parts.forEach(function(p){p=p.trim();if(!p)return;if((cur+" "+p).length>170&&cur){out.push(cur);cur=p}else cur=cur?cur+" "+p:p});if(cur)out.push(cur);return out}
+function spVoice(lang){var vs=[];try{vs=speechSynthesis.getVoices()||[]}catch(e){}var l=lang.toLowerCase(),pre=l.slice(0,2);
+ var v=vs.filter(function(x){return x.lang.replace("_","-").toLowerCase()===l})[0]||vs.filter(function(x){return x.lang.toLowerCase().indexOf(pre)===0})[0];return v||null}
+function spMark(idx,on){var n=document.querySelector('.ab-m[data-i="'+idx+'"] [data-sp]');if(n){var en=AB.msgs[idx]&&AB.msgs[idx].sc==="en",hg=AB.msgs[idx]&&AB.msgs[idx].sc==="hg";n.textContent=on?(en?"⏹ Stop":hg?"⏹ Roko":"⏹ रोकें"):(en?"🔊 Listen":hg?"🔊 Sunein":"🔊 सुनें")}}
+function spStop(){try{if(spSupported()){SP.q=[];speechSynthesis.cancel()}}catch(e){}var p=SP.playing;SP.playing=-1;if(p>=0)spMark(p,false)}
+function spSay(i){var m=AB.msgs[i];if(!m||!spSupported())return;
+ if(SP.playing===i){spStop();return}
+ spStop();var en=m.sc==="en"||(!m.sc&&__L==="en"),lang=en?"en-IN":"hi-IN",txt=spClean(m.tx);if(!en)txt=dvText(txt);if(!txt)return;
+ var chunks=spChunks(txt),voice=spVoice(lang);SP.playing=i;spMark(i,true);
+ setTimeout(function(){if(SP.playing!==i)return;chunks.forEach(function(c,k){var u=new SpeechSynthesisUtterance(c);u.lang=lang;if(voice)u.voice=voice;u.rate=.95;
+  if(k===chunks.length-1){u.onend=u.onerror=function(){if(SP.playing===i){SP.playing=-1;spMark(i,false)}}}speechSynthesis.speak(u)})},80)}
+try{window.addEventListener("pagehide",spStop);if(spSupported())speechSynthesis.getVoices()}catch(e){}
 function buildContent(){
 var CONTENT={};
 
@@ -1055,7 +1159,7 @@ var bars=[[t("Repository Architecture","Repository Architecture"),100],[t("Engin
 var stats=[["10",t("Scientific Laboratories","Scientific Laboratories")],["8",t("Engineering Modules","Engineering Modules")],["v0.1",t("Current Version","Current Version")],["MIT",t("Open License","Open License")]];
 
 CONTENT.home=
-'<section class="hq" id="hq"><div class="wrap"><h2>'+t("BRAHMA se poochhiye","Ask BRAHMA anything")+'</h2><p class="hq-sub">'+t("Sawal likhiye — Hindi, Hinglish ya English me. Jawab usi bhasha me milega.","Type your question — in Hindi, Hinglish or English. The answer comes in the same language.")+'</p>'+
+'<section class="hq" id="hq"><div class="wrap"><div id="stkBar" class="stk"></div><h2>'+t("BRAHMA se poochhiye","Ask BRAHMA anything")+'</h2><p class="hq-sub">'+t("Sawal likhiye — Hindi, Hinglish ya English me. Jawab usi bhasha me milega.","Type your question — in Hindi, Hinglish or English. The answer comes in the same language.")+'</p>'+
 '<form class="hq-box" onsubmit="hqAsk();return false" role="search"><input id="hqIn" type="text" autocomplete="off" aria-label="'+t("BRAHMA se poochhiye","Ask BRAHMA")+'" placeholder="'+t("Jaise: BRAHMA kya hai?","e.g. What is Project BRAHMA?")+'"><button type="submit">'+t("Poochhein ➤","Ask ➤")+'</button></form>'+
 '<div class="hq-chips">'+HQ_CHIPS().map(function(c,i){return '<button type="button" onclick="hqChip('+i+')">'+c[0]+'</button>'}).join("")+'</div>'+
 '<div class="hq-cards">'+HQ_CARDS().map(function(c){return '<button type="button" class="hq-card" onclick="hqGo(\''+c[0]+'\')"><i aria-hidden="true">'+c[1]+'</i><b>'+c[2]+'</b><span>'+c[3]+'</span><em>'+t("Kholiye →","Open →")+'</em></button>'}).join("")+'</div></div></section>'+
@@ -4018,8 +4122,10 @@ function abFoot(node,i,withNext){
  var src=(m.src||[]).filter(function(p){return p!=="home"});
  if(src.length)h+='<span class="ab-sr">'+t("Source:","Source:")+'</span>'+src.map(function(p){return '<button class="ab-srb" data-go="'+p+'">'+esc(abPage(p))+' ↗</button>'}).join("");
  h+='<button class="ab-cp" data-cp="1">⧉ Copy</button>';
+ if(m.tx&&m.tx.length>3&&m.kind!=="sys"&&spSupported())h+='<button class="ab-cp" data-sp="1">'+(m.sc==="en"?"🔊 Listen":m.sc==="hg"?"🔊 Sunein":"🔊 सुनें")+'</button>';
  if(m.tx&&m.tx.length>3&&m.kind!=="sys"){libLoad();h+='<button class="ab-cp" data-sv="1">'+(libHas("c|"+libH(m.tx))?"★ Saved":"☆ Save")+'</button>'}
  ft.innerHTML=h;
+ if(window.ABFRESH&&DS.speak&&i===AB.msgs.length-1&&m.tx&&m.kind!=="sys"&&spSupported()){window.ABFRESH=false;setTimeout(function(){spSay(i)},250)}
  var old=node.parentNode.querySelectorAll(".ab-nx");for(var k=0;k<old.length;k++)old[k].parentNode.removeChild(old[k]);
  var fqs=withNext?fqFor(i):[];
  if(fqs.length){var fx=document.createElement("div");fx.className="ab-nx fq-nx";fx.innerHTML='<div class="fq-lb">💡 '+t("Aage puchhiye:","Ask next:")+'</div>'+fqs.map(function(x){return '<button class="ab-chip" data-qt="'+esc(x.t)+'" data-fid="'+esc(x.id)+'" data-fdom="'+esc(m.fdom||"")+'">'+esc(x.t)+'</button>'}).join("");node.querySelector(".ab-bd").appendChild(fx)}
@@ -4054,7 +4160,7 @@ function abAsk(q,force,label){
  if(scx==="dv"){label=label||qo;q=dvRoman(q)}
  var qh=(scx!=="en")?dvHint(q):q;if(qh!==q){q=qh}
  if(label&&label!==qo){var s2=dvScript(label);if(s2==="dv")scx="dv"}
- ABSC=scx;abSetCtx(scx);window.ABQ={q:q,o:qo,sc:scx,t:Date.now()};
+ ABSC=scx;abSetCtx(scx);window.ABFRESH=true;try{spStop()}catch(e){}window.ABQ={q:q,o:qo,sc:scx,t:Date.now()};
  if(AB_REMOTE.connected&&!force){abAgentRoute(q);abRemoteAsk(qo,label);return}
  abAgentRoute(q);
  if(!force&&AB_AI.key){abGeminiAsk(qo,label);return}
@@ -4204,6 +4310,7 @@ function abInit(){
   else if(b.hasAttribute("data-q")){var en=abById(b.getAttribute("data-q"));if(en)abAsk(abIsHi()?en.qh:en.qe)}
   else if(b.hasAttribute("data-raw")){abAsk(b.textContent)}
   else if(b.hasAttribute("data-go")){go(b.getAttribute("data-go"))}
+  else if(b.hasAttribute("data-sp")){var sm=b.closest(".ab-m");if(sm)spSay(+sm.getAttribute("data-i"))}
   else if(b.hasAttribute("data-sv")){var mm=b.closest(".ab-m"),ii=+mm.getAttribute("data-i"),am=AB.msgs[ii];if(am){libLoad();var kk="c|"+libH(am.tx);if(libHas(kk)){libRm(kk);b.textContent="☆ Save"}else{var qq="";for(var j=ii-1;j>=0;j--){if(AB.msgs[j].r==="u"){qq=AB.msgs[j].tx;break}}libAdd({k:kk,ty:"c",q:qq,a:am.tx,sc:am.sc||""});b.textContent="★ Saved"}}}
   else if(b.hasAttribute("data-cp")){var m=b.closest(".ab-m"),i=+m.getAttribute("data-i");
    try{navigator.clipboard.writeText(AB.msgs[i].tx.replace(/\*\*/g,"")).then(function(){b.textContent="✓ Copied";abT(function(){b.textContent="⧉ Copy"},1300)},function(){})}catch(x){}}});
@@ -5799,7 +5906,7 @@ function qtRender(){var root=document.getElementById("qtRoot");if(!root)return;q
  var h='<div class="qt-seg" role="tablist">'+[["hi","हिन्दी"],["en","English"],["both",t("दोनों","Both")]].map(function(x){return '<button type="button" data-ql="'+x[0]+'" class="'+(QT.lang===x[0]?"on":"")+'">'+x[1]+'</button>'}).join("")+'</div>';
  h+='<form class="qt-man" id="qtForm" autocomplete="off"><label for="qtIn">✍️ '+t("Apna quote banwayein — koi shabd, vichar ya vakya likhein","Make your own quote — type a word, idea or sentence")+'</label><div class="qt-mr"><input id="qtIn" type="text" maxlength="120" value="'+esc(QT.inp||"")+'" placeholder="'+t("jaise: himmat, teamwork, ‘mehnat ka phal’, ‘time is money’","e.g. courage, teamwork, ‘hard work pays’, ‘life’")+'"><button type="submit" class="qt-gen">⚡ '+t("Generate","Generate")+'</button></div>'+(QT.msg?'<div class="qt-er" role="alert">'+nwX(QT.msg)+'</div>':"")+'</form>';
  h+='<div class="qt-card'+(QT.busy?" qt-busy":"")+'" id="qtCard" style="--q1:'+pal[0]+';--q2:'+pal[1]+';--q3:'+pal[2]+'"><div class="qt-qm" aria-hidden="true">❝</div>'+(q?qtText(q):'<div class="qt-t">…</div>')+'<div class="qt-by"><small><i>Project BRAHMA</i> · <i>INDIAN AI RESEARCH LAB</i> · <i>Founder : Ramendra Singh Rajput</i></small></div></div>';
- h+='<div class="qt-act"><button type="button" class="qt-new" data-qnew="1"'+(QT.busy?" disabled":"")+'>✨ '+t("Naya quote","New quote")+'</button><button type="button" data-qcopy="1">📋 '+t("Copy","Copy")+'</button>'+(navigator.share?'<button type="button" data-qshare="1">📤 '+t("Share","Share")+'</button>':"")+'<button type="button" data-qpng="1">🖼 '+t("Image (PNG)","Image (PNG)")+'</button><button type="button" data-qfav="1">'+(isFav?"★ ":"☆ ")+t("Pasand","Favourite")+'</button></div>';
+ h+='<div class="qt-act"><button type="button" class="qt-new" data-qnew="1"'+(QT.busy?" disabled":"")+'>✨ '+t("Naya quote","New quote")+'</button><button type="button" data-qcopy="1">📋 '+t("Copy","Copy")+'</button>'+(navigator.share?'<button type="button" data-qshare="1">📤 '+t("Share","Share")+'</button>':"")+'<button type="button" data-qpng="1">🖼 '+t("Image (PNG)","Image (PNG)")+'</button><button type="button" data-qwp="1">📱 '+t("Wallpaper","Wallpaper")+'</button><button type="button" data-qfav="1">'+(isFav?"★ ":"☆ ")+t("Pasand","Favourite")+'</button></div>';
  if(q)h+=q.man?qtManGround(q):qtGround(q);
  if(QT.fav.length)h+='<h3 class="qt-h">★ '+t("Pasandida quotes","Favourite quotes")+' ('+QT.fav.length+')</h3><ul class="qt-fl">'+QT.fav.map(function(f,i){return '<li><span lang="'+(QT.lang==="en"?"en":"hi")+'">'+nwX(QT.lang==="en"?f.en:f.hi)+'</span><button type="button" data-qrm="'+i+'" aria-label="remove">✕</button></li>'}).join("")+'</ul>';
  root.innerHTML=h}
@@ -5823,6 +5930,7 @@ function qtInit(){var pg=document.getElementById("pg-quotes");if(!pg)return;qtLo
   if(b.hasAttribute("data-qcopy")){if(QT.cur)rsCopy(qtPlain(QT.cur),b);return}
   if(b.hasAttribute("data-qshare")){if(QT.cur&&navigator.share)navigator.share({text:qtPlain(QT.cur)}).catch(function(){});return}
   if(b.hasAttribute("data-qpng")){qtPng();return}
+  if(b.hasAttribute("data-qwp")){wpOpen();return}
   if(b.hasAttribute("data-qfav")){var q=QT.cur;if(!q)return;var i=-1;QT.fav.forEach(function(f,j){if(f.key===q.key)i=j});if(i>=0)QT.fav.splice(i,1);else QT.fav.unshift({key:q.key,en:q.en,hi:q.hi});qtSave();qtRender();return}
   if(b.hasAttribute("data-qrm")){QT.fav.splice(+b.getAttribute("data-qrm"),1);qtSave();qtRender()}})}
  if(typeof CURRENT!=="undefined"&&CURRENT==="quotes"&&!QT.cur)qtEnter()}
@@ -7370,6 +7478,7 @@ function go(id){if(!CONTENT[id])id="home";var __pv=CURRENT;CURRENT=id;try{bnMark
  if(id==="quotes"&&typeof qtEnter==="function"&&(__pv!=="quotes"||!QT.cur))qtEnter();
  if(id==="history"){otdInit();if(__pv!=="history")otdEnter()}
  if(id==="library")libRender();
+ if(id==="home"){try{stkVisit();stkRender()}catch(e){}}
  if(id!=="art"&&typeof artStopAll==="function")artStopAll();
 }
 function __dvBoot(){dvStart();dvApplyLang()}
