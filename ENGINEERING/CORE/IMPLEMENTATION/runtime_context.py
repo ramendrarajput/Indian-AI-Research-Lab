@@ -343,23 +343,17 @@ class RuntimeContext:
         self.shared_objects.clear()
 
     def bind_tool_access_gateway(self, *, bindings: Any) -> Any:
-        """Bind trusted tool handlers after protected capability bootstrap.
+        """Reject the legacy direct-dispatch gateway until it uses protected execution.
 
-        Bindings must be created by trusted Runtime composition, never by an Agent.
+        ToolAccessGateway.invoke() calls its handler directly and does not pass
+        through RuntimeExecutionGateway's STOP, budget, and durable-journal
+        controls. Runtime composition therefore fails closed instead of
+        registering a second side-effect dispatch path.
         """
-        from .tool_access_gateway import ToolAccessGateway
-
-        if self.agent_capability_service is None:
-            raise RuntimeError("Runtime AgentCapabilityService must be bound before tools.")
-        if self.security_manager is None or self.security_manager.health() != "healthy":
-            raise RuntimeError("Kernel SecurityManager must be healthy before tool binding.")
-        if self.session_registry is None:
-            raise RuntimeError("Signed Runtime Session Registry is required for tool binding.")
-        gateway = ToolAccessGateway(
-            capability_service=self.agent_capability_service, bindings=bindings,
+        raise PermissionError(
+            "Direct ToolAccessGateway dispatch is disabled in Runtime; "
+            "register tools through the sealed RuntimeExecutionGateway."
         )
-        self.register("tool_access_gateway", gateway)
-        return gateway
 
     def bind_agent_tool_access(self, *, agent: Any, task_id: str | None = None,
                                delegation_token: str | None = None) -> Any:
