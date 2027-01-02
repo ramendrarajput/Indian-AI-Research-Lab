@@ -141,6 +141,69 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
                 session_id="runtime-session",
             )
 
+    def test_agent_tool_invocation_uses_sealed_gateway_and_one_use_envelope(self):
+        calls = []
+        self.gateway.register_operation(
+            operation_id="calculator.add",
+            action="tool.calculate",
+            resource="calculator:add",
+            budget=AgentResourceBudget(1, 1, 0, 0),
+            handler=lambda left, right: calls.append(left + right) or left + right,
+        )
+        self.gateway.seal()
+        self.gateway.bind_agent_capability_service(
+            service=self.capability_service,
+            principal=self.principal,
+            session_registry=self.session_registry,
+            session_id="runtime-session",
+        )
+        result = self.gateway.invoke_for_agent(
+            operation_id="calculator.add",
+            execution_id="gateway:agent-tool",
+            context=self.context,
+            principal=self.principal,
+            arguments={"left": 8, "right": 9},
+            agent=self.agent,
+            capability_token=self.capability_token,
+            task_id="task:gateway",
+        )
+        self.assertEqual(result, 17)
+        self.assertEqual(calls, [17])
+        self.assertEqual(self.gateway.execution_status("gateway:agent-tool"), "succeeded")
+
+    def test_agent_tool_invocation_obeys_emergency_stop(self):
+        calls = []
+        self.gateway.register_operation(
+            operation_id="calculator.add",
+            action="tool.calculate",
+            resource="calculator:add",
+            budget=AgentResourceBudget(1, 1, 0, 0),
+            handler=lambda left, right: calls.append(left + right) or left + right,
+        )
+        self.gateway.seal()
+        self.gateway.bind_agent_capability_service(
+            service=self.capability_service,
+            principal=self.principal,
+            session_registry=self.session_registry,
+            session_id="runtime-session",
+        )
+        self.controller.request_stop(
+            orchestration_id=self.context.orchestration_id,
+            reason="agent tool stop gate test",
+        )
+        with self.assertRaises(SecureExecutionError):
+            self.gateway.invoke_for_agent(
+                operation_id="calculator.add",
+                execution_id="gateway:agent-tool-stopped",
+                context=self.context,
+                principal=self.principal,
+                arguments={"left": 8, "right": 9},
+                agent=self.agent,
+                capability_token=self.capability_token,
+                task_id="task:gateway",
+            )
+        self.assertEqual(calls, [])
+
     def test_agent_selects_registered_capability_not_callable(self):
         calls = []
         self.gateway.register_operation(
