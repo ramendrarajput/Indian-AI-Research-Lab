@@ -119,6 +119,51 @@ class RuntimeExecutionGateway:
         except (TypeError, ValueError) as exc:
             raise SecureExecutionError("operation arguments must be canonical JSON values") from exc
 
+    def invoke_for_agent(
+        self, *, operation_id: str, execution_id: str, context: Any,
+        principal: Any, arguments: Mapping[str, Any], agent: Any,
+        capability_token: str, task_id: str,
+        delegation_token: str | None = None,
+        approval_reference: str | None = None,
+    ) -> Any:
+        """Issue and consume a one-use envelope for a registered Agent operation.
+
+        Tool IDs map to immutable bootstrap-registered operation IDs; Agent
+        input never supplies a handler, action, resource, or budget.
+        """
+        if not isinstance(operation_id, str) or not operation_id.strip():
+            raise ValueError("operation_id must be non-empty")
+        with self.__lock:
+            if not self.__sealed:
+                raise SecureExecutionError("Runtime operation registry is not sealed")
+            spec = self.__operations.get(operation_id)
+            capability_service = self.__agent_capability_service
+        if spec is None:
+            raise SecureExecutionError("operation is not registered")
+        if capability_service is None:
+            raise SecureExecutionError("Runtime Agent identity verifier is not bound")
+        resource = spec[1]
+        envelope = capability_service.issue_execution_envelope(
+            agent=agent,
+            capability_token=capability_token,
+            task_id=task_id,
+            delegation_token=delegation_token,
+            orchestration_id=getattr(context, "orchestration_id", None),
+            operation_id=operation_id,
+            arguments=arguments,
+            capability_resource=resource,
+        )
+        return self.execute(
+            operation_id=operation_id,
+            execution_id=execution_id,
+            context=context,
+            principal=principal,
+            arguments=arguments,
+            approval_reference=approval_reference,
+            invocation_envelope=envelope,
+            agent=agent,
+        )
+
     def execute(
         self, *, operation_id: str, execution_id: str, context: Any,
         principal: Any, arguments: Mapping[str, Any],
