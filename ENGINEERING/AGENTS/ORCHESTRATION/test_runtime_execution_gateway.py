@@ -169,7 +169,7 @@ class RuntimeExecutionGatewayTests(unittest.TestCase):
         )
         self.assertEqual(result, 17)
         self.assertEqual(calls, [17])
-        self.assertEqual(self.gateway.execution_status("gateway:agent-tool"), "succeeded")
+        self.assertEqual(self.gateway.execution_status("gateway:agent-tool"), "completed")
 
     def test_agent_tool_invocation_obeys_emergency_stop(self):
         calls = []
