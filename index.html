@@ -888,7 +888,7 @@ function HQ_CARDS(){return [["history","📜",t("Aaj ka Itihaas","On This Day"),
 function hqScrollAsk(){var e=document.getElementById("sec-ask");if(e)e.scrollIntoView({behavior:"smooth",block:"start"})}
 function hqAsk(q){var i=document.getElementById("hqIn");q=String(q!=null?q:(i?i.value:"")).trim();if(!q){if(i)i.focus();return}
  try{abAsk(q);if(i)i.value="";setTimeout(hqScrollAsk,80)}catch(e){var a=document.getElementById("abIn");if(a){a.value=q;a.focus()}hqScrollAsk()}}
-function hqChip(n){var c=HQ_CHIPS()[n];if(c)hqAsk(c[1])}
+function hqChip(n){var c=HQ_CHIPS()[n];if(!c)return;if(n===1){go("history");window.scrollTo(0,0);return}hqAsk(c[1])}
 function hqGo(id){if(id==="agents"){hqScrollAsk();try{var p=document.querySelector(".ab-agent,#abAgentSel,#abAgents");if(p)p.scrollIntoView({block:"center"})}catch(e){}return}go(id)}
 function buildContent(){
 var CONTENT={};
@@ -4483,6 +4483,7 @@ function aoaIntent(q,brand){
  var W=/ (mausam|weather|temperature|tapman|barish|baarish|rain|forecast|garmi|sardi|मौसम|तापमान|बारिश) /.test(n),
   T=/ (jana|jaana|jaane|jaa|ja|jau|jaun|jayenge|jayega|jaunga|ghumna|ghumne|ghoomna|trip|visit|visiting|travel|yatra|tour|darshan|pahunch|pahunchna|pahuch|pahunche|pahunchu|reach|route|itinerary|जाना|जाने|घूमना|यात्रा|दर्शन|पहुंच|पहुँच|ट्रिप) /.test(n)||/ (go|going) to /.test(n)||/ (planning|plan) (to go|a trip|trip) /.test(n),
   N=/ (news|khabar|khabrein|samachar|latest|taaza|breaking|समाचार|खबर|ताज़ा) /.test(n)||/ (aaj|today|abhi|आज|अभी) (ki|ka|ke|की|का|के) /.test(n);
+ if(/ (itihas|itihaas|history|historical|tareekh|tarikh|on this day|इतिहास|तारीख़|तारीख) /.test(n))N=false;
  if(!W&&!T&&!N)return o;
  var from="",to="",m;
  if(m=/^ (.+?) (se|से) (.+?) (jana|jaana|jaane|jaa|ja|jau|pahunch|pahunchna|jayenge|जाना|जाने|पहुंच|पहुँच|trip|route|ghumna|ghumne|yatra)\b/.exec(n)){from=m[1];to=m[3]}
